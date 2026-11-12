@@ -1,0 +1,254 @@
+// Sound effects and ambience, all synthesised in code (no audio files, nothing to license).
+//   - Every effect is layered from three building blocks: FM bells (coins, gems, chimes), filtered noise (impacts,
+//     whooshes, footsteps) and pitch-swept tones (thumps, brass). Pitch and level vary a little on every play so
+//     repeated sounds never feel robotic.
+//   - World sounds go through a reverb that follows where you are (open air, tower hall, mine cave) and can be
+//     placed in the world: play(name, { x, z }) pans and fades by distance from the listener.
+//   - UI sounds stay dry and centred.
+//   - Ambience beds: wind, birds by day and crickets at night outside; machine hum and conveyor rattle in a tower;
+//     a low drone and water drips in the mine. They crossfade as you move between places.
+//
+//   const fx = createSfx({ ctx: (create) => AudioContext|null, volume: () => 0..1, ambience: () => 0..1, onBig: (secs) => {} });
+//   fx.play('cash'); fx.play('stomp', { x, z }); fx.step('metal'); fx.listener(x, z, yaw); fx.tick({ where, night, busy });
+export function createSfx({ ctx, volume, ambience, onBig }) {
+  let a = null, bus, uiIn, worldIn, sendRoom, sendCave, noiseBuf, pinkBuf, amb = null, nextAmbEvent = 0, nextGust = 0;
+  const L = { x: 0, z: 0, yaw: 0 }, last = {};
+  let vmul = 1;   /* frequent sounds vary more (feedback: effects too repetitive) */
+  const R = (x, amt = 0.06) => x * (1 + (Math.random() * 2 - 1) * amt * vmul);
+  const VARY = { dig: 2.5, hit: 2.5, drop: 2.2, dock: 2, cash: 2, click: 1.8, place: 2, remove: 2, jump: 1.8, land: 2, step_grass: 2.5, step_concrete: 2.5, step_metal: 2.5, step_stone: 2.5, hitmark: 2, clank: 2, gun: 1.6, break: 2.2 };
+  const recent = {};
+  const N = (base, semis) => base * Math.pow(2, semis / 12);
+  const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+
+  // ---------- set-up ----------
+  function impulse(secs, decay, bright) {   // a generated reverb tail: filtered noise, a short pre-delay, a few early reflections
+    const len = Math.floor(a.sampleRate * secs), b = a.createBuffer(2, len, a.sampleRate), pre = Math.floor(a.sampleRate * 0.012);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = b.getChannelData(ch); let lp = 0;
+      for (let i = 0; i < len; i++) { lp += (Math.random() * 2 - 1 - lp) * bright; d[i] = i < pre ? 0 : lp * Math.pow(1 - i / len, decay); }
+      for (let k = 0; k < 7; k++) { const at = pre + Math.floor(a.sampleRate * Math.random() * 0.07); d[at] += (Math.random() < 0.5 ? -1 : 1) * (0.45 - k * 0.05); }
+    }
+    return b;
+  }
+  function init() {
+    a = ctx(true); if (!a) return false;
+    bus = a.createGain(); bus.gain.value = 0.9;
+    const comp = a.createDynamicsCompressor(); comp.threshold.value = -15; comp.knee.value = 8; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
+    bus.connect(comp).connect(a.destination);
+    uiIn = a.createGain(); uiIn.connect(bus);
+    worldIn = a.createGain(); worldIn.connect(bus);
+    const room = a.createConvolver(), cave = a.createConvolver(); room.buffer = impulse(1.4, 3.2, 0.35); cave.buffer = impulse(3.6, 2.1, 0.16);
+    sendRoom = a.createGain(); sendCave = a.createGain(); sendRoom.gain.value = 0.12; sendCave.gain.value = 0;
+    worldIn.connect(sendRoom).connect(room).connect(bus); worldIn.connect(sendCave).connect(cave).connect(bus);
+    noiseBuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate); { const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    pinkBuf = a.createBuffer(1, a.sampleRate * 4, a.sampleRate);
+    { const d = pinkBuf.getChannelData(0); let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0;   // Paul Kellet's pink filter
+      for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.969 * b2 + w * 0.153852; b3 = 0.8665 * b3 + w * 0.3104856; b4 = 0.55 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.016898; d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + w * 0.5362) * 0.11; } }
+    return true;
+  }
+  const ready = (create) => { if (!a) { if (!create) return false; if (!init()) return false; } return a.state === 'running' || create; };
+
+  // ---------- building blocks ----------
+  function env(g, t, peak, att, dec) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + att); g.gain.exponentialRampToValueAtTime(0.0001, t + att + dec); }
+  function tone(o) {   // f, to, glide, type, att, dec, vol, lp, lpTo, q, det
+    const t = o.t, att = o.att || 0.004, s = a.createOscillator(), g = a.createGain(); s.type = o.type || 'sine'; if (o.det) s.detune.value = o.det;
+    s.frequency.setValueAtTime(o.f, t); if (o.to) s.frequency.exponentialRampToValueAtTime(o.to, t + (o.glide || att + o.dec));
+    env(g, t, o.vol, att, o.dec); let n = s;
+    if (o.lp) { const f = a.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = o.q || 0.7; f.frequency.setValueAtTime(o.lp, t); if (o.lpTo) f.frequency.exponentialRampToValueAtTime(o.lpTo, t + att + o.dec); n.connect(f); n = f; }
+    n.connect(g).connect(o.out); s.start(t); s.stop(t + att + o.dec + 0.05);
+  }
+  function bell(o) {   // FM bell: f, ratio, index, att, dec, vol
+    const t = o.t, att = o.att || 0.002, c = a.createOscillator(), m = a.createOscillator(), mg = a.createGain(), g = a.createGain();
+    c.frequency.value = o.f; m.frequency.value = o.f * (o.ratio || 3.5);
+    mg.gain.setValueAtTime(o.f * (o.index || 2), t); mg.gain.exponentialRampToValueAtTime(o.f * 0.02 + 0.01, t + att + o.dec);
+    m.connect(mg).connect(c.frequency); env(g, t, o.vol, att, o.dec); c.connect(g).connect(o.out);
+    const end = t + att + o.dec + 0.05; c.start(t); m.start(t); c.stop(end); m.stop(end);
+  }
+  function burst(o) {   // filtered noise: ft (filter type), f, to, q, att, d, vol, pink
+    const t = o.t, att = o.att || 0.002, s = a.createBufferSource(), fl = a.createBiquadFilter(), g = a.createGain(), buf = o.pink ? pinkBuf : noiseBuf;
+    s.buffer = buf; fl.type = o.ft || 'bandpass'; fl.Q.value = o.q ?? 1; fl.frequency.setValueAtTime(o.f, t); if (o.to) fl.frequency.exponentialRampToValueAtTime(o.to, t + att + o.d);
+    env(g, t, o.vol, att, o.d); s.connect(fl).connect(g).connect(o.out);
+    const len = att + o.d + 0.05; s.start(t, Math.random() * Math.max(0, buf.duration - len - 0.05)); s.stop(t + len);
+  }
+  function brass(t, out, f, dur, vol) {   // two detuned saws through an opening low-pass: a soft synth-brass stab
+    for (const det of [-8, 8]) tone({ t, out, f, type: 'sawtooth', det, att: 0.03, dec: dur, vol: vol / 2, lp: 700, lpTo: 2600, q: 1 });
+  }
+  const sparkle = (t, out, base, n, step, vol, dec = 0.35) => { for (let i = 0; i < n; i++) bell({ t: t + i * step, out, f: N(base, PENTA[i % PENTA.length]), ratio: 3.01, index: 1.1, dec, vol }); };
+  const coin = (t, out, k, f = 2093) => { burst({ t, out, d: 0.012, vol: 0.09 * k, ft: 'highpass', f: 4500 }); bell({ t, out, f: R(f, 0.02), ratio: 2.76, index: 0.9, dec: 0.22, vol: 0.05 * k }); bell({ t: t + 0.06, out, f: R(f * 1.335, 0.02), ratio: 2.76, index: 0.9, dec: 0.42, vol: 0.06 * k }); };
+
+  // ---------- the sounds ----------
+  // each gets (start time, output node, loudness 0..1, options)
+  const D = {
+    click: (t, out, k) => { burst({ t, out, d: 0.016, vol: 0.1 * k, f: R(3400, 0.1), q: 2 }); tone({ t, out, f: R(1500, 0.04), dec: 0.025, vol: 0.04 * k }); },
+    open: (t, out, k) => { burst({ t, out, att: 0.05, d: 0.14, vol: 0.05 * k, f: 500, to: 2800, q: 1.2 }); tone({ t: t + 0.03, out, f: 880, to: 1320, glide: 0.07, dec: 0.12, vol: 0.03 * k, type: 'triangle' }); },
+    close: (t, out, k) => { burst({ t, out, att: 0.02, d: 0.12, vol: 0.04 * k, f: 2400, to: 500, q: 1.2 }); tone({ t, out, f: 1100, to: 700, glide: 0.07, dec: 0.09, vol: 0.025 * k, type: 'triangle' }); },
+    notify: (t, out, k) => { bell({ t, out, f: 1047, ratio: 2, index: 0.6, dec: 0.3, vol: 0.045 * k }); bell({ t: t + 0.08, out, f: 1568, ratio: 2, index: 0.6, dec: 0.5, vol: 0.045 * k }); },
+    error: (t, out, k) => { tone({ t, out, f: 330, to: 250, dec: 0.1, vol: 0.08 * k, type: 'triangle', lp: 1400 }); tone({ t: t + 0.11, out, f: 247, to: 196, dec: 0.16, vol: 0.08 * k, type: 'triangle', lp: 1200 }); },
+    reel: (t, out, k) => { burst({ t, out, d: 0.008, vol: 0.12 * k, ft: 'highpass', f: 3000 }); tone({ t, out, f: R(2200, 0.05), dec: 0.018, vol: 0.03 * k, type: 'triangle' }); },
+    place: (t, out, k) => { tone({ t, out, f: R(190), to: 85, dec: 0.14, vol: 0.22 * k }); burst({ t, out, d: 0.05, vol: 0.1 * k, ft: 'lowpass', f: 1500 }); bell({ t: t + 0.012, out, f: R(1600), ratio: 2.4, index: 1, dec: 0.09, vol: 0.03 * k }); },
+    remove: (t, out, k) => { tone({ t, out, f: 420, to: 180, dec: 0.16, vol: 0.08 * k, type: 'triangle' }); burst({ t, out, d: 0.1, vol: 0.05 * k, f: 1800, to: 600 }); },
+    cash: (t, out, k) => coin(t, out, k),
+    collect: (t, out, k) => {
+      const notes = [2093, 2349, 2637, 3136, 3520];
+      for (let i = 0; i < 10; i++) coin(t + i * 0.045 + Math.random() * 0.02, out, k * (1 - i * 0.06), notes[Math.floor(Math.random() * notes.length)]);
+      for (const s of [0, 4, 7]) tone({ t, out, f: N(523, s), type: 'triangle', att: 0.02, dec: 0.7, vol: 0.035 * k });
+      burst({ t, out, att: 0.1, d: 0.4, vol: 0.03 * k, ft: 'highpass', f: 6000 });
+    },
+    upgrade: (t, out, k) => {
+      burst({ t, out, att: 0.12, d: 0.22, vol: 0.06 * k, f: 300, to: 4200, q: 0.9 });
+      [0, 4, 7, 12].forEach((s, i) => { tone({ t: t + 0.08 + i * 0.05, out, f: N(523, s), type: 'triangle', dec: 0.24, vol: 0.065 * k }); bell({ t: t + 0.08 + i * 0.05, out, f: N(1047, s), ratio: 2, index: 0.8, dec: 0.35, vol: 0.022 * k }); });
+    },
+    level: (t, out, k) => {
+      brass(t, out, 262, 0.25, 0.09 * k); brass(t, out, 330, 0.25, 0.07 * k); brass(t, out, 392, 0.25, 0.07 * k);
+      for (const f of [523, 659, 784, 1047]) brass(t + 0.2, out, f / 2, 0.7, 0.06 * k);
+      sparkle(t + 0.2, out, 1047, 7, 0.05, 0.035 * k, 0.5);
+      burst({ t: t + 0.05, out, att: 0.25, d: 0.6, vol: 0.035 * k, ft: 'highpass', f: 6500 });
+      tone({ t: t + 0.2, out, f: 65, dec: 0.5, vol: 0.18 * k });
+    },
+    quest: (t, out, k) => { bell({ t, out, f: 784, ratio: 2, index: 0.8, dec: 0.4, vol: 0.06 * k }); bell({ t: t + 0.09, out, f: 1175, ratio: 2, index: 0.8, dec: 0.6, vol: 0.06 * k }); brass(t + 0.09, out, 392, 0.4, 0.05 * k); },
+    achievement: (t, out, k) => {
+      const chords = [[262, 330, 392], [349, 440, 523], [392, 494, 587], [523, 659, 784]];
+      chords.forEach((c, i) => c.forEach((f) => brass(t + i * 0.16, out, f, i === 3 ? 0.9 : 0.16, (i === 3 ? 0.07 : 0.05) * k)));
+      sparkle(t + 0.48, out, 1568, 8, 0.045, 0.03 * k, 0.6);
+      burst({ t, out, att: 0.45, d: 0.9, vol: 0.04 * k, ft: 'highpass', f: 6000 });
+      tone({ t: t + 0.48, out, f: 70, to: 45, dec: 0.6, vol: 0.25 * k });
+    },
+    medal: (t, out, k) => {
+      [0, 7, 12, 16].forEach((s, i) => bell({ t: t + i * 0.12, out, f: N(784, s), ratio: 3.5, index: 1.4, att: 0.003, dec: 1.4, vol: 0.06 * k }));
+      burst({ t: t + 0.3, out, att: 0.3, d: 0.8, vol: 0.03 * k, ft: 'highpass', f: 7000 });
+    },
+    win: (t, out, k) => { [0, 4, 7, 12, 16].forEach((s, i) => { bell({ t: t + i * 0.07, out, f: N(659, s), ratio: 2, index: 0.9, dec: 0.5, vol: 0.05 * k }); tone({ t: t + i * 0.07, out, f: N(330, s), type: 'triangle', dec: 0.3, vol: 0.04 * k }); }); brass(t + 0.35, out, 330, 0.6, 0.07 * k); brass(t + 0.35, out, 415, 0.6, 0.05 * k); brass(t + 0.35, out, 494, 0.6, 0.05 * k); },
+    lucky: (t, out, k) => { sparkle(t, out, 880, 11, 0.035, 0.045 * k, 0.4); burst({ t, out, att: 0.2, d: 0.5, vol: 0.035 * k, ft: 'highpass', f: 7000 }); },
+    gem: (t, out, k) => { const b = R(1568, 0.03); [0, 4, 7, 12].forEach((s, i) => bell({ t: t + i * 0.055, out, f: N(b, s), ratio: 3.01, index: 1.2, dec: 0.5, vol: 0.05 * k })); burst({ t, out, att: 0.05, d: 0.4, vol: 0.03 * k, ft: 'highpass', f: 7000 }); },
+    hitmark: (t, out, k, o) => { const c = o && o.crit; bell({ t, out, f: c ? 3600 : 2900, ratio: 2.01, index: 0.6, dec: c ? 0.12 : 0.06, vol: (c ? 0.07 : 0.05) * k }); burst({ t, out, d: 0.025, vol: 0.08 * k, f: 5200, q: 2 }); },
+    kill: (t, out, k) => { bell({ t, out, f: 1568, ratio: 2, index: 0.8, dec: 0.18, vol: 0.06 * k }); bell({ t: t + 0.06, out, f: 2349, ratio: 2, index: 0.8, dec: 0.25, vol: 0.06 * k }); tone({ t, out, f: 120, to: 50, dec: 0.12, vol: 0.18 * k }); },
+    clank: (t, out, k) => { bell({ t, out, f: R(820, 0.05), ratio: 2.76, index: 3, dec: 0.3, vol: 0.06 * k }); burst({ t, out, d: 0.04, vol: 0.1 * k, f: 3000, q: 3 }); },
+    hit: (t, out, k) => { bell({ t, out, f: R(1900, 0.08), ratio: 3.7, index: 1.6, dec: 0.07, vol: 0.05 * k }); burst({ t, out, d: 0.07, vol: 0.24 * k, f: R(1100, 0.15), q: 1.4 }); tone({ t, out, f: R(140), to: 70, dec: 0.08, vol: 0.16 * k }); },
+    dig: (t, out, k, o) => { const h = o.hard || 0; burst({ t, out, d: 0.06, vol: 0.16 * k, f: R(3000 - h * 500, 0.12), q: 1.3 }); bell({ t, out, f: R(1500 + h * 300, 0.1), ratio: 3.3, index: 1.2, dec: 0.05, vol: 0.03 * k }); tone({ t, out, f: R(120), to: 70, dec: 0.06, vol: 0.1 * k }); },
+    break: (t, out, k) => {
+      for (let i = 0; i < 6; i++) burst({ t: t + Math.random() * 0.18, out, d: 0.04 + Math.random() * 0.06, vol: (0.1 + Math.random() * 0.12) * k, f: 400 + Math.random() * 1400, q: 1.8 });
+      tone({ t, out, f: 110, to: 50, dec: 0.2, vol: 0.24 * k }); burst({ t, out, d: 0.25, vol: 0.1 * k, ft: 'lowpass', f: 700, pink: true });
+    },
+    alarm: (t, out, k) => { for (let i = 0; i < 4; i++) tone({ t: t + i * 0.18, out, f: i % 2 ? 660 : 880, to: i % 2 ? 620 : 840, type: 'triangle', att: 0.01, dec: 0.16, vol: 0.09 * k, lp: 2200 }); },
+    boss: (t, out, k) => {
+      const sh = a.createWaveShaper(), curve = new Float32Array(256); for (let i = 0; i < 256; i++) { const x = i / 128 - 1; curve[i] = Math.tanh(x * 4); } sh.curve = curve;
+      const lp = a.createBiquadFilter(), g = a.createGain(); lp.type = 'lowpass'; lp.Q.value = 3; lp.frequency.setValueAtTime(250, t); lp.frequency.exponentialRampToValueAtTime(1300, t + 0.35); lp.frequency.exponentialRampToValueAtTime(180, t + 1.4);
+      env(g, t, 0.16 * k, 0.12, 1.3); sh.connect(lp).connect(g).connect(out);
+      for (const f of [62, 93, 64.5]) { const s = a.createOscillator(); s.type = 'sawtooth'; s.frequency.setValueAtTime(f, t); s.frequency.exponentialRampToValueAtTime(f * 0.8, t + 1.4); s.connect(sh); s.start(t); s.stop(t + 1.5); }
+      burst({ t, out, att: 0.1, d: 1.2, vol: 0.2 * k, ft: 'lowpass', f: 320, pink: true });
+    },
+    gun: (t, out, k, o) => {
+      const g = o.kind || 'pistol';
+      if (g === 'plasma') { tone({ t, out, f: R(880, 0.05), to: 220, type: 'sawtooth', att: 0.003, dec: 0.14, vol: 0.07 * k, lp: 3000 }); burst({ t, out, d: 0.08, vol: 0.08 * k, f: 2500, q: 2 }); return; }
+      if (g === 'rifle') {   /* Boom Tube: a deep thoomp and the drum clicking round */
+        tone({ t, out, f: R(95, 0.05), to: 38, dec: 0.32, vol: 0.4 * k }); burst({ t, out, att: 0.002, d: 0.22, vol: 0.18 * k, ft: 'lowpass', f: 900, to: 200, pink: true });
+        burst({ t: t + 0.01, out, d: 0.05, vol: 0.06 * k, f: 2200, q: 1.5 }); burst({ t: t + 0.18, out, d: 0.03, vol: 0.06 * k, f: 3000, q: 4 }); burst({ t: t + 0.24, out, d: 0.03, vol: 0.05 * k, f: 2400, q: 4 }); return;
+      }
+      if (g === 'smg') {   /* Steam Spinner: short cracks over a whine that rises as it spins up */
+        const sp = o.spin || 0; burst({ t, out, att: 0.001, d: 0.045, vol: 0.13 * k, f: R(2000 + sp * 900, 0.1), to: 600, q: 1 }); tone({ t, out, f: R(110 + sp * 40), to: 50, dec: 0.06, vol: 0.12 * k });
+        tone({ t, out, f: 300 + sp * 700, to: 320 + sp * 720, type: 'sawtooth', att: 0.01, dec: 0.09, vol: (0.012 + sp * 0.02) * k, lp: 2400 }); burst({ t: t + 0.015, out, d: 0.02, vol: 0.04 * k, f: 5200, q: 3 }); return;
+      }
+      const heavy = g === 'shotgun' ? 1.6 : g === 'rifle' ? 1.3 : g === 'smg' ? 0.55 : 0.85;
+      burst({ t, out, att: 0.001, d: 0.05 + 0.06 * heavy, vol: 0.22 * heavy * k, f: R(g === 'rifle' ? 3200 : 1800, 0.1), to: 500, q: 0.9 });
+      tone({ t, out, f: R(140 / heavy + 40), to: 45, dec: 0.07 + 0.08 * heavy, vol: 0.22 * heavy * k });
+      if (g === 'rifle') bell({ t, out, f: 2400, ratio: 2.7, index: 2, dec: 0.25, vol: 0.03 * k });
+      if (g === 'shotgun') { burst({ t: t + 0.03, out, d: 0.3, vol: 0.06 * k, ft: 'lowpass', f: 900, pink: true }); burst({ t: t + 0.32, out, d: 0.04, vol: 0.07 * k, f: 1600, q: 3 }); burst({ t: t + 0.42, out, d: 0.05, vol: 0.07 * k, f: 1100, q: 3 }); }   /* pump: rack-rack */
+      burst({ t: t + 0.03, out, d: 0.02, vol: 0.05 * k, f: 4200, q: 3 });   /* the action cycling */
+      burst({ t, out, d: 0.12 + 0.1 * heavy, vol: 0.05 * heavy * k, ft: 'lowpass', f: 400, pink: true });   /* room thump */
+    },
+    stomp: (t, out, k) => {
+      tone({ t, out, f: 70, to: 28, dec: 0.9, vol: 0.5 * k }); burst({ t, out, d: 0.9, vol: 0.35 * k, ft: 'lowpass', f: 600, to: 120, pink: true });
+      for (let i = 0; i < 8; i++) burst({ t: t + 0.05 + Math.random() * 0.5, out, d: 0.05, vol: 0.06 * k, f: 500 + Math.random() * 1500, q: 2 });
+    },
+    elevator: (t, out, k) => { burst({ t, out, att: 0.2, d: 0.35, vol: 0.04 * k, f: 300, to: 1400, q: 0.8 }); bell({ t: t + 0.25, out, f: 1319, ratio: 3.5, index: 1, dec: 0.9, vol: 0.06 * k }); bell({ t: t + 0.42, out, f: 1047, ratio: 3.5, index: 1, dec: 1.1, vol: 0.06 * k }); },
+    overdrive: (t, out, k) => {
+      tone({ t, out, f: 90, to: 720, glide: 0.7, type: 'sawtooth', att: 0.05, dec: 0.7, vol: 0.07 * k, lp: 400, lpTo: 4000, q: 4 });
+      tone({ t: t + 0.7, out, f: 85, to: 40, dec: 0.5, vol: 0.3 * k }); burst({ t: t + 0.7, out, d: 0.5, vol: 0.06 * k, ft: 'highpass', f: 5000 });
+      for (const f of [262, 330, 392, 523]) brass(t + 0.7, out, f, 0.6, 0.05 * k);
+    },
+    // factory lines (played with { near: true } at the machine's position)
+    drop: (t, out, k) => { tone({ t, out, f: R(185, 0.12), to: 105, dec: 0.07, vol: 0.09 * k }); burst({ t, out, d: 0.035, vol: 0.045 * k, f: R(1300, 0.2), q: 1.5 }); },
+    dock: (t, out, k) => { burst({ t, out, d: 0.01, vol: 0.03 * k, ft: 'highpass', f: 5000 }); bell({ t, out, f: R(1760, 0.03), ratio: 2.76, index: 0.6, dec: 0.12, vol: 0.035 * k }); },
+    dockGild: (t, out, k) => { bell({ t, out, f: R(2349, 0.02), ratio: 2.76, index: 0.8, dec: 0.18, vol: 0.04 * k }); bell({ t: t + 0.05, out, f: R(3136, 0.02), ratio: 2.76, index: 0.8, dec: 0.3, vol: 0.045 * k }); },
+    jump: (t, out, k) => burst({ t, out, att: 0.01, d: 0.1, vol: 0.04 * k, f: 900, to: 1800, q: 0.8 }),
+    land: (t, out, k) => { tone({ t, out, f: 120, to: 60, dec: 0.08, vol: 0.12 * k }); burst({ t, out, d: 0.05, vol: 0.07 * k, ft: 'lowpass', f: 900 }); },
+    step_grass: (t, out, k) => { burst({ t, out, att: 0.008, d: R(0.08), vol: 0.07 * k, ft: 'lowpass', f: R(1100, 0.2) }); burst({ t: t + 0.01, out, d: 0.05, vol: 0.03 * k, ft: 'highpass', f: R(5000, 0.2) }); },
+    step_concrete: (t, out, k) => { burst({ t, out, d: 0.045, vol: 0.085 * k, f: R(1500, 0.15), q: 1.2 }); tone({ t, out, f: R(110, 0.1), to: 70, dec: 0.05, vol: 0.08 * k }); },
+    step_metal: (t, out, k) => { burst({ t, out, d: 0.04, vol: 0.065 * k, f: R(2400, 0.15), q: 2 }); bell({ t, out, f: R(520, 0.1), ratio: 2.7, index: 1.5, dec: 0.09, vol: 0.02 * k }); tone({ t, out, f: 95, to: 60, dec: 0.05, vol: 0.07 * k }); },
+    step_stone: (t, out, k) => { burst({ t, out, d: 0.05, vol: 0.085 * k, f: R(900, 0.15), q: 1 }); burst({ t, out, d: 0.06, vol: 0.025 * k, ft: 'highpass', f: R(3200, 0.2) }); tone({ t, out, f: 90, to: 60, dec: 0.05, vol: 0.07 * k }); },
+  };
+  const UI = new Set(['click', 'open', 'close', 'notify', 'error', 'reel']);
+  const GAP = { drop: 0.09, dock: 0.12, dockGild: 0.2, cash: 0.06, notify: 0.15, collect: 0.4, error: 0.08, open: 0.06, close: 0.06, hit: 0.03 };   // seconds before the same sound may play again
+  // loudness trim so small frequent sounds (clicks, steps, digs) sit at a steady level under the big stingers
+  const TRIM = { drop: 2, dock: 2.5, dockGild: 1.3, click: 3.5, open: 2, close: 3, reel: 1.5, dig: 2.6, hit: 2, jump: 4, land: 2, remove: 2, place: 1.6, cash: 1.5, notify: 1.2, step_grass: 2.6, step_concrete: 2.1, step_metal: 2.3, step_stone: 2.3 };
+  const BIG = { level: 1.6, achievement: 2, win: 1.4, medal: 1.4, overdrive: 1.5, boss: 1.4 };   // stingers that duck the music
+
+  function play(name, o = {}) {
+    const fn = D[name]; if (!fn || !(volume() > 0) || !ready(true)) return;
+    const t = a.currentTime + 0.005, gap = GAP[name] ?? 0.02;
+    if (last[name] && t - last[name] < gap) return; last[name] = t;
+    let k = (o.vol ?? 1) * (TRIM[name] || 1) * volume(), pan = o.pan || 0;
+    if (o.x !== undefined) {   // placed in the world: fade with distance, pan by direction
+      const dx = o.x - L.x, dz = o.z - L.z, d = Math.hypot(dx, dz);
+      if (o.near) { const f = nearGain(d); if (f <= 0.01) return; k *= f; }   // machines: full volume right next to them, silent ~9 m away
+      else { if (d > 80) return; k *= 1 / (1 + d / 12); } pan = d > 0.5 ? ((dx * Math.cos(L.yaw) - dz * Math.sin(L.yaw)) / d) * 0.8 : 0;
+    }
+    { const r = recent[name] && t - recent[name].t < 1.5 ? recent[name] : (recent[name] = { t, n: 0 }); r.t = t; r.n = Math.min(10, r.n + 1); if (r.n > 3 && !BIG[name]) k *= 1 / (1 + 0.07 * (r.n - 3)); }   /* the same sound over and over gets a little softer */
+    let out = UI.has(name) ? uiIn : worldIn;
+    if (!UI.has(name) && VARY[name]) { const tf = a.createBiquadFilter(); tf.type = 'lowpass'; tf.frequency.value = 3500 + Math.random() * 9000; tf.Q.value = 0.5 + Math.random() * 0.6; tf.connect(out); out = tf; k *= 0.88 + Math.random() * 0.24; }   /* a slightly different colour every time */
+    if (pan) { const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(out); out = p; }
+    vmul = VARY[name] || 1; try { fn(t, out, k, o); } catch {} vmul = 1;
+    if (BIG[name] && onBig) onBig(BIG[name]);
+  }
+  // how loud a machine is at distance d: 100% within 1 m, about half at 3.5 m, silent from 9 m (a tower floor is 24 m wide)
+  function nearGain(d) { const f = Math.max(0, 1 - Math.max(0, d - 1) / 8); return f * f; }
+  let stepSide = 1;
+  function step(surface, sprint) { stepSide = -stepSide; play('step_' + surface, { pan: stepSide * 0.12, vol: sprint ? 1.15 : 0.9 }); }
+
+  // ---------- ambience ----------
+  function startAmb() {
+    const gain = () => { const g = a.createGain(); g.gain.value = 0.0001; return g; };
+    const loop = (buf) => { const s = a.createBufferSource(); s.buffer = buf; s.loop = true; s.start(); return s; };
+    const out = a.createGain(); out.connect(bus); out.connect(sendRoom);
+    amb = { out };
+    // wind: pink noise through a moving low-pass
+    amb.windF = a.createBiquadFilter(); amb.windF.type = 'lowpass'; amb.windF.frequency.value = 500; amb.windF.Q.value = 0.9; amb.wind = gain();
+    loop(pinkBuf).connect(amb.windF).connect(amb.wind).connect(out);
+    // tower: low machine hum + a conveyor rattle that pulses
+    amb.hum = gain(); const hf = a.createBiquadFilter(); hf.type = 'lowpass'; hf.frequency.value = 260; hf.connect(amb.hum).connect(out);
+    for (const [f, ty, v] of [[55, 'sawtooth', 0.6], [110.4, 'sine', 0.5], [165.2, 'sine', 0.2]]) { const s = a.createOscillator(), g = a.createGain(); s.type = ty; s.frequency.value = f; g.gain.value = v; s.connect(g).connect(hf); s.start(); }
+    amb.rattle = gain(); const rf = a.createBiquadFilter(); rf.type = 'bandpass'; rf.frequency.value = 1700; rf.Q.value = 2.2; const trem = a.createGain(); trem.gain.value = 0.5;
+    const lfo = a.createOscillator(), lg = a.createGain(); lfo.type = 'square'; lfo.frequency.value = 11; lg.gain.value = 0.45; lfo.connect(lg).connect(trem.gain); lfo.start();
+    loop(noiseBuf).connect(rf).connect(trem).connect(amb.rattle).connect(out);
+    // mine: two low beating sines and dark rumble
+    amb.cave = gain(); amb.cave.connect(sendCave);
+    for (const f of [46, 69.4]) { const s = a.createOscillator(), g = a.createGain(); s.frequency.value = f; g.gain.value = 0.5; s.connect(g).connect(amb.cave); s.start(); }
+    const cf = a.createBiquadFilter(); cf.type = 'lowpass'; cf.frequency.value = 160; loop(pinkBuf).connect(cf).connect(amb.cave); amb.cave.connect(out);
+  }
+  const set = (p, v, tau = 0.8) => p.setTargetAtTime(v, a.currentTime, tau);
+  function tick(E) {   // E: { where: 'outdoor'|'tower'|'mine', night: 0..1, busy: 0..1, belt: 0..1 (how close the nearest running belts are) }
+    if (!a || a.state !== 'running') return;
+    const base = volume() * ambience(), now = a.currentTime, out = E.where === 'outdoor', tow = E.where === 'tower', mine = E.where === 'mine';
+    if (!amb) { if (base <= 0) return; startAmb(); }
+    set(sendRoom.gain, mine ? 0.04 : tow ? 0.32 : 0.1); set(sendCave.gain, mine ? 0.55 : 0);
+    set(amb.wind.gain, Math.max(0.0001, base * (out ? 0.05 + 0.03 * E.night : tow ? 0.012 : 0)));
+    set(amb.hum.gain, Math.max(0.0001, base * (tow ? 0.025 + 0.035 * E.busy : 0)));
+    set(amb.rattle.gain, Math.max(0.0001, base * (tow ? 0.03 * (E.belt || 0) : 0)), 0.25);
+    set(amb.cave.gain, Math.max(0.0001, base * (mine ? 0.07 : 0)));
+    if (now > nextGust) { nextGust = now + 1 + Math.random() * 2.5; set(amb.windF.frequency, (tow ? 250 : 320) + Math.random() * (tow ? 150 : 700), 1.2); }
+    if (base <= 0 || now < nextAmbEvent) return;
+    const k = base, ev = { t: now + 0.02, out: worldIn };
+    if (out && E.night < 0.5) {   // a bird: 2-4 quick chirps somewhere to the side
+      nextAmbEvent = now + 2 + Math.random() * 5; const p = a.createStereoPanner(); p.pan.value = Math.random() * 1.6 - 0.8; p.connect(worldIn); const f0 = 2600 + Math.random() * 1800, n = 2 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < n; i++) tone({ t: ev.t + i * 0.09, out: p, f: f0 * (1 + (i % 2) * 0.2), to: f0 * (i % 2 ? 0.9 : 1.35), glide: 0.06, dec: 0.06, vol: 0.018 * k * (1 - E.night) });
+    } else if (out) {   // crickets
+      nextAmbEvent = now + 0.8 + Math.random() * 2; const p = a.createStereoPanner(); p.pan.value = Math.random() * 1.6 - 0.8; p.connect(worldIn);
+      for (let i = 0; i < 3 + Math.floor(Math.random() * 3); i++) tone({ t: ev.t + i * 0.055, out: p, f: 4400 + Math.random() * 200, dec: 0.025, vol: 0.012 * k * E.night });
+    } else if (mine) {   // a water drip echoing in the cave
+      nextAmbEvent = now + 2 + Math.random() * 5; tone({ t: ev.t, out: worldIn, f: 1300 + Math.random() * 600, to: 2600, glide: 0.04, dec: 0.06, vol: 0.05 * k });
+    } else {   // tower: a machine clank now and then
+      nextAmbEvent = now + 3 + Math.random() * 6; if (E.busy > 0) bell({ t: ev.t, out: worldIn, f: 300 + Math.random() * 200, ratio: 2.7, index: 2, dec: 0.15, vol: 0.02 * k * E.busy });
+    }
+  }
+  return { play, step, tick, nearGain, listener(x, z, yaw) { L.x = x; L.z = z; L.yaw = yaw; } };
+}

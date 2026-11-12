@@ -1,0 +1,101 @@
+=====================================================
+   PUT THE GAME ON A FREE ORACLE CLOUD SERVER (24/7)
+=====================================================
+After this the game runs on Oracle's computer, not yours: it stays online
+when your PC is off, and the link never changes.
+You do steps 1-5 once (about 30 minutes). Claude can do 6-8 with you.
+(Oracle's website changes now and then; if a button has a different name,
+look for something close to it.)
+
+
+1. MAKE THE ACCOUNT
+-----------------------------------------------------
+  - Go to  oracle.com/cloud/free  and sign up for "Always Free".
+  - It asks for a credit/debit card to check you're a real person.
+    Always Free things don't charge it.
+  - HOME REGION: pick the one closest to where your players are.
+    It can't be changed later.
+
+
+2. CREATE THE SERVER
+-----------------------------------------------------
+  Menu > Compute > Instances > Create instance
+  - Name: crazy-tycoon
+  - Image: click "Change image" > Canonical Ubuntu > 22.04 (or 24.04)
+  - Shape: click "Change shape" > Ampere > VM.Standard.A1.Flex
+           2 OCPUs, 12 GB memory is plenty (all Always Free)
+      If it says "Out of capacity": try again later, or pick
+      AMD > VM.Standard.E2.1.Micro instead (smaller, but the game fits).
+  - Networking: leave the defaults, and make sure
+      "Assign a public IPv4 address" is ON.
+  - SSH keys: "Generate a key pair for me" > click
+      "Save private key". Move that file to:
+         C:\Users\PC\.ssh\oracle-tycoon.key
+      (make the .ssh folder if it's not there). DON'T lose it, and
+      don't share it: it's the key to your server.
+  - Click Create. Wait until it says RUNNING.
+  - Copy the "Public IP address" from the instance page.
+
+
+3. OPEN THE WEB PORTS IN ORACLE'S FIREWALL
+-----------------------------------------------------
+  On the instance page: click the Subnet link > Security Lists >
+  "Default Security List..." > Add Ingress Rules. Add two rules:
+     Source CIDR 0.0.0.0/0 · IP Protocol TCP · Destination port 80
+     Source CIDR 0.0.0.0/0 · IP Protocol TCP · Destination port 443
+
+
+4. (OPTIONAL, FREE) A NICE NAME INSTEAD OF NUMBERS
+-----------------------------------------------------
+  Without this the link is  http://<your IP>  (works fine).
+  With it, you get  https://yourname.duckdns.org  (with the padlock).
+  - Go to duckdns.org, sign in, type a name, click "add domain".
+  - Put your server's Public IP in the "current ip" box, click update ip.
+
+
+5. TELL THE GAME WHERE THE SERVER IS
+-----------------------------------------------------
+  Copy  deploy\deploy.example.json  to  deploy\deploy.json  and fill in:
+     "host":   your Public IP, e.g. "141.147.12.34"
+     "key":    "C:/Users/PC/.ssh/oracle-tycoon.key"
+     "domain": "yourname.duckdns.org"   (or leave "" if you skipped step 4)
+
+
+6. SET UP THE SERVER (one time, a few minutes)
+-----------------------------------------------------
+     npm run deploy -- setup
+
+
+7. PUT THE GAME ON IT
+-----------------------------------------------------
+     npm run deploy
+
+
+8. MOVE YOUR WORLD THERE (everyone's progress)
+-----------------------------------------------------
+  - Stop the game on this PC (Ctrl+C in its window) so the save is fresh.
+  - Then:   npm run deploy -- upload-save      (type YES)
+  - From now on the CLOUD world is the real one. Don't run
+    "Put Game Online" from this PC anymore, or you'd have two worlds.
+    (Playing locally with "Play Locally" is fine for testing.)
+
+
+AFTER THAT: UPDATING THE GAME
+-----------------------------------------------------
+  npm run deploy                 test + upload + live. Same link, always.
+                                 Players' games reload / reconnect on their own.
+  npm run deploy -- status       is it running?
+  npm run deploy -- logs         what the server printed lately
+  npm run deploy -- restart      restart the game server
+  npm run deploy -- download-save  copy the cloud world to data\backups\ here
+  The server also backs the world up every 6 hours by itself.
+
+
+GOOD TO KNOW
+-----------------------------------------------------
+  - Oracle may reclaim Always Free servers that sit nearly idle for a
+    long time. If you get an email about that, upgrading the account to
+    "Pay As You Go" stops it, and Always Free things still cost nothing.
+    Check Oracle's current rules.
+  - Lost the key file? You can't log into the server anymore. Keep a
+    copy somewhere safe (USB stick / password manager).

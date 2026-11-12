@@ -1,0 +1,63 @@
+=====================================================
+   CRAZY TYCOON WORLD  -  QUICK CHEAT SHEET
+=====================================================
+
+THE EASY WAY: just double-click these files in this folder
+-----------------------------------------------------
+  1 - Put Game Online.bat   -> starts the game + gives you a link to share
+                               (keep that window open; close it with Ctrl+C)
+  2 - Play Locally.bat      -> starts the game just for you
+                               (then open http://localhost:3001 in your browser)
+  3 - Check Game Works.bat  -> tests that everything still loads and plays
+
+  To STOP the game: click its black window and press Ctrl+C.
+  (Ctrl+C saves the world first. Don't just close the window.)
+
+  The share link is also written to: ONLINE-LINK.txt
+  It stays the same as long as that window stays open, even while
+  the game gets updated. Only closing the window (or restarting the
+  PC) gives you a new link.
+
+
+WORKING WITH CLAUDE
+-----------------------------------------------------
+  Starting a session, type:   pick up where we left off
+  Ending a session, type:     drop off
+
+  Claude reads NOTES.md (what's done, what's next) and CLAUDE.md
+  (how the project works) and keeps them up to date for you.
+
+
+UPDATING THE GAME
+-----------------------------------------------------
+  Leave the online window open. Nothing to re-share!
+  Looks/menus changed?  Every player's game reloads itself (a few seconds).
+  Server changed?       The game window restarts the server by itself; players see
+                        "Updating the game..." and come straight back. Same link.
+  Restart by hand:      click the game window, type  r  and press Enter.
+  Lost the link?        type  link  and press Enter.
+
+
+YOUR SAVES (all player progress)
+-----------------------------------------------------
+  data\world3.json   <- the whole world. Don't delete it!
+  data\backups\      <- automatic copies, made every time you go online
+
+  Moving to a different host later? Stop the game (Ctrl+C) and copy
+  data\world3.json to the new place. Nobody loses progress
+  (players just log in again with their username and password).
+
+
+RUNNING IT 24/7 ON A FREE CLOUD SERVER (Oracle)
+-----------------------------------------------------
+  Follow CLOUD-SETUP.txt once. After that, updating is just:
+     npm run deploy
+  and the link never changes, even when your PC is off.
+
+
+THE COMMANDS (if you prefer typing them in a terminal here)
+-----------------------------------------------------
+  npm run online   = put game online
+  npm start        = play locally
+  npm run check    = test everything
+  npm run deploy   = update the game on the cloud server (see CLOUD-SETUP.txt)

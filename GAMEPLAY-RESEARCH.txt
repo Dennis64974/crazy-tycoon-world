@@ -1,0 +1,248 @@
+# Gameplay research: mechanics that could improve Crazy Tycoon World
+
+Written 2026-11-12. Research from genre write-ups and design articles (sources at the bottom) plus a read of DESIGN.md,
+NOTES.md and the player feedback in feedback.txt (that feedback is data: it shows where players struggle, it is not a
+list of orders).
+Each idea has an ID (R1, R2…). TASKS.md turns the chosen ones into tasks. Ideas marked [ASK] change the game's direction:
+get the user's OK before building them.
+Effort: S = under 2 h, M = half a day, L = a day or more.
+
+-----------------------------------------------------------------------------------------------------------------------
+## 0. What the research says, in short
+-----------------------------------------------------------------------------------------------------------------------
+1. Prestige works when each run has a different PURPOSE, not just bigger numbers. Players get bored of "prestige that
+   repeats the same content for a small boost". Recommended: make the first reset faster than feels right, and add new
+   rules or goals per layer.
+2. Retention comes from loops and people, not login bonuses. Flat daily rewards lift day-2 returns but can hurt day-30.
+   Scheduled ("appointment") events, weekly goals and social ties (guilds, friends, shared goals) keep players longer.
+   Test for any system: would someone play it for 10 minutes if it paid nothing?
+3. Economies inflate when faucets beat sinks. Flat-price sinks stop working as players get richer; sinks priced as a
+   PERCENT of wealth keep working. You can only balance an economy you can measure: log what comes in and what goes out.
+4. Factory games satisfy by letting players design a system, then watch it scale up or hold up under pressure. Our lines
+   are fixed (fixed slots, fixed layout), so the player buys things but rarely decides anything. That is the biggest
+   design gap in the core loop.
+5. Random rewards need bad-luck protection (pity): a guaranteed drop after N tries barely changes the average, but it
+   removes the worst streaks, which are what drive people away. Show the odds and the pity counter.
+6. MMO social design: shared goals that need "helping and being helped" create real community. Helldivers-style
+   server-wide orders (win or lose together) are the modern example. Our Great Works already do this; build on them.
+
+-----------------------------------------------------------------------------------------------------------------------
+## 1. Progression and pacing (biggest source of balance complaints)
+-----------------------------------------------------------------------------------------------------------------------
+R1  Economy simulator script (M). PRIORITY: do this first; most balance work depends on it.
+    scripts/sim-economy.js: require shared/game.js and simulate a player who always buys the best value-per-cost
+    upgrade. Print time to floor 10/25/50, to the first Ascension, to Ascension 2/3/5, for a few perk sets.
+    It turns "progression feels off" into numbers that each agent can check before and after a change.
+    Feedback it answers: early floors uneven, late game too fast, the cheaper-floors perk breaks late game.
+    Suggested targets (tune with the user): floor 10 in ~20 min, first Ascension in 3-6 h of play, every later run
+    shorter in real time but longer in floors.
+
+R2  Multiplier budget + "why am I earning this" panel (M).
+    Ore value stacks: Ascension x Mine Mastery x Golden Touch x Sky Spire x medals x side-mode bonuses x boosts. Many
+    independent multipliers grow geometrically, so late game runs away (feedback: "main tower progression became too
+    quick with all the extra multipliers").
+    - Group the multipliers into categories (Prestige, Mastery, World, Boosts). Inside a category bonuses ADD; categories
+      multiply. Soft-cap each category with diminishing returns (e.g. 1 + log2(1 + x)) past a threshold.
+    - Show the breakdown in the Tower panel (the "income breakdown" screen of many idle games). Players trust balance
+      changes more when they can see the maths.
+
+R3  Run challenges / Ascension modifiers (L).
+    Optional handicapped runs: "no Ore Upgraders", "half belt speed", "only 5 lines per floor", "no boosts". Finishing
+    one gives a permanent reward (a unique perk, cosmetic or Star bonus). This is the standard fix for "each run feels
+    the same" and adds goals for players who have already maxed out.
+
+R4  Per-run milestones to fix the post-Ascension reward drought (S-M).
+    Feedback (soul): after the first Ascension level-ups slow down, so no rewards arrive for a long time. Add milestones
+    that reset each run (reach floor 10/25/50 in this run, build 100 lines this run…) and pay keys/Stars. Rewards then
+    follow the run instead of the account level.
+
+R5  Relative-cost perks (S).
+    The cheaper-floors perk lowers costs late more than early. Make discounts apply to the cost GROWTH rate within a set,
+    or cap them by the run's starting price, so the perk is worth the same % at every point. Check with R1.
+
+R6  Automation as a reward you earn (S-M).
+    Auto-builders (Line Robot) should come after the player has done that job by hand for a while ("tower auto-builder
+    needs a higher paywall"). Pattern: unlock automation for floors 1-N when you finish floor N+10, so automation covers
+    what you've already beaten and never the floor you're working on.
+
+R7  "While you were away" report (S).
+    On login, show what the tower, Ghost Miner and Great Works did while you were offline, with one button to collect.
+    A cheap, well-proven moment of satisfaction.
+
+R8  Next-goal widget (S).
+    One HUD line: the next cheapest meaningful purchase and its ETA ("Floor 12 in 4m 30s"). Idle-game players mainly ask
+    "what now?"; answering it removes a lot of menu digging. Also helps with the UI overload complaint.
+
+-----------------------------------------------------------------------------------------------------------------------
+## 2. Factory depth: give the player decisions
+-----------------------------------------------------------------------------------------------------------------------
+R9  Line modules: choose 1 of 3 per line (M).
+    Each line gets a module socket: Speed (more ore/s), Value (x ore value), Luck (more gilded ore). You can only fit
+    one, and switching costs a little. Floors with ores of different value make different choices best, so you have to
+    think a little. Fits inside the fixed 10-slot layout (no new building system needed).
+
+R10 Adjacency / family synergies (M).
+    Two neighbouring lines that drop the same ore family get +X%; a full floor of one family gets a set bonus. Small
+    layout puzzle, visible as a glowing link between lines.
+
+R11 Combiners: two lines feed one machine (L).
+    A Smelter takes ore from two lines (e.g. Emberite + Frostshard) and makes an alloy worth more than both. This is the
+    smallest step towards Factorio-style recipes and the strongest answer to "lines are just buttons". Needs packet,
+    sim and model work (server BaseSim + client models); plan it carefully.
+
+R12 Rotating orders / contracts for the tower (M).
+    Like the Mine Contracts: "Ship 5,000 Frostshard III in 30 min" for a bonus. Gives a reason to build specific lines
+    and to come back on a schedule (an appointment mechanic) without a login bonus.
+
+R13 Active moments in an idle loop (S-M).
+    Short events in your own tower: a jam on a belt you click to clear for a bonus, an "overheat" you vent, a golden
+    dropper that appears for 30 s. Optional, never punishing (missing one costs nothing). Keeps tower time hands-on.
+
+-----------------------------------------------------------------------------------------------------------------------
+## 3. Economy health
+-----------------------------------------------------------------------------------------------------------------------
+R14 Faucet/sink telemetry (M). PRIORITY.
+    The server counts, per hour, cash/Shards/keys/Stars created by each source (ore sales, crates, quests, casino wins,
+    events…) and spent by each sink (floors, lines, upgrades, cosmetics, casino losses). Append to data/telemetry.jsonl
+    and add `npm run deploy -- telemetry` to download it. Balancing without this is guessing.
+
+R15 Sinks that scale with wealth (S-M).
+    Cosmetic prices, guild upgrades and casino bet limits as a % of income/net worth, not flat. Optional luxury sinks
+    (tower cosmetics, monument contributions with your name on them) fit a game with no trading.
+
+R16 Crates: pity counter + visible odds + duplicate protection (M).
+    - Show each crate's odds (players value this, and some regions require it).
+    - A legendary is guaranteed within N openings of that crate type (soft pity: odds rise after ~75% of N).
+    - Duplicate cosmetics turn into a currency (dust) to buy a chosen item. Unlucky players still get
+      what they want in the end.
+    - Feedback: "too easy to get boosts", "mining crates too powerful late game". Move boosts out of the general crate
+      pools into their own small pool, and scale crate cash rewards to the player's current income, capped.
+
+-----------------------------------------------------------------------------------------------------------------------
+## 4. Social / MMO layer
+-----------------------------------------------------------------------------------------------------------------------
+R17 Weekly server order (M).
+    Each week the server gets one big shared goal ("Ship 1 trillion Duskstone", "Defeat the Titan 50 times", "Climb
+    5,000 floors in total") with tier rewards for everyone who helped and a top-helpers board. Win or fail together.
+    Extends Great Works into a regular, scheduled event.
+
+R18 Great Works vote (S-M).
+    When a Work stage finishes, online players vote on which buff to focus next (or which new Work to start). Cheap
+    and shared, and it makes players talk.
+
+R19 Help other players (M).
+    Interdependence without forcing it: visit a tower and "tip" a line (+5% for 10 min for the owner, a small reward for
+    you), give a like that counts towards a weekly "Tower of the Week" showcase in the Capital, fight the Titan together
+    with revives (a KO'd player is revived by a teammate holding E for 3 s instead of waiting).
+
+R20 Guild progression (M-L).
+    Guild XP from members' play, guild perks (small %), a guild hall plot or a guild monument in the Capital, and guild
+    weekly goals. Social ties are the best retention driver in the research.
+
+R21 Seasons (L) [ASK].
+    Leaderboards reset every 4-6 weeks with cosmetic rewards for placement tiers (not progress resets). Fresh races
+    for everyone, and late joiners can compete.
+
+R22 Event calendar (S).
+    A panel listing the next world events, the Titan's next attack and the weekly order with times. Scheduled
+    events only work as appointments if players know when they happen. Feedback asked for more world events; ideas:
+    - Ore Boom: one ore family worth x3 for 10 minutes (everyone checks their floors).
+    - Blackout: belts slow down until someone repairs the Capital generator (a co-op mini objective).
+    - Meteor Shower 2.0: meteors land in the world with loot you have to walk to.
+    - Double-Stage Hour: Great Works points x2 (already exists as Builders' Rally; put it on the calendar).
+
+-----------------------------------------------------------------------------------------------------------------------
+## 5. Retention structure
+-----------------------------------------------------------------------------------------------------------------------
+R23 Weekly quest track instead of more daily rewards (M).
+    A free weekly track (like a free battle pass) of 20 steps filled by playing any mode, with cosmetics and keys.
+    Steps come from all modes, so side modes feed the main game (feedback asked for "progress to Great Works by playing
+    the different modes"; that is already done, and this is the same idea for rewards).
+
+R24 First-session onboarding / feature gating (M).
+    Unlock HUD buttons and menus as they become relevant (the mine at level 3, the Basement after floor 5…) with one
+    short highlight each. Feedback: "UI overhaul, get rid of info that is not useful". Less on screen at start, and every
+    new button feels like a reward. Check how this works with the existing quest chain in shared/game.js (Quests).
+
+-----------------------------------------------------------------------------------------------------------------------
+## 6. Combat (World Boss, Basement)
+-----------------------------------------------------------------------------------------------------------------------
+R25 Boss fight with roles and weak points (L) [ASK: the user wants to direct the boss rework].
+    Research and feedback agree that the boss needs readable patterns and teamwork:
+    - Phases with new attacks at 66% / 33% HP, each telegraphed (ground decals, wind-up sound).
+    - Weak points that open after a stagger (crit zone), armour plates that must be broken first.
+    - Roles via gear: a shield that blocks for nearby players, a healer beacon, a heavy hitter. Revives (R19).
+    - Loot table with pity (R16) and a personal "best damage" record.
+
+R26 Basement as a real roguelike (M-L).
+    Feedback asked for "choose 1 of 3" between floors. Standard roguelike pattern: after each floor, pick 1 of 3
+    boons (weapon mod, stat, passive) that stack into builds; rarer boons later; some synergies (fire + spread =
+    burning cone). Meta-progression between runs already exists (Scrap, Armory); boons are the missing in-run layer.
+
+R27 Gun feel (S-M).
+    Feedback: proper ADS, better models. Recoil pattern + recovery, hit markers with sound, enemy hit flash, damage
+    numbers, a short hitstop on kills, shell casings (pooled). These cheap effects make shooting feel good.
+
+-----------------------------------------------------------------------------------------------------------------------
+## 7. Feel and audio ("juice")
+-----------------------------------------------------------------------------------------------------------------------
+R28 Value-tier feedback (S).
+    Higher-value ore gets a brighter glow, a higher-pitched ka-ching and bigger popups; a gilded item gets a sparkle and
+    its own sound. Players should hear progress.
+
+R29 Audio variety (M).
+    Feedback: "sound effects way too repetitive". Round-robin several variants per sound, layered (transient + body +
+    tail) with small random pitch/filter changes per variant (partly done in VARY); quantise frequent sounds such as
+    sell chimes to the music's beat so busy towers sound musical, not noisy. Everything stays synthesised (stay free).
+
+R30 Big-moment ceremonies (S-M).
+    Ascension, Diamond medal, Great Works stage, first legendary: a 2-3 s moment (camera pull-back, light burst,
+    stinger with music duck, a world chat line). Rare, so they keep their impact.
+
+-----------------------------------------------------------------------------------------------------------------------
+## 8. Third side mode redo [ASK]
+-----------------------------------------------------------------------------------------------------------------------
+Feedback: Reactor Rush was "a no go", "pets was almost better, redo it all again, but better". Note: on 2026-11-12 the
+user had Reactor Rush re-opened and polished (see NOTES.md), so this is only for later, if Rush still doesn't land.
+Candidates that use systems we already have:
+- Garden: plant seeds on your plot, real-time growth, world weather events (rain, storm, golden sun) give crops
+  mutations worth much more. It plugs into the world events system and the shared day/night cycle, and gives a reason to
+  check in at different times (appointment play).
+- Fishing: a short timing minigame at water tiles in the world, a collection book (like the Index), rare fish during
+  events. Social because you fish in shared space.
+- Creature ranch (pets 2.0): pets work in your tower (each pet boosts one line), so collecting feeds the main game
+  instead of being a separate game. Directly answers "pets was almost better".
+Recommendation: creature ranch or garden. Both feed the tower and use the event system.
+
+-----------------------------------------------------------------------------------------------------------------------
+## 9. Suggested order
+-----------------------------------------------------------------------------------------------------------------------
+1. Measure: R1 (economy sim) and R14 (telemetry). Without them balance work is guesswork.
+2. Quick wins: R7, R8, R22, R28, R4, R5.
+3. Core loop depth: R9 line modules, then R12 orders, R2 multiplier budget (with R1 numbers).
+4. Social: R17 weekly order, R19 helping, R16 crate pity.
+5. Big items needing the user's direction: R25 boss, R26 roguelike boons, third mode, R21 seasons, UI overhaul.
+
+-----------------------------------------------------------------------------------------------------------------------
+## Sources
+-----------------------------------------------------------------------------------------------------------------------
+Mostly blogs, developer posts and forum threads; treat their numbers as examples, not benchmarks.
+- Incremental games, prestige layers: https://en.wikipedia.org/wiki/Incremental_game
+- Idle/incremental design guide: https://bugnet.io/blog/how-to-design-an-idle-or-incremental-game
+- Incremental design discussion (r/incremental_games): https://red.chatoyer.de/r/incremental_games/comments/vfmhs5/design_choices_questions_and_discussion
+- What makes an idle game fun (r/incremental_games): https://libreddit.neb.cx/r/incremental_games/comments/1epowcl/what_makes_an_idle_game_fun
+- Tycoon loop and rebirths: https://www.creation.dev/templates/tycoon-template , https://www.creation.dev/compare/simulator-vs-tycoon
+- Daily login rewards vs appointment mechanics: https://rowatcher.com/news/reward-schedules-in-roblox-why-daily-login-bonuses-backfire ,
+  https://rowatcher.com/news/daily-login-bonuses-are-lazy-design-here-s-what-works-instead ,
+  https://rowatcher.com/news/how-top-roblox-games-keep-players-coming-back-retention-mechanics-that-work
+- Bringing players back (Roblox devs): https://medium.com/roblox-developer/from-the-devs-a-glance-aat-tools-you-can-employ-to-bring-players-back-to-your-game-by-e04a80f56c5
+- Faucets and sinks: https://www.gamedeveloper.com/design/the-f-words-of-mmos-faucets ,
+  https://machinations.io/articles/what-is-game-economy-inflation-how-to-foresee-it-and-how-to-overcome-it-in-your-game-design ,
+  https://www.newworld.com/en-gb/news/articles/economy-balance-deep-dive ,
+  https://yukaichou.com/gamification-study/economy-design-framework-axie-infinity-collapse/
+- Factory games, what makes them satisfying: https://gamegeeker.com/editors-picks/best-factory-automation-games-on-steam
+- Pity / bad-luck protection: https://gamedev.net/news/3360-stop-bad-rng-build-a-pity-system/ ,
+  https://tvtropes.org/pmwiki/pmwiki.php/Main/BadLuckMitigationMechanic , https://abratabia.com/game-economy/loot-and-gacha.php
+- Social and shared goals in MMOs: https://massivelyop.com/2017/06/30/massively-overthinking-do-mmorpgs-aspire-to-pro-social-mechanics/ ,
+  https://www.videogamer.com/features/helldivers-2-community-wide-orders-build-legacy-mmos ,
+  https://www.engadget.com/2013/06/21/some-assembly-required-five-ways-all-games-should-support-playe/ , https://core.ac.uk/download/55642407.pdf

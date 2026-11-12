@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Crazy Tycoon World · free multiplayer tycoon game in your browser</title>
+  <meta name="description" content="Crazy Tycoon World is a free multiplayer tycoon game that runs in your browser. Build a tower of conveyor lines, dig your own prison mine, and play in one shared world with other players. No download, no payments.">
+  <meta name="theme-color" content="#0b1222">
+  <meta property="og:title" content="Crazy Tycoon World">
+  <meta property="og:description" content="A free multiplayer tycoon game in your browser: build a tower, dig a mine, share one world.">
+  <meta property="og:type" content="website">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <div id="hud" class="hidden">
+    <div id="stats" class="panel">
+      <div class="lvl"><span id="lvlBadge" class="badge">1</span><div class="xpwrap"><div class="xpbar"><div id="xpFill"></div></div><div class="small muted" id="xpText">0 / 120 XP</div></div></div>
+      <div class="cash"><span class="coin"></span><b id="cash">$0</b></div>
+      <div class="row"><span>Income</span><b id="income">$0/s</b></div>
+      <div class="row"><span>Earned</span><b id="net">$0</b></div>
+      <div class="row goal" id="nextFloorRow" title="Build it at the console on your top floor, or in the Tower panel (V)"><span id="nextFloorLbl">🏗️ Next floor</span><b id="nextFloor">$0</b></div>
+      <div class="row small"><span>Location</span><b id="where">-</b></div>
+      <div class="chips"><span id="chipStars" class="chip hidden" title="Prestige Stars: spend them in the Prestige Shop (K)">⭐ 0</span><span id="chipRank" class="chip">⛏️ Rank A</span><span id="chipRush" class="chip hidden" title="Rush Mastery: your Reactor Rush lifetime Cores boost what your tower sells">⚡ ⚛️0</span><span id="chipBsm" class="chip hidden" title="Basement Mastery: your deepest Basement floor boosts what your tower sells (M to go down)">🔫 B0</span><span id="chipKeys" class="chip hidden"></span></div>
+      <div class="chips" id="boostChips"></div>
+      <div class="chips"><span class="chip hidden" id="chipVault" title="Your offline earnings: walk up to the Tower Core and press F">💰</span></div>
+    </div>
+    <div id="bossBar" class="hidden"><div class="bb-name">🤖 SCRAP TITAN <span id="bossInfo" class="small"></span></div><div class="bb-track"><div id="bossFill"></div></div><button class="btn primary hidden" id="bossGo">🗺️ Travel to fight</button></div>
+    <div id="levelUp" class="hidden"><div class="lu-t">LEVEL UP!</div><div class="lu-n" id="luNum">2</div><div class="lu-r" id="luReward"></div></div>
+    <div id="fps" class="hidden"></div>
+    <div id="quest" class="panel"><div class="qh">📜 Objective</div><div id="questText"></div><div id="questReward" class="small"></div></div>
+
+    <div id="event" class="panel hidden"></div>
+
+    <div id="lb" class="panel">
+      <div class="lbtabs" id="lbTabs"></div>
+      <ol id="lbList"></ol>
+      <div id="online" class="small muted"></div>
+    </div>
+
+    <div id="chat" class="panel">
+      <div id="chatLog"></div>
+      <input id="chatInput" maxlength="200" placeholder="Enter to chat with the whole world…" autocomplete="off">
+    </div>
+
+    <div id="prompt" class="hidden"></div>
+    <div id="banner" class="hidden"></div>
+    <div id="channel" class="hidden"><div class="lbl">Cracking vault…</div><div class="bar"><div id="channelFill"></div></div></div>
+    <div id="crosshair" class="hidden"><span></span><i class="cl l"></i><i class="cl r"></i><i class="cl t"></i><i class="cl b"></i><b class="hx"></b><em>Click to look around</em></div>
+    <div id="btnInfo" class="hidden"></div>
+    <div id="mapHint" class="hidden"><b>🌍 World Map</b> · drag to pan · WASD move (Shift faster) · wheel zoom · right-drag or Q/E rotate &amp; tilt · <kbd>M</kbd> / <kbd>Esc</kbd> back</div>
+
+    <div id="bsmPanel" class="panel hidden">
+      <div class="mp-head"><span id="bpRank" class="rank">C0</span><div><div class="t" id="bpTitle">The Basement</div><div class="small muted" id="bpCheck"></div></div></div>
+      <div class="mp-next"><div class="row"><span>🔩 Next key</span><b id="bpNext"></b></div><div class="bar"><div id="bpNextFill"></div></div></div>
+      <div class="mp-grid">
+        <div><span>🕳️ Floor</span><b id="bpDepth">B1</b></div><div><span>👾 Enemies</span><b id="bpLeft">0</b></div>
+        <div><span>🔩 Scrap</span><b id="bpScrap">0</b></div><div><span>⚔️ Combat Lv</span><b id="bpLvl">1</b></div>
+      </div>
+      <div class="row"><span>❤️ Health</span><b id="bpHp">100</b></div><div class="bar"><div id="bpHpFill" style="background:linear-gradient(90deg,#ef4444,#f97316)"></div></div>
+      <div class="bar thin" title="Combat level"><div id="bpXpFill" style="background:linear-gradient(90deg,#38bdf8,#a78bfa)"></div></div>
+      <div class="btnrow mp-actions">
+        <button class="btn primary" id="bpArmory">🔫 Armory</button>
+        <button class="btn" id="bpRankup">🎁 Crates</button>
+        <button class="btn danger" id="bpLeave">🚪 Leave</button>
+      </div>
+    </div>
+    <div id="islePanel" class="panel hidden">
+      <div class="mp-head"><span id="ipZone" class="rank">1</span><div><div class="t" id="ipTitle">Sky Isles</div><div class="small muted" id="ipSub"></div></div></div>
+      <div class="mp-next"><div class="row"><span>☁️ Next</span><b id="ipNext"></b></div><div class="bar"><div id="ipNextFill"></div></div></div>
+      <div class="row ip-ev hidden" id="ipEvRow"><b id="ipEv"></b></div>
+      <div class="mp-grid">
+        <div><span>🪙 Coins</span><b id="ipCoins">0</b></div><div><span>💎 Gems</span><b id="ipGems">0</b></div>
+        <div><span>💪 Pet dmg/s</span><b id="ipDps">0</b></div><div><span>🐾 Pets</span><b id="ipPets">0</b></div>
+      </div>
+      <div class="btnrow mp-actions">
+        <button class="btn primary" id="ipEgg">🥚 Egg</button><button class="btn" id="ipPetsBtn">🐾 Pets</button>
+        <button class="btn" id="ipRebirth">♻️ Rebirth</button><button class="btn danger" id="ipLeave">Leave</button>
+      </div>
+    </div>
+    <div id="bsmBar" class="hidden"><div class="bbhp"><span id="bbHp">❤️ 100</span><div class="bar"><div id="bbHpFill"></div></div></div><div id="bbGuns"></div><div id="bbHeat" class="hidden" title="SMG heat: it locks for a moment when full"><div></div></div></div>
+    <div id="bsmBanner"></div>
+    <div id="bsmHurt"></div>
+    <div id="minePanel" class="panel hidden">
+      <div class="mp-head"><span id="mpRank" class="rank">A</span><div><div class="t" id="mpTheme">Your Prison Mine</div><div class="small muted" id="mpPrestige"></div></div></div>
+      <div class="mp-next"><div class="row"><span id="mpNextLbl">⬆️ Next rank</span><b id="mpNextVal"></b></div><div class="bar"><div id="mpNextFill"></div></div></div>
+      <div class="mp-grid">
+        <div><span>💲 Value</span><b id="mpMult">x1</b></div><div><span>⛏️ Mining</span><b id="mpLevel">1</b></div>
+        <div><span>📜 Contract</span><b id="mpCtr">—</b></div><div><span>⚡ Ore Rush</span><b id="mpRush">soon</b></div>
+        <div><span>💠 Shards</span><b id="mpShards">0</b></div><div><span>🕳️ Mined</span><b id="mpReset">0%</b></div>
+      </div>
+      <div class="bar thin" title="Mining level"><div id="mpLevelFill" style="background:linear-gradient(90deg,#38bdf8,#a78bfa)"></div></div>
+      <div class="bar thin" title="How much of the mine is dug out (it refills at 70%)"><div id="mpResetFill" style="background:linear-gradient(90deg,#f97316,#ef4444)"></div></div>
+      <div id="mpBpRow"><div class="row"><span>🎒 Backpack</span><b id="mpBp">0/64</b></div><div class="bar"><div id="mpBpFill"></div></div></div>
+      <div class="btnrow mp-actions">
+        <button class="btn primary" id="mpSell">💠 Sell</button>
+        <button class="btn primary" id="mpRankup">⬆️ Rank up</button>
+        <button class="btn" id="mpMax" title="Buy as many ranks as you can afford">⏫ Max</button>
+      </div>
+      <div class="btnrow mp-actions">
+        <button class="btn" id="mpEnchant">🛠️ Workshop</button>
+        <button class="btn danger" id="mpLeave">🚪 Leave</button>
+      </div>
+      <div class="small muted mp-hint">Hold click: mine · Q: bomb · F: chest / anvil · R: top</div>
+    </div>
+    <div id="casHud" class="hidden panel"><div class="lh-t">🎰 CASINO</div><div class="lh-e">💵 <b id="casCash">$0</b></div><div class="small">Bet <b id="casBet">$0</b> · max <span id="casMax"></span> (25% of your cash)</div><div class="lh-btns"><button class="btn cas-pct" data-p="0">Min</button><button class="btn cas-pct" data-p="0.01">1%</button><button class="btn cas-pct" data-p="0.05">5%</button><button class="btn cas-pct" data-p="0.1">10%</button><button class="btn cas-pct" data-p="0.25">25%</button></div><div id="casRou" class="hidden cas-sec"><div class="small"><b>🎲 Roulette</b> · bet on: <span id="rouSel">nothing yet</span></div><div class="lh-btns"><button class="btn rou-pick" data-t="red">🔴 Red x2</button><button class="btn rou-pick" data-t="black">⚫ Black x2</button><button class="btn rou-pick" data-t="odd">Odd x2</button><button class="btn rou-pick" data-t="even">Even x2</button><button class="btn rou-pick" data-t="low">1-18 x2</button><button class="btn rou-pick" data-t="high">19-36 x2</button><button class="btn rou-pick" data-t="d1">1-12 x3</button><button class="btn rou-pick" data-t="d2">13-24 x3</button><button class="btn rou-pick" data-t="d3">25-36 x3</button><input id="rouNum" type="number" min="0" max="36" value="7" class="txt" style="width:56px"><button class="btn rou-pick" data-t="num">🎯 Number x36</button><button class="btn primary" id="rouSpin">🎲 Spin</button></div></div><div id="casBj" class="hidden cas-sec"><div class="small"><b>🃏 Blackjack</b> · <span id="casBjTxt">Deal to start (blackjack pays 3:2, dealer stands on 17)</span></div><div class="lh-btns"><button class="btn primary" id="bjDeal">Deal</button><button class="btn" id="bjHit">Hit</button><button class="btn" id="bjStand">Stand</button><button class="btn" id="bjDouble">Double</button></div></div><div id="casCrash" class="hidden cas-sec"><div class="small"><b>📈 Crash</b> · the multiplier climbs until it crashes: cash out in time!</div><div class="lh-btns"><button class="btn" id="crashBtn">📈 Start a round</button></div></div><div class="small" id="casLast">Click a slot machine, the wheel or Heads / Tails to play.</div><div class="small muted" id="casStats"></div><div class="lh-btns"><button class="btn" id="casLeave">🚪 Leave</button></div><div class="small muted">Slots up to x500 · Wheel x6 · Coin x1.94 · Roulette x36 · Crash · Blackjack 3:2 · free wheel spin daily · 6 leave</div></div>
+    <div id="rushHud" class="hidden panel"><div class="lh-t">⚡ REACTOR RUSH</div><div class="lh-e">⚡ <b id="rhVolts">0</b> <span class="small muted">Volts</span></div><div class="small muted" id="rhBest"></div><div id="rushLobby"><div class="lh-btns"><button class="btn primary" id="rhRun">▶ Run (Space)</button></div><div class="small"><b>Upgrades</b> (they reset when you Overcharge)</div><div id="rushUps" class="rush-ups"></div><div class="lh-btns"><button class="btn" id="rhOver">⚛️ Overcharge</button><button class="btn" id="rhPerks">🌟 Core perks</button><button class="btn" id="rhLeave">🚪 Leave</button></div><div class="small" id="rushLast"></div><div class="small muted">A / D lanes · Space jump · S slide · orbs refill fuel · 4 leave</div></div></div>
+    <div id="rushRun" class="hidden"><div id="rrDist">0 m</div><div class="rr-fuel"><div id="rrFuel"></div></div><div id="rrInfo" class="small"></div></div>
+    <div id="bossMe" class="hidden"><div class="bm-row"><span class="bm-l">❤️ YOU</span><div class="bm-track"><div id="bmHp"></div></div><span id="bmScrap">🔩 0</span></div><div class="bm-charge hidden" id="bmCharge"><div></div></div><div class="bm-ko hidden" id="bmKo">💀 KNOCKED OUT · back in <b>10</b>s</div><div class="bm-keys">F smash · F in the air: slam · hold Z: heavy slam · X: throw scrap · R: dodge · hit it from behind!</div></div>
+    <div id="bossCombo" class="hidden"><div class="cl">⚔️ BOSS COMBO <b class="cn">0</b></div><div class="cm">×1.00</div><div class="cbarw"><div class="cbar"></div></div></div>
+    <div id="comboHud" class="hidden"><div class="cl">🔥 COMBO <b class="cn">0</b></div><div class="cm">×1.00</div><div class="cbarw"><div class="cbar"></div></div></div>
+    <div id="toolbar">
+      <button data-act="build" title="Conveyor lines"><i>🛒</i>Lines<kbd>B</kbd></button>
+      <button data-act="tower" title="Your tower, floors and medals"><i>🏙️</i>Tower<kbd>V</kbd></button>
+      <button data-act="prestige" title="Permanent perks (Prestige Shop)"><i>🌟</i>Perks<kbd>K</kbd></button>
+      <span class="tb-sep"></span>
+      <button data-act="mine" title="Your mine"><i>⛏️</i>Mine<kbd>2</kbd></button>
+      <button data-act="basement" title="The Basement shooter"><i>🔫</i>Basement<kbd>3</kbd></button>
+      <button data-act="lab" title="Reactor Rush endless runner"><i>⚡</i>Rush<kbd>4</kbd></button>
+      <button data-act="casino" title="The Casino: slots, wheel, coin flip"><i>🎰</i>Casino<kbd>6</kbd></button>
+      <button data-act="works" title="Great Works of the Capital"><i>🏛️</i>Works<kbd>L</kbd></button>
+      <span class="tb-sep"></span>
+      <button data-act="crates" title="Crates and boosts"><i>🎁</i>Crates<kbd>C</kbd><span class="dotc hidden" id="crateDot"></span></button>
+      <button data-act="style" title="Your look and tower cosmetics"><i>🧍</i>Style<kbd>G</kbd></button>
+      <button data-act="profile" title="Level, daily quests, achievements, stats"><i>⭐</i>Profile<kbd>P</kbd></button>
+      <button data-act="guild" title="Guilds"><i>🛡️</i>Guild<kbd>O</kbd></button>
+      <span class="tb-sep"></span>
+      <button data-act="ranks" title="Leaderboards"><i>🏆</i>Ranks<kbd>Tab</kbd></button>
+      <button data-act="map" title="World map"><i>🌍</i>Map<kbd>M</kbd></button>
+      <button data-act="news" title="What's new: the latest updates"><i>📰</i>News</button>
+      <button data-act="feedback" title="Send feedback: bugs, ideas, balance"><i>💌</i>Feedback</button>
+      <button data-act="menu" title="Settings, keys, help, feedback"><i>⚙️</i>Menu</button>
+    </div>
+
+    <div id="minimapWrap"><canvas id="minimap" width="210" height="210" title="Click: World Map · wheel: zoom"></canvas><div class="mmzoom"><button id="mmIn" title="Zoom in">+</button><button id="mmOut" title="Zoom out">−</button></div></div>
+    <div id="toasts"></div>
+    <div id="floats"></div>
+    <div id="alarm"></div>
+    <div id="stun" class="hidden">⚡ STUNNED ⚡</div>
+  </div>
+
+  <div id="modal" class="hidden"><div class="modal-box"><button class="close" aria-label="Close">✕</button><div id="modalBody"></div><div class="modal-hint">Esc, the menu's key again, or a click outside closes · other menu keys switch menus</div></div></div>
+
+  <div id="login">
+    <div class="login-box">
+      <div class="logo">CRAZY TYCOON<span>WORLD</span></div>
+      <p class="tag">A free multiplayer tycoon game that runs right in your browser. No download, no payments, no email needed.</p>
+      <div class="auth">
+        <input id="userInput" maxlength="16" placeholder="Username" autocomplete="username">
+        <input id="passInput" type="password" maxlength="64" placeholder="Password (6+ characters)" autocomplete="current-password">
+        <div class="auth-btns">
+          <button id="loginBtn">LOG IN</button>
+          <button id="signupBtn" class="alt">CREATE ACCOUNT</button>
+        </div>
+        <div id="loginStatus" class="small"></div>
+        <p class="safe-note">🔒 This is only an account for this game: pick a <b>new</b> password you don't use anywhere else. We never ask for your email, real name or payment details.</p>
+      </div>
+      <div class="feat">
+        <div><b>🏙️ Tower tycoon</b>Fill floor after floor with conveyor lines, upgrade every machine and climb through 51 floor sets. Your tower keeps earning while you're away.</div>
+        <div><b>⛏️ Prison mine</b>Your own private mine: rank up A to Z, prestige, enchant your pickaxe, run contracts and chase Ore Rushes.</div>
+        <div><b>🌍 One shared world</b>Build the Great Works together, fight the World Boss and join world events with everyone online.</div>
+        <div><b>🧍 Make it yours</b>Hundreds of cosmetics for your character and your tower, earned from crates and bought as you climb.</div>
+      </div>
+      <p class="site-foot">Crazy Tycoon World is an independent, free hobby game. It has no ads and nothing to buy.</p>
+    </div>
+  </div>
+
+  <script src="/shared/game.js"></script>
+  <script type="module" src="client.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "host": "x.x.x.x",
+  "user": "ubuntu",
+  "key": "C:/Users/PC/.ssh/oracle-tycoon.key",
+  "dir": "/opt/crazy-tycoon",
+  "domain": ""
+}

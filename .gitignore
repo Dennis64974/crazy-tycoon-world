@@ -1,0 +1,7 @@
+node_modules/
+data/
+ONLINE-LINK.txt
+deploy/deploy.json
+*.key
+feedback.txt
+*.log

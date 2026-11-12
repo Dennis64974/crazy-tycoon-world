@@ -1,0 +1,5 @@
+Textures in this folder are CC0 (public domain) from Poly Haven (https://polyhaven.com):
+- grass_*: "Aerial Grass Rock" by Rob Tuytel
+- concrete_*: "Concrete Floor Worn 001" by Dimitrios Savva, Rico Cilliers
+- metal_*: "Metal Plate 02" by Rob Tuytel
+1k JPG, diffuse + OpenGL normal maps. Used as luminance detail + normals in public/client.js (DETAIL_SETS).

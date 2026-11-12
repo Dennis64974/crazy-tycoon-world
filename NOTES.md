@@ -1,0 +1,220 @@
+# Work notes / handoff
+
+Keep this short and current. Newest first. Update it whenever you stop working.
+Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task board) first. Entries older than
+2026-11-12 are in NOTES-ARCHIVE.md. When this file passes ~40 KB, move the oldest entries there.
+
+## Pick up (start of a session)
+1. Read `AGENTS.md`, `TASKS.md` (claim a task), this file, then skim `CLAUDE.md` (how things work), `CODEMAP.md` and `DESIGN.md`.
+2. `npm run check` with your own ports (AGENTS.md) — confirms everything still loads and plays (takes ~30 s).
+3. To play/test locally: `npm start` → http://localhost:3001. To put it online: `npm run online` and share the link.
+
+## Drop off (end of a session)
+1. `npm run check` passes.
+2. If the game is online/running: press **Ctrl+C** in its window (the world saves), or leave it running on purpose.
+3. Add a dated entry under **Log** below (with your agent name): what changed, what's half-done, what's next. Update TASKS.md.
+4. Optional safety copy: the launcher backs up `data/world3.json` into `data/backups/` every time it starts.
+
+## Current state (2026-11-12)
+- **Live 24/7 at https://crazy-tycoon.duckdns.org** (Oracle VM). Update with `npm run deploy` (only when the user asks); see CLOUD-SETUP.txt.
+- The pre-reset world from 2026-11-07 is in `data/backup-world3-before-reset-2026-11-07.json`.
+- The project is **not a git repo yet** (see TASKS.md U7).
+- Old builds (archive/v1, v2), the v1/v2 saves and the stale ONLINE-LINK.txt were removed on 2026-11-12; a copy is in
+  `data/backups/removed-files-2026-11-12.tgz`.
+
+## Open issues / ideas
+- Tasks and ideas now live in **TASKS.md** (board) and **GAMEPLAY-RESEARCH.txt** (researched ideas R1…).
+- Upgrade Station spacing (2.3 tiles) is untested visually — look at the north wall of a floor after ascending.
+- Quick-tunnel link survives game updates, but not closing the online window / PC restart.
+
+## Log
+
+### 2026-11-12 @claude: research + multi-agent setup + cleanup
+- GAMEPLAY-RESEARCH.txt (ideas R1-R30 with sources), AGENTS.md (rules for 3 agents working at once: claims, editing
+  big shared files, per-agent test ports), TASKS.md (board), CODEMAP.md (where things are). Older log → NOTES-ARCHIVE.md.
+- scripts/check.js reads CHECK_PORT / CHECK_DBG (defaults 3990 / 9340), so agents can run checks at the same time.
+- Removed archive/, data/world.json, data/world2.json, ONLINE-LINK.txt (backup in data/backups/removed-files-2026-11-12.tgz).
+- Another agent was removing the dead old-Lab modal from client.js at the same time; leftovers listed in TASKS.md T1.
+
+
+### 2026-11-13: ⚡ Reactor Rush fully restored, fixed, and polished
+- User: "find remenants of the third side mode. fix it up and implement it properly".
+- Re-opened Reactor Rush (`G.THIRD_MODE_OPEN = true` in `shared/game.js`):
+  - Toolbar button ⚡ Rush (key 4, `data-act="lab"`) restored in `public/index.html`.
+  - `TRAVEL_KEYS` unconditionally binds `'4': 'lab'`; `KEY_GROUPS` lists `['4', '⚡ Rush']`.
+  - Escape key in Rush lobby cleanly exits back to the world.
+  - Help card in '❔ How to play' and '🌟 Perks' Rush tab unconditionally restored.
+  - Leaderboard: Runners tab restored and '⚡' icon displayed in Great Works Builders column.
+  - Crates: Rush Crate reopened (`CRATES.lab.closed` removed), Rush key / Volts / Cores loot weights restored across Tower, Daily, and Mythic crate pools.
+  - Crate open-all summation: server and client now sum and display ⚡ Volts and ⚛️ Cores.
+  - Milestones: 5 lifetime Cores milestone steps restored in `MILESTONES`.
+  - Daily quests: 3 daily Rush quests restored in `DAILY_POOL` (`rush_dist`, `rush_runs`, `rush_orbs`).
+  - Boosts tab: `ZO` zone ordering updated to include `lab: 3`, displaying '⚡' zone icon.
+  - HUD Chip: updated to `#chipRush` ('⚡ ⚛️... Cores · +X% tower').
+- Bugfixes & Polish:
+  - Transition bugfix: `enterRushView` cleanly leaves Basement (`leaveBsm`) if entering from Basement, avoiding `leaveMine` mismatch.
+  - Collision safety: `updateRush` clamps row lane index to `[0, 2]` to prevent out-of-bounds reads during rapid lane shifts.
+  - First-person visuals: `updateHand` excludes Rush and Casino view to prevent floating hands.
+  - Touch support: added touch swipe gestures (left/right lane switch, up jump, down dive/slide) during Rush runs.
+  - Key repeat protection: `rushKey` repeat safeguards expanded to all arrow and WASD keys, preventing accidental browser scrolling.
+- Dead code cleanup:
+  - Deleted obsolete Lab 1.0 code: `LABV`, `renderLab`, `buildLab`, `updateLab`, `labAnomaly`, `drawSurgeIdle`, `surgeStart` (~95 dead lines removed).
+  - Removed dead `labAnom` socket handler and `closeModal`/`openModal` surge cleanup remnants.
+- Syntax verification: `node --check` verified on `server.js`, `shared/game.js`, `scripts/online.js`, and `public/client.js`.
+
+### 2026-11-13: character upgrade — better bodies + 90 new cosmetics + live Style preview (deployed 2026-11-12)
+- User: the player characters and cosmetics "need an upgrade". Client-heavy visual pass; no new cosmetic slots (no server /
+  migration work), so `CRATE_POOL` picks the new items up on its own.
+- Bodies (`applyLook` in `public/client.js`): knee and elbow pivots (animated from the existing walk cycle; ragdolls keep
+  straight segments), `handParts()` hands (palm, three fingers, thumb; claws, mitten, boxing glove, power fist, wristband),
+  ears, a belt with a buckle, and a 128px painted face (`faceTex(blink)` / `FACE_TEX` + `FACE_TEX_BLINK`) that blinks.
+- New tops (armour, vest, robe, poncho, jersey, kimono), legs (greaves, cargo, kilt), shoes (plated, light-up, winged), and
+  `makeAura()` (ring / orbit / pillar / bloom). `trailPuff()` learned rise / fall / confetti, each particle can be rainbow.
+- `shared/game.js`: 4 new hair styles (Ponytail, Afro, Waves, Undercut — appended, so old indices still work) + 6 hair
+  colours (16 total), ~91 new `COS` items, and CHANGELOG entry `2026-11-13c`.
+- Style menu: live rotating 3D preview (lazy second `WebGLRenderer`, `stylePreviewTick` only renders on the Character tab;
+  canvas re-appended on each `renderModal`), 🎲 Random outfit and 🧺 Take off buttons. `.style-layout` in `public/style.css`
+  (two columns, stacks under 760px).
+- `node scripts/check.js` passes (syntax, browser flow, z-fighting, no page errors). Deployed 2026-11-12 with `node scripts/deploy.js`
+  (server restart; live checks show 953 cosmetics, 12 hairs, changelog `2026-11-13c`).
+- Verified in a temp server (`PORT=4555`, `SAVE_FILE` in %TEMP%, `DEV_CASH`): preview renderer draws (35 calls / 1002 tris),
+  all 91 new items apply without exceptions, all 913 non-trail cosmetics pass a rest-pose z-audit, ~1,100 targeted cross-slot
+  pairs + a full flashy outfit pass, and every hair × hat × face combo (12 × 86 × 34) passes. Fixed coplanar overlaps found
+  that way: samurai neck guard, sombrero band, cowboy / tophat / wizard / santa brims, cap visor, bandana, mushroom stem,
+  jogger cuffs, kilt, long hair (Undercut) back panel. 🎲 Random, 🧺 Take off and tab switches all keep the preview alive
+  (it only disappears on the Tower tab, as intended).
+- Test-only hooks: `window.__ct.stylePrev()` returns the preview view + renderer; `zAudit(root = scene)` audits any scene.
+
+### 2026-11-13: third mode closed (Reactor Rush "a no go"; user: remove it for now) (deployed 2026-11-13)
+- G.THIRD_MODE_OPEN = false (shared). Flip it to true to bring Reactor Rush back: its code, p.lab data and handlers are intact.
+- Closed: toolbar button + key 4 (TRAVEL_KEYS), help card, Runners leaderboard tab, Perks → Lab tab, Rush Crate card
+  (CRATES.lab.closed, openCrate refuses), key_lab / Volts / Core Cache crate entries (weight 0), 'iso' crate rewards, lab boosts in
+  side()-boost rolls, the Volt Storm ('fusion') event; server rushStart / rushUp / labMelt / labShop refuse.
+- Kept: Cores (L.iso / isoTotal) and labTowerMult in sideMult, so nobody's tower bonus drops.
+- labV4: leftover Rush Crate keys -> Common keys. Milestones: the 5 'lab' (lifetime Cores) steps became crates 25 / level 30 /
+  crates 150 / medals 40 / ach 120 in the same slots (unlocked cosmetics keep their step). Changelog entry 2026-11-13b.
+- Bot-tested: keys converted, Cores kept, Rush start refused, Rush Crate can't be opened. npm run check passes.
+
+### 2026-11-13: ⚡ Reactor Rush replaces the Lab (deployed 2026-11-13; shared + server + client + html + css)
+- User: the merge Lab was boring, ugly, badly paced, clunky; "can't be idle" (no wall where you just wait), an incremental,
+  "ditch everything and start over". -> an ACTIVE incremental runner, key 4 / toolbar ⚡ Rush.
+- Play: 3 lanes (A / D), Space jump (low barriers), S slide (laser bars), walls = switch lanes. Fuel drains 1/s; orbs refill
+  (RR.refill x Recharge); a hit costs 3 s of fuel (a shield eats it) and the combo. Speed 12 -> 30 m/s (rushSpeed).
+- Track: G.rushRows(seed, n, goldChance), rows every 6 m (lanes 0 empty, 1 orb, 2 wall, 3 low, 4 laser). Server sends the seed
+  and run stats in rushGo; the client reports rushEnd {d, ob, hb} as base64 BITSETS (orb slot row*3+lane, hit rows) because
+  maxPayload is 4 KB. The server re-walks the rows: distance capped by the speed curve over real elapsed time, fuel model ends
+  the run (2 s slack), combo + orb values recomputed, so claims can't inflate it (bot: 100,000 m claimed after 2 s -> 31 m).
+- Economy: ⚡ Volts per orb (G.rushOrbValue) + distance bonus; Volt upgrades G.RUSH_UPS (L.vu: tank, value, refill, magnet,
+  shield, combo, gold). Sim: first Overcharge ~30-45 min (rsim.js in scratch). ⚛️ Overcharge (labMelt) needs a run of
+  RR.overAt = 2000 m since the last one (L.cBest): Cores = (cBest/2000)^2 x yield; resets Volts + upgrades (Head Start perk keeps
+  some). Core perks G.LAB_SHOP (L.up): volt, fuel, yield, start, luck, link. Tower bonus = labTowerMult(isoTotal) as before.
+- Internals keep the old 'lab' names (p.lab, L.iso = Cores, L.isoTotal lifetime, L.melts = Overcharges, crate kind 'lab' =
+  Rush Crate, boosts zone 'lab': Volts +50% / x2, Recharge x2, event 'fusion' = Volt Storm x2 Volts, leaderboard 'tamers' =
+  Runners by best distance). One-time labV3: Isotopes -> Cores (lifetime kept), every Isotope spent on old Lab perks refunded,
+  merge fields deleted; login toast. Achievements lmelt/liso reworded, lruns + ldist new. No offline Lab and no 1 Hz Lab step.
+- Client: rushRoot at (-8000, 0, -8000): four 60 m tunnel pieces leapfrog (floor, lane lines, walls, neon strips, arches, roof),
+  rows built 130 m ahead from the seed, the player is a glowing spark (shield bubble, hit blink); chase camera, FOV widens with
+  speed. HUD #rushHud (lobby: Volts, upgrades, Overcharge, Core perks, Run) and #rushRun (distance, fuel bar, combo, shields).
+  Browser-tested a full run (paid 34 Volts); bot-tested server payout, cheat cap, upgrade/Overcharge refusals, migration.
+- Dead code to delete some day: the old menu-Lab modal (LABV, renderLab..., surge canvas) in client.js is unreachable.
+
+### 2026-11-12 (night): 🎰 the Casino (deployed 2026-11-12; shared + server + client + html + css)
+- Own toolbar button 🎰 Casino + key 6; walk-in room casRoot at (8000, 0, 8000) like the Lab (S.inCas, enterCasView, updateCas,
+  casClick raycast, #casHud with bet size Min/1/5/10/25% of cash, max 25% (G.casinoMaxBet), min $10).
+- Games (server rolls everything in handlers.casino {g, bet, pick}; cash moves at once, meState is sent after the animation):
+  Slots (3 machines, RTP 97.9%, jackpot sysChat x100+), Wheel of Fortune (20 segs, 96.5%) + a free daily spin (p.casFree: keys,
+  cash, boost), Coin Flip x1.94, Roulette (European, rouletteWin, 97.3%; HUD picks Red/Black/Odd/Even/1-18/19-36/dozens/number),
+  Crash (server clock, point 0.97/(1-u) capped 1000x, crashMult e^(0.09 t); crashGo -> crashOut or the timer settles it),
+  Blackjack (s.bj, infinite shoe, dealer stands on 17, 3:2, double; hole card hidden in bjState until done).
+  HUD shows the controls for the table you stand next to. Stats casinoBets / Wagered / Won / Lost / Jackpots / bjHands.
+- Bot-tested every game, limits, free spin once a day, crash cash-out (1.25x after 2.5 s); browser screenshot of the room.
+- INCIDENT: a patch used s.replace(a, b) and the `'$' +` in the casino code (`$'` = rest of file) tripled client.js; restored
+  from the deployed copy (scp /opt/crazy-tycoon/public/client.js). Earlier patches had also dropped `$` from 5 server messages
+  (fixed). Patch scripts must use s.replace(a, () => b).
+
+### 2026-11-12 (evening): Lab 2.0 Merge Reactor, Titan rework, mine expansion, changelog, no Architect (deployed 2026-11-12)
+- User: remake the third mode as another popular incremental gimmick, NOT in a menu (no pets) -> ⚛️ Lab 2.0, a walk-in merge reactor.
+  Client: labRoot at (-8000, 0, -8000), room 20x18, 6x5 pads (G.LAB_GRID, 20 open + 2 per 'surge' = More Pads), cores per pad
+  (labCoreMat by tier hue, tier label sprite), consoles (buy / perks / Meltdown reactor: click twice), printer on the west wall,
+  #labHud (E buy, X drop, 4 leave). S.inLab + updateLab3; enterLabView(on) (key 4 / toolbar; openModal('lab') redirects).
+  Click = pick up / drop (labClick raycast at screen centre). Server: L.cores[30], hiT, bought, merges; labPut / labFuse (burst
+  = 8 s of the new core), labStep(p, dt, online): production, printer (labPrintSec, tier buyTier-1, boost 'lprint'), Auto-Merge
+  ('auto'); handlers labBuy / labMove {a,b} (move, fuse, swap) / labMelt / labShop / labOpen; msg labGrid {cores, put, fuse, tier}.
+  Numbers: core rate 1.6 x 3^(t-1); buy tier = best-4, cost 12 x 4.2^(tier-1) x 1.1^bought (reset when the buy tier rises);
+  sim: first Meltdown ~28 min of brisk play, ~7 min mid perks. One-time labV2: run restarts, Data/400 -> Isotopes, More Pads
+  capped at 5 (refund), generators / Surge / Data / anomalies removed. Achievements lsurge/lgen/lanom -> lmerge/ltier. Crate
+  Data rewards -> Energy (en_m / en_x). Old Lab modal code is dead (unreachable) and could be deleted.
+- World boss: fighters have 100 HP (stomp 34 / charge 45 / rain 22, x1.3 enraged), regen after 4 s; 0 HP = knocked out 10 s at
+  the plaza edge and the Titan heals 5%; timeout = the Titan WINS (no rewards). HP 8000 + 4500/fighter, faster attacks.
+  Attacks: F smash, F in mid-air (needs a jump < 1.1 s ago) x2, hold Z >= 0.7 s heavy x3.5 (2.5 s cd), X throws scrap (picked up
+  from Scrap Rain spots, 3 max, 22 m) x2.2; from behind x1.5; heavy/air/throw fill stagger (100 = dazed). Msgs bossMe / bossKO /
+  bossFx; snapshot fx/fy (facing), st (stagger), sc (scraps). HUD #bossMe. Bot-tested (hits, HP, scrap pickup, KO + heal).
+- ⛏️ Mine Expansion (Workshop -> gear): M.size 0-6, mine 20 -> 32 wide/deep (G.mineSize, mineExpandCost = 2 x rankCost(8+3l)).
+  Server: MI uses MW_/MD_ set by useMine(p) (mineBlocks calls it); newMineBlocks(rank, size). Client builds the cave at load from
+  localStorage ct3_mineSize; a different size from the server saves it and reloads (re-enters the mine via sessionStorage).
+  Bot-tested 20 -> 22 and mining the new corner.
+- 📰 In-game changelog: G.CHANGELOG (newest first; a new id shows it once to players level 3+), toolbar 📰 News + Menu button.
+  ADD AN ENTRY WITH A NEW ID FOR EVERY UPDATE.
+- Architect perk removed (archV1 refunds its Stars, login toast).
+
+### 2026-11-12 (later still): feedback round 3 (deployed 2026-11-12; shared + server + client + sfx + music + css)
+- Leaderboard: 👥 Players tab (lb.players: everyone, online first, level, where they are); HUD board on that tab lists everyone
+  online (12); other boards send top 100 (top 300 for Tycoons).
+- Basement: a floor waits (r.hold, max 45 s) until you step 2.2 m off the spawn or fire (`bsmRelease`, msg bsmGo -> "FIGHT!").
+- Camera: right mouse frees the cursor in first person (not in the Basement: ADS). 📷 third person (world only): wheel out from
+  first person or F5 (S.tpd 3-14 m, over the shoulder, 3.2 m max indoors; own model shown, hand hidden). 🎥 free camera: N
+  (S.free; WASD fly, Space up, Shift down). Key list updated.
+- Great Works from every mode: pledgePoints(p, pts, src) tracks p.workSrc {tower, mine, bsm, lab}; MODE_PTS block 30 (+5%/prestige),
+  kill 15 x enemy xp (+2%/floor), Meltdown 150K (+2%/melt). Builders board shows the four sources.
+- World events: + Scrap Surge (x2 Scrap), Fusion Hour (Lab x3), Builders' Rally (Works points x2), Combo Frenzy (combo x2 per
+  block, rushes +50%); gap 6-11 min (was 8-14).
+- 🧗 Sky Climb (G.PARKOUR: 40 platforms spiralling to 28.6 m at Capital centre + (30, 20); G.pkGround): client stands on them
+  (S.jz = height, S.pkz = ground under you, walking off falls), sends z with 'move' (server s.pz, snapshot pz -> others see you up
+  there); top -> 'pkTop' (server checks top platform x/y and pz; once per day: rare key, cash, half a level, sysChat).
+  Tested headless: lands on platform 6 at 4.87 m, walks off and falls; screenshot looks right.
+- Sound: frequent sfx vary more (VARY: pitch range x2-2.5, random lowpass colour, +-12% level) and a sound repeated within 1.5 s
+  gets up to ~40% softer. Music: a second song per mood (day2 / night2 / mine2, alternating when a form ends), each pass
+  transposed (0, +-2, +-3, +5), melody notes sometimes step +-1 or rest. Songs carry `style`.
+- ADS: red holo dot + ring replaces the spread lines (CSS #crosshair.ads), zoom 0.8 -> 0.7 (rifle 0.55).
+- Hand: raise-in, jab with springy return, sprint arm pump, spring dip on landing, idle wrist turn.
+- Still open (need the user's direction): third game mode redo, 100% UI overhaul, plot-size upgrade, boss-fight rework specifics,
+  late-game tower pacing numbers. Not doing: copying Hypixel SkyBlock features.
+
+### 2026-11-12 (later): feedback round 2 (deployed 2026-11-12; shared + server + client)
+- Auto-Sell costs 🔶 500 (user: "very overpowered"); owners keep it. Backpack compensates: base 100, +50% compounding per level,
+  max 40, cost 120 x 1.85^l (lv10 5.8K, lv25 2.5M, lv40 1.1B slots); Deep Pockets +100%/lv; 📦 Bulk Sale: a bag 90%+ full sells
+  for +25% (mineSell).
+- Great Works: 50 stages (was 25), targets 1e8 x 1.45^i (was 5e7). Stage comes from points, so existing Works drop a few stages
+  (re-reached stages pay Builder's Crates again; small). Spire segment height = 65 / N.
+- Line Robot ⭐ 6 -> 25. Architect: 0.96^lv compounding (max -34%, was -60% flat). Boost weights cut ~45% in every crate pool.
+- Plate Knight shield breaks after soaking 40% of its max HP (e.shp / e.sb; blasts wear it too); bt flag 4 -> client hides
+  A.shieldBits with a burst + clank. Stat shieldsBroken.
+- Crate reel: legendary near-miss only 30% of the time, one side only. 💌 Feedback button on the toolbar.
+- Cleaned up 8 stale local test servers (ports 3991-3999 bind again).
+
+### 2026-11-12: feedback round: prestige bugs + balance (deployed 2026-11-12; shared + server + client)
+- All 8 cloud players reset (2026-11-11 22:59), soul again at 01:54 (backups in /opt/crazy-tycoon/data/backups/world3-before-reset-*).
+- Growing tower runs: run k (after k Ascensions) is 50 x (k+1) floors (`maxFloorsFor(asc)`). absF = asc x TOWER.RUN (10000) + floor,
+  so runs never overlap; `setFloor` = floor within the run (costs keep climbing past 50, restart each Ascension); floors past 50 reuse
+  the run's 50 ores with `floorOreMult(f)` = 1.3^(50 x floor(f/50)) inside `lineValueMult(slot, f)` (value is continuous at 50 -> 51).
+  `orePriceAt(asc, f)` for display. MAX_ASC 50 -> 30 (keeps prices under 1e308). Medal keys migrated once (`medalsV2`: 50a+f -> absF).
+  climbOf counts 50 per Ascension (never drops). fmt prints 1.23e129 past the last suffix. Tested: 50 -> Ascend -> 100 -> Ascend -> 150.
+- Crates: a mode's prestige currency (🔶 / 🔥 / ☢️ / ⭐) only rolls once you've prestiged there (mine P1, Basement B10, a Meltdown,
+  an Ascension); otherwise re-rolled (`notYet` in rollCrate).
+- 🔧 Upgrade Station is a ⭐ 2 Tower perk again (`station`; server refuses upgradeMany all/kind without it; consoles locked).
+- Boss Cores "not spendable": buyBsmPerk / buyPrisonPerk sit in mineHandlers, which are ignored while in the Basement/isles. Now
+  allowed anywhere (`ANYWHERE`).
+- Runaway levels (floor 36, a level per second): production XP grew with ore value (x1.3/floor). Soft cap: xp*cap/(xp+cap),
+  cap = xpForLevel(level)/300 per second.
+- 👻 Ghost Miner (PRISON_SHOP `ghost`, 10 lv, 2+l tokens): 0.04%/lv of next rank's cost in Shards per second while online in any
+  mode; auto-rank runs from any mode when owned. Replaces the retired Mine Bots; leftover bot texts removed.
+- Quake: proc 0.25% -> 0.1%/lv, max 20 -> 15, radius 4 + 0.3/lv disk (not the whole layer), unlocks at mine Prestige 1 (enchant
+  `prestige` field); `quakeV2` caps old levels at 15 and refunds Shards. Backpack: +40% compounding per level, max 25 (`G.bpCap`,
+  client now counts Deep Pockets too). Boost chip hint "J" -> "C".
+- Feedback still open: tower progression too quick late / early floors uneven, cheaper-floors perk late-game, boosts too easy,
+  auto-builder pay wall, Great Works x2, UI overhaul + on-screen feedback button, sound, 3rd-person, parkour, world events,
+  3rd game mode redo ("pets was almost better"), boss fight / shield creatures / gun ADS, crate near-miss too obvious, plot size upgrade,
+  autosell "500 tokens" (unclear).
+- Local note: ports 3991-3999 refuse to bind for node on this PC right now (old test servers from earlier sessions are still running:
+  `node server.js` PIDs from 2026-11-10/11, one on 3992); manual tests used port 4555.
+
