@@ -120,7 +120,6 @@ const EVENTS = {
   golden:    { name: 'Golden Hour',   icon: '✨', desc: 'Gilded ore is three times as common in every tower!' },
   shards:    { name: 'Shard Storm',   icon: '💠', desc: 'Prison mines pay +50% Shards!' },
   scrapstorm: { name: 'Scrap Surge',  icon: '🔩', desc: 'Basement enemies drop double Scrap!' },
-  fusion:    { name: 'Volt Storm',    icon: '⚡', desc: 'Reactor Rush runs pay double Volts!' },
   rally:     { name: "Builders' Rally", icon: '🏛️', desc: 'Every Great Works point counts double, from every mode!' },
   frenzy:    { name: 'Combo Frenzy',  icon: '🔥', desc: 'Mining combos build twice as fast and every Ore Rush lasts longer!' },
 };
@@ -230,30 +229,18 @@ function ensurePlayer(p) {
   }
   refreshMedals(p, null, true);   // floors already finished count straight away
   // Prison Prestige Shop: tokens for every prestige already done; anyone who bought the old Auto-Sell enchant keeps it as a perk
-  (p.keys ??= { common: 0, rare: 0, legendary: 0 }).bsm ??= 0; p.keys.isle ??= 0; p.keys.lab ??= 0;
-  p.lab ??= G.newLab(); { const L = p.lab; const d = G.newLab(); for (const k of Object.keys(d)) L[k] ??= d[k]; }
-  if (!p.labV4) { p.labV4 = true; if (p.keys && p.keys.lab > 0) { p.keys.common = (p.keys.common || 0) + p.keys.lab; p.keys.lab = 0; } }   /* Rush closed: its keys become Common keys */
-  if (!p.labV3) {   /* Reactor Rush replaced the Lab: Isotopes -> Cores (lifetime kept, so the tower bonus stays), every Isotope spent on Lab perks comes back */
-    p.labV3 = true; const L = p.lab, U = L.up || {}, old = { amp: (l) => Math.ceil(Math.pow(1.35, l)), tick: (l) => Math.ceil(2 * Math.pow(1.4, l)), yield: (l) => Math.ceil(3 * Math.pow(1.5, l)), start: (l) => 5 * (l + 1) * (l + 1), auto: (l) => Math.ceil(4 * Math.pow(1.8, l)), idle: (l) => 3 + 2 * l, surge: (l) => 2 + 2 * l, link: (l) => Math.ceil(5 * Math.pow(1.3, l)) };
-    let back = 0; for (const [id, f] of Object.entries(old)) for (let i = 0; i < (U[id] || 0); i++) back += f(i);
-    if (p.labV2 || p.labV1) { L.iso = (L.iso || 0) + back; } L.up = {}; L.vu = {}; L.volts = 0; L.vTotal = 0; L.cBest = 0; L.best = 0; L.runs = 0;
-    for (const k of ['e', 'eRun', 'cores', 'hiT', 'bought', 'merges', 'printAt', 'autoAt', 'n', 'b', 'data', 'dataTotal', 'sup', 'surges', 'anoms', 'frenzy', 'topGen']) delete L[k];
-    if (back > 0 || (L.isoTotal || 0) > 0) p.labGift3 = { back, total: L.isoTotal || 0 };
+  (p.keys ??= { common: 0, rare: 0, legendary: 0 }).bsm ??= 0;
+  if (!p.sideScrapV1) {   /* the old third side modes (Sky Isles -> Lab -> Reactor Rush) were scrapped: their tower bonus is kept as a fixed bonus, their keys become Common keys */
+    p.sideScrapV1 = true; const L = p.lab || {}, I = p.isle || {};
+    let total = L.isoTotal || 0;
+    if (p.lab && !p.labV2) total += Math.floor((L.dataTotal || 0) / 400);
+    if (p.isle && !p.labV1) total += Math.round(2 * (I.rebTotal ?? I.reb ?? 0) + 25 * (I.trans || 0) + 0.5 * Object.keys(I.idx || {}).length);
+    const link = p.labV3 ? ((L.up && L.up.link) || 0) : 0, bonus = total > 0 ? 0.15 * Math.log10(1 + total) * (1 + 0.05 * link) : 0;
+    if (bonus > 0) { p.legacyBonus = Math.round(bonus * 1e4) / 1e4; p.sideScrapGift = Math.round(bonus * 100); }
+    if (p.keys) { const k = (p.keys.lab || 0) + (p.keys.isle || 0); if (k > 0) { p.keys.common = (p.keys.common || 0) + k; p.sideScrapKeys = k; } delete p.keys.lab; delete p.keys.isle; }
+    if (p.boostInv) for (const k of Object.keys(p.boostInv)) { const b = G.BOOSTS[k.split(':')[0]]; if (!b || b.zone === 'lab' || b.zone === 'isle') delete p.boostInv[k]; }
+    for (const k of ['lab', 'isle', 'labV1', 'labV2', 'labV3', 'labV4', 'labGift', 'labGift2', 'labGift3']) delete p[k];
   }
-  if (!p.labV2) {   /* Lab 2.0 (Merge Reactor): the run restarts; Data becomes Isotopes; More Pads (old Surge Mastery) above 5 levels is refunded */
-    p.labV2 = true; const L = p.lab, dIso = Math.floor((L.dataTotal || 0) / 400), sl = (L.up && L.up.surge) || 0; let back = 0; for (let i = 5; i < sl; i++) back += 2 + i; if (sl > 5) L.up.surge = 5;
-    L.iso += dIso + back; L.isoTotal += dIso; for (const k of ['n', 'b', 'data', 'dataTotal', 'sup', 'surges', 'anoms', 'frenzy', 'topGen']) delete L[k];
-    if (dIso + back > 0) p.labGift2 = dIso + back;
-  }
-  if (!p.labV1) {   /* the Sky Isles closed: rebirths, transcends and pets you found become a head start in the Lab, Isle keys become Lab keys */
-    p.labV1 = true; const I = p.isle || {}, idx = Object.keys(I.idx || {}).length;
-    const iso = Math.round(2 * (I.rebTotal ?? I.reb ?? 0) + 25 * (I.trans || 0) + 0.5 * idx); if (iso > 0) { p.lab.iso += iso; p.lab.isoTotal += iso; p.labGift = iso; }
-    if (p.keys && p.keys.isle) { p.keys.lab = (p.keys.lab || 0) + p.keys.isle; delete p.keys.isle; }
-    if (p.boostInv) for (const k of Object.keys(p.boostInv)) { const b = G.BOOSTS[k.split(':')[0]]; if (b && b.zone === 'isle') delete p.boostInv[k]; }
-  }
-  p.isle ??= {}; { const I = p.isle; I.coins ??= 0; I.gems ??= 0; I.zone ??= 0; I.open ??= 1; I.reb ??= 0; I.rtok ??= 0; I.up ??= {}; I.shop ??= {}; I.adel ??= {};
-    I.pets ??= [{ u: 1, k: 'p0_0', t: 0, eq: true }]; I.nu ??= 2; I.idx ??= { p0_0: 1 }; I.hatched ??= 0; I.broke ??= 0; I.earned ??= 0;
-    I.rebTotal ??= I.reb; I.dust ??= 0; I.trans ??= 0; I.tshop ??= {}; I.iq ??= null; I.pt ??= null; I.shinies ??= 0; I.megas ??= 0; }
   p.bsm ??= {}; { const b = p.bsm;
     if (b.scrap !== undefined && !b.v2) {
       let back = 0; for (let i = 0; i < (b.rank || 0); i++) back += Math.round(250 * Math.pow(1.55, i));
@@ -404,7 +391,7 @@ function unlockCosmetic(p, ref, s) {
 function lookOf(p) { const c = p.cos || {}; return { sk: c.sk | 0, hs: c.hs | 0, hc: c.hc | 0, col: p.color, eq: c.eq || {} }; }
 const towerLookOf = (p) => (p.tcos && p.tcos.eq) || {};
 // a random cosmetic from a crate, by rarity; rarer crates roll rarer pools. Duplicates are skipped (null if you own the whole tier)
-const CRATE_ODDS_NEW = { lab: { common: 60, rare: 30, epic: 8, legendary: 1.8, mythic: 0.2 }, titan: { common: 0, rare: 55, epic: 33, legendary: 10, mythic: 2 }, builder: { common: 40, rare: 42, epic: 14, legendary: 3.6, mythic: 0.4 },
+const CRATE_ODDS_NEW = { titan: { common: 0, rare: 55, epic: 33, legendary: 10, mythic: 2 }, builder: { common: 40, rare: 42, epic: 14, legendary: 3.6, mythic: 0.4 },
   daily: { common: 55, rare: 33, epic: 10, legendary: 1.8, mythic: 0.2 }, mythic: { common: 0, rare: 0, epic: 40, legendary: 45, mythic: 15 } };
 const CRATE_ODDS = { common: { common: 80, rare: 17, epic: 2.7, legendary: 0.28, mythic: 0.02 }, rare: { common: 0, rare: 62, epic: 30, legendary: 7.5, mythic: 0.5 }, legendary: { common: 0, rare: 0, epic: 45, legendary: 50, mythic: 5 } };
 function rollCosmetic(p, kind) {
@@ -635,7 +622,7 @@ function meState(s) {
     stunLeft: Math.max(0, s.stunUntil - now),
     counts: Object.fromEntries(G.MACHINE_ORDER.map((k) => [k, G.countOf(p.machines, k)])),
     topLines: G.topFloorLines(p),
-    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm && !s.inIsle, inBsm: !!s.inBsm, bsm: bsmView(s), inIsle: !!s.inIsle, isle: p.isle, lab: p.lab, labFrenzy: p.lab.frenzy && p.lab.frenzy > Date.now() ? p.lab.frenzy - Date.now() : 0, floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0,
+    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm, inBsm: !!s.inBsm, bsm: bsmView(s), legacyBonus: p.legacyBonus || 0, floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0,
     level: p.level, xp: p.xp, xpNext: G.xpForLevel(p.level), pick: p.pick, keys: p.keys, cos: p.cos, tcos: p.tcos, ach: p.ach, daily: p.daily,
     boostInv: p.boostInv,
     boosts: Object.fromEntries(Object.entries(p.boosts).map(([k, v]) => [k, Math.max(0, v - now)]).filter(([, v]) => v > 0)),
@@ -660,8 +647,8 @@ let worksDirty = false;
 const pendingPts = new Map();
 const pledgeDefault = () => G.WORK_IDS.reduce((a, id) => (W.works[id].pts < W.works[a].pts ? id : a), G.WORK_IDS[0]);
 function pledgePoints(p, pts, src = 'tower') { if (!(pts > 0)) return; if (event && event.type === 'rally') pts *= 2; pendingPts.set(p.id, (pendingPts.get(p.id) || 0) + pts); const w = p.workSrc || (p.workSrc = {}); w[src] = (w[src] || 0) + pts; }
-// every mode builds the Great Works a little (free points, on top of the tower's profit share): blocks, kills, Rush runs, Overcharges
-const MODE_PTS = { block: 30, kill: 15, melt: 150000 };
+// every mode builds the Great Works a little (free points, on top of the tower's profit share): blocks, kills
+const MODE_PTS = { block: 30, kill: 15 };
 function flushPledges() {
   for (const [id, pts] of pendingPts) { const p = db.players[id]; if (!p) continue; p.pledge ||= pledgeDefault(); contributeWork(p, p.pledge, pts, sessions.get(id)); }   // no choice yet: the Work that needs it most, then it sticks
   pendingPts.clear();
@@ -710,11 +697,9 @@ function leaderboard() {
   const kills = (p) => Object.values((p.bsm && p.bsm.kills) || {}).reduce((a, n) => a + n, 0);
   const delvers = all.filter((p) => p.bsm && p.bsm.best > 0).sort((a, b) => b.bsm.best - a.bsm.best || kills(b) - kills(a)).slice(0, 100)
     .map((p) => ({ ...row(p), v: p.bsm.best, k: kills(p), cl: G.combatLevel(p.bsm.xp || 0), x: G.bsmTowerMult(p) }));
-  const tamers = all.filter((p) => p.lab && p.lab.best > 0).sort((a, b) => b.lab.best - a.lab.best || b.lab.isoTotal - a.lab.isoTotal).slice(0, 100)
-    .map((p) => ({ ...row(p), v: Math.round(p.lab.best), tr: p.lab.melts || 0, ix: Math.round(p.lab.isoTotal || 0), bp: G.fmt(p.lab.runs || 0), x: G.labTowerMult(p) }));
-  return { t: 'lb', online: sessions.size, total: all.length, districts: W.districts, miners, builders, delvers, tamers,
+  return { t: 'lb', online: sessions.size, total: all.length, districts: W.districts, miners, builders, delvers,
     top: all.map((p) => ({ n: p.name, c: p.color, v: netWorth(p), lv: p.level || 1, tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null, m: G.RANKS[p.mine.rank] + (p.mine.prestige ? `·P${p.mine.prestige}` : '') + ` ⛏${G.skillLevel(p.mine.xp)}`, on: sessions.has(p.id) })).sort((a, b) => b.v - a.v).slice(0, 300),
-    players: all.map((p) => { const ss = sessions.get(p.id); return { n: p.name, c: p.color, lv: p.level || 1, on: !!ss, tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null, w: ss ? (ss.inBsm ? '🔫 Basement' : ss.inMine ? '⛏️ Mine' : ss.labOpen ? '⚡ Rush' : ss.f > 0 || ss.towerId ? '🏙️ Tower' : '🌍 World') : '', seen: p.lastSeen || 0 }; })
+    players: all.map((p) => { const ss = sessions.get(p.id); return { n: p.name, c: p.color, lv: p.level || 1, on: !!ss, tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null, w: ss ? (ss.inBsm ? '🔫 Basement' : ss.inMine ? '⛏️ Mine' : ss.f > 0 || ss.towerId ? '🏙️ Tower' : '🌍 World') : '', seen: p.lastSeen || 0 }; })
       .sort((a, b) => b.on - a.on || b.lv - a.lv).slice(0, 300) };   /* 👥 everyone: online first */
 }
 
@@ -818,9 +803,7 @@ function attach(ws, p, token) {
   send(s, meState(s)); send(s, worksState()); send(s, leaderboard());
   if (p.bsm && p.bsm.gunRefund4) { const v = p.bsm.gunRefund4 - 1; delete p.bsm.gunRefund4; setTimeout(() => toast(s, `🔫 Guns 4.0: new Rivet Carbine, Steam Spinner and Boom Tube grenade launcher, with their own upgrades${v > 0 ? `. Your gun upgrades were reset: 🔩 ${G.fmt(v)} Scrap back` : ''}. Check the Armory!`, 'good'), 6500); }
   if (p.bsm && p.bsm.gunRefund) { const v = p.bsm.gunRefund; delete p.bsm.gunRefund; setTimeout(() => toast(s, `🔫 Guns 3.0: every gun now plays differently, so gun upgrades were reset and you got 🔩 ${G.fmt(v)} Scrap back. Re-spend it in the Armory!`, 'good'), 6000); }
-  if (p.labGift) { const v = p.labGift; delete p.labGift; setTimeout(() => toast(s, `⚛️ The Sky Isles became THE LAB (key 4)! Your isle progress turned into ☢️ ${G.fmt(v)} Isotopes to spend on Lab upgrades.`, 'good'), 7000); }
-  if (p.labGift3) { const g3 = p.labGift3; delete p.labGift3; setTimeout(() => toast(s, `⚡ The Lab became REACTOR RUSH (key 4)! Your ${G.fmt(g3.total)} lifetime Isotopes are now lifetime Cores (tower bonus kept)${g3.back ? ` and ${G.fmt(g3.back)} spent on old perks came back as ⚛️ Cores` : ''}.`, 'good'), 6500); }
-  if (p.labGift2) { const v = p.labGift2; delete p.labGift2; setTimeout(() => toast(s, `⚛️ The Lab is now a walk-in MERGE REACTOR (key 4): fuse matching cores! Your old Data became ☢️ ${G.fmt(v)} Isotopes.`, 'good'), 6000); }
+  if (p.sideScrapGift || p.sideScrapKeys) { const g = p.sideScrapGift || 0, k = p.sideScrapKeys || 0; delete p.sideScrapGift; delete p.sideScrapKeys; setTimeout(() => toast(s, `🛠️ Reactor Rush and the Sky Isles are gone: a brand-new side mode is being built. ${g ? `Your progress there stays as a permanent +${g}% on what your tower sells. ` : ''}${k ? `Your ${k} leftover mode keys became Common Crate keys.` : ''}`, 'good'), 7000); }
   if (p.archRefund) { const n = p.archRefund; delete p.archRefund; setTimeout(() => toast(s, `🏗️ The Architect perk was removed: your ${n} level${n > 1 ? "s were" : " was"} refunded in ⭐ Prestige Stars.`, "good"), 5500); }
   if (p.mine.refundV3) { const v = p.mine.refundV3; delete p.mine.refundV3; setTimeout(() => toast(s, `⛏️ Mine Bots and bombs were retired: you got 💠 ${G.fmt(v)} Shards back. New: ⚡ Ore Rushes, 📜 Mine Contracts and Prestige Pickaxes!`, 'good'), 5000); }
   if (p.medalAway) { const n = p.medalAway; delete p.medalAway; setTimeout(() => toast(s, `🏅 Your floors earned ${n} medal${n > 1 ? 's' : ''} while you were away! See them in Tower (V) → Medals.`, 'good'), 3500); }
@@ -877,15 +860,13 @@ function addBoost(p, id, mins) { const key = `${id}:${mins}`; p.boostInv[key] = 
 function rollCrate(p, kind, s, noCos = false) {
   /* a mode's prestige currency only drops once you've prestiged in that mode (feedback: tokens for modes you don't play) */
   const notYet = (id) => ((id === 'ptok' || id === 'ptok3') && !((p.mine && p.mine.prestige) > 0)) || ((id === 'core' || id === 'core3') && !((p.bsm && p.bsm.best) >= 10))
-    || ((id === 'iso' || id === 'iso_l') && !G.THIRD_MODE_OPEN) || ((id === 'star' || id === 'star3') && !((p.asc || 0) > 0));
+    || ((id === 'star' || id === 'star3') && !((p.asc || 0) > 0));
   let e = G.rollPool(kind), tries = 0; while (tries++ < 40 && ((noCos && e.id === 'cos') || notYet(e.id))) e = G.rollPool(kind);   /* you own every cosmetic of that kind: roll something else */
-  const C = G.CRATES[kind], tower = !C.mine && !C.bsm && !C.isle && !C.lab, mult = tower ? C.mult : 1, rnd = Math.random, L = p.lab;
+  const C = G.CRATES[kind], tower = !C.mine && !C.bsm, mult = tower ? C.mult : 1, rnd = Math.random;
   const M = p.mine, rk = M.rank || 0, pr = M.prestige || 0, next = G.rankCost(rk, pr), b = p.bsm, sbase = G.bountyReward(Math.max(1, b.best || 0));
   const out = (type, label, extra = {}, rarity = e.r) => ({ type, label, rarity, ...extra });
   const dur = (id) => G.BOOSTS[id].mins * (kind === 'legendary' ? 3 : kind === 'rare' ? 2 : 1);
-  const zone = kind === 'mine' ? 'mine' : kind === 'bsm' ? 'bsm' : kind === 'lab' ? 'lab' : 'tower', side = () => { const z = G.THIRD_MODE_OPEN ? ['mine', 'lab'] : ['mine']; if ((b.best || 0) > 0) z.push('bsm'); return z[Math.floor(rnd() * z.length)]; };
-  const energy = (secs) => { const v = Math.floor(Math.max(50, (L.avgRun || 100) * (secs / 1200) * (0.7 + rnd() * 0.6))); L.volts += v; L.vTotal += v; return out('energy', `⚡ ${G.fmt(v)} Rush Volts`, { amt: v }); };   /* 1200 s = one average run */
-  const isot = (f) => { const v = Math.max(1, Math.round((2 + 0.04 * L.isoTotal) * f)); L.iso += v; L.isoTotal += v; return out('iso', `⚛️ ${G.fmt(v)} Cores`, { amt: v }); };
+  const zone = kind === 'mine' ? 'mine' : kind === 'bsm' ? 'bsm' : 'tower', side = () => { const z = ['mine']; if ((b.best || 0) > 0) z.push('bsm'); return z[Math.floor(rnd() * z.length)]; };
   const cash = (x) => { const c = Math.round(rewardCash(p, (50 + p.level * 20) * mult, 60 * mult) * x * (0.7 + rnd() * 0.6)); gain(p, c, s); return out('cash', `💵 $${G.fmt(c)}`, { amt: c }); };
   const xp = (f) => { const x = Math.max(10, Math.round(G.xpForLevel(p.level) * f)); gainXP(p, x, s); return out('xp', `✨ ${G.fmt(x)} XP`, { amt: x }); };
   const shards = (f) => { const t = Math.max(5, Math.round(next * f)); M.shards += t; bump(p, 'shardsEarned', t); return out('shards', `💠 ${G.fmt(t)} Shards`, { amt: t }); };
@@ -899,17 +880,10 @@ function rollCrate(p, kind, s, noCos = false) {
     return got.length ? out('gunup', `⬆️ Free upgrade${got.length > 1 ? 's' : ''}: ${got.join(', ')}`) : scrap(4);
   };
   switch (e.id) {
-    case 'en_s': return energy(600);
-    case 'en_l': return energy(3600);
-    case 'en_m': case 'data_s': return energy(1500);
-    case 'en_x': case 'data_l': return energy(10800);
-    case 'iso': return isot(1);
-    case 'iso_l': { const r = isot(8); sysChat(`⚛️ ${p.name} found a CORE CACHE in a ${C.name}!`, 'rare'); return r; }
     case 'star': case 'star3': { const n = e.id === 'star3' ? 3 : 1; p.stars = (p.stars || 0) + n; return out('star', `⭐ ${n} Prestige Star${n > 1 ? 's' : ''}`); }
     case 'core': case 'core3': { const n = e.id === 'core3' ? 3 : 1; b.cores = (b.cores || 0) + n; return out('core', `🔥 ${n} Boss Core${n > 1 ? 's' : ''}`); }
     case 'ptok3': { M.ptok = (M.ptok || 0) + 3; return out('ptok', '🔶 3 Prison Tokens'); }
     case 'key_leg': return key('legendary');
-    case 'key_lab': return key('lab');
     case 'key_myth': { sysChat(`🌈 ${p.name} found a MYTHIC CRATE KEY!`, 'rare'); return key('mythic'); }
     case 'works': { const v = Math.round(G.WORK_TARGETS[0] * 0.02 * (1 + p.level / 20)); p.contrib = (p.contrib || 0) + v; return out('works', `🏛️ ${G.fmt(v)} Great Works points`); }
     case 'cash_s': return cash(0.4);
@@ -945,11 +919,6 @@ function rollCrate(p, kind, s, noCos = false) {
     case 'gunup': return gunUps(1);
     case 'gunup3': return gunUps(3);
     case 'perk': { const ks = Object.keys(G.PERKS).filter((k) => (b.perks[k] || 0) < G.PERKS[k].max); if (!ks.length) return scrap(4); const k = ks[Math.floor(rnd() * ks.length)]; b.perks[k] = (b.perks[k] || 0) + 1; return out('perk', `🧰 Free perk: ${G.PERKS[k].icon} ${G.PERKS[k].name} ${b.perks[k]}`); }
-    case 'ic_s': case 'ic_m': case 'ic_l': { const I = p.isle, f = { ic_s: 0.4, ic_m: 1.5, ic_l: 5 }[e.id] * (0.7 + rnd() * 0.6), t = Math.max(20, Math.round(G.EGGS[I.open - 1].cost * f * G.isleCoinMult(I))); I.coins += t; I.earned += t; return out('icoins', `🪙 ${G.fmt(t)} Isle Coins`, { amt: t }); }
-    case 'gem_s': case 'gem_l': { const I = p.isle, t = Math.max(1, Math.round((e.id === 'gem_l' ? 60 : 12) * (1 + 0.5 * (I.open - 1)) * (0.7 + rnd() * 0.6))); I.gems += t; return out('igems', `💎 ${G.fmt(t)} Gems`, { amt: t }); }
-    case 'egg': case 'egg3': { if (!s) return cash(1); const I = p.isle, z = I.open - 1, got = isleHatchMany(s, z, e.id === 'egg3' ? 3 : 1); return out('pet', `🥚 ${G.EGGS[z].name}: ${got.map((x) => G.PETS[x.k].name + (x.del ? ' (recycled)' : '')).join(', ')}`); }
-    case 'golden': { const I = p.isle, c = I.pets.filter((x) => (x.t || 0) === 0).sort((a, b) => G.petPow(b) - G.petPow(a))[0]; if (!c) return cash(1); c.t = 1; if (s) isleIndex(s, c.k + ':1'); return out('pet', `✨ Your ${G.PETS[c.k].name} turned Golden!`); }
-    case 'huge': { const I = p.isle, z = Math.max(0, I.open - 1), k = G.EGGS[z].pets.find((id) => G.PETS[id].r === 'huge'); I.pets.push({ u: I.nu++, k, t: 0, eq: false }); if (s) isleIndex(s, k); sysChat(`🐉 ${p.name} pulled a HUGE ${G.PETS[k].name} out of an Isle Crate!`, 'rare'); return out('pet', `🐉 HUGE PET: ${G.PETS[k].name}!`); }
     case 'cos': {
       const c = rollCosmetic(p, kind); if (!c) return rollCrate(p, kind, s, true);
       if (G.TOWER_SLOTS.includes(c.slot)) p.tcos.own.push(c.id); else p.cos.own.push(c.id); bump(p, 'cosUnboxed'); bump(p, 'cos_' + c.rarity);
@@ -1019,61 +988,6 @@ function contractProg(s, k, v, max) {   /* max: the contract tracks a best value
 }
 // ---- ⚡ Ore Rush ----
 function startRush(s, now) { const M = s.p.mine; s.rushUntil = now + G.RUSH.len(M) * 1000 * (event && event.type === 'frenzy' ? 1.5 : 1); const [a, b] = G.RUSH.gap(M); s.rushNext = s.rushUntil + (a + Math.random() * (b - a)) * 1000; send(s, { t: 'mineRush', ms: s.rushUntil - now }); toast(s, `⚡ ORE RUSH! x${G.RUSH.drops} drops and +${Math.round((G.RUSH.speed - 1) * 100)}% mining speed for ${G.RUSH.len(M)} s!`, 'good'); bump(s.p, 'oreRushes'); }
-// ---- ⚡ Reactor Rush (Lab 3.0): the client plays the run on a seeded track; the server re-walks that track to pay it ----
-function rushStats(p) { const L = p.lab; return { fuel: G.rushFuelMax(L), refill: G.rushRefill(L) * bm(p, 'lprint'), shields: G.rushLv(L, 'shield'), magnet: G.rushMagnet(L), gold: G.rushGold(L) }; }
-const labHandlers = {
-  rushStart(s) {
-    if (!G.THIRD_MODE_OPEN) return err(s, '🚧 Reactor Rush is closed for now.');
-    const p = s.p, st = rushStats(p), seed = crypto.randomBytes(4).readUInt32BE(0);
-    s.run = { seed, t0: Date.now(), ...st }; send(s, { t: 'rushGo', seed, ...st });
-  },
-  // { d: metres, ob: base64 bitset of orbs taken (row*3+lane), hb: base64 bitset of rows where you got hit }
-  rushEnd(s, m) {
-    const R = s.run, p = s.p, L = p.lab; if (!R || !m) return; s.run = null;
-    const T = (Date.now() - R.t0) / 1000; if (T > 3600) return;
-    let dMax = 0; for (let t = 0; t < T; t += 0.1) dMax += G.rushSpeed(dMax) * 0.1; dMax = dMax * 1.05 + 5;   /* how far the speed curve allows in that time */
-    let d = Math.max(0, Math.min(+m.d || 0, dMax));
-    const rows = G.rushRows(R.seed, Math.max(0, Math.ceil((d - G.RR.firstRow) / G.RR.rowGap)) + 2, R.gold);
-    const ob = Buffer.from(String(m.ob || '').slice(0, 8000), 'base64'), hb = Buffer.from(String(m.hb || '').slice(0, 4000), 'base64'), bit = (B, i) => ((B[i >> 3] || 0) >> (i & 7)) & 1;   /* bitsets: orb slot row*3+lane, hit row */
-    const got = { has: (i) => bit(ob, i) === 1 }, hits = { has: (i) => bit(hb, i) === 1 };
-    let fuel = R.fuel, combo = 0, volts = 0, n = 0, gold = 0, lastD = 0, sh = R.shields, dEnd = d;
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i]; if (row.d > d) break;
-      fuel -= (row.d - lastD) / G.rushSpeed(lastD); lastD = row.d;
-      if (fuel < -2) { dEnd = row.d; break; }   /* the run can't outlast its fuel (2 s of slack for lag) */
-      if (hits.has(i)) { if (sh > 0) sh--; else fuel -= G.RR.hitFuel; combo = 0; }
-      for (let l = 0; l < 3; l++) if (row.lanes[l] === 1 && got.has(i * 3 + l)) { volts += G.rushOrbValue(L, row.d, combo, row.gold[l]); combo++; n++; gold += row.gold[l]; fuel = Math.min(R.fuel, fuel + R.refill); }
-    }
-    d = Math.floor(dEnd); volts += G.rushDistBonus(L, d); volts *= bm(p, 'lprod') * (event && event.type === 'fusion' ? 2 : 1); volts = Math.floor(volts);
-    const newBest = d > (L.best || 0); L.volts += volts; L.vTotal += volts; L.runs = (L.runs || 0) + 1; if (newBest) L.best = d; L.cBest = Math.max(L.cBest || 0, d);
-    L.avgRun = L.avgRun ? L.avgRun * 0.8 + volts * 0.2 : volts;
-    bump(p, 'rushRuns'); bump(p, 'rushMetres', d); bump(p, 'rushOrbs', n); bumpMax(p, 'rushBest', d); pledgePoints(p, d * 20, 'lab');
-    let key = false; if (Math.random() < 0.04 + (newBest && d >= 1000 ? 0.3 : 0)) { giveKey(p, 'lab'); key = true; }
-    if (newBest && d >= 5000 && Math.floor(d / 5000) > Math.floor(((L.prevBestAnn || 0)) / 5000)) { L.prevBestAnn = d; sysChat(`⚡ ${p.name} ran ${G.fmt(d)} m in the Reactor Rush!`, 'rare'); }
-    send(s, { t: 'rushRes', d, volts, orbs: n, gold, best: L.best, newBest, key, melt: G.labMeltGain(L) }); send(s, meState(s));
-  },
-  rushUp(s, m) {
-    if (!G.THIRD_MODE_OPEN) return;
-    const L = s.p.lab, d = G.RUSH_UPS.find((x) => x.id === (m && m.id)); if (!d) return; const l = G.rushLv(L, d.id); if (l >= d.max) return err(s, 'Maxed!');
-    const c = d.cost(l); if (L.volts < c) return err(s, `${d.name} costs ⚡ ${G.fmt(c)} Volts.`); L.volts -= c; L.vu[d.id] = l + 1; bump(s.p, 'rushUps'); send(s, meState(s)); sfxTo(s, 'upgrade');
-  },
-  // ⚛️ Overcharge: Volts and Volt upgrades reset for Cores (needs a run of RR.overAt metres since the last one)
-  labMelt(s) {
-    if (!G.THIRD_MODE_OPEN) return;
-    const p = s.p, L = p.lab, gain = G.labMeltGain(L); if (gain < 1) return err(s, `⚛️ Overcharge needs a run of ${G.fmt(G.RR.overAt)} m (your best since the last one: ${G.fmt(L.cBest || 0)} m).`);
-    L.iso += gain; L.isoTotal += gain; L.melts++; pledgePoints(p, MODE_PTS.melt * (1 + L.melts * 0.02), 'lab');
-    const hs = 3 * G.labLv(L, 'start'); L.volts = 0; L.vu = hs ? { tank: hs, value: hs } : {}; L.cBest = 0;
-    giveKey(p, 'lab'); bump(p, 'labMelts'); send(s, meState(s)); sfxTo(s, 'achievement');
-    toast(s, `⚛️ OVERCHARGE! +${G.fmt(gain)} Cores (lifetime ${G.fmt(L.isoTotal)}: your tower sells for +${Math.round((G.labTowerMult(p) - 1) * 100)}%) and a ⚡ Rush Crate key.`, 'good');
-    if (L.melts === 1 || L.melts % 25 === 0) sysChat(`⚛️ ${p.name} Overcharged the Reactor Rush (#${L.melts})!`, 'rare');
-  },
-  labShop(s, m) {
-    if (!G.THIRD_MODE_OPEN) return;
-    const L = s.p.lab, d = G.LAB_SHOP.find((x) => x.id === (m && m.id)); if (!d) return; const l = G.labLv(L, d.id); if (l >= d.max) return err(s, 'Maxed!');
-    const c = d.cost(l); if (L.iso < c) return err(s, `${d.name} costs ⚛️ ${G.fmt(c)} Cores. Overcharge the Rush for more.`); L.iso -= c; L.up[d.id] = l + 1; send(s, meState(s)); sfxTo(s, 'upgrade'); toast(s, `${d.icon} ${d.name} → level ${l + 1}/${d.max}`, 'good');
-  },
-  labOpen(s, m) { s.labOpen = !!(m && m.on); if (!s.labOpen) s.run = null; },
-};
 // Auto-Rank perk: rank up as long as you can afford it (not prestige: that one is your call)
 function autoRank(s) {
   const p = s.p, M = p.mine; if (!G.prisonLv(p, 'autorank')) return; let n = 0;
@@ -1502,215 +1416,9 @@ const bsmHandlers = {
     send(s, meState(s));
   },
 };
-// ===================== SKY ISLES =====================
-const BREAK_IDS = Object.keys(G.BREAKS);
-const isleBm = (p, stat) => bm(p, stat);
-function ensureIsleQuests(I) {
-  const d = today(); if (I.iq && I.iq.d === d) return; let h = 7; for (const c of d) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const pool = G.ISLE_QUESTS.map((x, i) => i), list = []; while (list.length < 3) { h = (h * 1103515245 + 12345) >>> 0; const q = G.ISLE_QUESTS[pool.splice(h % pool.length, 1)[0]]; list.push({ k: q.k, n: q.n, prog: 0, done: false }); }
-  I.iq = { d, list, bonus: false };
-}
-const isleGemScale = (I) => 1 + 0.6 * (I.open - 1);
-function isleQuest(s, k, amt = 1) {
-  const p = s.p, I = p.isle; ensureIsleQuests(I);
-  for (const q of I.iq.list) { if (q.done || q.k !== k) continue; q.prog = Math.min(q.n, q.prog + amt);
-    if (q.prog >= q.n) { q.done = true; const gm = Math.round(40 * isleGemScale(I)); I.gems += gm; giveKey(p, 'isle'); bump(p, 'isleQuests'); toast(s, `📜 Isle quest done: ${G.ISLE_QUESTS.find((x) => x.k === k).text(q.n)}! +💎 ${G.fmt(gm)} and a ☁️ Isle Crate key`, 'good');
-      if (!I.iq.bonus && I.iq.list.every((x) => x.done)) { I.iq.bonus = true; giveKey(p, 'isle'); const key = 'icoin2x:20'; I.pets && (p.boostInv[key] = (p.boostInv[key] || 0) + 1); toast(s, '📜 All three Isle quests done today: +1 ☁️ key and a 🤑 Isle Coins x2 boost (20m)!', 'good'); } } }
-}
-function isleFreeSpot() {
-  const A = G.ISLE, avoid = [A.egg, A.gate, A.altar, A.chest, A.spawn];
-  for (let i = 0; i < 20; i++) { const a = Math.random() * Math.PI * 2, r = 6 + Math.random() * 17, x = Math.cos(a) * r, y = Math.sin(a) * r; if (avoid.every(([ax, ay]) => Math.hypot(x - ax, y - ay) > 4.5)) return [x, y]; }
-  return [8, 0];
-}
-function isleSpawn(s, n) {
-  const r = s.isle, add = [];
-  for (let i = 0; i < n; i++) {
-    let x = Math.random() * 100, k = 'pile'; for (const id of BREAK_IDS) { x -= G.BREAKS[id].w; if (x < 0) { k = id; break; } }
-    { const up = ['pile', 'crate', 'chest', 'vault'], i = up.indexOf(k); if (i >= 0 && i < 3 && Math.random() < G.isleTeam(s.p.isle).hunter) k = up[i + 1]; }   /* Treasure Hunter enchant */
-    const [px, py] = isleFreeSpot(), hp = G.breakHp(r.zone, k), e = { id: ++r.nid, k, x: px, y: py, hp, max: hp }; r.ents.push(e); add.push([e.id, BREAK_IDS.indexOf(k), +px.toFixed(2), +py.toFixed(2), hp, hp]);
-  }
-  if (add.length) send(s, { t: 'ia', e: add });
-}
-function isleStartZone(s, z) {
-  const I = s.p.isle; I.zone = Math.max(0, Math.min(I.open - 1, z | 0)); const r = s.isle;
-  Object.assign(r, { zone: I.zone, ents: [], target: 0, x: G.ISLE.spawn[0], y: G.ISLE.spawn[1], spawnAt: 0, megaId: 0 });
-  send(s, { t: 'iz', z: I.zone, x: r.x, y: r.y }); isleSpawn(s, G.ISLE.alive); send(s, meState(s));
-}
-function isleIndex(s, k) {
-  const I = s.p.isle; if (I.idx[k]) return false; const before = Math.floor(G.indexCount(I) / G.INDEX_STEP); I.idx[k] = 1;
-  if (Math.floor(G.indexCount(I) / G.INDEX_STEP) > before) { giveKey(s.p, 'isle'); toast(s, `📖 Index: ${G.indexCount(I)} pets discovered! Coins +3% forever and a ☁️ Isle Crate key`, 'good'); }
-  return true;
-}
-function isleHit(s, e, dmg) {
-  if (e.hp <= 0) return; e.hp -= dmg; if (e.hp > 0) return;
-  const p = s.p, I = p.isle, r = s.isle, B = G.BREAKS[e.k];
-  const coins = Math.round(G.breakCoins(r.zone, e.k) * G.isleCoinMult(I) * isleBm(p, 'icoins') * (r.rushUntil > Date.now() ? 3 : 1));
-  let gems = 0; if (Math.random() < B.gem[0]) gems = Math.round(G.breakGems(r.zone, e.k) * G.isleGemMult(I) * isleBm(p, 'igems'));
-  I.coins += coins; I.earned += coins; I.gems += gems; I.broke++; bump(p, 'isleBroke'); bump(p, 'isleCoins', coins);
-  gainXP(p, (1 + r.zone) * (B.hp >= 10 ? 6 : 1), s);
-  let key = false; if (B.key && Math.random() < B.key) { giveKey(p, 'isle'); key = true; }
-  r.ents = r.ents.filter((x) => x !== e); if (r.target === e.id) r.target = 0;
-  // pet XP: the equipped team learns from every break
-  { const xp = e.k === 'mega' ? 25 : e.k === 'vault' ? 10 : e.k === 'chest' ? 3 : 1, ups = [];
-    for (const pet of I.pets) { if (!pet.eq || (pet.lv || 1) >= G.PET_LV_MAX) continue; pet.xp = (pet.xp || 0) + xp; pet.lv ||= 1;
-      while (pet.lv < G.PET_LV_MAX && pet.xp >= G.petLvXp(pet.lv)) { pet.xp -= G.petLvXp(pet.lv); pet.lv++; ups.push(pet); } }
-    if (ups.length) send(s, { t: 'ilvl', pets: ups.map((x) => [G.petName(x), x.lv]) }); }
-  isleQuest(s, 'break'); if (e.k === 'chest' || e.k === 'vault' || e.k === 'mega') isleQuest(s, 'chest');
-  if (e.k === 'mega') { I.megas++; bump(p, 'isleMegas'); isleQuest(s, 'mega'); r.megaId = 0; toast(s, `🎁 MEGA CHEST cracked: +🪙 ${G.fmt(coins)}, +💎 ${G.fmt(gems)}, +1 ☁️ key!`, 'good'); }
-  send(s, { t: 'ib', id: e.id, c: coins, g: gems, key });
-}
-function isleTick(now) {
-  for (const s of sessions.values()) {
-    const r = s.isle; if (!s.inIsle || !r) continue;
-    const dt = Math.min(0.5, (now - (r.last || now)) / 1000); if (dt < G.ISLE.tickMs / 1000 * 0.9 && r.last) continue; r.last = now;
-    const p = s.p, I = p.isle;
-    if (r.ents.filter((e) => e.k !== 'mega').length < G.ISLE.alive && now >= (r.spawnAt || 0)) { r.spawnAt = now + G.ISLE.respawnMs; isleSpawn(s, 1); }
-    // playtime gifts: minutes spent in the isles today
-    { const d = today(); if (!I.pt || I.pt.d !== d) I.pt = { d, s: 0, got: [] }; I.pt.s += dt; }
-    // isle events: a Mega Chest (90 s to crack it) and a Coin Rush (x3 Coins for 30 s), taking turns every 3 minutes
-    if (!r.evAt) r.evAt = now + 90000;
-    if (now >= r.evAt) { r.evAt = now + 180000; r.evN = (r.evN || 0) + 1;
-      if (r.evN % 2) { const hp = G.breakHp(r.zone, 'mega'), e = { id: ++r.nid, k: 'mega', x: 0, y: -4, hp, max: hp, until: now + 90000 }; r.ents.push(e); r.megaId = e.id;
-        send(s, { t: 'ia', e: [[e.id, BREAK_IDS.indexOf('mega'), 0, -4, hp, hp]] }); send(s, { t: 'iev', k: 'mega', ms: 90000 }); }
-      else { r.rushUntil = now + 30000; send(s, { t: 'iev', k: 'rush', ms: 30000 }); } }
-    if (r.megaId) { const m = r.ents.find((e) => e.id === r.megaId); if (m && now > m.until) { r.ents = r.ents.filter((e) => e !== m); r.megaId = 0; if (r.target === m.id) r.target = 0; send(s, { t: 'irm', id: m.id }); toast(s, 'The Mega Chest floated away… catch the next one!'); } }
-    let t = r.target && r.ents.find((e) => e.id === r.target);
-    if (t && Math.hypot(t.x - r.x, t.y - r.y) > G.ISLE.petRange) t = null;
-    if (!t) { let bd = G.ISLE.petRange; for (const e of r.ents) { const d = Math.hypot(e.x - r.x, e.y - r.y); if (d < bd) { bd = d; t = e; } } r.target = t ? t.id : 0; }
-    const hpBefore = t ? t.hp : 0;
-    if (t) { let dmg = G.isleDps(I) * isleBm(p, 'idmg') * dt; if (G.isleLv(I, 'auto')) dmg += 4 * G.isleTap(I) * isleBm(p, 'idmg') * dt; isleHit(s, t, dmg); }
-    sendRaw(s, JSON.stringify({ t: 'itk', c: Math.floor(I.coins), g: Math.floor(I.gems), tg: r.target, h: t && t.hp > 0 && t.hp !== hpBefore ? [[t.id, Math.ceil(t.hp)]] : [] }));
-  }
-}
-const isleHandlers = {
-  enterIsle(s) {
-    return err(s, '☁️ The Sky Isles closed: the Lab (key 4) took their place.');
-    if (s.inIsle) return; if (s.inBsm) bsmHandlers.leaveBsm(s); if (s.inMine) mineHandlers.leaveMine(s);
-    s.inIsle = true; s.inMine = true; s.view = null; leaveWorldGrid(s); s.chunk = null;
-    s.isle = { nid: 0, ents: [], last: 0, lastMove: Date.now(), tapAt: 0, tapBudget: G.ISLE.tapsPerSec, hatchAt: 0 }; bump(s.p, 'isleVisits'); ensureIsleQuests(s.p.isle);
-    isleStartZone(s, s.p.isle.zone);
-  },
-  leaveIsle(s) {
-    if (!s.inIsle) return; s.inIsle = false; s.inMine = false; s.isle = null;
-    const sp = homeSpawn(s.p); s.f = 0; s.towerId = null; send(s, { t: 'tp', x: sp.x, y: sp.y, f: 0, leftMine: true }); s.chunk = null; setPos(s, sp.x, sp.y); send(s, meState(s));
-  },
-  isleMove(s, m) {
-    const r = s.isle; if (!s.inIsle || !r) return; const x = +m.x, y = +m.y; if (!isFinite(x) || !isFinite(y)) return;
-    const now = Date.now(), dt = Math.min(1, (now - r.lastMove) / 1000); r.lastMove = now;
-    if (Math.hypot(x - r.x, y - r.y) > G.isleSpeed(s.p.isle) * 1.4 * Math.max(dt, 0.1) * 1.6 + 0.6 || Math.hypot(x, y) > G.ISLE.R + 0.5) return send(s, { t: 'ipos', x: r.x, y: r.y });
-    r.x = x; r.y = y;
-  },
-  isleTap(s, m) {
-    const r = s.isle; if (!s.inIsle || !r) return; const now = Date.now();
-    r.tapBudget = Math.min(G.ISLE.tapsPerSec, r.tapBudget + ((now - r.tapAt) / 1000) * G.ISLE.tapsPerSec); r.tapAt = now; if (r.tapBudget < 1) return; r.tapBudget--;
-    const e = r.ents.find((x) => x.id === (m.id | 0)); if (!e || Math.hypot(e.x - r.x, e.y - r.y) > G.ISLE.tapRange) return;
-    r.target = e.id; bump(s.p, 'isleTaps'); isleQuest(s, 'tap'); isleHit(s, e, G.isleTap(s.p.isle) * isleBm(s.p, 'idmg'));
-    if (e.hp > 0) send(s, { t: 'itk', c: Math.floor(s.p.isle.coins), g: Math.floor(s.p.isle.gems), tg: r.target, h: [[e.id, Math.ceil(e.hp)]] });
-  },
-  isleTarget(s, m) { const r = s.isle; if (!s.inIsle || !r) return; const e = r.ents.find((x) => x.id === (m.id | 0)); if (e) r.target = e.id; },
-  isleHatch(s, m) {
-    const p = s.p, I = p.isle, gem = m.z === 'gem', z = gem ? 'gem' : m.z | 0, now = Date.now(); if (!gem && (z < 0 || z >= I.open)) return err(s, 'Open that isle first.');
-    if (s.isle && now < s.isle.hatchAt) return; const n = Math.max(1, Math.min(G.isleHatchN(I), m.n | 0 || 1));
-    if (gem) { const c = G.GEM_EGG.gems * n; if (I.gems < c) return err(s, `${n > 1 ? n + ' Prism Eggs cost' : 'The Prism Egg costs'} 💎 ${G.fmt(c)} Gems.`); I.gems -= c; }
-    else { const cost = G.EGGS[z].cost * n; if (I.coins < cost) return err(s, `${n > 1 ? n + ' eggs cost' : 'This egg costs'} 🪙 ${G.fmt(cost)} Coins.`); I.coins -= cost; }
-    if (s.isle) s.isle.hatchAt = now + G.ISLE.hatchMs;
-    send(s, { t: 'ihatch', z, pets: isleHatchMany(s, z, n) }); send(s, meState(s));
-  },
-  isleAutoDel(s, m) { const I = s.p.isle, r = String(m.r); if (!['common', 'uncommon', 'rare', 'epic'].includes(r)) return; I.adel[r] = !!m.on; send(s, meState(s)); },
-  isleEquip(s, m) {
-    const I = s.p.isle, pet = I.pets.find((x) => x.u === (m.u | 0)); if (!pet) return;
-    if (m.on && !pet.eq && I.pets.filter((x) => x.eq).length >= G.isleSlots(I)) return err(s, `You can equip ${G.isleSlots(I)} pets. Unequip one, or buy Pet Slots.`);
-    pet.eq = !!m.on; send(s, meState(s));
-  },
-  isleEquipBest(s) { const I = s.p.isle; for (const x of I.pets) x.eq = false; [...I.pets].sort((a, b) => G.petPow(b) - G.petPow(a)).slice(0, G.isleSlots(I)).forEach((x) => (x.eq = true)); send(s, meState(s)); },
-  isleFuse(s, m) {
-    const I = s.p.isle, k = String(m.k), t = m.tier | 0; if (!G.PETS[k] || t < 0 || t >= G.PET_TIERS.length - 1) return;
-    const sh = !!m.sh, same = I.pets.filter((x) => x.k === k && (x.t || 0) === t && !!x.sh === sh && !x.lk).sort((a, b) => (a.eq ? 1 : 0) - (b.eq ? 1 : 0) || (a.lv || 1) - (b.lv || 1));
-    if (same.length < G.FUSE_N) return err(s, `Fusing needs ${G.FUSE_N} of the same pet (locked pets don't count).`);
-    const use = same.slice(0, G.FUSE_N), eq = use.some((x) => x.eq); I.pets = I.pets.filter((x) => !use.includes(x));
-    const en = use.map((x) => x.en).filter(Boolean).sort((a, b) => b.l - a.l)[0], lv = Math.max(...use.map((x) => x.lv || 1));
-    const pet = { u: I.nu++, k, t: t + 1, eq, lv, xp: 0, ...(sh ? { sh: true } : {}), ...(en ? { en } : {}) }; I.pets.push(pet); bump(s.p, 'isleFused'); isleIndex(s, k + ':' + (t + 1)); isleQuest(s, 'fuse');
-    toast(s, `✨ Fused into a ${G.petName(pet)} (x${G.PET_TIERS[t + 1].mult} power)!`, 'good'); send(s, meState(s));
-  },
-  isleDelete(s, m) {
-    const I = s.p.isle, us = new Set((Array.isArray(m.us) ? m.us : []).slice(0, 300).map((x) => x | 0)), keep = I.pets.filter((x) => !us.has(x.u) || x.lk);
-    if (!keep.length) return err(s, 'Keep at least one pet.'); const gone = I.pets.length - keep.length; I.pets = keep; if (gone) toast(s, `🗑️ Released ${gone} pet${gone > 1 ? 's' : ''}.`); send(s, meState(s));
-  },
-  isleGate(s) {
-    const p = s.p, I = p.isle; if (!s.inIsle) return;
-    if (I.zone + 1 < I.open) return isleStartZone(s, I.zone + 1);
-    if (I.open >= G.ISLES.length) return err(s, 'This is the last isle (for now)! Rebirth for a bigger multiplier.');
-    const c = G.gateCost(I.open); if (I.coins < c) return err(s, `${G.ISLES[I.open].name} costs 🪙 ${G.fmt(c)} Coins.`);
-    I.coins -= c; I.open++; giveKey(p, 'isle'); bump(p, 'isleGates');
-    toast(s, `☁️ ${G.ISLES[I.open - 1].name} is open! New egg, richer treasure. +1 ☁️ Isle Crate key`, 'good'); if (I.open - 1 >= 4) sysChat(`☁️ ${p.name} reached ${G.ISLES[I.open - 1].name} in the Sky Isles!`, 'rare');
-    isleStartZone(s, I.open - 1);
-  },
-  isleGo(s, m) { const I = s.p.isle, z = m.z | 0; if (z < 0 || z >= I.open) return err(s, 'Open that isle first.'); if (s.inIsle) isleStartZone(s, z); else { I.zone = z; send(s, meState(s)); } },
-  isleUp(s, m) {
-    const I = s.p.isle, U = G.ISLE_UPS[m.k]; if (!U) return; const lv = G.isleLv(I, m.k); if (lv >= U.max) return err(s, 'Maxed out.');
-    const c = U.cost(lv); if (I.gems < c) return err(s, `${U.name} costs 💎 ${G.fmt(c)} Gems.`); I.gems -= c; I.up[m.k] = lv + 1; bump(s.p, 'isleUps'); send(s, meState(s));
-  },
-  isleRebirth(s) {
-    const p = s.p, I = p.isle, c = G.rebirthCost(I.reb); if (I.coins < c) return err(s, `Rebirth needs 🪙 ${G.fmt(c)} Coins.`);
-    I.reb++; I.rebTotal = (I.rebTotal || 0) + 1; const tok = 1 + (I.reb % 5 === 0 ? 1 : 0); I.rtok += tok; I.coins = 0; I.open = Math.min(G.ISLES.length, 1 + G.rebLv(I, 'start')); I.zone = 0; giveKey(p, 'isle'); bump(p, 'isleRebirths');
-    toast(s, `♻️ Rebirth ${I.reb}! Coins x${(1 + 0.5 * I.reb).toFixed(1)} from rebirths, +${tok} Rebirth Token${tok > 1 ? 's' : ''}, +1 ☁️ Isle Crate key. Isle Mastery: your tower sells for +${Math.round((G.isleTowerMult(p) - 1) * 100)}%`, 'good');
-    if (I.reb % 5 === 0) sysChat(`♻️ ${p.name} reached Sky Isles rebirth ${I.reb}!`, 'rare');
-    if (s.inIsle) isleStartZone(s, 0); else send(s, meState(s));
-  },
-  isleLock(s, m) { const pet = s.p.isle.pets.find((x) => x.u === (m.u | 0)); if (!pet) return; pet.lk = !pet.lk; send(s, meState(s)); },
-  // roll an enchant on a pet (replaces the old one)
-  isleEnchant(s, m) {
-    const p = s.p, I = p.isle, pet = I.pets.find((x) => x.u === (m.u | 0)); if (!pet) return; const c = G.enchCost(pet); if (I.gems < c) return err(s, `Enchanting this pet costs 💎 ${G.fmt(c)} Gems.`);
-    I.gems -= c; const ks = Object.keys(G.ISLE_ENCH), k = ks[Math.floor(Math.random() * ks.length)]; let x = Math.random() * 100, l = 1; for (let i = 0; i < 5; i++) { x -= G.ENCH_TIERS[i]; if (x < 0) { l = i + 1; break; } }
-    pet.en = { k, l }; bump(p, 'isleEnchants'); isleQuest(s, 'enchant'); const E = G.ISLE_ENCH[k];
-    toast(s, `✨ ${G.petName(pet)}: ${E.icon} ${E.name} ${G.romanN(l)} (${E.text(l)})`, l >= 4 ? 'good' : undefined); if (l === 5) sysChat(`✨ ${p.name} rolled ${E.name} V on a ${G.petName(pet)}!`, 'rare'); send(s, meState(s));
-  },
-  // playtime gift i (minutes in the isles today)
-  isleGift(s, m) {
-    const p = s.p, I = p.isle, i = m.i | 0, G2 = G.PLAYTIME[i]; if (!G2 || !I.pt || I.pt.d !== today() || I.pt.got.includes(i)) return; if (I.pt.s < G2.m * 60) return err(s, `Spend ${G2.m} minutes in the Sky Isles today first.`);
-    I.pt.got.push(i); const sc = isleGemScale(I);
-    if (G2.r === 'gems' || G2.r === 'gems2') { const gm = Math.round((G2.r === 'gems' ? 25 : 120) * sc); I.gems += gm; toast(s, `🎁 Playtime gift: +💎 ${G.fmt(gm)}`, 'good'); }
-    else if (G2.r === 'boost') { const id = G.pickBoost('isle'), key = `${id}:${G.BOOSTS[id].mins}`; p.boostInv[key] = (p.boostInv[key] || 0) + 1; toast(s, `🎁 Playtime gift: ${G.BOOSTS[id].icon} ${G.BOOSTS[id].name} (Boosts menu)`, 'good'); }
-    else if (G2.r === 'key' || G2.r === 'key2') { giveKey(p, 'isle', G2.r === 'key' ? 1 : 2); toast(s, `🎁 Playtime gift: +${G2.r === 'key' ? 1 : 2} ☁️ Isle Crate key${G2.r === 'key' ? '' : 's'}`, 'good'); }
-    else { const got = isleHatchMany(s, I.open - 1, 3); toast(s, `🎁 Playtime gift: ${got.map((x) => (x.sh ? '✨' : '') + G.PETS[x.k].name).join(', ')}`, 'good'); }
-    send(s, meState(s));
-  },
-  // 🌌 Transcend: from rebirth 10 reset rebirths, Coins and isles (keep pets, Gems, upgrades, Rebirth Shop) for Stardust
-  isleTranscend(s) {
-    const p = s.p, I = p.isle; if (I.reb < G.TRANSCEND_REB) return err(s, `Transcending needs rebirth ${G.TRANSCEND_REB} (you're at ${I.reb}).`);
-    const dust = G.stardustFor(I.reb); I.dust += dust; I.trans++; I.reb = 0; I.coins = 0; I.open = Math.min(G.ISLES.length, 1 + G.rebLv(I, 'start')); I.zone = 0; giveKey(p, 'isle', 3); bump(p, 'isleTrans');
-    toast(s, `🌌 TRANSCENDED! +${dust} ✨ Stardust (Stardust Shop in ♻️ Rebirth). Your Isle Mastery keeps every rebirth you ever made. +3 ☁️ keys`, 'good'); sysChat(`🌌 ${p.name} transcended in the Sky Isles (×${I.trans})!`, 'rare');
-    if (s.inIsle) isleStartZone(s, 0); else send(s, meState(s));
-  },
-  isleTShop(s, m) {
-    const I = s.p.isle, R = G.TRANS_SHOP[m.k]; if (!R) return; const lv = G.trLv(I, m.k); if (lv >= R.max) return err(s, 'Maxed out.');
-    const c = R.cost(lv); if (I.dust < c) return err(s, `${R.name} costs ${c} ✨ Stardust.`); I.dust -= c; I.tshop[m.k] = lv + 1; send(s, meState(s));
-  },
-  isleShop(s, m) {
-    const I = s.p.isle, R = G.REB_SHOP[m.k]; if (!R) return; const lv = G.rebLv(I, m.k); if (lv >= R.max) return err(s, 'Maxed out.');
-    const c = R.cost(lv); if (I.rtok < c) return err(s, `${R.name} costs ${c} Rebirth Token${c > 1 ? 's' : ''}.`); I.rtok -= c; I.shop[m.k] = lv + 1; send(s, meState(s));
-  },
-};
-// hatch n eggs of isle z (also used by Isle Crates); auto-delete skips pets you already know of the rarities you ticked
-function isleHatchMany(s, z, n) {
-  const p = s.p, I = p.isle, luck = G.isleLuck(I) * isleBm(p, 'iluck'), out = [];
-  for (let i = 0; i < n; i++) {
-    const k = G.rollEgg(z, luck), P = G.PETS[k], sh = Math.random() < G.SHINY_CHANCE, isNew = isleIndex(s, k); if (sh) { isleIndex(s, k + ':s'); I.shinies++; bump(p, 'isleShinies'); } I.hatched++; bump(p, 'isleHatched');
-    const del = !isNew && !sh && I.adel[P.r] || I.pets.length >= G.ISLE.maxPets;
-    if (del) { I.gems += 1; } else I.pets.push({ u: I.nu++, k, t: 0, eq: false, lv: 1, xp: 0, ...(sh ? { sh: true } : {}) });
-    if (P.r === 'huge' || P.r === 'mythic' || (sh && ['epic', 'legendary', 'mythic', 'huge'].includes(P.r))) sysChat(`${sh ? '✨ SHINY ' : ''}${P.r === 'huge' ? '🐉 HUGE' : P.r === 'mythic' ? '🔴 Mythic' : ''}: ${p.name} hatched a ${sh ? 'Shiny ' : ''}${P.name} in the Sky Isles!`, 'rare');
-    out.push({ k, isNew, del, sh });
-  }
-  gainXP(p, 8 * ((z === 'gem' ? 4 : z) + 1) * n, s); if (s) isleQuest(s, 'hatch', n);
-  // fill empty slots with what you just hatched
-  const free = G.isleSlots(I) - I.pets.filter((x) => x.eq).length; if (free > 0) [...I.pets].filter((x) => !x.eq).sort((a, b) => G.petPow(b) - G.petPow(a)).slice(0, free).forEach((x) => (x.eq = true));
-  return out;
-}
 const handlers = {
   ...mineHandlers,
   ...bsmHandlers,
-  ...isleHandlers,
-  ...labHandlers,
   // New players choose where their tower stands: { cx, cy } moves the starter plot there, { keep: true } keeps it.
   // Allowed once, before you build anything on your plot (so nothing can be lost by moving).
   pickPlot(s, m) {
@@ -2002,14 +1710,12 @@ const handlers = {
   },
   // Open every key you hold (keys won from crates get opened too), and send one summary instead of a reel per crate
   openAllCrates(s) {
-    const p = s.p, order = ['mythic', 'titan', 'legendary', 'builder', 'daily', 'rare', 'common', 'mine', 'bsm', 'lab'], sum = { opened: 0, cash: 0, shards: 0, mxp: 0, scrap: 0, xp: 0, cxp: 0, icoins: 0, igems: 0, volts: 0, iso: 0, items: [] };
+    const p = s.p, order = ['mythic', 'titan', 'legendary', 'builder', 'daily', 'rare', 'common', 'mine', 'bsm'], sum = { opened: 0, cash: 0, shards: 0, mxp: 0, scrap: 0, xp: 0, cxp: 0, items: [] };
     while (sum.opened < 1000) {
       const kind = order.find((k) => p.keys[k] > 0); if (!kind) break;
       p.keys[kind]--; p.stats.crates++; sum.opened++; bump(p, 'crates_' + kind);
       const r = rollCrate(p, kind, s);
-      if (r.rarity !== 'legendary' && ['cash', 'shards', 'mxp', 'scrap', 'xp', 'cxp', 'icoins', 'igems'].includes(r.type)) sum[r.type] += r.amt;
-      else if (r.type === 'energy') sum.volts += r.amt;
-      else if (r.type === 'iso') sum.iso += r.amt;
+      if (r.rarity !== 'legendary' && ['cash', 'shards', 'mxp', 'scrap', 'xp', 'cxp'].includes(r.type)) sum[r.type] += r.amt;
       else if (r.type !== 'key') sum.items.push({ label: r.label, rarity: r.rarity });
     }
     if (!sum.opened) return err(s, 'You have no keys.');
@@ -2330,7 +2036,7 @@ function bossHurt(s, now, fx, fy, msg, kind) {
 
 // ===================== World systems =====================
 function startEvent() {
-  const types = Object.keys(EVENTS).filter((t) => t !== lastEventType && (G.THIRD_MODE_OPEN || t !== 'fusion')), type = types[Math.floor(Math.random() * types.length)]; lastEventType = type;
+  const types = Object.keys(EVENTS).filter((t) => t !== lastEventType), type = types[Math.floor(Math.random() * types.length)]; lastEventType = type;
   event = { type, end: Date.now() + EVENT_LEN };
   const e = eventState(); broadcast({ t: 'event', event: e });
   sysChat(`${e.icon} WORLD EVENT: ${e.name}! ${e.desc}`, 'event');
@@ -2348,7 +2054,6 @@ setInterval(() => {
   }
   bossTick(now);
   bsmTick(now);
-  isleTick(now);
   bossAcc += dt;
   if (boss && bossAcc >= 0.1) { bossAcc = 0; bossCast({ t: 'boss', boss: { hp: boss.hp, max: boss.max, x: +boss.x.toFixed(2), y: +boss.y.toFixed(2), left: boss.ends - now, fighters: boss.dmg.size, rage: boss.rage ? 1 : 0, daze: boss.daze > now ? 1 : 0, chg: boss.atk && boss.atk.k === 'charge' ? 1 : 0, fx: +boss.fdx.toFixed(2), fy: +boss.fdy.toFixed(2), st: Math.round(boss.stag), sc: boss.scraps.map((c) => [c.id, +c.x.toFixed(1), +c.y.toFixed(1)]) } }); }
   // per-player world logic
@@ -2428,8 +2133,7 @@ wss.on('connection', (ws) => {
     const s = ws.session; if (!s || s.cleaned) return;
     if (m.t === 'logout') { const i = (s.p.tokens || []).indexOf(m.token); if (i >= 0) { s.p.tokens.splice(i, 1); tokens.delete(m.token); } return ws.close(); }
     if (s.inBsm && (m.t === 'travel' || m.t === 'enterMine' || m.t === 'leaveMine')) { bsmHandlers.leaveBsm(s); if (m.t === 'leaveMine') return; }
-    if (s.inIsle && (m.t === 'travel' || m.t === 'enterMine' || m.t === 'leaveMine' || m.t === 'enterBsm')) { isleHandlers.leaveIsle(s); if (m.t === 'leaveMine') return; }
-    if ((s.inBsm || s.inIsle) && mineHandlers[m.t] && !ANYWHERE[m.t]) return;   /* perk shops (Perks menu, K) work from every mode */
+    if (s.inBsm && mineHandlers[m.t] && !ANYWHERE[m.t]) return;   /* perk shops (Perks menu, K) work from every mode */
     const h = handlers[m.t];
     if (h && COUNT_ACT[m.t]) bump(s.p, COUNT_ACT[m.t]);
     if (h) { try { h(s, m); } catch (e) { console.error('handler error', m.t, e); } }

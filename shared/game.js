@@ -268,7 +268,7 @@
   const ascSellMult = (asc) => 1 + 0.5 * (asc || 0);
   // Fixed ore value (no market): base price x Ascensions x Mine Mastery x Golden Touch (world buffs are added on the server)
   // every side mode adds its own bonus to what the tower sells; they ADD (not multiply), so no single mode runs away with it
-  const sideMult = (p) => 1 + (masteryMult(p.mine) - 1) + (bsmTowerMult(p) - 1) + (labTowerMult(p) - 1);
+  const sideMult = (p) => 1 + (masteryMult(p.mine) - 1) + (bsmTowerMult(p) - 1) + ((p && p.legacyBonus) || 0);
   const oreValue = (t, p) => ITEMS[t].price * (p ? ascSellMult(p.asc) * sideMult(p) * (1 + 0.1 * shopLv(p, 'ore')) * medalMult(p) : 1);
   // what the next floor costs you, with the Architect perk (server + client)
   const floorPrice = (p, f) => Math.round(TOWER.floorCost(absF(p.asc, f)) * 1);   /* Architect (cheaper floors) was removed: refunded once (archV1) */
@@ -594,19 +594,8 @@
     dmg25:     { name: 'Hollow Points +25%',   icon: '🎯', mins: 10, zone: 'bsm',  stat: 'dmg',     mult: 1.25, w: 7,  bsm: true },
     armor:     { name: 'Riveted Plating',      icon: '🛡️', mins: 10, zone: 'bsm',  stat: 'armor',   mult: 0.75, w: 6,  bsm: true },
     regen3x:   { name: 'Field Medic x3',       icon: '🩹', mins: 10, zone: 'bsm',  stat: 'regen',   mult: 3,    w: 6,  bsm: true },
-    // sky isles
-    // the Lab
-    lprod50:   { name: 'Volts +50%',           icon: '⚡', mins: 15, zone: 'lab', stat: 'lprod',   mult: 1.5,  w: 10 },
-    lprod2x:   { name: 'Volts x2',             icon: '⚡', mins: 10, zone: 'lab', stat: 'lprod',   mult: 2,    w: 4 },
-    ldata2x:   { name: 'Recharge x2',          icon: '🔋', mins: 15, zone: 'lab', stat: 'lprint',  mult: 2,    w: 6 },
-    icoin50:   { name: 'Isle Coins +50%',      icon: '🪙', mins: 15, zone: 'isle', stat: 'icoins',  mult: 1.5,  w: 0, isle: true },
-    icoin2x:   { name: 'Isle Coins x2',        icon: '🤑', mins: 10, zone: 'isle', stat: 'icoins',  mult: 2,    w: 0,  isle: true },
-    iluck50:   { name: 'Hatch Luck +50%',      icon: '🍀', mins: 15, zone: 'isle', stat: 'iluck',   mult: 1.5,  w: 0,  isle: true },
-    iluck2x:   { name: 'Super Luck x2',        icon: '🌈', mins: 10, zone: 'isle', stat: 'iluck',   mult: 2,    w: 0,  isle: true },
-    idmg50:    { name: 'Pet Frenzy +50%',      icon: '🐾', mins: 15, zone: 'isle', stat: 'idmg',    mult: 1.5,  w: 0,  isle: true },
-    igem2x:    { name: 'Gem Rush x2',          icon: '💎', mins: 10, zone: 'isle', stat: 'igems',   mult: 2,    w: 0,  isle: true },
   };
-  const BOOST_DESC = { lprod: 'Rush Volts', lprint: 'fuel per orb in the Rush', xp: 'XP', prod: 'factory speed', cash: 'tower sales', works: 'Great Works points', boss: 'World Boss damage', shards: 'Shards from mining', mxp: 'Mining XP', lucky: 'Lucky Block bursts', scrap: 'Scrap from kills', cxp: 'Combat XP', dmg: 'gun damage', armor: 'damage taken', regen: 'health regen', icoins: 'Isle Coins', iluck: 'hatch luck', idmg: 'pet damage', igems: 'Isle Gems' };
+  const BOOST_DESC = { xp: 'XP', prod: 'factory speed', cash: 'tower sales', works: 'Great Works points', boss: 'World Boss damage', shards: 'Shards from mining', mxp: 'Mining XP', lucky: 'Lucky Block bursts', scrap: 'Scrap from kills', cxp: 'Combat XP', dmg: 'gun damage', armor: 'damage taken', regen: 'health regen' };
   const boostText = (id) => { const B = BOOSTS[id]; if (!B) return ''; return B.mult < 1 ? `-${Math.round((1 - B.mult) * 100)}% ${BOOST_DESC[B.stat]}` : B.mult >= 2 ? `x${B.mult} ${BOOST_DESC[B.stat]}` : `+${Math.round((B.mult - 1) * 100)}% ${BOOST_DESC[B.stat]}`; };
   // the strongest running boost on a stat (running = { id: endTime } on the server)
   const boostMult = (running, stat, now = Date.now()) => { let m = 1; for (const [id, end] of Object.entries(running || {})) { const B = BOOSTS[id]; if (!B || B.stat !== stat || !(end > now)) continue; if (Math.abs(B.mult - 1) > Math.abs(m - 1)) m = B.mult; } return m; };
@@ -630,7 +619,6 @@
       { id: 'key_mine', n: "⛏️ Miner's key",              r: 'uncommon',  w: [2, 2, 2] },
       { id: 'key_bsm',  n: '🔩 Scrap Crate key',          r: 'uncommon',  w: [1.5, 1.5, 1.5] },
       { id: 'cos',      n: '🎨 Cosmetic',                r: 'rare',      w: [15, 30, 45] },
-      { id: 'key_lab',  n: '⚡ Rush Crate key',              r: 'uncommon',  w: [1.5, 1.5, 1.5] },
       { id: 'key_myth', n: '🌈 MYTHIC CRATE KEY',           r: 'legendary', w: [0, 0.15, 1.2] },
     ],
     mine: [
@@ -667,17 +655,6 @@
       { id: 'key_c',    n: '📦 Common Crate key',          r: 'uncommon',  w: 2 },
       { id: 'key_mine', n: "⛏️ Miner's key",              r: 'uncommon',  w: 1 },
     ],
-    lab: [
-      { id: 'en_s',     n: '⚡ Volts (a short run)',  r: 'common',    w: 30 },
-      { id: 'en_l',     n: '⚡ Volts (a big run)',  r: 'uncommon',  w: 10 },
-      { id: 'en_m',     n: '⚡ Volts (a good run)',  r: 'common',    w: 22 },
-      { id: 'en_x',     n: '⚡ Volts (three big runs)', r: 'rare',      w: 5 },
-      { id: 'iso',      n: '⚛️ Cores',                    r: 'rare',      w: 4 },
-      { id: 'iso_l',    n: '⚛️ CORE CACHE',                r: 'legendary', w: 0.4 },
-      { id: 'boost',    n: '🚀 Rush boost',                   r: 'uncommon',  w: 7 },
-      { id: 'xp',       n: '✨ XP',                          r: 'common',    w: 5 },
-      { id: 'key_up',   n: '🔑 Rare crate key',              r: 'rare',      w: 2 },
-    ],
     titan: [
       { id: 'cash_l',   n: '💰 Big cash bundle',           r: 'common',    w: 26 },
       { id: 'jackpot',  n: '🎰 JACKPOT',                    r: 'legendary', w: 1.2 },
@@ -703,11 +680,9 @@
       { id: 'xp',       n: '✨ XP',                         r: 'common',    w: 16 },
       { id: 'shards',   n: '💠 Shards',                     r: 'common',    w: 12 },
       { id: 'scrap',    n: '🔩 Scrap',                      r: 'common',    w: 10 },
-      { id: 'en_s',     n: '⚡ Rush Volts',                 r: 'common',    w: 10 },
       { id: 'boost_x',  n: '🚀 Boost for any mode',         r: 'uncommon',  w: 8 },
       { id: 'key_mine', n: "⛏️ Miner's key",                r: 'uncommon',  w: 5 },
       { id: 'key_bsm',  n: '🔩 Scrap Crate key',            r: 'uncommon',  w: 5 },
-      { id: 'key_lab',  n: '⚡ Rush Crate key',              r: 'uncommon',  w: 5 },
       { id: 'cos',      n: '🎨 Cosmetic',                   r: 'rare',      w: 8 },
     ],
     mythic: [
@@ -715,24 +690,8 @@
       { id: 'star3',    n: '⭐ 3 Prestige Stars',           r: 'legendary', w: 10 },
       { id: 'ptok3',    n: '🔶 3 Prison Tokens',            r: 'legendary', w: 10 },
       { id: 'core3',    n: '🔥 3 Boss Cores',               r: 'legendary', w: 10 },
-      { id: 'iso_l',    n: '⚛️ CORE CACHE',               r: 'legendary', w: 10 },
       { id: 'jackpot',  n: '🎰 MEGA JACKPOT',               r: 'legendary', w: 12 },
       { id: 'bpack',    n: '🎁 Boost Pack (3 long boosts)', r: 'legendary', w: 5 },
-    ],
-    isle: [
-      { id: 'ic_s',     n: '🪙 Isle Coins',              r: 'common',    w: 38 },
-      { id: 'ic_m',     n: '🪙 Coin sack',                r: 'uncommon',  w: 12 },
-      { id: 'ic_l',     n: '🪙 Coin hoard',               r: 'rare',      w: 3 },
-      { id: 'gem_s',    n: '💎 Gems',                    r: 'common',    w: 12 },
-      { id: 'gem_l',    n: '💎 Gem stash',                r: 'rare',      w: 2.5 },
-      { id: 'egg',      n: '🥚 Free hatch (best egg)',     r: 'uncommon',  w: 10 },
-      { id: 'egg3',     n: '🥚 3 free hatches',            r: 'rare',      w: 2.5 },
-      { id: 'golden',   n: '✨ Turn a pet Golden',          r: 'rare',      w: 1.5 },
-      { id: 'huge',     n: '🐉 HUGE PET',                 r: 'legendary', w: 0.15 },
-      { id: 'boost',    n: '🚀 Isle boost',               r: 'uncommon',  w: 12 },
-      { id: 'bpack',    n: '🎁 Isle Boost Pack (3)',       r: 'rare',      w: 0.8 },
-      { id: 'cash',     n: '💵 Tower cash',               r: 'common',    w: 3 },
-      { id: 'key_c',    n: '📦 Common Crate key',          r: 'uncommon',  w: 2 },
     ],
   };
   const poolOf = (kind) => (CRATE_POOLS[kind] && kind !== 'tower' ? CRATE_POOLS[kind] : CRATE_POOLS.tower);
@@ -748,7 +707,6 @@
     legendary: { name: 'Legendary Crate', color: '#f59e0b', icon: '👑', mult: 15 },
     mine:      { name: "Miner's Crate",   color: '#22d3ee', icon: '⛏️', mult: 1, mine: true },
     bsm:       { name: 'Scrap Crate',     color: '#f97316', icon: '🔩', mult: 1, bsm: true },
-    lab:       { name: 'Rush Crate',      color: '#22d3ee', icon: '⚡', mult: 1, lab: true },        // Reactor Rush: runs, Overcharges
     titan:     { name: 'Titan Crate',     color: '#ef4444', icon: '🤖', mult: 6 },                   // everyone who fights the Scrap Titan
     builder:   { name: "Builder's Crate", color: '#eab308', icon: '🏗️', mult: 3 },                   // Great Works stages you helped build
     daily:     { name: 'Daily Crate',     color: '#10b981', icon: '📅', mult: 2 },                   // all three daily quests, 7-day streaks
@@ -779,10 +737,6 @@
     { id: 'works',    cat: 'Capital', icon: '🏛️', name: 'Builder of Wonders', desc: (n) => `Give ${fmt(n)} points to the Great Works`,  stat: (p) => p.contrib || 0,                tiers: [100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9] },
     { id: 'boss',     cat: 'Capital', icon: '🤖', name: 'Titan Slayer',       desc: (n) => `Help defeat ${n} World Boss${n > 1 ? 'es' : ''}`, stat: (p) => p.stats.bossKills || 0,    tiers: [1, 5, 25, 100, 500] },
     { id: 'bossDmg',  cat: 'Capital', icon: '💥', name: 'Heavy Hitter',       desc: (n) => `Deal ${fmt(n)} damage to World Bosses`,     stat: (p) => p.stats.bossDmg || 0,          tiers: [1e3, 1e4, 1e5, 1e6, 1e7, 1e8] },
-    { id: 'lmelt',    cat: '⚡ Rush',  icon: '⚛️', name: 'Overcharger',        desc: (n) => `Overcharge the Rush ${n} time${n > 1 ? 's' : ''}`, stat: (p) => (p.lab && p.lab.melts) || 0, tiers: [1, 3, 10, 25, 50, 100, 250, 500] },
-    { id: 'liso',     cat: '⚡ Rush',  icon: '🧪', name: 'Core Collector',     desc: (n) => `Earn ${fmt(n)} Cores in total`, stat: (p) => (p.lab && p.lab.isoTotal) || 0, tiers: [5, 50, 500, 5000, 5e4, 5e5, 5e6, 5e7] },
-    { id: 'lruns',    cat: '⚡ Rush',  icon: '🏃', name: 'Marathon',           desc: (n) => `Finish ${fmt(n)} Rush runs`, stat: (p) => (p.lab && p.lab.runs) || 0, tiers: [5, 25, 100, 300, 1000, 3000] },
-    { id: 'ldist',    cat: '⚡ Rush',  icon: '📏', name: 'Long Haul',          desc: (n) => `Run ${fmt(n)} m in one Rush`, stat: (p) => (p.lab && p.lab.best) || 0, tiers: [500, 1000, 2000, 3000, 5000, 8000, 12000, 20000] },
     { id: 'mined',    cat: 'Mine',    icon: '⛏️', name: 'Deep Delver',        desc: (n) => `Mine ${fmt(n)} blocks`,                    stat: (p) => p.mine.mined || 0,             tiers: [100, 1e3, 5e3, 2.5e4, 1e5, 5e5, 2e6, 1e7, 5e7] },
     { id: 'mastery',  cat: 'Mine',    icon: '🏅', name: 'Mine Master',        desc: (n) => `Reach Mine Mastery ${n}`,                  stat: (p) => mineMastery(p.mine),           tiers: [5, 10, 15, 20, 25, 51, 77, 129, 259, 519] },
     { id: 'prestige', cat: 'Mine',    icon: '🌀', name: 'Born Again',         desc: (n) => `Prestige your mine ${n} time${n > 1 ? 's' : ''}`, stat: (p) => p.mine.prestige || 0,      tiers: [1, 3, 5, 10, 25, 50, 100, 200, 350, 500, 750, 1000] },
@@ -860,9 +814,6 @@
     { id: 'trade',    text: () => 'Buy a deal from a Hub Trader',               stat: (p) => sc(p, 'tradesMade'),        target: () => 1 },
     { id: 'chat',     text: (n) => `Say hi in chat (${n} messages)`,           stat: (p) => sc(p, 'chatMessages'),      target: () => 2 },
     { id: 'mtrips',   text: (n) => `Visit your mine ${n} times`,               stat: (p) => sc(p, 'mineTrips'),         target: () => 2 },
-    { id: 'rush_dist', text: (n) => `Run ${fmt(n)} m in Reactor Rush`,          stat: (p) => sc(p, 'rushMetres'),        target: () => 1000 },
-    { id: 'rush_runs', text: (n) => `Complete ${n} runs in Reactor Rush`,       stat: (p) => sc(p, 'rushRuns'),          target: () => 2 },
-    { id: 'rush_orbs', text: (n) => `Collect ${fmt(n)} energy orbs in Rush`,   stat: (p) => sc(p, 'rushOrbs'),          target: () => 60 },
   ];
 
   // ---------------- Guilds & World Boss ----------------
@@ -1078,137 +1029,6 @@
     return 'Defeat a Basement boss (every 10th floor)';
   }
 
-  // ===================== SKY ISLES =====================
-  // A pet-collecting incremental side mode (the classic "simulator" loop, our own content): break coin piles, crates and
-  // chests with your pets and taps -> Coins buy Eggs (pets) and open the next isle -> Gems buy permanent upgrades ->
-  // Rebirth resets Coins and isles for a permanent Coin multiplier and Rebirth Tokens (Rebirth Shop). Pets fuse 5 -> Golden
-  // -> Rainbow; the Index pays for collecting; your rebirths lift your tower's sales (Isle Mastery); Isle Crates and isle boosts.
-  const ISLE = { R: 27, speed: 6.2, jumpV: 7, gravity: 22, eye: 1.6, slots: 3, maxPets: 300, alive: 16, respawnMs: 550, tapRange: 9, petRange: 18,
-    egg: [0, -17], gate: [0, 21], altar: [-15, 9], chest: [15, 9], spawn: [0, 12], tickMs: 200, hatchMs: 900, tapsPerSec: 12 };
-  const ISLES = [
-    { name: 'Meadow Isle',    color: '#4ade80', sky: '#93c5fd', ground: '#3f8f3a', egg: 'Sprout Egg' },
-    { name: 'Coral Cove',     color: '#22d3ee', sky: '#67e8f9', ground: '#d6c08a', egg: 'Tide Egg' },
-    { name: 'Ember Peaks',    color: '#f97316', sky: '#fdba74', ground: '#57534e', egg: 'Cinder Egg' },
-    { name: 'Frost Fjord',    color: '#93c5fd', sky: '#e0f2fe', ground: '#e2e8f0', egg: 'Frost Egg' },
-    { name: 'Candy Clouds',   color: '#f9a8d4', sky: '#fbcfe8', ground: '#f0abfc', egg: 'Sugar Egg' },
-    { name: 'Clockwork Keep', color: '#facc15', sky: '#fde68a', ground: '#78716c', egg: 'Cog Egg' },
-    { name: 'Mystic Grove',   color: '#a78bfa', sky: '#c4b5fd', ground: '#4c1d95', egg: 'Rune Egg' },
-    { name: 'Starlight Rift', color: '#e879f9', sky: '#1e1b4b', ground: '#312e81', egg: 'Nova Egg' },
-  ];
-  const ISLE_RAR = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'huge'];
-  const ISLE_RAR_INFO = { common: { mult: 1, w: 50, color: '#94a3b8' }, uncommon: { mult: 1.6, w: 20, color: '#22c55e' }, rare: { mult: 2.6, w: 9.5, color: '#3b82f6' },
-    epic: { mult: 4.4, w: 3.6, color: '#a855f7' }, legendary: { mult: 8, w: 0.8, color: '#f59e0b' }, mythic: { mult: 16, w: 0.09, color: '#ef4444' }, huge: { mult: 45, w: 0.01, color: '#ec4899' } };
-  // 8 pets per egg: two commons, then one of each rarity up to a Huge. shape = how the model is built, c = colour
-  const PET_LIST = [
-    [['Puffling', 'blob', '#fde68a'], ['Mossbun', 'quad', '#86efac'], ['Pebblepup', 'quad', '#a8a29e'], ['Dewmouse', 'quad', '#93c5fd'], ['Clover Fox', 'quad', '#4ade80'], ['Sunpup Drake', 'dragon', '#fbbf24'], ['Petal Wyrm', 'dragon', '#f472b6'], ['Huge Puffling', 'blob', '#fde047']],
-    [['Shellbit', 'bug', '#fca5a5'], ['Bubblefin', 'fish', '#67e8f9'], ['Kelp Kitten', 'quad', '#4d7c0f'], ['Tide Otter', 'quad', '#a16207'], ['Pearl Seal', 'blob', '#e2e8f0'], ['Reef Serpent', 'dragon', '#14b8a6'], ['Abyss Ray', 'fish', '#1e3a8a'], ['Huge Bubblefin', 'fish', '#22d3ee']],
-    [['Cinderling', 'blob', '#f97316'], ['Ashmole', 'quad', '#44403c'], ['Lava Toad', 'blob', '#dc2626'], ['Flare Hound', 'quad', '#fb923c'], ['Magma Ram', 'quad', '#7f1d1d'], ['Blaze Phoenix', 'bird', '#f59e0b'], ['Inferno Hydra', 'dragon', '#b91c1c'], ['Huge Cinderling', 'blob', '#ea580c']],
-    [['Snowpip', 'bird', '#f8fafc'], ['Icicle Imp', 'blob', '#bae6fd'], ['Frost Fawn', 'quad', '#e0f2fe'], ['Glacier Bear', 'quad', '#cbd5e1'], ['Aurora Owl', 'bird', '#5eead4'], ['Blizzard Lynx', 'quad', '#93c5fd'], ['Polar Titan', 'golem', '#e2e8f0'], ['Huge Snowpip', 'bird', '#ffffff']],
-    [['Gumdrop', 'blob', '#f472b6'], ['Taffy Pup', 'quad', '#fda4af'], ['Cocoa Cub', 'quad', '#78350f'], ['Sprinkle Cat', 'quad', '#f9a8d4'], ['Lolli Llama', 'quad', '#c084fc'], ['Sugar Dragon', 'dragon', '#fb7185'], ['Bonbon Kraken', 'fish', '#a21caf'], ['Huge Gumdrop', 'blob', '#ec4899']],
-    [['Cogbug', 'bug', '#ca8a04'], ['Bolt Beetle', 'bug', '#71717a'], ['Spring Hare', 'quad', '#d4d4d8'], ['Gear Hound', 'quad', '#a16207'], ['Brass Owl', 'bird', '#eab308'], ['Tick-Tock Tiger', 'quad', '#f59e0b'], ['Chrono Golem', 'golem', '#854d0e'], ['Huge Cogbug', 'bug', '#facc15']],
-    [['Wisplet', 'blob', '#c4b5fd'], ['Rune Moth', 'bird', '#8b5cf6'], ['Glow Newt', 'quad', '#34d399'], ['Moon Stag', 'quad', '#e9d5ff'], ['Arcane Cat', 'quad', '#7c3aed'], ['Spirit Wolf', 'quad', '#a5b4fc'], ['Starseer Sphinx', 'dragon', '#fde68a'], ['Huge Wisplet', 'blob', '#a78bfa']],
-    [['Stardust', 'blob', '#fef9c3'], ['Comet Pup', 'quad', '#bfdbfe'], ['Nebula Kit', 'quad', '#e879f9'], ['Void Fox', 'quad', '#312e81'], ['Galaxy Whale', 'fish', '#6366f1'], ['Cosmic Dragon', 'dragon', '#c026d3'], ['Singularity', 'golem', '#0f172a'], ['Huge Stardust', 'blob', '#fde047']],
-  ];
-  const PETS = {}, EGGS = [];
-  PET_LIST.forEach((list, z) => { const ids = [];
-    list.forEach(([name, shape, c], i) => { const r = ['common', 'common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'huge'][i], id = 'p' + z + '_' + i;
-      PETS[id] = { id, name, shape, c, r, z, pow: Math.round(4 * Math.pow(5, z) * ISLE_RAR_INFO[r].mult * (i === 1 ? 1.15 : 1)) }; ids.push(id); });
-    EGGS.push({ z, name: ISLES[z].egg, pets: ids, cost: Math.round(80 * Math.pow(6.5, z)) }); });
-  // 💎 Prism Egg: exclusive pets bought with Gems (power of isle 5 pets, so they carry you through the middle isles)
-  const PRISM_LIST = [['Prism Pup', 'quad', '#a5f3fc', 'rare'], ['Opal Owl', 'bird', '#f5d0fe', 'epic'], ['Crystal Kitsune', 'quad', '#c4b5fd', 'legendary'], ['Diamond Drake', 'dragon', '#e0f2fe', 'legendary'], ['Aurora Serpent', 'dragon', '#5eead4', 'mythic'], ['Huge Prism Pup', 'quad', '#67e8f9', 'huge']];
-  const GEM_EGG = { name: 'Prism Egg', gems: 600, pets: PRISM_LIST.map(([name, shape, c, r], i) => { const id = 'gx_' + i; PETS[id] = { id, name, shape, c, r, z: 4, prism: true, pow: Math.round(4 * Math.pow(5, 4) * ISLE_RAR_INFO[r].mult * 1.2) }; return id; }) };
-  const eggPets = (z) => (z === 'gem' ? GEM_EGG.pets : EGGS[z].pets);
-  const PET_TIERS = [{ name: '', mult: 1 }, { name: 'Golden', mult: 3 }, { name: 'Rainbow', mult: 9 }];
-  const SHINY_CHANCE = 1 / 200, SHINY_MULT = 1.5;
-  // Pet levels: every treasure your team breaks feeds XP to the equipped pets; +4% power per level, max 30
-  const PET_LV_MAX = 30, petLvXp = (lv) => Math.round(8 * Math.pow(lv, 1.6));
-  // Enchants (one per pet, rolled with Gems; tiers I-V). "Strength" helps that pet; the rest add up across your equipped team
-  const ISLE_ENCH = {
-    power:  { name: 'Strength',         icon: '💪', per: 0.10, team: false, text: (l) => `+${10 * l}% this pet's power` },
-    coins:  { name: 'Coin Hoarder',     icon: '🪙', per: 0.04, team: true,  text: (l) => `+${4 * l}% Coins (team)` },
-    gems:   { name: 'Gem Finder',       icon: '💎', per: 0.05, team: true,  text: (l) => `+${5 * l}% Gems (team)` },
-    luck:   { name: 'Lucky',            icon: '🍀', per: 0.03, team: true,  text: (l) => `+${3 * l}% hatch luck (team)` },
-    crit:   { name: 'Critical',         icon: '🎯', per: 0.02, team: true,  text: (l) => `${2 * l}% chance for triple pet hits (team)` },
-    hunter: { name: 'Treasure Hunter',  icon: '🧭', per: 0.03, team: true,  text: (l) => `+${3 * l}% richer treasure spawns (team)` },
-  };
-  const ENCH_TIERS = [50, 28, 14, 6, 2];   // % for tier I..V
-  const enchCost = (pet) => Math.round(20 * Math.pow(2, (PETS[pet.k] && PETS[pet.k].z) || 0) * (1 + (pet.t || 0)));
-  const romanN = (n) => ['', 'I', 'II', 'III', 'IV', 'V'][n] || String(n);
-  const FUSE_N = 5;
-  const petPow = (pet) => (PETS[pet.k] ? PETS[pet.k].pow * PET_TIERS[pet.t || 0].mult * (pet.sh ? SHINY_MULT : 1) * (1 + 0.04 * ((pet.lv || 1) - 1)) * (pet.en && pet.en.k === 'power' ? 1 + ISLE_ENCH.power.per * pet.en.l : 1) : 0);
-  const petName = (pet) => (pet.sh ? 'Shiny ' : '') + (PET_TIERS[pet.t || 0].name ? PET_TIERS[pet.t || 0].name + ' ' : '') + (PETS[pet.k] ? PETS[pet.k].name : '?');
-  // egg odds: each rarity's weight is shared by that egg's pets of that rarity; luck multiplies rare and better
-  function eggOdds(z, luck = 1) {
-    const ids = eggPets(z), n = {}; for (const id of ids) n[PETS[id].r] = (n[PETS[id].r] || 0) + 1;
-    const w = ids.map((id) => { const r = PETS[id].r; return (ISLE_RAR_INFO[r].w / n[r]) * (ISLE_RAR.indexOf(r) >= 2 ? luck : 1); }), tot = w.reduce((a, b) => a + b, 0);
-    return ids.map((id, i) => ({ id, pct: (w[i] / tot) * 100 }));
-  }
-  const rollEgg = (z, luck = 1, rnd = Math.random) => { let x = rnd() * 100; for (const o of eggOdds(z, luck)) { x -= o.pct; if (x < 0) return o.id; } return eggPets(z)[0]; };
-  // breakables: what lies around each isle (hp / coins scale x5 / x6.5 per isle)
-  const BREAKS = {
-    pile:  { name: 'Coin Pile', w: 70, hp: 1,  coins: 1,  gem: [0.01, 1] },
-    crate: { name: 'Coin Crate', w: 22, hp: 3.5, coins: 4.5, gem: [0.05, 1] },
-    chest: { name: 'Treasure Chest', w: 7, hp: 12, coins: 16, gem: [1, 2] },
-    vault: { name: 'Sky Vault', w: 1, hp: 60, coins: 90, gem: [1, 15], key: 0.3 },
-    mega:  { name: 'MEGA CHEST', w: 0, hp: 250, coins: 400, gem: [1, 40], key: 1 },   // event only
-  };
-  const breakHp = (z, k) => Math.round(12 * Math.pow(5, z) * BREAKS[k].hp);
-  const breakCoins = (z, k) => Math.round(5 * Math.pow(6.5, z) * BREAKS[k].coins);
-  const breakGems = (z, k) => Math.max(1, Math.round(BREAKS[k].gem[1] * (k === 'chest' ? 2 + z : 1 + z)));
-  const gateCost = (z) => Math.round(1500 * Math.pow(6.5, z - 1));      // to open isle z (z >= 1)
-  const rebirthCost = (r) => Math.round(20000 * Math.pow(4, r));
-  // Gem upgrades (permanent, they survive rebirths)
-  const ISLE_UPS = {
-    tap:   { name: 'Tap Power',     icon: '👆', max: 30, cost: (l) => Math.round(5 * Math.pow(1.45, l)),  desc: '+50% tap damage per level' },
-    power: { name: 'Pet Power',     icon: '💪', max: 40, cost: (l) => Math.round(10 * Math.pow(1.38, l)), desc: '+10% pet damage per level' },
-    slots: { name: 'Pet Slots',     icon: '🐾', max: 5,  cost: (l) => [60, 200, 600, 1800, 5000][l],     desc: '+1 pet you can equip' },
-    luck:  { name: 'Hatch Luck',    icon: '🍀', max: 25, cost: (l) => Math.round(12 * Math.pow(1.42, l)), desc: '+4% chance for rare and better pets per level' },
-    speed: { name: 'Walk Speed',    icon: '👟', max: 10, cost: (l) => Math.round(8 * Math.pow(1.5, l)),   desc: '+5% walk speed per level' },
-    multi: { name: 'Multi-Hatch',   icon: '🥚', max: 2,  cost: (l) => [80, 1200][l],                     desc: 'Hatch 3, then 5 eggs at once' },
-    auto:  { name: 'Auto-Tapper',   icon: '🤖', max: 1,  cost: () => 300,                                desc: 'Taps your target 4 times a second for you' },
-    autoh: { name: 'Auto-Hatcher',  icon: '🥚', max: 1,  cost: () => 500,                                desc: 'Stand at the egg and switch it on: it keeps hatching for you' },
-  };
-  // Rebirth Shop (Rebirth Tokens: 1 per rebirth, +1 every 5th)
-  const REB_SHOP = {
-    coins: { name: 'Coin Fortune',  icon: '🪙', max: 25, cost: (l) => 1 + l,          desc: '+10% Coins per level' },
-    luck:  { name: 'Lucky Charm',   icon: '🍀', max: 20, cost: (l) => 1 + Math.floor(l / 2), desc: '+5% hatch luck per level' },
-    gems:  { name: 'Gem Sense',     icon: '💎', max: 20, cost: (l) => 1 + l,          desc: '+10% Gems per level' },
-    slot:  { name: 'Extra Leash',   icon: '🐾', max: 3,  cost: (l) => 3 * (l + 1),    desc: '+1 pet slot' },
-    start: { name: 'Head Start',    icon: '🚀', max: 3,  cost: (l) => 4 * (l + 1),    desc: 'Rebirths keep one more isle open' },
-    claws: { name: 'Pet Training',  icon: '🐾', max: 20, cost: (l) => 1 + Math.floor(l / 2), desc: '+10% pet damage per level' },
-    tap:   { name: 'Strong Fingers', icon: '👆', max: 10, cost: (l) => 1 + Math.floor(l / 2), desc: '+25% tap damage per level' },
-  };
-  // 🌌 Transcend (the second prestige layer): from rebirth 10, reset your rebirths too for Stardust (1 per 5 rebirths)
-  const TRANSCEND_REB = 10, stardustFor = (reb) => Math.floor(reb / 5);
-  const TRANS_SHOP = {
-    coinx: { name: 'Star Coins',     icon: '🌟', max: 10, cost: (l) => 1 + l,     desc: 'x1.5 Coins per level (multiplies)' },
-    dmg:   { name: 'Star Claws',     icon: '🐾', max: 10, cost: (l) => 1 + l,     desc: '+25% pet damage per level' },
-    luck:  { name: 'Star Luck',      icon: '🍀', max: 10, cost: (l) => 1 + l,     desc: '+10% hatch luck per level' },
-    gems:  { name: 'Star Gems',      icon: '💎', max: 10, cost: (l) => 1 + l,     desc: '+25% Gems per level' },
-    rebx:  { name: 'Reborn Stronger', icon: '♻️', max: 4, cost: (l) => 3 * (l + 1), desc: 'Each rebirth gives +25% more Coin bonus per level' },
-    slot:  { name: 'Star Leash',     icon: '🔗', max: 2,  cost: (l) => 6 * (l + 1), desc: '+1 pet slot' },
-  };
-  // Daily Isle quests (3 a day, the same kinds for everyone) and playtime gifts (minutes in the isles today)
-  const ISLE_QUESTS = [
-    { k: 'break', n: 250, text: (n) => `Break ${n} treasures` }, { k: 'chest', n: 20, text: (n) => `Break ${n} chests or vaults` }, { k: 'hatch', n: 30, text: (n) => `Hatch ${n} eggs` },
-    { k: 'fuse', n: 1, text: () => 'Fuse a pet' }, { k: 'tap', n: 400, text: (n) => `Tap ${n} times` }, { k: 'mega', n: 1, text: () => 'Crack a Mega Chest' }, { k: 'enchant', n: 2, text: (n) => `Enchant ${n} pets` },
-  ];
-  const PLAYTIME = [{ m: 3, r: 'gems', n: '💎 Gems' }, { m: 8, r: 'boost', n: '🚀 Isle boost' }, { m: 15, r: 'key', n: '☁️ Isle Crate key' }, { m: 25, r: 'gems2', n: '💎 Big Gem bag' }, { m: 40, r: 'egg', n: '🥚 3 free hatches' }, { m: 60, r: 'key2', n: '☁️ 2 Isle Crate keys' }];
-  const isleLv = (I, k) => ((I && I.up && I.up[k]) || 0), rebLv = (I, k) => ((I && I.shop && I.shop[k]) || 0), trLv = (I, k) => ((I && I.tshop && I.tshop[k]) || 0);
-  // what the enchants on your equipped team add up to
-  const isleTeam = (I) => { const t = { coins: 0, gems: 0, luck: 0, crit: 0, hunter: 0 }; for (const p of (I && I.pets) || []) if (p.eq && p.en && ISLE_ENCH[p.en.k] && ISLE_ENCH[p.en.k].team) t[p.en.k] += ISLE_ENCH[p.en.k].per * p.en.l; return t; };
-  const isleSlots = (I) => ISLE.slots + isleLv(I, 'slots') + rebLv(I, 'slot') + trLv(I, 'slot');
-  const isleLuck = (I) => (1 + 0.04 * isleLv(I, 'luck')) * (1 + 0.05 * rebLv(I, 'luck')) * (1 + 0.1 * trLv(I, 'luck')) * (1 + isleTeam(I).luck);
-  const isleHatchN = (I) => [1, 3, 5][isleLv(I, 'multi')];
-  const isleSpeed = (I) => ISLE.speed * (1 + 0.05 * isleLv(I, 'speed'));
-  const indexCount = (I) => Object.keys((I && I.idx) || {}).length;
-  const INDEX_STEP = 5;   // every 5 pets discovered: +3% Coins forever and an Isle Crate key
-  const isleCoinMult = (I) => (1 + 0.5 * ((I && I.reb) || 0) * (1 + 0.25 * trLv(I, 'rebx'))) * (1 + 0.1 * rebLv(I, 'coins')) * (1 + 0.03 * Math.floor(indexCount(I) / INDEX_STEP)) * Math.pow(1.5, trLv(I, 'coinx')) * (1 + isleTeam(I).coins);
-  const isleGemMult = (I) => (1 + 0.1 * rebLv(I, 'gems')) * (1 + 0.25 * trLv(I, 'gems')) * (1 + isleTeam(I).gems);
-  const isleDps = (I) => { let d = 0; for (const pet of (I && I.pets) || []) if (pet.eq) d += petPow(pet); return d * (1 + 0.1 * isleLv(I, 'power')) * (1 + 0.1 * rebLv(I, 'claws')) * (1 + 0.25 * trLv(I, 'dmg')) * (1 + 2 * Math.min(1, isleTeam(I).crit)); };
-  const isleTap = (I) => Math.max(5 * (1 + 0.5 * isleLv(I, 'tap')), 0.25 * isleDps(I)) * (1 + 0.25 * rebLv(I, 'tap'));
-  // Isle Mastery: your rebirths lift your tower's sales (like Mine and Basement Mastery)
-  const isleTowerMult = (p) => { const r = (p && p.isle && (p.isle.rebTotal ?? p.isle.reb)) || 0;   /* lifetime rebirths: Transcending never lowers it */ return r <= 20 ? 1 + 0.025 * r : 1 + 0.5 * Math.pow(r / 20, 0.6); };
   const bountyReward = (best) => Math.round(150 * bsmScrapMult(Math.max(1, best)) );
   const bossHitDamage = (level, pick) => 10 * (1 + level * 0.05) * Math.min(10, PICKAXES[pick || 0].speed);   /* prestige pickaxes don't change boss damage */
   const DAY_MS = 12 * 60000;
@@ -1223,62 +1043,6 @@
     return (n < 10 ? n.toFixed(2) : n < 100 ? n.toFixed(1) : String(Math.floor(n))) + SUFFIX[i];
   }
 
-
-  // ======================= ⚡ Reactor Rush (Lab 3.0) =======================
-  // An ACTIVE incremental (the user: no idle walls, every gain comes from playing): sprint down a reactor tunnel, switch lanes,
-  // jump and slide past barriers, grab energy orbs. Fuel drains; orbs refill it; hits cost fuel. Every run pays ⚡ Volts for
-  // upgrades, so each run goes further. ⚛️ Overcharge (prestige, once a run reaches RR.overAt metres) resets Volts and
-  // upgrades for Cores: permanent perks, and lifetime Cores raise what your tower sells. Internals keep the old 'lab' names:
-  // p.lab, L.iso = Cores, L.isoTotal = lifetime Cores, L.melts = Overcharges, L.up = Core perks (LAB_SHOP), L.vu = Volt upgrades.
-  const THIRD_MODE_OPEN = true;
-  const RR = { lanes: 3, laneW: 2.2, rowGap: 6, firstRow: 30, overAt: 2000, fuel: 20, drain: 1, hitFuel: 3, refill: 0.25, base: 12 };
-  const rushSpeed = (d) => RR.base * (1 + Math.min(1.5, Math.max(0, d) / 2500));   // m/s: 12 at the start, 30 at 3750 m
-  // ⚡ Volt upgrades (reset by Overcharge)
-  const RUSH_UPS = [
-    { id: 'tank',   icon: '🛢️', name: 'Fuel Tank',    max: 40, cost: (l) => Math.round(60 * Math.pow(1.7, l)),  desc: (l) => `+15% fuel per level (now ${Math.round(rushFuelMax({ vu: { tank: l } }))} s)` },
-    { id: 'value',  icon: '💠', name: 'Orb Value',    max: 60, cost: (l) => Math.round(80 * Math.pow(1.62, l)),   desc: (l) => `+25% Volts per orb per level (now +${l * 25}%)` },
-    { id: 'refill', icon: '🔋', name: 'Recharge',     max: 25, cost: (l) => Math.round(150 * Math.pow(1.75, l)),   desc: (l) => `Each orb refills +10% more fuel per level (now ${(RR.refill * (1 + 0.1 * l)).toFixed(2)} s)` },
-    { id: 'magnet', icon: '🧲', name: 'Magnet',       max: 6,  cost: (l) => Math.round(1500 * Math.pow(3, l)),    desc: (l) => (l ? `Pulls orbs from ${l >= 3 ? 'every lane' : 'the next lane'} (${l}/6: wider and earlier)` : 'Pulls in orbs from the lanes next to you') },
-    { id: 'shield', icon: '🛡️', name: 'Shields',      max: 5,  cost: (l) => Math.round(2500 * Math.pow(4, l)),    desc: (l) => `Start every run with ${l} shield${l === 1 ? '' : 's'} (a shield eats one hit)` },
-    { id: 'combo',  icon: '🔥', name: 'Combo',        max: 20, cost: (l) => Math.round(250 * Math.pow(1.8, l)),  desc: (l) => `Orb combo caps at x${(1 + rushComboCap({ vu: { combo: l } }) * 0.02).toFixed(1)} (+10 orbs per level)` },
-    { id: 'gold',   icon: '🌟', name: 'Gold Orbs',    max: 15, cost: (l) => Math.round(600 * Math.pow(1.9, l)),  desc: (l) => `${(2 + l).toFixed(0)}% of orbs are gold (x10 Volts)` },
-  ];
-  // ⚛️ Core perks (permanent; Perks menu → Lab tab too)
-  const LAB_SHOP = [
-    { id: 'volt',  icon: '⚡', name: 'High Voltage',  max: 30, cost: (l) => Math.ceil(Math.pow(1.35, l)),        desc: (l) => `Every Volt x1.5 per level (now x${fmt(Math.pow(1.5, l))})` },
-    { id: 'fuel',  icon: '⛽', name: 'Reserve Tank',  max: 20, cost: (l) => Math.ceil(2 * Math.pow(1.4, l)),      desc: (l) => `+10% fuel per level, on top of upgrades (now +${l * 10}%)` },
-    { id: 'yield', icon: '⚛️', name: 'Core Yield',    max: 20, cost: (l) => Math.ceil(3 * Math.pow(1.5, l)),      desc: (l) => `+20% Cores from every Overcharge per level (now +${l * 20}%)` },
-    { id: 'start', icon: '🚀', name: 'Head Start',    max: 10, cost: (l) => 3 + 3 * l,                            desc: (l) => `After an Overcharge, Fuel Tank and Orb Value start at level ${l * 3}` },
-    { id: 'luck',  icon: '🍀', name: 'Lucky Spark',   max: 10, cost: (l) => 2 + 2 * l,                            desc: (l) => `+1% gold orbs per level (now +${l}%)` },
-    { id: 'link',  icon: '🏙️', name: 'Tower Link',    max: 20, cost: (l) => Math.ceil(5 * Math.pow(1.3, l)),      desc: (l) => `Your Rush tower bonus is +5% bigger per level (now +${l * 5}%)` },
-  ];
-  const labLv = (L, id) => (L && L.up && L.up[id]) || 0;
-  const rushLv = (L, id) => (L && L.vu && L.vu[id]) || 0;
-  const rushFuelMax = (L) => RR.fuel * (1 + 0.15 * rushLv(L, 'tank')) * (1 + 0.1 * labLv(L, 'fuel'));
-  const rushRefill = (L) => RR.refill * (1 + 0.1 * rushLv(L, 'refill'));
-  const rushComboCap = (L) => 50 + 10 * rushLv(L, 'combo');
-  const rushGold = (L) => (2 + rushLv(L, 'gold') + labLv(L, 'luck')) / 100;
-  const rushMagnet = (L) => rushLv(L, 'magnet');   // 0 none, 1-2 the next lane, 3+ every lane (and from further ahead)
-  const rushVoltMult = (L) => Math.pow(1.5, labLv(L, 'volt'));
-  const rushOrbValue = (L, rowDist, combo, gold) => (1 + 0.25 * rushLv(L, 'value')) * (1 + rowDist / 800) * (1 + Math.min(combo, rushComboCap(L)) * 0.02) * (gold ? 10 : 1) * rushVoltMult(L);
-  const rushDistBonus = (L, d) => Math.floor(d / 10) * (1 + 0.25 * rushLv(L, 'value')) * rushVoltMult(L);
-  const labMeltGain = (L) => { const b = (L && L.cBest) || 0; return b < RR.overAt ? 0 : Math.floor(Math.pow(b / RR.overAt, 2) * (1 + 0.2 * labLv(L, 'yield'))); };   /* 2000 m -> 1, 4000 m -> 4, 6000 m -> 9 */
-  const labTowerMult = (p) => { const L = p && p.lab, t = (L && L.isoTotal) || 0; return 1 + 0.15 * Math.log10(1 + t) * (1 + 0.05 * labLv(L, 'link')); };
-  // the track: rows every 6 m from a seed (server and client build the same one). Each row: per lane 0 empty, 1 orb, 2 wall
-  // (switch lanes), 3 low barrier (jump), 4 laser bar (slide). Orbs come in lines; never all three lanes blocked.
-  function rushRng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-  function rushRows(seed, n, goldChance) {
-    const r = rushRng(seed), rows = []; let orbLane = 1, orbLeft = 0;
-    for (let i = 0; i < n; i++) {
-      const d = RR.firstRow + i * RR.rowGap, hard = Math.min(0.75, 0.3 + d / 6000), row = { d, lanes: [0, 0, 0], gold: [0, 0, 0] };
-      if (i % 2 === 0 && r() < hard) { const free = Math.floor(r() * 3); for (let l = 0; l < 3; l++) if (l !== free && r() < 0.7) row.lanes[l] = 2 + Math.floor(r() * 3); if (row.lanes.every((x) => x === 2)) row.lanes[free] = 0; }
-      if (orbLeft <= 0) { orbLane = Math.floor(r() * 3); orbLeft = 3 + Math.floor(r() * 5); }
-      if (row.lanes[orbLane] === 0) { row.lanes[orbLane] = 1; row.gold[orbLane] = r() < goldChance ? 1 : 0; } orbLeft--;
-      rows.push(row);
-    }
-    return rows;
-  }
-  const newLab = () => ({ volts: 0, vTotal: 0, vu: {}, iso: 0, isoTotal: 0, melts: 0, up: {}, cBest: 0, best: 0, runs: 0 });
 
   // ======================= Cosmetics =======================
   // One catalogue for everything you can wear or put on your tower: COS[id] = { id, slot, name, rarity, col, ... }.
@@ -1492,15 +1256,15 @@
   const achTiers = (p) => ACH_TRACKS.reduce((a, t) => a + Math.min(t.tiers.length, ((p && p.ach) || {})[t.id] || 0), 0);
   const MS_STAT = {
     climb: (p) => climbOf(p), asc: (p) => (p && p.asc) || 0, level: (p) => (p && p.level) || 1, mine: (p) => mineMastery(p && p.mine), bsm: (p) => (p && p.bsm && p.bsm.best) || 0,
-    medals: (p) => (p && p.medalN) || 0, lab: (p) => (p && p.lab && p.lab.isoTotal) || 0, crates: (p) => (p && p.stats && p.stats.crates) || 0, ach: (p) => achTiers(p),
+    medals: (p) => (p && p.medalN) || 0, crates: (p) => (p && p.stats && p.stats.crates) || 0, ach: (p) => achTiers(p),
   };
   const MS_TEXT = { climb: (n) => gateText(n), asc: (n) => `Ascension ${n}`, level: (n) => `Level ${n}`, mine: (n) => (n < 26 ? `Mine rank ${RANKS[n]}` : `Mine Prestige ${Math.floor(n / 26)}`), bsm: (n) => `Basement B${n}`,
-    medals: (n) => `${n} Floor Medals`, lab: (n) => `${fmt(n)} lifetime Rush Cores`, crates: (n) => `Open ${n} crates`, ach: (n) => `${n} achievement tiers` };
+    medals: (n) => `${n} Floor Medals`, crates: (n) => `Open ${n} crates`, ach: (n) => `${n} achievement tiers` };
   const MILESTONES = [
-    ['climb', 2], ['level', 5], ['mine', 4], ['climb', 4], ['crates', 10], ['bsm', 5], ['medals', 3], ['level', 12], ['climb', 8], ['mine', 12], ['bsm', 10], ['lab', 1], ['ach', 15], ['climb', 12],
-    ['mine', 26], ['bsm', 15], ['crates', 50], ['medals', 10], ['climb', 18], ['level', 25], ['lab', 5], ['bsm', 20], ['mine', 78], ['climb', 25], ['ach', 40], ['medals', 25], ['bsm', 30], ['climb', 35],
-    ['mine', 260], ['lab', 50], ['level', 45], ['crates', 250], ['climb', 50], ['asc', 1], ['bsm', 40], ['mine', 650], ['medals', 60], ['asc', 2], ['bsm', 60], ['lab', 500], ['asc', 5], ['mine', 1300],
-    ['ach', 90], ['asc', 10], ['bsm', 100], ['lab', 5000], ['asc', 25], ['asc', 50],
+    ['climb', 2], ['level', 5], ['mine', 4], ['climb', 4], ['crates', 10], ['bsm', 5], ['medals', 3], ['level', 12], ['climb', 8], ['mine', 12], ['bsm', 10], ['crates', 25], ['ach', 15], ['climb', 12],
+    ['mine', 26], ['bsm', 15], ['crates', 50], ['medals', 10], ['climb', 18], ['level', 25], ['level', 30], ['bsm', 20], ['mine', 78], ['climb', 25], ['ach', 40], ['medals', 25], ['bsm', 30], ['climb', 35],
+    ['mine', 260], ['crates', 150], ['level', 45], ['crates', 250], ['climb', 50], ['asc', 1], ['bsm', 40], ['mine', 650], ['medals', 60], ['asc', 2], ['bsm', 60], ['medals', 40], ['asc', 5], ['mine', 1300],
+    ['ach', 90], ['asc', 10], ['bsm', 100], ['ach', 120], ['asc', 25], ['asc', 50],
   ].map(([k, n]) => ({ k, n, text: MS_TEXT[k](n) }));
   const msDone = (p, i) => { const m = MILESTONES[i]; return !!m && MS_STAT[m.k](p) >= m.n; };
   const msCount = (p) => MILESTONES.reduce((a, m, i) => a + (msDone(p, i) ? 1 : 0), 0);
@@ -1535,11 +1299,10 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
-    { id: '2026-11-13d', date: 'Nov 13, 2026', title: '⚡ Reactor Rush is back & fully upgraded!', items: [
-      '⚡ Key 4 / Toolbar ⚡ Rush: sprint down the reactor tunnel, switch lanes (A / D), jump (Space) and slide (S) past barriers and lasers, and grab energy orbs.',
-      '📱 Touch & trackpad friendly: mobile/touch players can swipe left/right to change lanes, swipe up to jump, and swipe down to dive/slide.',
-      '🔋 Full integration: Rush Crates drop from gameplay, Great Works gains points from your runs, and daily quests feature Rush challenges.',
-      '⚛️ Reach 2,000 m to Overcharge for Cores and permanent tower sell bonuses (Perks → Rush).',
+    { id: '2026-11-13d', date: 'Nov 13, 2026', title: '🛠️ Reactor Rush and the Sky Isles are retired', items: [
+      '🛠️ The old third modes (Sky Isles, the Lab, Reactor Rush) are gone for good. A brand-new side mode is being built from scratch for key 4.',
+      '🏙️ Nothing is lost: whatever tower bonus those modes gave you stays as a permanent bonus on what your tower sells.',
+      '🔑 Leftover Rush or Isle crate keys became Common Crate keys.',
     ] },
     { id: '2026-11-13c', date: 'Nov 13, 2026', title: '🧍 Character upgrade: new bodies, new gear', items: [
       '🧍 Better characters: knees and elbows that bend, hands with fingers and a thumb, ears, a belt, blinking painted eyes, plus four new hair styles (Ponytail, Afro, Waves, Undercut) and six new hair colours.',
@@ -1607,12 +1370,11 @@
     ITEMS, ITEM_IDS, LINES, LINE_SLOTS, lineMachines, slotAt, usedSlots, lineCost, addonCost,
     absF, topFloorLines, topFloorReady, floorReqLv, floorReqUpg, floorReqExp, floorReqText, linePos, lineValueMult, floorOreMult, orePriceAt, beltTierFor, ORE_BASE, ERA_SETS, ORE_STEP, oreOfFloor, floorsInSet, maxFloorsFor, ascSellMult, oreValue, MACHINES, MACHINE_ORDER, machineCost, GILD_MULT, BELT_TIERS, TIER_COLORS, UPGRADER_MAX_PASSES, upgraderMult, exportBonus,
     canUpgrade, maxLevel, tierName, tierStat, upgradeCost, levelOf, upgradesSpent, countOf, claimCost,
-    THIRD_MODE_OPEN, RR, rushSpeed, RUSH_UPS, LAB_SHOP, labLv, rushLv, rushFuelMax, rushRefill, rushComboCap, rushGold, rushMagnet, rushVoltMult, rushOrbValue, rushDistBonus, labMeltGain, labTowerMult, rushRng, rushRows, newLab, sideMult,
+    sideMult,
     PRISON_SHOP, OLD_TOWER_PERKS, BSM_SHOP, bsmLv, prisonLv, pmShards, pmDrops, pmSpeed, enchMax, COMBO, comboMult, MINE_CONTRACTS, contractTarget, RUSH, pickCost, MINE, BLOCKS, RANKS, rankCost, prestigeCost, prestigeTier, MINING_MAX, MINE_XP_RATE, SKILL_XP, skillLevel, mineSellMult, mineMastery, masteryMult, mineComposition, ENCHANTS, BACKPACK, bpCap, mineSize, mineExpandCost, breakTime,
     QUESTS, walkSpeed, SPRINT, CORE, STAR_FLOOR_EVERY, ascendStars, PRESTIGE_SHOP, shopLv, offlineRate, floorPrice,
     MEDALS, MEDAL_BONUS, lineProgress, floorProgress, medalOfProgress, medalCount, mineTheme, blockColor, sc, xpForLevel, FLOOR_XP, levelReward, PICKAXES, BOOSTS, BOOST_DESC, boostText, boostMult, pickBoost, CRATE_POOLS, poolOf, poolW, rollPool, poolOdds, CRATES, LEVEL_UNLOCKS, ACH_TRACKS, achReward, ACH_TIERS, achPoints, DAILY_POOL, sumProduced, GUILD, BOSS, bossHitDamage, DAY_MS,
     fmt, bossComboMult,
-    ISLE, ISLES, ISLE_RAR, ISLE_RAR_INFO, PETS, EGGS, PET_TIERS, FUSE_N, GEM_EGG, eggPets, SHINY_CHANCE, SHINY_MULT, PET_LV_MAX, petLvXp, ISLE_ENCH, ENCH_TIERS, enchCost, romanN, TRANSCEND_REB, stardustFor, TRANS_SHOP, ISLE_QUESTS, PLAYTIME, trLv, isleTeam, petPow, petName, eggOdds, rollEgg, BREAKS, breakHp, breakCoins, breakGems, gateCost, rebirthCost, ISLE_UPS, REB_SHOP, isleLv, rebLv, isleSlots, isleLuck, isleHatchN, isleSpeed, indexCount, INDEX_STEP, isleCoinMult, isleGemMult, isleDps, isleTap, isleTowerMult,
     BSM, ENEMIES, bsmRay, BSM_EYE, bsmHpMult, bsmDmgMult, bsmScrapMult, bsmBossFloor, bsmBoss, BSM_LAYOUTS, BSM_MODS, bsmPush, bsmBlocked, bsmInObs, bsmFloorPlan, GUNS, GUN_IDS, GUN_MODS, GUN_MODSET, gunMod, gunSpinUp, gunSpread, gunBlast, gunSplash, gunRangeMult, OLD_MODCOST, gunLv, modCost, gunDmg, gunRate, PERKS, perkCost, bsmMaxFloor, bsmCheckpoint, bsmTowerMult, bsmCrit, bsmCritMult, bsmSpeed, bsmDodgeCd, bsmJumps,
     combatLevel, bsmMaxHp, bsmDmgBonus, BEST_TIERS, bestTier, bestReward, BOUNTY_KINDS, bountyText, bountyReward,
     WORKS, WORK_IDS, WORK_STAGES, WORK_TARGETS, WORK_DAILY_FULL, WORK_OVER_CAP, workStage, workPoints, worksEffects, WORK_POINT_RATE, WORK_SHARE_DEFAULT, CONTRIB_RANKS, contribRank,

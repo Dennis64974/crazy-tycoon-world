@@ -202,8 +202,8 @@ R30 Big-moment ceremonies (S-M).
 -----------------------------------------------------------------------------------------------------------------------
 ## 8. Third side mode redo [ASK]
 -----------------------------------------------------------------------------------------------------------------------
-Feedback: Reactor Rush was "a no go", "pets was almost better, redo it all again, but better". Note: on 2026-11-12 the
-user had Reactor Rush re-opened and polished (see NOTES.md), so this is only for later, if Rush still doesn't land.
+Feedback: Reactor Rush was "a no go", "pets was almost better, redo it all again, but better". Update 2026-11-12: Sky Isles,
+the Lab and Reactor Rush were all scrapped; the new mode is built from scratch.
 Candidates that use systems we already have:
 - Garden: plant seeds on your plot, real-time growth, world weather events (rain, storm, golden sun) give crops
   mutations worth much more. It plugs into the world events system and the shared day/night cycle, and gives a reason to

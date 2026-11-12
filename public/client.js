@@ -221,7 +221,7 @@ let actx = null;
 function audio() { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return null; } } if (actx.state === 'suspended') actx.resume(); return actx; }
 addEventListener('pointerdown', () => audio(), { once: true });
 // Background music: a composed soundtrack (public/music.js): a lo-fi day groove, a mellow night song and a dark mine song
-const music = createMusic({ ctx: () => actx, volume: () => SETTINGS.music, mood: () => (S.inMine || S.inBsm || S.inRush ? 'mine' : (S.night || 0) > 0.55 ? 'night' : 'day') });
+const music = createMusic({ ctx: () => actx, volume: () => SETTINGS.music, mood: () => (S.inMine || S.inBsm ? 'mine' : (S.night || 0) > 0.55 ? 'night' : 'day') });
 music.start();
 // Effects and ambience: layered synthesis, reverb that follows where you are, sounds placed in the world, footsteps.
 // Big stingers (level up, achievements, medals…) briefly duck the music.
@@ -1877,7 +1877,7 @@ function buildHand(L) {
 function handPoke() { hand.poke = 0; }
 function updateHand(dt, t) {
   { const L = myLook(); if (L) buildHand(L); }
-  const show = !S.inMine && !S.inBsm && !S.inIsle && !S.inRush && !S.inCas && firstPerson() && !S.tpd && !S.free && !S.rag && !modalKind; fpHand.visible = show;
+  const show = !S.inMine && !S.inBsm && !S.inCas && firstPerson() && !S.tpd && !S.free && !S.rag && !modalKind; fpHand.visible = show;
   if (!show) { hand.lastYaw = S.cam.yaw; hand.lastLook = S.cam.look; hand.raise = 0; return; }
   const V = S.vel || { x: 0, y: 0 }, spd = S.air ? 0 : Math.hypot(V.x, V.y), walk = Math.min(1, spd / G.walkSpeed), run = Math.min(1, spd / (G.walkSpeed * G.SPRINT));
   hand.ph += spd * dt * 1.15;
@@ -2451,256 +2451,8 @@ $('bpLeave').onclick = () => send({ t: 'leaveBsm' });
 $('bpRankup').onclick = () => openModal('crates');
 
 // =====================================================================
-// SKY ISLES (pet-collecting incremental side mode: break treasure with pets and taps, hatch eggs, open isles, rebirth)
+// THE CASINO (walk-in room: slots, Wheel of Fortune, coin flip, roulette, crash, blackjack)
 // =====================================================================
-const ISL_ORIGIN = new THREE.Vector3(-4000, 0, 4000), IR = G.ISLE.R;
-const islRoot = new THREE.Group(); islRoot.position.copy(ISL_ORIGIN); islRoot.visible = false; scene.add(islRoot);
-const ISL = { ents: new Map(), pets: [], petKey: '', target: 0, zone: 0, x: 0, y: 12, z: 0, vz: 0, air: false, jumps: 0, tapAt: 0, parts: [], lastHatch: null, walk: 0 };
-const BRK_IDS = Object.keys(G.BREAKS);
-{
-  const st = new THREE.Group(), groundM = std('#3f8f3a', { rough: 0.95 }).clone(), cliffM = std('#7c6a55', { rough: 0.95 }).clone(), leafM = std('#22c55e', { rough: 0.8 }).clone(), trunkM = std('#78350f', { rough: 0.9 });
-  const rockM = std('#a8a29e', { rough: 0.9 }), stoneM = std('#e7e5e4', { rough: 0.6 }), goldM = std('#fbbf24', { metal: 0.85, rough: 0.25 }), woodM = std('#7c2d12', { rough: 0.8 });
-  const add = (geo, mat, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; st.add(m); return m; };
-  add(cyl(IR + 1.2, IR + 0.6, 1.2, 64), groundM, 0, -0.6, 0);
-  add(new THREE.ConeGeometry(IR + 0.6, 16, 48, 1, true), cliffM, 0, -9.2, 0).rotation.x = Math.PI;
-  for (let i = 0; i < 26; i++) { const a = (i / 26) * Math.PI * 2 + 0.11, r = IR - 1.4 - (i % 3) * 0.6, x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if ([G.ISLE.gate, G.ISLE.egg, G.ISLE.altar, G.ISLE.chest].some(([px, pz]) => Math.hypot(px - x, pz - z) < 5)) continue;
-    if (i % 2) { add(cyl(0.18, 0.24, 1.6, 8), trunkM, x, 0.8, z); add(new THREE.IcosahedronGeometry(1 + (i % 3) * 0.25, 0), leafM, x, 2.2 + (i % 3) * 0.2, z); }
-    else add(new THREE.DodecahedronGeometry(0.6 + (i % 4) * 0.15, 0), rockM, x, 0.35, z, i); }
-  // the egg stand
-  const [ex, ez] = G.ISLE.egg; add(cyl(1.5, 1.8, 0.6, 24), stoneM, ex, 0.3, ez); add(cyl(1.62, 1.62, 0.12, 24), goldM, ex, 0.66, ez);
-  const eggM = std('#fde68a', { rough: 0.35, emissive: '#fde68a', ei: 0.25 }).clone(), egg = add(new THREE.SphereGeometry(1, 24, 18), eggM, ex, 2.0, ez); egg.scale.set(1, 1.3, 1);
-  // the gate to the next isle
-  const [gx, gz] = G.ISLE.gate; for (const s of [-1, 1]) add(box(0.8, 5, 0.8), stoneM, gx + s * 2.4, 2.5, gz); add(box(5.6, 0.8, 0.9), goldM, gx, 5.2, gz);
-  const portalM = new THREE.MeshBasicMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }), portal = new THREE.Mesh(new THREE.PlaneGeometry(4, 4.8), portalM); portal.position.set(gx, 2.4, gz);
-  // the rebirth altar and the Isle Crate chest
-  const [ax, az] = G.ISLE.altar; add(cyl(1.4, 1.6, 0.5, 24), stoneM, ax, 0.25, az); const ringM = glow('#a855f7', 3).clone(); const ring = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.08, 8, 40), ringM); ring.position.set(ax, 1.6, az);
-  const [cx, cz] = G.ISLE.chest; add(box(1.5, 0.75, 0.9), woodM, cx, 0.375, cz); add(box(1.56, 0.32, 0.95), woodM, cx, 0.92, cz); for (const x of [-0.55, 0.55]) add(box(0.1, 1.1, 0.97), goldM, cx + x, 0.55, cz);
-  add(box(0.24, 0.26, 0.06), glow('#c084fc', 3), cx, 0.72, cz - 0.49);
-  islRoot.add(st); mergeStatic(st, () => false);
-  // signs over the egg and the gate
-  const sign = (x, y, z, ry) => { const cvs = document.createElement('canvas'); cvs.width = 512; cvs.height = 192; const tex = new THREE.CanvasTexture(cvs); tex.colorSpace = THREE.SRGBColorSpace;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.6), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide })); m.position.set(x, y, z); m.rotation.y = ry; islRoot.add(m); return { cvs, tex }; };
-  Object.assign(ISL, { groundM, cliffM, leafM, eggM, egg, portalM, portal, ring, eggSign: sign(ex, 4.4, ez, 0), gateSign: sign(gx, 7, gz, Math.PI) });
-  islRoot.add(portal, ring);
-}
-function islDrawSign(S2, l1, l2, color) {
-  const c = S2.cvs.getContext('2d'); c.clearRect(0, 0, 512, 192); c.fillStyle = 'rgba(8,12,24,.72)'; c.beginPath(); c.roundRect(4, 4, 504, 184, 28); c.fill();
-  c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '800 54px system-ui, sans-serif'; c.fillStyle = color; c.fillText(l1, 256, 68);
-  c.font = '700 38px system-ui, sans-serif'; c.fillStyle = '#e2e8f0'; c.fillText(l2, 256, 140); S2.tex.needsUpdate = true;
-}
-function islTheme(z) {
-  const T = G.ISLES[z]; ISL.groundM.color.set(T.ground); ISL.leafM.color.set(T.color); ISL.eggM.color.set(T.color); ISL.eggM.emissive.set(T.color); ISL.portalM.color.set(T.sky);
-  islSigns();
-}
-function islSigns() {
-  const I = S.me && S.me.isle; if (!I) return; const z = ISL.zone, E = G.EGGS[z];
-  islDrawSign(ISL.eggSign, `🥚 ${E.name}`, `🪙 ${fmt(E.cost)} · F to hatch`, G.ISLES[z].color);
-  if (z + 1 < I.open) islDrawSign(ISL.gateSign, `☁️ ${G.ISLES[z + 1].name}`, 'F to fly there', G.ISLES[z + 1].color);
-  else if (I.open < G.ISLES.length) islDrawSign(ISL.gateSign, `🔒 ${G.ISLES[I.open].name}`, `🪙 ${fmt(G.gateCost(I.open))} · F to open`, G.ISLES[I.open].color);
-  else islDrawSign(ISL.gateSign, '🌟 The last isle', 'Rebirth at the altar', '#fde68a');
-}
-// ---- breakables
-function makeBreak(k) {
-  const g = new THREE.Group(), gold = std('#fbbf24', { metal: 0.85, rough: 0.25, emissive: '#b45309', ei: 0.25 }), wood = std('#92400e', { rough: 0.8 }), metal = std('#64748b', { metal: 0.85, rough: 0.3 });
-  const part = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
-  let top = 1;
-  if (k === 'pile') { for (let i = 0; i < 7; i++) { const a = i * 2.4, r = i ? 0.28 : 0; part(cyl(0.22, 0.22, 0.08, 14), gold, Math.cos(a) * r, 0.05 + (i ? (i % 3) * 0.09 : 0.25), Math.sin(a) * r); } top = 0.8; }
-  else if (k === 'crate') { part(box(1, 0.9, 1), wood, 0, 0.45, 0); for (const y of [0.15, 0.75]) part(box(1.04, 0.1, 1.04), metal, 0, y, 0); for (let i = 0; i < 3; i++) part(cyl(0.18, 0.18, 0.07, 12), gold, -0.25 + i * 0.25, 0.95, 0); top = 1.4; }
-  else if (k === 'chest') { part(box(1.3, 0.75, 0.9), wood, 0, 0.375, 0); part(box(1.34, 0.36, 0.94), wood, 0, 0.93, 0); for (const x of [-0.45, 0.45]) part(box(0.1, 1.15, 0.96), gold, x, 0.57, 0); part(box(0.2, 0.24, 0.06), glow('#22d3ee', 3), 0, 0.7, 0.48); top = 1.6; }
-  else if (k === 'mega') { const purple = std('#6d28d9', { metal: 0.4, rough: 0.5 }); part(box(3.4, 2, 2.4), purple, 0, 1, 0); part(box(3.5, 0.9, 2.5), purple, 0, 2.45, 0); for (const x of [-1.2, 0, 1.2]) part(box(0.18, 2.95, 2.55), gold, x, 1.47, 0);
-    part(box(0.5, 0.6, 0.1), glow('#fde047', 5), 0, 1.6, 1.26); part(new THREE.TorusGeometry(2.2, 0.08, 8, 48), glow('#f0abfc', 4), 0, 3.2, 0).rotation.x = Math.PI / 2; top = 3.8; }
-  else { part(box(2, 2, 2), metal, 0, 1, 0); part(cyl(0.38, 0.38, 0.1, 20), gold, 0, 1.1, 1.02).rotation.x = Math.PI / 2; part(new THREE.TorusGeometry(1.05, 0.06, 8, 40), glow('#fde047', 3), 0, 2.05, 0).rotation.x = Math.PI / 2; top = 2.7; }
-  const hb = new THREE.Group(), w = k === 'mega' ? 3.4 : k === 'vault' ? 2 : k === 'pile' ? 0.8 : 1.1;
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.04, 0.09), new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.75, depthWrite: false }));
-  const fill = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.06), new THREE.MeshBasicMaterial({ color: k === 'mega' ? 0xe879f9 : 0xfbbf24, depthWrite: false })); fill.position.z = 0.01; hb.add(back, fill); hb.position.y = top; g.add(hb);
-  return { g, hb, fill, w, k, hp: 1, max: 1, pop: 0 };
-}
-// ---- pets (original low-poly critters; the shape comes from the pet's data)
-const PET_EMOJI = { blob: '🫧', quad: '🐾', bird: '🐦', fish: '🐟', dragon: '🐉', bug: '🐞', golem: '🗿' };
-function makePet(pet) {
-  const P = G.PETS[pet.k], g = new THREE.Group(), body = new THREE.Group(); g.add(body);
-  const tier = pet.t || 0, mat = pet.sh && tier === 0 ? std(P.c, { rough: 0.25, metal: 0.35, emissive: P.c, ei: 0.35 }) : tier === 1 ? std('#fbbf24', { metal: 0.9, rough: 0.22, emissive: '#92400e', ei: 0.4 }) : tier === 2 ? std('#ffffff', { rough: 0.3, emissive: '#ffffff', ei: 0.5 }).clone() : std(P.c, { rough: 0.55 });
-  const dark = std('#111827', { rough: 0.5 }), white = std('#ffffff', { rough: 0.4 });
-  const part = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; body.add(o); return o; };
-  const eyes = (y, z, sp = 0.1) => { for (const x of [-sp, sp]) { part(new THREE.SphereGeometry(0.06, 8, 6), white, x, y, z); part(new THREE.SphereGeometry(0.035, 6, 5), dark, x, y, z + 0.04); } };
-  const A = { legs: [], wings: [], fly: false };
-  if (P.shape === 'blob') { part(new THREE.SphereGeometry(0.34, 18, 14), mat, 0, 0.32, 0).scale.set(1, 0.9, 1); eyes(0.4, 0.27); A.fly = false; }
-  else if (P.shape === 'quad' || P.shape === 'dragon') {
-    part(box(0.36, 0.3, 0.55), mat, 0, 0.38, 0); const hd = part(box(0.32, 0.3, 0.3), mat, 0, 0.6, 0.32); eyes(0.64, 0.48, 0.08);
-    for (const x of [-0.1, 0.1]) part(new THREE.ConeGeometry(0.06, 0.16, 6), mat, x, 0.82, 0.3);
-    for (const [x, z] of [[-0.12, 0.18], [0.12, 0.18], [-0.12, -0.18], [0.12, -0.18]]) A.legs.push(part(box(0.09, 0.24, 0.09), mat, x, 0.12, z));
-    part(box(0.06, 0.06, 0.3), mat, 0, 0.45, -0.38).rotation.x = -0.6;
-    if (P.shape === 'dragon') { for (const s of [-1, 1]) { const w = part(box(0.5, 0.03, 0.3), mat, s * 0.36, 0.55, 0); A.wings.push([w, s]); } for (const x of [-0.08, 0.08]) part(new THREE.ConeGeometry(0.04, 0.18, 6), white, x, 0.84, 0.36); }
-  } else if (P.shape === 'bird') { part(new THREE.SphereGeometry(0.28, 16, 12), mat, 0, 0.3, 0); part(new THREE.ConeGeometry(0.06, 0.16, 6), std('#f59e0b', { rough: 0.5 }), 0, 0.32, 0.3).rotation.x = Math.PI / 2; eyes(0.38, 0.22, 0.09);
-    for (const s of [-1, 1]) { const w = part(box(0.36, 0.04, 0.22), mat, s * 0.3, 0.32, 0); A.wings.push([w, s]); } A.fly = true; }
-  else if (P.shape === 'fish') { part(new THREE.SphereGeometry(0.3, 16, 12), mat, 0, 0.3, 0).scale.set(0.8, 0.9, 1.3); part(new THREE.ConeGeometry(0.2, 0.3, 4), mat, 0, 0.3, -0.45).rotation.x = -Math.PI / 2; eyes(0.36, 0.3, 0.12); A.fly = true; }
-  else if (P.shape === 'bug') { part(new THREE.SphereGeometry(0.3, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat, 0, 0.12, 0); part(new THREE.SphereGeometry(0.14, 12, 10), dark, 0, 0.2, 0.3); eyes(0.26, 0.4, 0.07);
-    for (let i = 0; i < 6; i++) A.legs.push(part(box(0.32, 0.03, 0.03), dark, (i % 2 ? 0.2 : -0.2), 0.08, -0.12 + Math.floor(i / 2) * 0.12)); for (const x of [-0.06, 0.06]) part(box(0.02, 0.2, 0.02), dark, x, 0.36, 0.38); }
-  else { part(box(0.5, 0.55, 0.4), mat, 0, 0.5, 0); part(box(0.34, 0.28, 0.3), mat, 0, 0.92, 0.04); eyes(0.95, 0.2, 0.08); for (const s of [-1, 1]) A.legs.push(part(box(0.16, 0.45, 0.16), mat, s * 0.36, 0.45, 0)); }
-  const R = P.r; if (R === 'mythic' || R === 'huge' || tier === 2) { const halo = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.03, 6, 24), glow(R === 'huge' ? '#ec4899' : '#fde047', 4)); halo.position.y = (P.shape === 'golem' ? 1.25 : 0.9); halo.rotation.x = Math.PI / 2; body.add(halo); A.halo = halo; }
-  if (pet.sh) { A.spark = []; for (let i = 0; i < 4; i++) { const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), glow('#fef9c3', 6)); body.add(sp); A.spark.push(sp); } }
-  const sc = R === 'huge' ? 2.1 : 0.85 + 0.06 * ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'].indexOf(R); g.scale.setScalar(sc);
-  return { g, body, A, mat: tier === 2 ? mat : null, u: pet.u, x: ISL.x, y: ISL.y, ph: Math.random() * 6 };
-}
-function islRebuildPets() {
-  const I = S.me && S.me.isle; const eq = I ? I.pets.filter((x) => x.eq) : [], key = eq.map((x) => x.u + ':' + x.k + ':' + (x.t || 0) + (x.sh ? 's' : '')).join(',');
-  if (key === ISL.petKey) return; ISL.petKey = key;
-  for (const v of ISL.pets) { islRoot.remove(v.g); disposeTree(v.g); } ISL.pets = eq.map((pet) => { const v = makePet(pet); islRoot.add(v.g); return v; });
-}
-function islBurst(x, y, z, color, n, sp = 3) { const c = new THREE.Color(color); for (let i = 0; i < n && ISL.parts.length < 300; i++) ISL.parts.push({ x, y, z, vx: (Math.random() - 0.5) * sp, vy: 1.5 + Math.random() * sp, vz: (Math.random() - 0.5) * sp, t: 0, c }); }
-const iPartMesh = new THREE.InstancedMesh(box(0.09, 0.09, 0.09), std('#ffffff', { rough: 0.5 }), 300); iPartMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); iPartMesh.setColorAt(0, new THREE.Color()); iPartMesh.count = 0; iPartMesh.frustumCulled = false; islRoot.add(iPartMesh);
-function enterIsleView(on) {
-  if (on && S.map) toggleMap(false);
-  S.inIsle = on; islRoot.visible = on; if (on) { worldRoot.visible = false; mineRoot.visible = false; bsmRoot.visible = false; } else if (!S.inMine && !S.inBsm) worldRoot.visible = true;
-  for (const v of playerViews.values()) v.g.visible = !on;
-  $('islePanel').classList.toggle('hidden', !on); $('lb').classList.toggle('hidden', on || S.inMine || S.inBsm); $('minimapWrap').classList.toggle('hidden', on || S.inMine || S.inBsm);
-  if (on) { fpHand.visible = false; fpPick.visible = false; fpGun.visible = false; scene.fog = FOG_WORLD; sky.visible = true; hemi.intensity = 0.8; sun.intensity = 2.3; }
-  setAutoFire(false);
-  if (!on) { for (const v of ISL.ents.values()) { islRoot.remove(v.g); disposeTree(v.g); } ISL.ents.clear(); for (const v of ISL.pets) { islRoot.remove(v.g); disposeTree(v.g); } ISL.pets = []; ISL.petKey = ''; }
-}
-function isleMsg(m) {
-  const I = S.me && S.me.isle;
-  if (m.t === 'iz') { ISL.zone = m.z; ISL.x = m.x; ISL.y = m.y; ISL.z = 0; ISL.vz = 0; ISL.air = false; S.cam.yaw = 0; S.cam.look = -0.05; ISL.target = 0;
-    for (const v of ISL.ents.values()) { islRoot.remove(v.g); disposeTree(v.g); } ISL.ents.clear(); islTheme(m.z); bsmBanner(G.ISLES[m.z].name, `Isle ${m.z + 1} of ${G.ISLES.length} · ${G.EGGS[m.z].name} at the stand`, G.ISLES[m.z].color); sfx('elevator'); }
-  else if (m.t === 'ia') { for (const [id, ki, x, y, hp, max] of m.e) { const v = makeBreak(BRK_IDS[ki]); v.id = id; v.x = x; v.y = y; v.hp = hp; v.max = max; v.g.position.set(x, 0, y); v.g.rotation.y = Math.random() * 6.28; v.g.userData.eid = id; v.g.scale.setScalar(0.01); v.grow = 0; islRoot.add(v.g); ISL.ents.set(id, v); } }
-  else if (m.t === 'itk') { if (I) { const was = I.coins; I.coins = m.c; I.gems = m.g; if ((modalKind === 'egg' || modalKind === 'isle') && was !== m.c && performance.now() - (ISL.refAt || 0) > 500) { ISL.refAt = performance.now(); liveRefresh(); } } ISL.target = m.tg; for (const [id, hp] of m.h) { const v = ISL.ents.get(id); if (v) { if (hp < v.hp) v.pop = 1; v.hp = hp; } } }
-  else if (m.t === 'ib') { const v = ISL.ents.get(m.id); if (v) { islBurst(v.x, 0.6, v.y, '#fbbf24', v.k === 'vault' ? 60 : v.k === 'chest' ? 30 : 14, v.k === 'vault' ? 6 : 3.5); if (m.g) islBurst(v.x, 0.8, v.y, '#22d3ee', 10, 3);
-      addFloat(ISL_ORIGIN.x + v.x, 1.6, ISL_ORIGIN.z + v.y, `+🪙 ${fmt(m.c)}${m.g ? `  +💎 ${fmt(m.g)}` : ''}`, '#fde047'); islRoot.remove(v.g); disposeTree(v.g); ISL.ents.delete(m.id); }
-    sfx(m.g ? 'gem' : 'collect'); if (m.key) { toast('☁️ An Isle Crate key fell out of the Sky Vault!', 'good'); sfx('lucky'); } }
-  else if (m.t === 'ihatch') { ISL.lastHatch = { z: m.z, pets: m.pets, at: performance.now() }; const best = m.pets.reduce((a, x) => (G.ISLE_RAR.indexOf(G.PETS[x.k].r) > G.ISLE_RAR.indexOf(G.PETS[a.k].r) ? x : a), m.pets[0]);
-    const R = G.PETS[best.k].r; sfx(R === 'huge' || R === 'mythic' ? 'achievement' : R === 'legendary' || R === 'epic' ? 'lucky' : 'win'); if (modalKind === 'egg') renderModal(); else toast(`🥚 Hatched: ${m.pets.map((x) => G.PETS[x.k].name).join(', ')}`, 'good'); }
-  else if (m.t === 'ipos') { ISL.x = m.x; ISL.y = m.y; }
-  else if (m.t === 'iev') { ISL.ev = { k: m.k, until: performance.now() + m.ms }; if (m.k === 'mega') { bsmBanner('🎁 MEGA CHEST!', 'It landed in the middle of the isle. Crack it in 90 seconds: big Coins, Gems and a key', '#e879f9'); sfx('boss'); } else { bsmBanner('🪙 COIN RUSH!', 'Everything pays x3 Coins for 30 seconds', '#fde047'); sfx('lucky'); } }
-  else if (m.t === 'irm') { const v = ISL.ents.get(m.id); if (v) { islBurst(v.x, 1.5, v.y, '#e879f9', 30, 4); islRoot.remove(v.g); disposeTree(v.g); ISL.ents.delete(m.id); } }
-  else if (m.t === 'ilvl') { for (const [n, lv] of m.pets.slice(0, 3)) addFloat(camera.position.x, camera.position.y - 0.2, camera.position.z - 1.4, `⬆️ ${n} Lv ${lv}`, '#a7f3d0'); sfx('upgrade'); }
-}
-function islTap() {
-  if (document.pointerLockElement === cv) { ndc.set(0, 0); raycaster.setFromCamera(ndc, camera); } else setRay();
-  const objs = [...ISL.ents.values()].map((v) => v.g), hit = raycaster.intersectObjects(objs, true)[0]; if (!hit) return;
-  let o = hit.object; while (o && o.userData.eid === undefined) o = o.parent; const v = o && ISL.ents.get(o.userData.eid); if (!v) return;
-  if (Math.hypot(v.x - ISL.x, v.y - ISL.y) > G.ISLE.tapRange) { if (!ISL.farAt || performance.now() - ISL.farAt > 1500) { ISL.farAt = performance.now(); toast('Get closer to tap that.'); } return; }
-  send({ t: 'isleTap', id: v.id }); ISL.target = v.id; v.pop = 1; islBurst(v.x, 0.7, v.y, '#fde68a', 4, 2); sfx('hit');
-  const ch = $('crosshair'); ch.classList.remove('hitm'); void ch.offsetWidth; ch.classList.add('hitm');
-}
-// ---------- ⚡ Reactor Rush (Lab 3.0): an active runner on a seeded track; the server re-walks the track to pay the run ----
-const RUN_ORIGIN = new THREE.Vector3(-8000, 0, -8000), RW = G.RR.laneW;
-const rushRoot = new THREE.Group(); rushRoot.position.copy(RUN_ORIGIN); rushRoot.visible = false; scene.add(rushRoot);
-const RUN = { built: false, phase: 'lobby', rows: [], rowMesh: new Map(), segs: [], d: 0, lane: 1, x: 0, y: 0, vy: 0, slide: 0, fuel: 0, st: null, combo: 0, orbs: [], hits: [], inv: 0, flash: 0, gold: 0, n: 0, overAt: 0, hudAt: 0, ups: [] };
-const RUN_MAT = { orb: glow('#22d3ee', 3), gold: glow('#facc15', 4), wall: std('#7f1d1d', { metal: 0.4, rough: 0.4, emissive: '#ef4444', ei: 0.6 }), low: std('#a16207', { metal: 0.5, emissive: '#facc15', ei: 0.8 }), laser: glow('#f43f5e', 5), post: std('#334155', { metal: 0.7 }) };
-const RUN_GEO = { orb: new THREE.IcosahedronGeometry(0.32, 1), wall: box(RW - 0.25, 2.6, 0.5), low: box(RW - 0.25, 0.7, 0.45), laser: box(RW - 0.1, 0.12, 0.12), post: box(0.12, 1.5, 0.12) };
-function buildRush() {
-  if (RUN.built) return; RUN.built = true; const add = (o) => { rushRoot.add(o); return o; };
-  // the tunnel: four 60 m pieces that leapfrog as you run (floor, lane lines, walls with neon strips, arches)
-  for (let k = 0; k < 4; k++) {
-    const g = new THREE.Group(); rushRoot.add(g); RUN.segs.push(g);
-    const fl = new THREE.Mesh(box(RW * 3 + 1.2, 0.2, 60), std('#0f172a', { metal: 0.4, rough: 0.5 })); fl.position.set(0, -0.1, -30); fl.receiveShadow = true; g.add(fl);
-    for (const x of [-RW / 2, RW / 2]) { const ln = new THREE.Mesh(box(0.06, 0.04, 60), glow('#38bdf8', 1.4)); ln.position.set(x, 0.02, -30); g.add(ln); }
-    for (const sx of [-1, 1]) { const w = new THREE.Mesh(box(0.4, 5, 60), std('#111827', { metal: 0.5, rough: 0.5 })); w.position.set(sx * (RW * 1.5 + 0.8), 2.5, -30); g.add(w);
-      for (const y of [0.6, 3.6]) { const st2 = new THREE.Mesh(box(0.06, 0.1, 60), glow(sx < 0 ? '#a855f7' : '#22d3ee', 2.4)); st2.position.set(sx * (RW * 1.5 + 0.58), y, -30); g.add(st2); } }
-    for (let z = 0; z < 60; z += 15) { const arch = new THREE.Mesh(box(RW * 3 + 2, 0.3, 0.3), glow(z % 30 ? '#22d3ee' : '#f472b6', 2)); arch.position.set(0, 5, -z - 7.5); g.add(arch); }
-    { const roof = new THREE.Mesh(box(RW * 3 + 2.4, 0.3, 60), std('#0b1020', { metal: 0.5, rough: 0.6 })); roof.position.set(0, 5.35, -30); g.add(roof); }   /* a closed tunnel: no sky or clouds through the top */
-  }
-  const lt = add(new THREE.PointLight(0x93c5fd, 40, 40, 1.2)); lt.position.set(0, 4, -6); RUN.light = lt;
-  // you: a spark with a little core and a halo
-  const me = new THREE.Group(), core = new THREE.Mesh(new THREE.SphereGeometry(0.42, 20, 14), glow('#67e8f9', 3)), halo = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 8, 32), glow('#f0abfc', 3));
-  core.position.y = 0.45; halo.position.y = 0.45; halo.rotation.x = Math.PI / 2; me.add(core, halo); add(me); RUN.me = me; RUN.core = core; RUN.halo = halo;
-  const sh = new THREE.Mesh(new THREE.SphereGeometry(0.7, 16, 12), new THREE.MeshBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.25 })); sh.position.y = 0.45; sh.visible = false; me.add(sh); RUN.shieldMesh = sh;
-}
-function rushRowMesh(i) {
-  const row = RUN.rows[i], g = new THREE.Group();
-  row.lanes.forEach((t, l) => { const x = (l - 1) * RW;
-    if (t === 1) { const o = new THREE.Mesh(RUN_GEO.orb, row.gold[l] ? RUN_MAT.gold : RUN_MAT.orb); o.position.set(x, 1, 0); o.userData.orb = l; g.add(o); }
-    else if (t === 2) { const w = new THREE.Mesh(RUN_GEO.wall, RUN_MAT.wall); w.position.set(x, 1.3, 0); w.castShadow = true; g.add(w); }
-    else if (t === 3) { const w = new THREE.Mesh(RUN_GEO.low, RUN_MAT.low); w.position.set(x, 0.35, 0); g.add(w); }
-    else if (t === 4) { const w = new THREE.Mesh(RUN_GEO.laser, RUN_MAT.laser); w.position.set(x, 1.15, 0); g.add(w); for (const sx of [-1, 1]) { const p2 = new THREE.Mesh(RUN_GEO.post, RUN_MAT.post); p2.position.set(x + sx * (RW / 2 - 0.08), 0.75, 0); g.add(p2); } } });
-  rushRoot.add(g); return g;
-}
-function rushClearRows() { for (const g of RUN.rowMesh.values()) rushRoot.remove(g); RUN.rowMesh.clear(); }
-function enterRushView(on) {
-  if (on && S.map) toggleMap(false);
-  if (on && S.inCas) enterCasView(false);
-  if (on && S.inBsm) send({ t: 'leaveBsm' });
-  if (on && S.inMine) send({ t: 'leaveMine' });
-  S.inRush = on; rushRoot.visible = on; worldRoot.visible = !on && !S.inMine && !S.inBsm && !S.inIsle && !S.inCas;
-  for (const v of playerViews.values()) v.g.visible = !on;
-  $('rushHud').classList.toggle('hidden', !on); $('rushRun').classList.add('hidden'); $('lb').classList.toggle('hidden', on || S.inMine || S.inBsm); $('minimapWrap').classList.toggle('hidden', on || S.inMine || S.inBsm);
-  if (on) { buildRush(); rushLobby(); fpHand.visible = false; fpPick.visible = false; fpGun.visible = false; scene.fog = new THREE.Fog(0x050816, 30, 130); sky.visible = false; hemi.intensity = 0.55; sun.intensity = 0.4; unlockLook(); rushHudBuild(); sfx('elevator'); }
-  else { RUN.phase = 'lobby'; rushClearRows(); scene.fog = FOG_WORLD; sky.visible = true; hemi.intensity = 0.8; sun.intensity = 2.3; }
-  send({ t: 'labOpen', on });
-}
-function rushLobby() { RUN.phase = 'lobby'; RUN.d = 0; RUN.lane = 1; RUN.x = 0; RUN.y = 0; RUN.vy = 0; RUN.slide = 0; rushClearRows(); $('rushRun').classList.add('hidden'); $('rushLobby').classList.remove('hidden'); }
-function rushStart() { if (RUN.phase !== 'lobby' || !S.inRush) return; RUN.phase = 'wait'; send({ t: 'rushStart' }); }
-function rushGo(m) {
-  if (!S.inRush) return; RUN.st = m; RUN.rows = G.rushRows(m.seed, 4000, m.gold); RUN.phase = 'run'; RUN.d = 0; RUN.fuel = m.fuel; RUN.shields = m.shields; RUN.combo = 0; RUN.orbs = []; RUN.hits = []; RUN.inv = 0; RUN.n = 0; RUN.gold = 0; RUN.lastRow = -1;
-  rushClearRows(); $('rushLobby').classList.add('hidden'); $('rushRun').classList.remove('hidden'); sfx('overdrive');
-}
-function rushBits(list, n) { const B = new Uint8Array(Math.ceil(n / 8) || 1); for (const i of list) if (i >= 0 && i < n) B[i >> 3] |= 1 << (i & 7); let str = ''; for (const x of B) str += String.fromCharCode(x); return btoa(str); }   /* compact: a long run stays far under the 4 KB message limit */
-function rushOver() { RUN.phase = 'over'; const rowsN = Math.max(1, Math.floor((RUN.d - G.RR.firstRow) / G.RR.rowGap) + 2); send({ t: 'rushEnd', d: Math.floor(RUN.d), ob: rushBits(RUN.orbs, rowsN * 3), hb: rushBits(RUN.hits, rowsN) }); sfx('error'); RUN.overAt = performance.now(); }
-function rushRes(m) {
-  const t2 = `⚡ Run over: ${fmt(m.d)} m · ${m.orbs} orbs${m.gold ? ` (${m.gold} gold)` : ''} → +${fmt(m.volts)} Volts${m.newBest ? ' · NEW BEST!' : ''}${m.key ? ' · ⚡ Rush Crate key!' : ''}${m.melt ? ` · ⚛️ Overcharge ready: +${fmt(m.melt)} Cores` : ''}`;
-  toast(t2, 'good'); $('rushLast').textContent = t2; if (m.newBest) sfx('achievement'); setTimeout(() => { if (S.inRush && RUN.phase === 'over') rushLobby(); }, 1600);
-}
-function rushKey(k, e) {   /* returns true when the Rush used the key */
-  if (!S.inRush || modalKind) return false;
-  if (RUN.phase === 'lobby' && (k === ' ' || k === 'enter')) { rushStart(); return true; }
-  if (RUN.phase !== 'run') return false;
-  const rep = e && e.repeat;
-  if ((k === 'a' || k === 'arrowleft') && !rep) { RUN.lane = Math.max(0, RUN.lane - 1); sfx('click'); return true; }
-  if ((k === 'd' || k === 'arrowright') && !rep) { RUN.lane = Math.min(2, RUN.lane + 1); sfx('click'); return true; }
-  if ((k === ' ' || k === 'w' || k === 'arrowup') && RUN.y <= 0.001) { RUN.vy = 9; RUN.slide = 0; sfx('jump'); return true; }
-  if ((k === 's' || k === 'arrowdown' || k === 'shift') && RUN.slide <= 0) { RUN.slide = 0.7; if (RUN.y > 0) RUN.vy = -14; sfx('land'); return true; }
-  return ['a', 'd', 'w', 's', ' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'shift'].includes(k);
-}
-function updateRush(dt, now, t) {
-  const me = S.me, L = me && me.lab; if (!L || !RUN.built) return;
-  if (RUN.phase === 'run') {
-    const v = G.rushSpeed(RUN.d), prev = RUN.d; RUN.d += v * dt; RUN.fuel -= dt; RUN.inv = Math.max(0, RUN.inv - dt); RUN.slide = Math.max(0, RUN.slide - dt);
-    if (RUN.y > 0 || RUN.vy > 0) { RUN.vy -= 26 * dt; RUN.y = Math.max(0, RUN.y + RUN.vy * dt); if (RUN.y === 0) RUN.vy = 0; }
-    // rows crossing you this frame
-    const i0 = Math.max(0, Math.floor((prev - G.RR.firstRow) / G.RR.rowGap) + 1), i1 = Math.floor((RUN.d - G.RR.firstRow) / G.RR.rowGap);
-    for (let i = i0; i <= i1 && i < RUN.rows.length; i++) { if (i <= RUN.lastRow) continue; RUN.lastRow = i; const row = RUN.rows[i], lane = Math.max(0, Math.min(2, Math.round(RUN.x / RW + 1))), ty = row.lanes[lane];
-      const hit = (ty === 2) || (ty === 3 && RUN.y < 0.6) || (ty === 4 && RUN.slide <= 0);
-      if (hit && RUN.inv <= 0) { RUN.inv = 0.8; RUN.combo = 0; RUN.hits.push(i); if (RUN.shields > 0) { RUN.shields--; sfx('clank'); } else { RUN.fuel -= G.RR.hitFuel; RUN.flash = 1; sfx('hit'); } }
-      const reach = RUN.st.magnet >= 3 ? 2 : RUN.st.magnet >= 1 ? 1 : 0;
-      row.lanes.forEach((tt, l) => { if (tt === 1 && Math.abs(l - lane) <= reach) { RUN.orbs.push(i * 3 + l); RUN.combo++; RUN.n++; if (row.gold[l]) RUN.gold++; RUN.fuel = Math.min(RUN.st.fuel, RUN.fuel + RUN.st.refill); const g2 = RUN.rowMesh.get(i); if (g2) for (const o of g2.children) if (o.userData.orb === l) o.visible = false; sfx(row.gold[l] ? 'lucky' : 'collect'); } });
-    }
-    if (RUN.fuel <= 0) rushOver();
-  }
-  // lane slide, the spark, the rows ahead, the tunnel pieces
-  RUN.x += ((RUN.lane - 1) * RW - RUN.x) * Math.min(1, dt * 14); RUN.flash = Math.max(0, RUN.flash - dt * 2);
-  const sl = RUN.slide > 0; RUN.me.position.set(RUN.x, RUN.y, 0); RUN.me.scale.set(1, sl ? 0.5 : 1, 1); RUN.core.rotation.y = t * 6; RUN.halo.rotation.z = t * 3;
-  RUN.core.material.emissiveIntensity = 3 + RUN.flash * 6; RUN.shieldMesh.visible = RUN.phase === 'run' && RUN.shields > 0; RUN.me.visible = !(RUN.inv > 0 && Math.floor(t * 20) % 2);
-  if (RUN.phase === 'run' || RUN.phase === 'over') {
-    const ahead = Math.floor((RUN.d + 130 - G.RR.firstRow) / G.RR.rowGap), behind = Math.floor((RUN.d - 8 - G.RR.firstRow) / G.RR.rowGap);
-    for (let i = Math.max(0, behind); i <= ahead && i < RUN.rows.length; i++) if (!RUN.rowMesh.has(i)) RUN.rowMesh.set(i, rushRowMesh(i));
-    for (const [i, g2] of RUN.rowMesh) { if (i < behind) { rushRoot.remove(g2); RUN.rowMesh.delete(i); continue; } g2.position.z = -(RUN.rows[i].d - RUN.d); for (const o of g2.children) if (o.userData.orb !== undefined) { o.rotation.y = t * 3; o.position.y = 1 + Math.sin(t * 4 + i) * 0.12; } }
-  }
-  RUN.segs.forEach((g2, k) => { g2.position.z = ((RUN.d % 60) + 60 * (1 - k)) - 0; });
-  RUN.light.position.set(RUN.x, 4, -6);
-  setFov(RUN.phase === 'run' ? 70 + Math.min(18, (G.rushSpeed(RUN.d) - 12) * 0.9) : 68);
-  camera.position.set(RUN_ORIGIN.x + RUN.x * 0.55, 3.3 + RUN.y * 0.4, RUN_ORIGIN.z + 6.2); camera.lookAt(RUN_ORIGIN.x + RUN.x * 0.35, 1.1, RUN_ORIGIN.z - 10);
-  if (myView) myView.g.visible = false; $('crosshair').classList.add('hidden');
-  if (now - RUN.hudAt > 120) { RUN.hudAt = now; rushHudUpdate(); }
-}
-// HUD: the lobby panel (Volts, upgrades, Overcharge, run) and the run bar (distance, fuel, combo, shields)
-function rushHudBuild() {
-  if (RUN.ups.length) return; const box2 = $('rushUps');
-  for (const u of G.RUSH_UPS) { const b2 = el('button', { class: 'btn rush-up', onclick: () => { send({ t: 'rushUp', id: u.id }); b2.blur(); } }); box2.append(b2); RUN.ups.push({ u, b: b2 }); }
-}
-function rushHudUpdate() {
-  const L = S.me && S.me.lab; if (!L) return;
-  $('rhVolts').textContent = fmt(L.volts || 0); $('rhBest').textContent = `best ${fmt(L.best || 0)} m · this cycle ${fmt(L.cBest || 0)} m · runs ${fmt(L.runs || 0)} · ⚛️ ${fmt(L.iso || 0)} Cores`;
-  for (const { u, b: b2 } of RUN.ups) { const l = G.rushLv(L, u.id), mx = l >= u.max, c2 = mx ? 0 : u.cost(l); b2.textContent = `${u.icon} ${u.name} ${l}${mx ? ' · MAX' : ` · ⚡${fmt(c2)}`}`; b2.disabled = mx || (L.volts || 0) < c2; b2.title = u.desc(l); }
-  const mg = G.labMeltGain(L), ob = $('rhOver'); ob.disabled = mg < 1; ob.textContent = mg ? `⚛️ Overcharge: +${fmt(mg)} Cores` : `⚛️ Overcharge at ${fmt(G.RR.overAt)} m`;
-  if (RUN.phase === 'run' || RUN.phase === 'over') { $('rrDist').textContent = fmt(Math.floor(RUN.d)) + ' m'; const f = Math.max(0, RUN.fuel / (RUN.st ? RUN.st.fuel : 1)); $('rrFuel').style.width = (f * 100).toFixed(1) + '%'; $('rrFuel').classList.toggle('low', f < 0.25);
-    $('rrInfo').textContent = `🔥 x${(1 + Math.min(RUN.combo, G.rushComboCap(L)) * 0.02).toFixed(2)} · 💠 ${RUN.n}${RUN.shields ? ' · 🛡️ ' + RUN.shields : ''} · ${G.rushSpeed(RUN.d).toFixed(1)} m/s`; }
-}
-$('rhRun').onclick = () => { rushStart(); $('rhRun').blur(); };
-$('rhOver').onclick = () => { if (confirm2('rhOver', '⚛️ Click again: your Volts and Volt upgrades reset for Cores.')) send({ t: 'labMelt' }); $('rhOver').blur(); };
-$('rhPerks').onclick = () => { prestigeTab = 'lab'; openModal('prestige'); };
-$('rhLeave').onclick = () => { enterRushView(false); $('rhLeave').blur(); };
-const _arm = {}; function confirm2(k, msg) { const n = performance.now(); if (n - (_arm[k] || 0) < 3000) { _arm[k] = 0; return true; } _arm[k] = n; toast(msg, 'good'); return false; }
 // ---------- 🎰 The Casino: a walk-in room with slot machines, a Wheel of Fortune and a coin-flip table ----------
 const CAS_ORIGIN = new THREE.Vector3(8000, 0, 8000), CAS_ROOM = { w: 22, d: 18 };
 const casRoot = new THREE.Group(); casRoot.position.copy(CAS_ORIGIN); casRoot.visible = false; scene.add(casRoot);
@@ -2800,9 +2552,8 @@ function casBjDraw(st) {
 function casBet() { const me = S.me; if (!me) return 0; const mx = G.casinoMaxBet(me.cash); return Math.max(G.CASINO.minBet, Math.min(mx, Math.floor(me.cash * CAS.pct))); }
 function enterCasView(on) {
   if (on && S.map) toggleMap(false);
-  if (on && S.inRush) enterRushView(false);
   if (on && (S.inMine || S.inBsm)) send({ t: 'leaveMine' });
-  S.inCas = on; casRoot.visible = on; worldRoot.visible = !on && !S.inMine && !S.inBsm && !S.inIsle && !S.inRush;
+  S.inCas = on; casRoot.visible = on; worldRoot.visible = !on && !S.inMine && !S.inBsm;
   for (const v of playerViews.values()) v.g.visible = !on;
   $('casHud').classList.toggle('hidden', !on); $('lb').classList.toggle('hidden', on || S.inMine || S.inBsm); $('minimapWrap').classList.toggle('hidden', on || S.inMine || S.inBsm);
   if (on) { buildCasino(); CAS.x = 0; CAS.y = 6.5; S.cam.yaw = 0; S.cam.look = -0.05; fpHand.visible = false; fpPick.visible = false; fpGun.visible = false; scene.fog = null; sky.visible = false; hemi.intensity = 0.55; sun.intensity = 0.3; sfx('elevator'); casHudUpdate(true); }
@@ -2890,73 +2641,6 @@ $('rouSpin').onclick = () => { casRoulette(); $('rouSpin').blur(); };
 for (const [id, a] of [['bjDeal', 'deal'], ['bjHit', 'hit'], ['bjStand', 'stand'], ['bjDouble', 'double']]) $(id).onclick = () => { casBjAct(a); $(id).blur(); };
 $('crashBtn').onclick = () => { casCrashClick(); $('crashBtn').blur(); };
 for (const b of document.querySelectorAll('#casHud .cas-pct')) b.onclick = () => { CAS.pct = +b.dataset.p; store.set('ct3_casPct', String(CAS.pct)); casHudUpdate(true); b.blur(); };
-function isleJump() { if (modalKind || document.activeElement === chatInput) return; if (!ISL.air) { ISL.vz = G.ISLE.jumpV; ISL.air = true; ISL.jumps = 1; sfx('jump'); } else if (ISL.jumps < 2) { ISL.vz = G.ISLE.jumpV * 0.85; ISL.jumps++; sfx('jump'); } }
-function updateIsle(dt, now, t) {
-  const me = S.me, I = me && me.isle; if (!I) return; camKeys(dt); islRebuildPets();
-  const V = S.vel || (S.vel = { x: 0, y: 0 }); let tvx = 0, tvy = 0;
-  if (!modalKind && document.activeElement !== chatInput) {
-    let f = 0, r = 0; if (S.keys.w || S.keys.arrowup) f += 1; if (S.keys.s || S.keys.arrowdown) f -= 1; if (S.keys.d || S.keys.arrowright) r += 1; if (S.keys.a || S.keys.arrowleft) r -= 1;
-    if (f || r) { const yaw = S.cam.yaw; const vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r, l = Math.hypot(vx, vz), sp = G.isleSpeed(I) * (S.keys.shift ? 1.3 : 1); tvx = (vx / l) * sp; tvy = (vz / l) * sp; }
-  }
-  const acc = Math.min(1, dt * (ISL.air ? 5 : 16)); V.x += (tvx - V.x) * acc; V.y += (tvy - V.y) * acc;
-  ISL.x += V.x * dt; ISL.y += V.y * dt; { const d = Math.hypot(ISL.x, ISL.y); if (d > IR - 0.6) { ISL.x *= (IR - 0.6) / d; ISL.y *= (IR - 0.6) / d; } }
-  if (ISL.air) { ISL.vz -= G.ISLE.gravity * dt; ISL.z += ISL.vz * dt; if (ISL.z <= 0) { ISL.z = 0; ISL.vz = 0; ISL.air = false; ISL.jumps = 0; } }
-  const spd = Math.hypot(V.x, V.y); if (!ISL.air) ISL.walk += spd * dt * 1.6;
-  if (now - lastSend > 66 && (ISL.x !== lastSX || ISL.y !== lastSY)) { lastSend = now; lastSX = ISL.x; lastSY = ISL.y; send({ t: 'isleMove', x: +ISL.x.toFixed(3), y: +ISL.y.toFixed(3) }); }
-  setFov(76); camera.position.set(ISL_ORIGIN.x + ISL.x, G.ISLE.eye + ISL.z + (ISL.air ? 0 : Math.abs(Math.sin(ISL.walk)) * 0.05 * Math.min(1, spd / 4)), ISL_ORIGIN.z + ISL.y);
-  camera.rotation.set(S.cam.look, S.cam.yaw, 0, 'YXZ'); if (myView) myView.g.visible = false;
-  sun.position.set(ISL_ORIGIN.x + 20, 40, ISL_ORIGIN.z + 15); sun.target.position.set(ISL_ORIGIN.x, 0, ISL_ORIGIN.z);
-  { const ch = $('crosshair'), hide = !!modalKind; if (ch.classList.contains('hidden') !== hide) ch.classList.toggle('hidden', hide); }
-  if (holdFire() && now - ISL.tapAt > 1000 / 10) { ISL.tapAt = now; islTap(); }
-  // Auto-Hatcher: keeps hatching while you stand at the egg with it switched on
-  if (ISL.autoH && G.isleLv(I, 'autoh') && Math.hypot(ISL.x - G.ISLE.egg[0], ISL.y - G.ISLE.egg[1]) < 3.4 && now - (ISL.autoAt || 0) > G.ISLE.hatchMs + 80) {
-    ISL.autoAt = now; const z = ISL.autoZ ?? ISL.zone, n = G.isleHatchN(I), cost = z === 'gem' ? G.GEM_EGG.gems * n : G.EGGS[z].cost * n;
-    if ((z === 'gem' ? I.gems : I.coins) >= cost) send({ t: 'isleHatch', z, n }); else { ISL.autoH = false; toast('🥚 Auto-Hatcher stopped: not enough to hatch more.'); } }
-  // treasure
-  for (const v of ISL.ents.values()) { v.grow = Math.min(1, (v.grow || 0) + dt * 4); v.pop = Math.max(0, v.pop - dt * 7); v.g.scale.setScalar(v.grow * (1 + v.pop * 0.12));
-    const f = Math.max(0, v.hp / v.max); v.fill.scale.x = Math.max(0.001, f); v.fill.position.x = -(1 - f) * v.w / 2; v.hb.visible = f < 0.999 || v.id === ISL.target; v.hb.quaternion.copy(camera.quaternion).premultiply(_q.copy(v.g.quaternion).invert()); }
-  // pets: follow you, or crowd round the target and pounce on it
-  const tg = ISL.target && ISL.ents.get(ISL.target), n = ISL.pets.length;
-  ISL.pets.forEach((v, i) => {
-    let wx, wy, face;
-    if (tg) { const a = (i / Math.max(1, n)) * Math.PI * 2 + t * 0.3, rr = (tg.k === 'vault' ? 1.8 : 1.1) + (i % 2) * 0.3; wx = tg.x + Math.cos(a) * rr; wy = tg.y + Math.sin(a) * rr; face = Math.atan2(tg.x - v.x, tg.y - v.y); }
-    else { const a = S.cam.yaw + ((i % 5) - (Math.min(n, 5) - 1) / 2) * 0.38, rr = 2.8 + Math.floor(i / 5) * 1.1; wx = ISL.x - Math.sin(a) * rr; wy = ISL.y - Math.cos(a) * rr; }   /* an arc in front of you, so you see your team */
-    const dx = wx - v.x, dy = wy - v.y, d = Math.hypot(dx, dy), k = Math.min(1, dt * (d > 6 ? 6 : 4)); v.x += dx * k; v.y += dy * k;
-    const moving = d > 0.15; if (face === undefined) face = moving ? Math.atan2(dx, dy) : Math.atan2(ISL.x - v.x, ISL.y - v.y);   /* idle: they look at you */
-    let dr = face - v.g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); v.g.rotation.y += dr * Math.min(1, dt * 10);
-    const hop = tg && !moving ? Math.abs(Math.sin(t * 9 + v.ph)) * 0.45 : moving ? Math.abs(Math.sin(t * 12 + v.ph)) * 0.18 : 0, fly = v.A.fly ? 0.6 + Math.sin(t * 3 + v.ph) * 0.12 : 0;
-    v.g.position.set(v.x, hop + fly, v.y); v.body.rotation.x = tg && !moving ? Math.sin(t * 9 + v.ph) * 0.2 : 0;
-    for (const L of v.A.legs) L.rotation.x = moving ? Math.sin(t * 14 + v.ph + L.position.z * 9) * 0.5 : 0;
-    for (const [w, s] of v.A.wings) w.rotation.z = s * Math.sin(t * (v.A.fly ? 16 : 8) + v.ph) * 0.5;
-    if (v.A.spark) v.A.spark.forEach((sp, j) => { const a = t * 2.4 + j * 1.57 + v.ph; sp.position.set(Math.cos(a) * 0.45, 0.45 + Math.sin(t * 3 + j) * 0.2, Math.sin(a) * 0.45); sp.rotation.y = t * 4; });
-    if (v.A.halo) v.A.halo.rotation.z = t * 2; if (v.mat) v.mat.color.setHSL((t * 0.25 + v.ph) % 1, 0.85, 0.6), v.mat.emissive.copy(v.mat.color);
-  });
-  // stations
-  ISL.egg.rotation.y = t * 0.6; ISL.egg.position.y = 2 + Math.sin(t * 2) * 0.1; ISL.ring.rotation.x = Math.PI / 2 + Math.sin(t) * 0.2; ISL.ring.rotation.z = t; ISL.portalM.opacity = 0.35 + Math.sin(t * 3) * 0.12;
-  const near = (p, r) => Math.hypot(ISL.x - p[0], ISL.y - p[1]) < r, nk = (me.keys && me.keys.isle) || 0;
-  S.interact = modalKind ? null : near(G.ISLE.egg, 3.2) ? { text: `🥚 Hatch the ${G.EGGS[ISL.zone].name} (🪙 ${fmt(G.EGGS[ISL.zone].cost)})`, act: () => openModal('egg') }
-    : near(G.ISLE.gate, 3.6) ? { text: ISL.zone + 1 < I.open ? `☁️ Fly to ${G.ISLES[ISL.zone + 1].name}` : I.open < G.ISLES.length ? `🔓 Open ${G.ISLES[I.open].name} (🪙 ${fmt(G.gateCost(I.open))})` : '🌟 Last isle: rebirth for more', act: () => send({ t: 'isleGate' }) }
-    : near(G.ISLE.altar, 3) ? { text: `♻️ Rebirth altar (needs 🪙 ${fmt(G.rebirthCost(I.reb))})`, act: () => { isleTab = 'reb'; openModal('isle'); } }
-    : near(G.ISLE.chest, 2.6) ? { text: `☁️ Open the Isle Crate chest (${nk} key${nk === 1 ? '' : 's'})`, act: () => openModal('crates') } : null;
-  // particles
-  { let c = 0; for (let i = ISL.parts.length - 1; i >= 0; i--) { const p = ISL.parts[i]; p.t += dt; p.vy -= 12 * dt; p.x += p.vx * dt; p.y = Math.max(0.05, p.y + p.vy * dt); p.z += p.vz * dt; if (p.t > 1) ISL.parts.splice(i, 1); }
-    for (const p of ISL.parts) { _m.makeRotationY(p.t * 7); _m.setPosition(p.x, p.y, p.z); iPartMesh.setMatrixAt(c, _m); iPartMesh.setColorAt(c, p.c); c++; } flushInst(iPartMesh, c); }
-  if (Math.floor(now / 200) !== ISL.hudTick) { ISL.hudTick = Math.floor(now / 200); updateIsleHud(); }
-  setText('where', `Sky Isles · ${G.ISLES[ISL.zone].name}`);
-}
-const _q = new THREE.Quaternion();
-function updateIsleHud() {
-  const me = S.me, I = me && me.isle; if (!I) return; const eqN = I.pets.filter((x) => x.eq).length;
-  setText('ipZone', `${ISL.zone + 1}`); setText('ipTitle', G.ISLES[ISL.zone].name); setText('ipSub', `♻️ Rebirth ${I.reb} · coins x${G.isleCoinMult(I).toFixed(2)} · tower +${Math.round((G.isleTowerMult(me) - 1) * 100)}%`);
-  setText('ipCoins', fmt(I.coins)); setText('ipGems', fmt(I.gems)); setText('ipDps', fmt(G.isleDps(I))); setText('ipPets', `${eqN}/${G.isleSlots(I)} (${I.pets.length})`);
-  const goal = I.open < G.ISLES.length ? G.gateCost(I.open) : G.rebirthCost(I.reb); setText('ipNext', I.open < G.ISLES.length ? `${G.ISLES[I.open].name} 🪙 ${fmt(goal)}` : `Rebirth 🪙 ${fmt(goal)}`);
-  $('ipNextFill').style.width = Math.min(100, (I.coins / goal) * 100) + '%';
-  { const ev = ISL.ev, left = ev ? Math.ceil((ev.until - performance.now()) / 1000) : 0; $('ipEvRow').classList.toggle('hidden', !(left > 0)); if (left > 0) setText('ipEv', ev.k === 'mega' ? `🎁 Mega Chest: ${left}s left` : `🪙 Coin Rush x3: ${left}s`); } setText('ipRebirth', `♻️ Rebirth (${fmt(G.rebirthCost(I.reb))})`);
-}
-$('ipEgg').onclick = () => openModal('egg');
-$('ipPetsBtn').onclick = () => { isleTab = 'pets'; openModal('isle'); };
-$('ipRebirth').onclick = () => { isleTab = 'reb'; openModal('isle'); };
-$('ipLeave').onclick = () => send({ t: 'leaveIsle' });
 
 // =====================================================================
 // Network
@@ -3027,16 +2711,12 @@ function handle(m) {
       break;
     }
     case 'me': {
-      if (S.inRush && (m.inMine || m.inBsm || m.inIsle)) enterRushView(false);
-      if (S.inCas && (m.inMine || m.inBsm || m.inIsle)) enterCasView(false);
+      if (S.inCas && (m.inMine || m.inBsm)) enterCasView(false);
       if (m.mine) { const sz = G.mineSize(m.mine); if (sz !== MW) { store.set('ct3_mineSize', String(sz)); try { if (S.inMine || m.inMine) sessionStorage.setItem('ct3_reMine', '1'); } catch {} toast('⛏️ Expanding your mine…', 'good'); setTimeout(() => location.reload(), 600); } else if (!S.reMineDone) { S.reMineDone = true; let re = null; try { re = sessionStorage.getItem('ct3_reMine'); sessionStorage.removeItem('ct3_reMine'); } catch {} if (re && !m.inMine) setTimeout(() => send({ t: 'enterMine' }), 800); } }
       if (!S.newsChecked) { S.newsChecked = true; setTimeout(() => { if (!modalKind && S.me && (S.me.level || 1) >= 3 && store.get('ct3_news') !== G.CHANGELOG[0].id) openModal('news'); }, 2500); }   /* 📰 once per update */
       const prev = S.me; S.me = m;
       if (!prev || prev.inMine !== m.inMine) enterMineView(m.inMine);
       if (!prev || !!prev.inBsm !== !!m.inBsm) enterBsmView(!!m.inBsm);
-      if (!prev || !!prev.inIsle !== !!m.inIsle) enterIsleView(!!m.inIsle);
-      ISL.ptAt = performance.now();
-      if (m.inIsle) islSigns();
       updateHUD();
       { const ae = document.activeElement, editing = ae && ['SELECT', 'INPUT'].includes(ae.tagName) && $('modal').contains(ae);
         if (modalKind && !prev && !editing) renderModal();   // !prev: a menu opened before your data arrived (e.g. the plot picker) draws now
@@ -3151,13 +2831,10 @@ function handle(m) {
     case 'crate': crateResult(m); break;
     case 'crateAll': crateAllResult(m.sum); break;
     case 'guilds': guildData = m; if (modalKind === 'guild') renderModal(); break;
-    case 'rushGo': rushGo(m); break;
-    case 'rushRes': rushRes(m); break;
     case 'casinoRes': casResult(m); break;
     case 'crashGo': if (CAS.crash) { CAS.crash.run = { bet: m.bet, t0: performance.now() }; casCrashDraw(); sfx('reel'); } break;
     case 'bjState': casBjState(m); break;
     case 'bt': case 'bsmFloor': case 'bsmShot': case 'bsmOuch': case 'bsmDodge': case 'bsmClear': case 'bsmDown': case 'bsmPos': case 'bsmKey': case 'bsmBoom': case 'bsmElite': case 'bsmGo': case 'mineRush': bsmMsg(m); break;
-    case 'iz': case 'ia': case 'itk': case 'ib': case 'ihatch': case 'ipos': case 'iev': case 'irm': case 'ilvl': isleMsg(m); break;
     case 'bossAlert': if (m.on) { sfx('boss'); S.bossAlert = true; updateBossBar(); } break;
     case 'bossMe': S.bme = { ...m, at: performance.now() }; break;
     case 'bossKO': if (S.boss) addFloat(bossView.pos.x, 10.5, bossView.pos.y, `💀 ${m.n} knocked out · Titan +${fmt(m.heal)} HP`, '#f87171'); break;
@@ -3211,7 +2888,7 @@ const bossThrows = [];
 // Dodge roll (R in the world): a quick dash with a moment of invulnerability against boss attacks
 function dodgeRoll() {
   const now = performance.now();
-  if ((S.inMine && !S.inBsm) || S.inIsle || !S.connected || S.map || modalKind || S.rag || (S.me && S.me.stunLeft > 0) || now - (S.dodgeAt || 0) < (S.inBsm && S.me ? G.bsmDodgeCd(S.me.bsm) : G.BOSS.dodgeCd)) return;
+  if ((S.inMine && !S.inBsm) || !S.connected || S.map || modalKind || S.rag || (S.me && S.me.stunLeft > 0) || now - (S.dodgeAt || 0) < (S.inBsm && S.me ? G.bsmDodgeCd(S.me.bsm) : G.BOSS.dodgeCd)) return;
   let f = 0, r = 0; if (S.keys.w || S.keys.arrowup) f += 1; if (S.keys.s || S.keys.arrowdown) f -= 1; if (S.keys.d || S.keys.arrowright) r += 1; if (S.keys.a || S.keys.arrowleft) r -= 1;
   if (!f && !r) f = 1;
   const yaw = S.cam.yaw; let vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r; const l = Math.hypot(vx, vz) || 1;
@@ -3232,7 +2909,7 @@ function crateAllResult(sum) {
   const win = document.getElementById('crateWin');
   // group identical rewards: "⚡ Overdrive (20m) x3"
   const counts = new Map(); for (const it of sum.items) { const e = counts.get(it.label) || { ...it, n: 0 }; e.n++; counts.set(it.label, e); }
-  const parts = [...(sum.cash ? [{ label: `💵 $${fmt(sum.cash)}`, rarity: 'common', n: 1 }] : []), ...(sum.shards ? [{ label: `💠 ${fmt(sum.shards)} Shards`, rarity: 'common', n: 1 }] : []), ...(sum.mxp ? [{ label: `⛏️ ${fmt(sum.mxp)} Mining XP`, rarity: 'rare', n: 1 }] : []), ...(sum.scrap ? [{ label: `🔩 ${fmt(sum.scrap)} Scrap`, rarity: 'common', n: 1 }] : []), ...(sum.xp ? [{ label: `✨ ${fmt(sum.xp)} XP`, rarity: 'common', n: 1 }] : []), ...(sum.cxp ? [{ label: `⚔️ ${fmt(sum.cxp)} Combat XP`, rarity: 'uncommon', n: 1 }] : []), ...(sum.volts ? [{ label: `⚡ ${fmt(sum.volts)} Rush Volts`, rarity: 'common', n: 1 }] : []), ...(sum.iso ? [{ label: `⚛️ ${fmt(sum.iso)} Cores`, rarity: 'rare', n: 1 }] : []), ...(sum.icoins ? [{ label: `🪙 ${fmt(sum.icoins)} Isle Coins`, rarity: 'common', n: 1 }] : []), ...(sum.igems ? [{ label: `💎 ${fmt(sum.igems)} Gems`, rarity: 'uncommon', n: 1 }] : []), ...counts.values()];
+  const parts = [...(sum.cash ? [{ label: `💵 $${fmt(sum.cash)}`, rarity: 'common', n: 1 }] : []), ...(sum.shards ? [{ label: `💠 ${fmt(sum.shards)} Shards`, rarity: 'common', n: 1 }] : []), ...(sum.mxp ? [{ label: `⛏️ ${fmt(sum.mxp)} Mining XP`, rarity: 'rare', n: 1 }] : []), ...(sum.scrap ? [{ label: `🔩 ${fmt(sum.scrap)} Scrap`, rarity: 'common', n: 1 }] : []), ...(sum.xp ? [{ label: `✨ ${fmt(sum.xp)} XP`, rarity: 'common', n: 1 }] : []), ...(sum.cxp ? [{ label: `⚔️ ${fmt(sum.cxp)} Combat XP`, rarity: 'uncommon', n: 1 }] : []), ...counts.values()];
   sfx('level'); toast(`🎁 Opened ${sum.opened} crate${sum.opened > 1 ? 's' : ''}!`, 'good');
   if (!win) return;
   win.innerHTML = '';
@@ -3395,7 +3072,6 @@ function updateHUD() {
     if (row) { if (me.floors < cap) { const c = G.floorPrice(me, me.floors), have = 0, full = true; setText('nextFloor', `$${fmt(c)}${me.cash < c && me.income > 0 ? ' · ' + etaText((c - me.cash) / me.income) : ''}`); row.style.setProperty('--p', `${Math.round(Math.min(1, full ? me.cash / c : have / G.LINES.PER_FLOOR) * 100)}%`); row.classList.toggle('ready', full && me.cash >= c); setText('nextFloorLbl', full ? `🏗️ Floor ${me.floors + 1}` : `🔒 Floor ${me.floors + 1}`); row.title = full ? '' : `Complete floor ${me.floors}: every line needs a ${G.floorReqText(me.floors - 1)}`; } else { setText('nextFloor', 'Ascend!'); row.classList.add('ready'); setText('nextFloorLbl', '⭐ Set complete'); } } }
   setText('chipStars', `⭐ ${me.stars || 0}`); $('chipStars').classList.toggle('hidden', !(me.stars > 0) && !Object.keys(me.shop || {}).length);
   setText('chipRank', `⛏️ ${G.RANKS[me.mine.rank]}${me.mine.prestige ? ' P' + me.mine.prestige : ''} · +${Math.round((G.masteryMult(me.mine) - 1) * 100)}% tower`); $('chipRank').title = 'Mine Mastery: every mine rank and prestige boosts what your tower sells';
-  { const L = me.lab, ch = $('chipRush') || $('chipIsle'); if (ch && L) { ch.classList.toggle('hidden', !(L.isoTotal > 0)); setText(ch, `⚡ ⚛️${fmt(L.isoTotal)} · +${Math.round((G.labTowerMult(me) - 1) * 100)}% tower`); } }
   { const bb = me.bsm && me.bsm.best || 0, ch = $('chipBsm'); if (ch) { ch.classList.toggle('hidden', !bb); setText(ch, `🔫 B${bb} · +${Math.round((G.bsmTowerMult(me) - 1) * 100)}% tower`); } }
   $('lvlBadge').textContent = me.level; $('xpFill').style.width = `${Math.min(100, (me.xp / me.xpNext) * 100)}%`; $('xpText').textContent = `Level ${me.level} · ${fmt(me.xp)} / ${fmt(me.xpNext)} XP`;
   const keys = me.keys.common + me.keys.rare + me.keys.legendary;
@@ -3443,9 +3119,8 @@ const LB_TABS = {
   players:  { icon: '👥', title: 'Players',  by: 'online now, then level',          val: (r) => (r.on ? '🟢 online' : 'offline'),             cols: [['Level', (r) => 'Lv ' + (r.lv || 1)], ['Where', (r) => r.w || '—']] },
   top:      { icon: '💰', title: 'Tycoons',  by: 'net worth',                       val: (r) => '$' + fmt(r.v),                                 cols: [['Level', (r) => 'Lv ' + (r.lv || 1)], ['Mine', (r) => r.m || '—']] },
   miners:   { icon: '⛏️', title: 'Miners',   by: 'Mine Mastery (tower bonus)',      val: (r) => `+${fmt(Math.round((r.x - 1) * 100))}%`,     cols: [['Rank', (r) => r.r], ['Mining', (r) => 'Lv ' + (r.ml || 1)], ['Blocks', (r) => fmt(r.m || 0)]] },
-  builders: { icon: '🏛️', title: 'Builders', by: 'Great Works points',              val: (r) => fmt(r.v),                                       cols: [['Title', (r) => r.r || '—'], ['🏙️', (r) => fmt((r.ws && r.ws.tower) || 0)], ['⛏️', (r) => fmt((r.ws && r.ws.mine) || 0)], ['🔫', (r) => fmt((r.ws && r.ws.bsm) || 0)], ['⚡', (r) => fmt((r.ws && r.ws.lab) || 0)]] },
+  builders: { icon: '🏛️', title: 'Builders', by: 'Great Works points',              val: (r) => fmt(r.v),                                       cols: [['Title', (r) => r.r || '—'], ['🏙️', (r) => fmt((r.ws && r.ws.tower) || 0)], ['⛏️', (r) => fmt((r.ws && r.ws.mine) || 0)], ['🔫', (r) => fmt((r.ws && r.ws.bsm) || 0)]] },
   delvers:  { icon: '🔫', title: 'Delvers',  by: 'deepest Basement floor',          val: (r) => 'B' + r.v,                                      cols: [['Combat', (r) => 'Lv ' + (r.cl || 1)], ['Kills', (r) => fmt(r.k || 0)]] },
-  tamers:   { icon: '⚡', title: 'Runners', by: 'best Reactor Rush run', val: (r) => fmt(r.v) + ' m', cols: [['Overcharges', (r) => fmt(r.tr || 0)], ['Cores', (r) => fmt(r.ix || 0)], ['Runs', (r) => r.bp || '0']] },
 };
 const lbList = (lb, k) => (k === 'top' ? lb.top : lb[k]) || [];
 const lbPos = (i) => (i < 3 ? ['🥇', '🥈', '🥉'][i] : String(i + 1));
@@ -3497,19 +3172,18 @@ function addFloat(x, h, y, text, color) { const d = document.createElement('div'
 // Modals
 // =====================================================================
 let modalKind = null, welcomeData = null, configTarget = null, mapData = null;
-const LIVE_MODALS = ['egg', 'isle', 'armory', 'prestige', 'works', 'enchants', 'base', 'travel', 'profile', 'tower', 'config', 'lines', 'medals', 'style', 'enchants'];
+const LIVE_MODALS = ['armory', 'prestige', 'works', 'enchants', 'base', 'travel', 'profile', 'tower', 'config', 'lines', 'medals', 'style', 'enchants'];
 const feedbackDraft = { cat: 'idea', text: '' };
 const ODDS_OPEN = new Set();   /* which crate odds lists are open (survives the menu re-rendering) */
-let isleTab = 'pets', isleEggZ = null; const isleOpenGroups = new Set();
 let armoryTab = 'guns', workshopTab = 'ench', profileTab = 'daily', guildForm = { name: '', tag: '' };
 // menu hotkeys (used inside menus too: same key closes, another key switches)
 // ---------- Hotkeys: ONE table drives the keys, the toolbar badges, the Menu key list and the help ----------
 // Menus are letters (mostly their first letter), places are numbers 1-5 (in the Basement Q / E switch guns), Tab = leaderboard, M = map.
 const KEY_MODAL = { b: 'lines', v: 'tower', k: 'prestige', c: 'crates', g: 'style', p: 'profile', o: 'guild', l: 'works', tab: 'ranks' };
-const TRAVEL_KEYS = { '1': 'home', '2': 'mine', '3': 'basement', '4': 'lab', '5': 'capital', '6': 'casino' };
+const TRAVEL_KEYS = { '1': 'home', '2': 'mine', '3': 'basement', '5': 'capital', '6': 'casino' };   /* 4 is kept for the next side mode */
 const KEY_GROUPS = [
   ['📋 Menus', [['B', '🛒 Lines'], ['V', '🏙️ Tower & medals'], ['K', '🌟 Perks (Prestige Shop)'], ['C', '🎁 Crates & boosts'], ['G', '🧍 Style'], ['P', '⭐ Profile & quests'], ['O', '🛡️ Guild'], ['L', '🏛️ Great Works'], ['Tab', '🏆 Leaderboard'], ['M', '🌍 World map'], ['Esc', 'close a menu']]],
-  ['🧭 Go to', [['1 · H', '🏠 Your tower'], ['2', '⛏️ Mine'], ['3', '🔫 Basement'], ['4', '⚡ Rush'], ['5', '👑 Capital'], ['6', '🎰 Casino']]],
+  ['🧭 Go to', [['1 · H', '🏠 Your tower'], ['2', '⛏️ Mine'], ['3', '🔫 Basement'], ['5', '👑 Capital'], ['6', '🎰 Casino']]],
   ['🎮 Play', [['WASD', 'walk'], ['Shift', 'sprint'], ['Space', 'jump (twice: ragdoll)'], ['F', 'use / collect / hit the boss'], ['R', 'dodge-roll · mine: back to the top'], ['U · Shift+U', 'upgrade machine · max'], ['Q / E', 'turn · Basement: switch gun'], ['T', 'auto-fire / mine / tap'], ['C', 'Basement: slide'], ['PgUp · PgDn', 'tower floor up / down'], ['Enter', 'chat (/g = guild)'], ['F5 · wheel', '📷 third person'], ['N', '🎥 free camera'], ['Right mouse', 'free the cursor']]],
 ];
 const keysGrid = () => el('div', { class: 'keys-groups' }, ...KEY_GROUPS.map(([t, rows]) => el('div', { class: 'keys-group' }, el('div', { class: 'keys-gt' }, t), ...rows.map(([k, d]) => el('div', { class: 'kv' }, el('kbd', {}, k), el('span', {}, d))))));
@@ -3522,7 +3196,6 @@ function uiRemember() {
   store.set('ct3_ui', JSON.stringify({ p: profileTab, pr: prestigeTab, st: styleTab, ss: styleSlot, ts: towerSlot, tl: towerShowLocked, lb: lbTab }));
 }
 function openModal(kind, arg) {
-  if (kind === 'lab') { enterRushView(true); return; }   /* the Lab is Reactor Rush now (Lab 3.0) */
   const box = document.querySelector('#modal .modal-box'), switching = kind !== modalKind; if (modalKind && switching) modalScroll[modalKind] = box.scrollTop; if (kind === 'project') kind = 'works'; unlockLook(); if (!modalKind) sfx('open'); if (kind === 'lines' && modalKind !== 'lines') linesFloor = null; modalKind = kind; configTarget = arg || null; $('modal').classList.remove('hidden'); renderModal(); if (switching) box.scrollTop = modalScroll[kind] || 0; if (kind === 'base') requestMap(); }
 function closeModal() { if (modalKind) { sfx('close'); modalScroll[modalKind] = document.querySelector('#modal .modal-box').scrollTop; } modalKind = null; $('modal').classList.add('hidden'); }
 // Live menus follow your cash/levels, but rebuilding the whole panel on every 4 Hz update made them flicker, cost a
@@ -4141,7 +3814,6 @@ function renderModal() {
         card('⚡ Tower Core', 'The reactor on your ground floor stores what you earn offline (F to collect). Its Overdrive lever doubles your tower for 2 minutes.'),
         card('⛏️ Mine (2)', 'Mine blocks for 💠 Shards, rank A → Z, prestige for 🔶 tokens and perks. Mine Mastery raises your tower\'s sales forever.'),
         card('🔫 Basement (3)', 'A shooter under your tower. Clear floors for 🔩 Scrap and better guns; your deepest floor boosts your tower.'),
-        card('⚡ Reactor Rush (4)', 'An endless runner through a reactor tunnel: A / D switch lanes, Space jumps, S slides. Grab energy orbs (they refill your fuel), dodge walls, barriers and lasers. Volts buy upgrades between runs; reach 2,000 m to Overcharge for ⚛️ Cores, which boost your tower.'),
         card('👑 Capital (5)', 'Great Works (L) the whole server builds for permanent buffs, and the Scrap Titan World Boss every 10–16 minutes (F hits, R dodges).'),
         card('🎁 Rewards', 'Levels, daily quests and achievements (P) pay crate keys. Open them in Crates (C); boosts wait in its Boosts tab.')),
       TOUCH ? el('div', { class: 'notice', style: 'margin-top:10px' }, '📱 On a phone or tablet: the left stick walks (push to the edge to sprint), drag anywhere to look, tap a console button to press it, ☰ opens the menus, 💬 the chat. The buttons on the right jump, use, fire / mine and more.') : '',
@@ -4159,12 +3831,11 @@ function renderModal() {
   if (K === 'prestige') {
     // 🌟 Perks: permanent upgrades for every mode, each paid with that mode's prestige currency
     if (prestigeTab === 'prison') prestigeTab = 'mine';
-    const b = me.bsm || {}, M = me.mine, I = me.isle || {};
+    const b = me.bsm || {}, M = me.mine;
     const TABS = {
       tower: { label: '🏙️ Tower', cur: '⭐', curName: 'Prestige Stars', have: me.stars || 0, how: `Earn ⭐ by Ascending your tower (next Ascension: ⭐ ${G.ascendStars(me.asc || 0)}).`, list: G.PRESTIGE_SHOP.map((d) => ({ ...d, lv: G.shopLv(me, d.id), text: d.desc(G.shopLv(me, d.id)) })), buy: (d) => send({ t: 'buyPerk', id: d.id }) },
       mine: { label: '⛏️ Mine', cur: '🔶', curName: 'Prison Tokens', have: M.ptok || 0, how: `Earn 🔶 by prestiging your mine at rank Z (you're at ${G.RANKS[M.rank]}${M.prestige ? ' · P' + M.prestige : ''}).`, list: G.PRISON_SHOP.map((d) => ({ ...d, lv: G.prisonLv(me, d.id), text: d.desc(G.prisonLv(me, d.id)) })), buy: (d) => send({ t: 'buyPrisonPerk', id: d.id }) },
       bsm: { label: '🔫 Basement', cur: '🔥', curName: 'Boss Cores', have: b.cores || 0, how: `Earn 🔥 the first time you beat each boss (every 10th floor; your best is B${b.best || 0}).`, list: G.BSM_SHOP.map((d) => ({ ...d, lv: G.bsmLv(b, d.id), text: d.desc(G.bsmLv(b, d.id)) })), buy: (d) => send({ t: 'buyBsmPerk', id: d.id }) },
-      lab: { label: '⚡ Rush', cur: '⚛️', curName: 'Cores', have: (me.lab && me.lab.iso) || 0, how: `Earn ⚛️ by Overcharging the Reactor Rush (key 4) after a run of ${fmt(G.RR.overAt)} m.`, list: G.LAB_SHOP.map((d) => ({ ...d, lv: G.labLv(me.lab, d.id), text: d.desc(G.labLv(me.lab, d.id)) })), buy: (d) => send({ t: 'labShop', id: d.id }) },
     };
     if (!TABS[prestigeTab]) prestigeTab = 'tower';
     body.append(el('div', { class: 'lbtabs' }, ...Object.entries(TABS).map(([k, T]) => el('button', { class: 'lbtab' + (prestigeTab === k ? ' on' : ''), onclick: () => { prestigeTab = k; uiRemember(); renderModal(); sfx('click'); } }, T.label))));
@@ -4280,85 +3951,6 @@ function renderModal() {
         el('div', { class: 'grid' }, ...L.map((q) => el('div', { class: 'card' + (q.done ? ' done' : '') }, el('div', { class: 't' }, (q.done ? '✅ ' : '📜 ') + G.bountyText(q)), el('div', { class: 'small muted' }, `${fmt(q.prog)} / ${fmt(q.n)}`), el('div', { class: 'bar' }, el('div', { style: `width:${Math.min(100, (q.prog / q.n) * 100)}%` }))))));
     }
     body.append(el('div', { class: 'btnrow', style: 'margin-top:10px' }, S.inBsm ? el('button', { class: 'btn danger', onclick: () => { closeModal(); send({ t: 'leaveBsm' }); } }, '🚪 Leave the Basement') : el('button', { class: 'btn primary', onclick: () => { closeModal(); send({ t: 'enterBsm' }); } }, '🔫 Go down to the Basement (3)')));
-  } else if (K === 'egg') {
-    const I = me.isle, gem = isleEggZ === 'gem', z = gem ? 'gem' : Math.min(isleEggZ ?? ISL.zone, I.open - 1), E = gem ? { name: G.GEM_EGG.name, cost: G.GEM_EGG.gems } : G.EGGS[z], cur = gem ? I.gems : I.coins, ic = gem ? '💎' : '🪙', nMax = G.isleHatchN(I), luck = G.isleLuck(I) * G.boostMult(Object.fromEntries(Object.keys(me.boosts || {}).map((k) => [k, Infinity])), 'iluck');
-    body.append(el('h2', {}, `${gem ? '💎' : '🥚'} ${E.name}`), el('div', { class: 'small muted' }, `${gem ? 'Exclusive pets, bought with Gems' : G.ISLES[z].name} · 🪙 ${fmt(I.coins)} · 💎 ${fmt(I.gems)} · luck x${luck.toFixed(2)} · ✨ shiny 1 in ${Math.round(1 / G.SHINY_CHANCE)} · ${I.pets.length}/${G.ISLE.maxPets} pets`));
-    body.append(el('div', { class: 'lbtabs' }, ...G.EGGS.slice(0, I.open).map((x) => el('button', { class: 'lbtab' + (x.z === z ? ' on' : ''), onclick: () => { isleEggZ = x.z; renderModal(); } }, x.name)), el('button', { class: 'lbtab' + (gem ? ' on' : ''), onclick: () => { isleEggZ = 'gem'; renderModal(); } }, '💎 Prism Egg')));
-    const L = ISL.lastHatch; if (L && performance.now() - L.at < 60000) body.append(el('div', { class: 'hatch-row' }, ...L.pets.map((x, i) => { const P = G.PETS[x.k];
-      return el('div', { class: 'hatch-card ' + P.r + (x.sh ? ' shiny' : ''), style: `animation-delay:${i * 0.12}s` }, el('div', { class: 'hc-ico' }, PET_EMOJI[P.shape]), el('b', {}, (x.sh ? '✨ Shiny ' : '') + P.name), el('div', { class: 'small' }, P.r.toUpperCase()), x.isNew ? el('div', { class: 'hc-new' }, 'NEW!') : x.del ? el('div', { class: 'small muted' }, 'recycled +💎1') : ''); })));
-    body.append(el('div', { class: 'btnrow', style: 'margin:10px 0' }, ...[1, ...(nMax > 1 ? [nMax] : [])].map((n) => el('button', { class: 'btn primary', disabled: cur < E.cost * n, onclick: () => send({ t: 'isleHatch', z, n }) }, `Hatch ${n > 1 ? 'x' + n + ' ' : ''}(${ic} ${fmt(E.cost * n)})`)),
-      G.isleLv(I, 'autoh') ? el('button', { class: 'btn' + (ISL.autoH ? ' primary' : ''), onclick: () => { ISL.autoH = !ISL.autoH; ISL.autoZ = z; renderModal(); if (ISL.autoH) { closeModal(); toast('🤖 Auto-Hatcher on: stay at the egg stand'); } } }, ISL.autoH ? '🤖 Auto-hatch: ON' : '🤖 Auto-hatch: off') : '',
-      el('span', { class: 'small muted' }, nMax === 1 ? 'Multi-Hatch (💎 upgrade) hatches 3 or 5 at once' : '')));
-    body.append(el('div', { class: 'small muted', style: 'margin:4px 0' }, 'Auto-delete (only pets you already have; you get 💎1 for each):'), el('div', { class: 'btnrow' }, ...['common', 'uncommon', 'rare', 'epic'].map((r) => el('button', { class: 'btn' + (I.adel[r] ? ' primary' : ''), onclick: () => send({ t: 'isleAutoDel', r, on: !I.adel[r] }) }, `${I.adel[r] ? '🗑️' : '⬜'} ${r}`))));
-    body.append(el('div', { class: 'grid', style: 'margin-top:10px' }, ...G.eggOdds(z, luck).map((o) => { const P = G.PETS[o.id], have = I.pets.filter((x) => x.k === o.id).length;
-      return el('div', { class: 'card pet-card ' + P.r }, el('div', { class: 't' }, `${PET_EMOJI[P.shape]} ${I.idx[o.id] ? P.name : '???'}`), el('div', { class: 'small', style: `color:${G.ISLE_RAR_INFO[P.r].color}` }, `${P.r} · ${o.pct >= 1 ? o.pct.toFixed(1) : o.pct >= 0.1 ? o.pct.toFixed(2) : o.pct.toFixed(3)}%`),
-        el('div', { class: 'small muted' }, `💪 ${fmt(P.pow)} power${have ? ` · you have ${have}` : ''}`)); })));
-  } else if (K === 'isle') {
-    const I = me.isle, tabs = [['pets', '🐾 Pets'], ['ups', '💎 Upgrades'], ['quests', '📜 Quests'], ['reb', '♻️ Rebirth'], ['index', '📖 Index'], ['isles', '☁️ Isles'], ['top', '🏆 Top Tamers']];
-    body.append(el('h2', {}, '☁️ Sky Isles'), el('div', { class: 'small muted' }, `🪙 ${fmt(I.coins)} Coins · 💎 ${fmt(I.gems)} Gems · ♻️ ${I.reb} rebirths · 🎟️ ${I.rtok} tokens${I.trans ? ` · 🌌 ${I.trans} transcends · ✨ ${I.dust} Stardust` : ''} · pet damage ${fmt(G.isleDps(I))}/s`),
-      el('div', { class: 'lbtabs' }, ...tabs.map(([k, l]) => el('button', { class: 'lbtab' + (isleTab === k ? ' on' : ''), onclick: () => { isleTab = k; renderModal(); } }, l))));
-    if (isleTab === 'pets') {
-      const groups = new Map(); for (const x of I.pets) { const key = x.k + ':' + (x.t || 0) + (x.sh ? ':s' : ''), g = groups.get(key) || { key, k: x.k, t: x.t || 0, sh: !!x.sh, list: [] }; g.list.push(x); groups.set(key, g); }
-      const eqN = I.pets.filter((x) => x.eq).length;
-      body.append(el('div', { class: 'notice' }, `🐾 Equipped ${eqN}/${G.isleSlots(I)}. Pets break treasure for you and level up as they do (+4% per level, max ${G.PET_LV_MAX}). Fuse ${G.FUSE_N} of the same pet into a Golden one (x3), ${G.FUSE_N} Golden into a 🌈 Rainbow (x9). Open a pet (▾) to lock it 🔒 or roll a 💎 enchant on it.`),
-        el('div', { class: 'btnrow', style: 'margin:6px 0' }, el('button', { class: 'btn primary', onclick: () => send({ t: 'isleEquipBest' }) }, '⭐ Equip best')));
-      body.append(el('div', { class: 'grid' }, ...[...groups.values()].sort((a, b) => G.petPow({ k: b.k, t: b.t, sh: b.sh }) - G.petPow({ k: a.k, t: a.t, sh: a.sh })).map((gp) => {
-        const P = G.PETS[gp.k], pet = { k: gp.k, t: gp.t, sh: gp.sh }, eq = gp.list.filter((x) => x.eq), spare = gp.list.filter((x) => !x.eq && !x.lk), open = isleOpenGroups.has(gp.key);
-        return el('div', { class: 'card pet-card ' + P.r + (eq.length ? ' done' : '') + (gp.sh ? ' shiny' : '') }, el('div', { class: 't' }, `${PET_EMOJI[P.shape]} ${G.petName(pet)} ×${gp.list.length}`),
-          el('div', { class: 'small', style: `color:${G.ISLE_RAR_INFO[P.r].color}` }, `${P.r}${gp.t ? ' · ' + G.PET_TIERS[gp.t].name : ''} · 💪 ${fmt(G.petPow(pet))} each`), el('div', { class: 'small muted' }, eq.length ? `${eq.length} equipped` : ''),
-          el('div', { class: 'btnrow' }, spare.length ? el('button', { class: 'btn primary', onclick: () => send({ t: 'isleEquip', u: spare[0].u, on: true }) }, 'Equip') : '', eq.length ? el('button', { class: 'btn', onclick: () => send({ t: 'isleEquip', u: eq[0].u, on: false }) }, 'Unequip') : '',
-            gp.t < 2 && gp.list.filter((x) => !x.lk).length >= G.FUSE_N ? el('button', { class: 'btn primary', onclick: () => send({ t: 'isleFuse', k: gp.k, tier: gp.t, sh: gp.sh }) }, `Fuse ${G.FUSE_N} → ${G.PET_TIERS[gp.t + 1].name}`) : '',
-            spare.length && I.pets.length > 1 ? el('button', { class: 'btn danger', title: 'Release every unequipped, unlocked one of these', onclick: () => send({ t: 'isleDelete', us: spare.map((x) => x.u) }) }, `Release ${spare.length}`) : '',
-            el('button', { class: 'btn', onclick: () => { if (open) isleOpenGroups.delete(gp.key); else isleOpenGroups.add(gp.key); renderModal(); } }, open ? '▴' : '▾')),
-          open ? el('div', { class: 'pet-rows' }, ...[...gp.list].sort((a, b) => (b.eq ? 1 : 0) - (a.eq ? 1 : 0) || (b.lv || 1) - (a.lv || 1)).slice(0, 40).map((x) => { const E = x.en && G.ISLE_ENCH[x.en.k], need = G.petLvXp(x.lv || 1);
-            return el('div', { class: 'pet-row' }, el('span', {}, `${x.eq ? '🟢' : '⚪'} Lv ${x.lv || 1}${(x.lv || 1) < G.PET_LV_MAX ? ` (${Math.floor(((x.xp || 0) / need) * 100)}%)` : ' MAX'} · 💪 ${fmt(G.petPow(x))}`), el('span', { class: 'small' }, E ? `${E.icon} ${E.name} ${G.romanN(x.en.l)}` : 'no enchant'),
-              el('span', { class: 'btnrow' }, el('button', { class: 'btn', title: x.lk ? 'Unlock' : 'Lock: it can\'t be released or fused', onclick: () => send({ t: 'isleLock', u: x.u }) }, x.lk ? '🔒' : '🔓'),
-                el('button', { class: 'btn', onclick: () => send({ t: 'isleEquip', u: x.u, on: !x.eq }) }, x.eq ? 'Unequip' : 'Equip'),
-                el('button', { class: 'btn primary', disabled: I.gems < G.enchCost(x), title: 'Roll a random enchant (replaces the old one)', onclick: () => send({ t: 'isleEnchant', u: x.u }) }, `✨ 💎${fmt(G.enchCost(x))}`))); })) : '');
-      })));
-    } else if (isleTab === 'quests') {
-      const Q = (I.iq && I.iq.list) || [], T = G.isleTeam(I), pt = I.pt && I.pt.d === new Date().toISOString().slice(0, 10) ? I.pt : { s: 0, got: [] }, secs = pt.s + (S.inIsle ? (performance.now() - (ISL.ptAt || performance.now())) / 1000 : 0);
-      body.append(el('div', { class: 'notice' }, '📜 Three Isle quests every day: each pays 💎 Gems and a ☁️ Isle Crate key; all three add a key and a 🤑 Coins x2 boost.'),
-        el('div', { class: 'grid' }, ...Q.map((q) => { const D = G.ISLE_QUESTS.find((x) => x.k === q.k); return el('div', { class: 'card' + (q.done ? ' done' : '') }, el('div', { class: 't' }, (q.done ? '✅ ' : '📜 ') + D.text(q.n)), el('div', { class: 'small muted' }, `${fmt(q.prog)} / ${fmt(q.n)}`), el('div', { class: 'bar' }, el('div', { style: `width:${Math.min(100, (q.prog / q.n) * 100)}%` }))); })));
-      body.append(el('h3', {}, `🎁 Playtime gifts (today: ${Math.floor(secs / 60)} min in the isles)`), el('div', { class: 'grid' }, ...G.PLAYTIME.map((g2, i) => { const got = pt.got.includes(i), ready = secs >= g2.m * 60;
-        return el('div', { class: 'card' + (got ? ' done' : '') }, el('div', { class: 't' }, `${got ? '✅' : ready ? '🎁' : '⏳'} ${g2.m} minutes`), el('div', { class: 'small muted' }, g2.n), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: got || !ready, onclick: () => send({ t: 'isleGift', i }) }, got ? 'Claimed' : ready ? 'Claim' : `${Math.ceil(g2.m - secs / 60)} min`))); })));
-      body.append(el('h3', {}, '✨ Your team\'s enchants'), el('div', { class: 'small muted' }, `Coins +${Math.round(T.coins * 100)}% · Gems +${Math.round(T.gems * 100)}% · Luck +${Math.round(T.luck * 100)}% · Crits ${Math.round(Math.min(1, T.crit) * 100)}% · Treasure Hunter ${Math.round(T.hunter * 100)}%`));
-    } else if (isleTab === 'ups') {
-      body.append(el('div', { class: 'notice' }, '💎 Gems come from chests, crates and Sky Vaults. Gem upgrades are permanent: they stay through rebirths.'),
-        el('div', { class: 'grid' }, ...Object.entries(G.ISLE_UPS).map(([k, U]) => { const lv = G.isleLv(I, k), max = lv >= U.max, c = max ? 0 : U.cost(lv);
-          return el('div', { class: 'card' + (max ? ' done' : '') }, el('div', { class: 't' }, `${U.icon} ${U.name} · ${lv}/${U.max}`), el('div', { class: 'small muted' }, U.desc),
-            el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: max || I.gems < c, onclick: () => send({ t: 'isleUp', k }) }, max ? 'Maxed' : `💎 ${fmt(c)}`))); })));
-    } else if (isleTab === 'reb') {
-      const c = G.rebirthCost(I.reb), next = 1 + 0.5 * (I.reb + 1);
-      body.append(el('div', { class: 'card', style: 'border-color:#a855f7' }, el('div', { class: 't' }, `♻️ Rebirth ${I.reb + 1}`),
-        el('div', { class: 'small' }, `Resets your Coins and open isles. Keeps pets, Gems, upgrades and the Index. Rebirth Coins bonus: x${(1 + 0.5 * I.reb).toFixed(1)} → x${next.toFixed(1)}, +${(I.reb + 1) % 5 === 0 ? 2 : 1} 🎟️ Rebirth Token, +1 ☁️ Isle Crate key, and Isle Mastery: your tower sells for +${Math.round((G.isleTowerMult({ isle: { reb: I.reb + 1 } }) - 1) * 100)}%.`),
-        el('div', { class: 'bar' }, el('div', { style: `width:${Math.min(100, (I.coins / c) * 100)}%` })),
-        el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: I.coins < c, onclick: () => send({ t: 'isleRebirth' }) }, `♻️ Rebirth (🪙 ${fmt(c)})`))));
-      body.append(el('div', { class: 'card', style: 'border-color:#818cf8;margin-top:10px' }, el('div', { class: 't' }, `🌌 Transcend${I.trans ? ` (${I.trans} so far)` : ''}`),
-        el('div', { class: 'small' }, `From rebirth ${G.TRANSCEND_REB}: reset your rebirths, Coins and isles (you keep pets, Gems, upgrades and the Rebirth Shop) for ✨ Stardust, 1 per 5 rebirths (now: ${G.stardustFor(I.reb)}). Isle Mastery counts every rebirth you ever made, so your tower keeps its bonus.`),
-        el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: I.reb < G.TRANSCEND_REB, onclick: () => send({ t: 'isleTranscend' }) }, I.reb < G.TRANSCEND_REB ? `Needs rebirth ${G.TRANSCEND_REB} (${I.reb})` : `🌌 Transcend for ${G.stardustFor(I.reb)} ✨`))));
-      if (I.trans || I.dust) body.append(el('h3', {}, `✨ Stardust Shop (${I.dust} Stardust)`), el('div', { class: 'grid' }, ...Object.entries(G.TRANS_SHOP).map(([k, R]) => { const lv = G.trLv(I, k), max = lv >= R.max, c3 = max ? 0 : R.cost(lv);
-        return el('div', { class: 'card' + (max ? ' done' : '') }, el('div', { class: 't' }, `${R.icon} ${R.name} · ${lv}/${R.max}`), el('div', { class: 'small muted' }, R.desc), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: max || I.dust < c3, onclick: () => send({ t: 'isleTShop', k }) }, max ? 'Maxed' : `✨ ${c3}`))); })));
-      body.append(el('h3', {}, `🎟️ Rebirth Shop (${I.rtok} tokens)`), el('div', { class: 'grid' }, ...Object.entries(G.REB_SHOP).map(([k, R]) => { const lv = G.rebLv(I, k), max = lv >= R.max, c2 = max ? 0 : R.cost(lv);
-        return el('div', { class: 'card' + (max ? ' done' : '') }, el('div', { class: 't' }, `${R.icon} ${R.name} · ${lv}/${R.max}`), el('div', { class: 'small muted' }, R.desc),
-          el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: max || I.rtok < c2, onclick: () => send({ t: 'isleShop', k }) }, max ? 'Maxed' : `🎟️ ${c2}`))); })));
-    } else if (isleTab === 'index') {
-      const known = Object.keys(G.PETS).filter((k) => I.idx[k]).length, gold = Object.keys(I.idx).filter((k) => k.endsWith(':1')).length, rb = Object.keys(I.idx).filter((k) => k.endsWith(':2')).length, shn = Object.keys(I.idx).filter((k) => k.endsWith(':s')).length, step = G.INDEX_STEP, n = G.indexCount(I);
-      body.append(el('div', { class: 'notice' }, `📖 ${known}/${Object.keys(G.PETS).length} pets found · 🥇 ${gold} Golden · 🌈 ${rb} Rainbow · ✨ ${shn} Shiny. Every ${step} entries: Coins +3% forever and a ☁️ Isle Crate key (next at ${(Math.floor(n / step) + 1) * step}, now +${3 * Math.floor(n / step)}%).`));
-      [...G.EGGS.map((E) => [`${G.ISLES[E.z].name} · ${E.name}`, E.pets]), ['💎 Prism Egg', G.GEM_EGG.pets]].forEach(([title, pets]) => body.append(el('h3', {}, title), el('div', { class: 'grid' }, ...pets.map((k) => { const P = G.PETS[k];
-        return el('div', { class: 'card pet-card ' + (I.idx[k] ? P.r : 'unknown') }, el('div', { class: 't' }, I.idx[k] ? `${PET_EMOJI[P.shape]} ${P.name}` : '❔ ???'), el('div', { class: 'small', style: `color:${G.ISLE_RAR_INFO[P.r].color}` }, P.r),
-          el('div', { class: 'small muted' }, `${I.idx[k + ':1'] ? '🥇' : '·'} ${I.idx[k + ':2'] ? '🌈' : '·'} ${I.idx[k + ':s'] ? '✨' : '·'}`)); }))));
-    } else if (isleTab === 'isles') {
-      body.append(el('div', { class: 'grid' }, ...G.ISLES.map((T, z) => el('div', { class: 'card' + (z < I.open ? ' done' : ''), style: `border-color:${T.color}` }, el('div', { class: 't' }, `${z < I.open ? '☁️' : '🔒'} ${T.name}`),
-        el('div', { class: 'small muted' }, `${T.egg} · treasure x${fmt(G.breakCoins(z, 'pile') / 5)}`),
-        el('div', { class: 'btnrow' }, z < I.open ? el('button', { class: 'btn primary', disabled: S.inIsle && z === ISL.zone, onclick: () => { send({ t: 'isleGo', z }); if (!S.inIsle) send({ t: 'enterIsle' }); closeModal(); } }, S.inIsle && z === ISL.zone ? 'You are here' : 'Go')
-          : z === I.open ? el('span', { class: 'small' }, `🪙 ${fmt(G.gateCost(z))} at the gate`) : el('span', { class: 'small muted' }, 'Locked'))))));
-    } else {
-      const L = (S.lb && S.lb.tamers) || [], myName = me.name;
-      body.append(el('ol', { class: 'lblist' }, ...(L.length ? L.map((r, i) => el('li', { class: 'lbr' + (r.n === myName ? ' me' : '') + (i < 3 ? ' top' + (i + 1) : '') }, el('span', { class: 'lbpos' }, i < 3 ? ['🥇', '🥈', '🥉'][i] : String(i + 1)), el('span', { class: 'lblv' }, String(r.lv || 1)),
-        el('span', { class: 'lbname' }, el('span', { class: 'dot' + (r.on ? ' on' : '') }), el('b', { style: `color:${r.c}` }, r.n), el('span', { class: 'lbsub' }, `📖 ${r.ix} · ${r.bp}`)), el('b', { class: 'lbval' }, `${r.tr ? '🌌' + r.tr + ' ' : ''}♻️ ${r.v}`))) : [el('li', { class: 'lbempty' }, 'Nobody yet. Hatch an egg to get on the board!')])));
-    }
-    body.append(el('div', { class: 'btnrow', style: 'margin-top:10px' }, S.inIsle ? el('button', { class: 'btn danger', onclick: () => { closeModal(); send({ t: 'leaveIsle' }); } }, '🚪 Leave the Sky Isles') : el('button', { class: 'btn primary', onclick: () => { closeModal(); send({ t: 'enterIsle' }); } }, '☁️ Fly to the Sky Isles')));
   } else if (K === 'enchants') {
     // 🛠️ Mine Workshop: enchants (core + procs + late), contracts, pickaxes & gear
     if (workshopTab === 'bots' || workshopTab === 'bombs') workshopTab = 'ctr';
@@ -4478,13 +4070,13 @@ function renderModal() {
     const act = Object.entries(me.boosts || {});
     body.append(el('h3', {}, 'Running'), act.length ? el('div', { class: 'grid' }, ...act.map(([k, ms]) => el('div', { class: 'card', style: 'border-color:#22c55e' }, el('div', { class: 't' }, `${G.BOOSTS[k].icon} ${G.BOOSTS[k].name}`), el('div', { class: 'small' }, G.boostText(k)), el('div', { class: 'small up' }, `${Math.ceil(ms / 60000)} min left`))))
       : el('div', { class: 'small muted' }, 'Nothing running.'));
-    const ZO = { tower: 0, mine: 1, bsm: 2, lab: 3, isle: 4 }, inv = Object.entries(me.boostInv || {}).filter(([k, n]) => n > 0 && G.BOOSTS[k.split(':')[0]]).sort(([a], [b]) => (ZO[G.BOOSTS[a.split(':')[0]].zone] - ZO[G.BOOSTS[b.split(':')[0]].zone]) || a.localeCompare(b, undefined, { numeric: true }));
+    const ZO = { tower: 0, mine: 1, bsm: 2 }, inv = Object.entries(me.boostInv || {}).filter(([k, n]) => n > 0 && G.BOOSTS[k.split(':')[0]]).sort(([a], [b]) => (ZO[G.BOOSTS[a.split(':')[0]].zone] - ZO[G.BOOSTS[b.split(':')[0]].zone]) || a.localeCompare(b, undefined, { numeric: true }));
     body.append(el('h3', {}, 'Stored'));
     if (!inv.length) body.append(el('div', { class: 'small muted' }, 'No stored boosts. Open crates (C) to find some.'));
     else body.append(el('div', { class: 'grid' }, ...inv.map(([key, n]) => {
       const [id, mins] = key.split(':'), def = G.BOOSTS[id]; if (!def) return '';
       const running = (me.boosts || {})[id] > 0;
-      return el('div', { class: 'card' }, el('div', { class: 't' }, `${def.icon} ${def.name}`), el('div', { class: 'small' }, `${{ tower: '🏙️', mine: '⛏️', bsm: '🔫', lab: '⚡', isle: '☁️' }[def.zone] || ''} ${G.boostText(id)}`), el('div', { class: 'small muted' }, `${mins} minutes · you have ${n}`),
+      return el('div', { class: 'card' }, el('div', { class: 't' }, `${def.icon} ${def.name}`), el('div', { class: 'small' }, `${{ tower: '🏙️', mine: '⛏️', bsm: '🔫' }[def.zone] || ''} ${G.boostText(id)}`), el('div', { class: 'small muted' }, `${mins} minutes · you have ${n}`),
         el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: running, onclick: () => send({ t: 'useBoost', key }) }, running ? 'Running…' : '▶ Start')));
     })));
   } else if (K === 'crates') {
@@ -4494,7 +4086,7 @@ function renderModal() {
     for (const [k, c] of Object.entries(G.CRATES)) {
       if (c.closed) continue;
       grid.append(el('div', { class: 'card', style: `border-color:${c.color}` }, el('div', { class: 't' }, `${c.icon} ${c.name}`), el('div', { class: 'small muted', id: 'keys_' + k }, `Keys: ${me.keys[k] || 0}`),
-        el('div', { class: 'small muted' }, k === 'lab' ? 'Reactor Rush: Volts, Cores, Rush boosts' : k === 'titan' ? 'From the World Boss: big cash, Boost Packs, Stars, Boss Cores, tokens, legendary keys' : k === 'builder' ? 'From Great Works: cash, tower boosts, Works points, sometimes a Star' : k === 'daily' ? 'From your daily quests: a bit of every mode, plus mode keys' : k === 'mythic' ? 'The rarest: epic+ cosmetics, 3 Stars / tokens / Cores, Isotope veins, MEGA jackpots' : k === 'bsm' ? 'Basement: Scrap, Combat XP, free gun & perk upgrades, Basement boosts' : k === 'mine' ? "Shards for your next rank, Mining XP, bombs, mine boosts, rare Mother Lode & Prison Token" : k === 'legendary' ? 'Epic, legendary & 🌈 mythic cosmetics, 3x-long boosts, Boost Packs, Jackpots' : k === 'rare' ? 'Rare & epic cosmetics, 2x-long boosts, cash bundles' : 'Cash, boosts, XP, Shards, keys, common cosmetics'),
+        el('div', { class: 'small muted' }, k === 'titan' ? 'From the World Boss: big cash, Boost Packs, Stars, Boss Cores, tokens, legendary keys' : k === 'builder' ? 'From Great Works: cash, tower boosts, Works points, sometimes a Star' : k === 'daily' ? 'From your daily quests: a bit of every mode, plus mode keys' : k === 'mythic' ? 'The rarest: epic+ cosmetics, 3 Stars / tokens / Cores, Isotope veins, MEGA jackpots' : k === 'bsm' ? 'Basement: Scrap, Combat XP, free gun & perk upgrades, Basement boosts' : k === 'mine' ? "Shards for your next rank, Mining XP, bombs, mine boosts, rare Mother Lode & Prison Token" : k === 'legendary' ? 'Epic, legendary & 🌈 mythic cosmetics, 3x-long boosts, Boost Packs, Jackpots' : k === 'rare' ? 'Rare & epic cosmetics, 2x-long boosts, cash bundles' : 'Cash, boosts, XP, Shards, keys, common cosmetics'),
         (() => { const d = el('details', { class: 'odds' }); d.open = ODDS_OPEN.has(k); d.ontoggle = () => { if (d.open) ODDS_OPEN.add(k); else ODDS_OPEN.delete(k); }; d.append(el('summary', {}, `📜 All ${G.poolOdds(k).length} rewards & odds`), el('div', { class: 'odds-list' }, ...G.poolOdds(k).sort((a, b2) => b2.pct - a.pct).map((e) => el('div', { class: 'odds-row ' + e.r }, el('span', {}, e.n), el('b', {}, e.pct >= 1 ? e.pct.toFixed(1) + '%' : e.pct.toFixed(2) + '%'))))); return d; })(),
         el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', id: 'open_' + k, disabled: !(me.keys[k] > 0), onclick: () => { if (crateSpin) return; send({ t: 'openCrate', kind: k }); setTimeout(() => { const b = document.getElementById('open_' + k); if (b) b.textContent = `Open (${Math.max(0, (S.me.keys[k] || 0))} left)`; }, 300); } }, `Open (${me.keys[k] || 0})`))));
     }
@@ -4597,7 +4189,6 @@ function refreshBaseText() {
 // Input
 // =====================================================================
 function action(a) {
-  if (S.inRush && ['home', 'mine', 'basement', 'capital', 'map'].includes(a)) enterRushView(false);
   if (S.inCas && ['home', 'mine', 'basement', 'capital', 'map'].includes(a)) enterCasView(false);
   if (a === 'feedback') openModal('feedback');
   else if (a === 'news') openModal('news');
@@ -4606,10 +4197,8 @@ function action(a) {
   else if (a === 'home') send({ t: 'travel', to: 'home' });
   else if (a === 'mine') send(S.inMine ? { t: 'leaveMine' } : { t: 'enterMine' });
   else if (a === 'basement') send(S.inBsm ? { t: 'leaveBsm' } : { t: 'enterBsm' });
-  else if (a === 'isles') send(S.inIsle ? { t: 'leaveIsle' } : { t: 'enterIsle' });
   else if (a === 'guild') { send({ t: 'guildList' }); openModal('guild'); }
   else if (a === 'capital') send({ t: 'travel', to: 0 });
-  else if (a === 'lab' || a === 'rush') { if (S.inCas) enterCasView(false); enterRushView(!S.inRush); }
   else if (a === 'casino') enterCasView(!S.inCas);
   else if (a === 'map') toggleMap();
   else openModal(a);
@@ -4623,23 +4212,22 @@ addEventListener('keydown', (e) => {
   if (!S.connected) return;
   const k = e.key.toLowerCase();
   if (e.key === 'Enter') { unlockLook(); chatInput.focus(); e.preventDefault(); return; }
-  if (e.key === 'Escape') { if (modalKind) closeModal(); else if (S.map) toggleMap(false); else if (S.inRush && RUN.phase === 'lobby') enterRushView(false); return; }
-  if (S.inRush && rushKey(k, e)) { e.preventDefault(); if (k !== ' ') S.keys[k] = false; return; }
-  if (k === 'n' && !e.repeat && !S.inMine && !S.inBsm && !S.inIsle && !modalKind && !S.map) { if (S.free) { S.free = null; toast('🎥 Free camera off'); } else { S.free = { x: camera.position.x, y: camera.position.y, z: camera.position.z }; toast('🎥 Free camera: WASD to fly, Space up, Shift down, N to come back.', 'good'); } return; }
-  if (e.key === 'F5') { e.preventDefault(); if (!S.inMine && !S.inBsm && !S.inIsle && !modalKind) setThird(S.tpd ? 0 : 6); return; }   /* 📷 third person */
+  if (e.key === 'Escape') { if (modalKind) closeModal(); else if (S.map) toggleMap(false); return; }
+  if (k === 'n' && !e.repeat && !S.inMine && !S.inBsm && !modalKind && !S.map) { if (S.free) { S.free = null; toast('🎥 Free camera off'); } else { S.free = { x: camera.position.x, y: camera.position.y, z: camera.position.z }; toast('🎥 Free camera: WASD to fly, Space up, Shift down, N to come back.', 'good'); } return; }
+  if (e.key === 'F5') { e.preventDefault(); if (!S.inMine && !S.inBsm && !modalKind) setThird(S.tpd ? 0 : 6); return; }   /* 📷 third person */
   if (modalKind) {
     const km = KEY_MODAL[k], ae = document.activeElement, typing = ae && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName);
     if (modalKind === 'lines' && LM.root && !typing && ['arrowleft', 'arrowright', '[', ']', 'pageup', 'pagedown'].includes(k)) { e.preventDefault(); lmGo(LM.f + (['arrowright', ']', 'pageup'].includes(k) ? 1 : -1)); return; }
     if (km && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (km === modalKind || (km === 'crates' && modalKind === 'boosts') || (km === 'tower' && modalKind === 'medals')) closeModal(); else action(km); }
     return;
   }
-  S.keys[k] = true; if (k === ' ') { e.preventDefault(); if (!e.repeat) { if (S.inBsm) bsmJump(); else if (S.inIsle) isleJump(); else worldJump(); } }
+  S.keys[k] = true; if (k === ' ') { e.preventDefault(); if (!e.repeat) { if (S.inBsm) bsmJump(); else worldJump(); } }
   if (S.inBsm && k === 'c') { if (!e.repeat) bsmSlide(); return; }   /* C slides down here (Crates are in the toolbar) */
   if (k === 'f' && S.interact) { S.interact.act(); handPoke(); }
   else if (k === 'r' && S.inMine) { MINE_SPAWN(); toast('Back at the top of your mine.'); }
   else if (k === 'r' && !e.repeat) dodgeRoll();
   else if (S.inBsm && (k === 'q' || k === 'e')) { if (!e.repeat) bsmCycleGun(k === 'e' ? 1 : -1); }
-  else if (k === 't' && (S.inBsm || S.inMine || S.inIsle) && !e.repeat) { setAutoFire(!S.tpHold); toast(S.tpHold ? (S.inIsle ? '👆 Auto-tap on (T again to stop)' : S.inBsm ? '🔥 Auto-fire on (T again to stop)' : '⛏️ Auto-mine on (T again to stop)') : 'Auto-fire off'); }
+  else if (k === 't' && (S.inBsm || S.inMine) && !e.repeat) { setAutoFire(!S.tpHold); toast(S.tpHold ? (S.inBsm ? '🔥 Auto-fire on (T again to stop)' : '⛏️ Auto-mine on (T again to stop)') : 'Auto-fire off'); }
   else if ((e.key === 'PageUp' || k === ']' || e.key === 'PageDown' || k === '[') && S.towerChunk && S.me && S.towerChunk === G.ck(S.me.home[0], S.me.home[1])) { const up = e.key === 'PageUp' || k === ']'; const nf = Math.max(0, Math.min(S.me.floors - 1, S.f + (up ? 1 : -1))); if (nf !== S.f) send({ t: 'elevator', f: nf }); }
   else if (k === 'h') action('home');
   else if (TRAVEL_KEYS[k] && !e.repeat) action(TRAVEL_KEYS[k]);
@@ -4674,19 +4262,18 @@ cv.addEventListener('mousemove', (e) => {
 });
 cv.addEventListener('mousedown', (e) => {
   if (S.inCas && !S.map && e.button === 0) { if (document.pointerLockElement !== cv && !TOUCH) { cv.requestPointerLock?.(); return; } casClick(); return; }
-  if (S.inRush && !S.map) return;   /* the Rush is all keys */
   if (S.map) { if (e.button === 0) S.mouse.down = 0; else S.mouse.rdrag = true; S.mouse.x = e.clientX; S.mouse.y = e.clientY; e.preventDefault(); return; }
-  if (e.button === 0 && !S.inMine && !S.inIsle) {
+  if (e.button === 0 && !S.inMine) {
     const locked = document.pointerLockElement === cv, b = locked ? buttonAt(0, 0) : buttonAt((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     if (b && pressButton(b)) { S.mouse.down = -1; return; }
   }
-  if (SETTINGS.tpad && (S.inBsm || S.inMine || S.inIsle) && document.pointerLockElement === cv) {
+  if (SETTINGS.tpad && (S.inBsm || S.inMine) && document.pointerLockElement === cv) {
     if (e.button === 0) { setAutoFire(!S.tpHold); return; }
     if (e.button === 2 && S.inBsm) { S.mouse.ads = !S.mouse.ads; e.preventDefault(); return; }
   }
   if (S.inBsm && e.button === 2) { S.mouse.ads = true; e.preventDefault(); if (document.pointerLockElement !== cv) cv.requestPointerLock?.(); return; }
   if (firstPerson() && e.button === 0 && document.pointerLockElement !== cv) { cv.requestPointerLock?.(); }
-  if (e.button === 2 && !S.inMine && !S.inIsle && !S.map) {   // right-click an upgrade button: buy as many levels as you can afford
+  if (e.button === 2 && !S.inMine && !S.map) {   // right-click an upgrade button: buy as many levels as you can afford
     const locked = document.pointerLockElement === cv, b = locked ? buttonAt(0, 0) : buttonAt((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     if (b && b.machine && b.cost > 0 && S.me.cash >= b.cost) { b.press = 0.2; sfx('place'); upgradeTarget(b.machine, 99); e.preventDefault(); return; }
   }
@@ -4709,7 +4296,7 @@ if (TOUCH) {
   bChat.onclick = () => { document.body.classList.toggle('chat-open'); if (document.body.classList.contains('chat-open')) chatInput.focus(); else chatInput.blur(); };
   const press = (btn, down, up) => { btn.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); btn.classList.add('on'); down(); }, { passive: false });
     btn.addEventListener('touchend', (e) => { e.preventDefault(); btn.classList.remove('on'); if (up) up(); }, { passive: false }); btn.addEventListener('touchcancel', () => { btn.classList.remove('on'); if (up) up(); }); };
-  press(bJump, () => { if (S.inBsm) bsmJump(); else if (S.inIsle) isleJump(); else worldJump(); });
+  press(bJump, () => { if (S.inBsm) bsmJump(); else worldJump(); });
   press(bUse, () => { if (S.interact) { S.interact.act(); handPoke(); } else { const b = buttonAt(0, 0); if (b) pressButton(b); } });
   press(bFire, () => { S.mouse.down = 0; }, () => { S.mouse.down = -1; });
   press(bAim, () => { S.mouse.ads = !S.mouse.ads; bAim.classList.toggle('lit', S.mouse.ads); });
@@ -4730,16 +4317,11 @@ if (TOUCH) {
     if (tc.size === 2) { const [a, b] = [...tc.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); } }, { passive: false });
   cv.addEventListener('touchmove', (e) => { e.preventDefault();
     for (const t of e.changedTouches) { const o = tc.get(t.identifier); if (!o) continue; const dx = t.clientX - o.x, dy = t.clientY - o.y; o.x = t.clientX; o.y = t.clientY;
-      if (S.inRush && RUN.phase === 'run' && !o.swiped) {
-        const totalX = t.clientX - o.x0, totalY = t.clientY - o.y0;
-        if (Math.abs(totalX) > 35 && Math.abs(totalX) > Math.abs(totalY)) { rushKey(totalX > 0 ? 'arrowright' : 'arrowleft', { repeat: false }); o.swiped = true; }
-        else if (Math.abs(totalY) > 35) { rushKey(totalY < 0 ? 'arrowup' : 'arrowdown', { repeat: false }); o.swiped = true; }
-      }
-      if (tc.size === 1) { if (S.map) mapPan(dx, dy); else if (!modalKind && !S.inRush) mouseLook(dx * 2.4, dy * 2.4); } }
+      if (tc.size === 1) { if (S.map) mapPan(dx, dy); else if (!modalKind) mouseLook(dx * 2.4, dy * 2.4); } }
     if (tc.size === 2 && S.map && pinch0) { const [a, b] = [...tc.values()], d = Math.hypot(a.x - b.x, a.y - b.y); S.map.dist = Math.max(MAP_ZOOM[0], Math.min(MAP_ZOOM[1], S.map.dist * (pinch0 / d))); pinch0 = d; } }, { passive: false });
   const tEnd = (e) => { for (const t of e.changedTouches) { const o = tc.get(t.identifier); tc.delete(t.identifier); if (!o) continue;
     if (performance.now() - o.t0 < 280 && Math.hypot(t.clientX - o.x0, t.clientY - o.y0) < 12 && !S.map && !modalKind) {   /* a tap: press the console button you tapped */
-      S.mouse.x = t.clientX; S.mouse.y = t.clientY; if (!S.inMine && !S.inIsle && !S.inRush) { const b = buttonAt((t.clientX / innerWidth) * 2 - 1, -(t.clientY / innerHeight) * 2 + 1); if (b) pressButton(b); } } }
+      S.mouse.x = t.clientX; S.mouse.y = t.clientY; if (!S.inMine) { const b = buttonAt((t.clientX / innerWidth) * 2 - 1, -(t.clientY / innerHeight) * 2 + 1); if (b) pressButton(b); } } }
     if (tc.size < 2) pinch0 = 0; };
   cv.addEventListener('touchend', tEnd); cv.addEventListener('touchcancel', tEnd);
   // show only the buttons that make sense where you are
@@ -4762,7 +4344,7 @@ cv.addEventListener('wheel', (e) => {
     else S.map.dist = Math.max(MAP_ZOOM[0], Math.min(MAP_ZOOM[1], S.map.dist * zoom));
     return;
   }
-  if (firstPerson()) { if (SETTINGS.tpad && !e.ctrlKey) mouseLook(dx * 1.4, dy * 1.4); else if (!S.inMine && !S.inBsm && !S.inIsle) setThird(S.tpd ? (dy < 0 && S.tpd <= 3.05 ? 0 : S.tpd * zoom) : dy > 0 ? 3 : 0); return; }
+  if (firstPerson()) { if (SETTINGS.tpad && !e.ctrlKey) mouseLook(dx * 1.4, dy * 1.4); else if (!S.inMine && !S.inBsm) setThird(S.tpd ? (dy < 0 && S.tpd <= 3.05 ? 0 : S.tpd * zoom) : dy > 0 ? 3 : 0); return; }
   S.cam.dist = Math.max(8, Math.min(70, S.cam.dist * zoom));
 }, { passive: false });
 // pinching over the menus must not zoom the whole page
@@ -4829,7 +4411,7 @@ const camTarget = new THREE.Vector3(), v3 = new THREE.Vector3();
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; const t = now / 1000; SHADER_TIME.value = t;
-  if (S.connected) { if (S.inBsm) updateBsm(dt, now, t); else if (S.inRush) updateRush(dt, now, t); else if (S.inCas) updateCas(dt, now, t); else if (S.inIsle) updateIsle(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else updateWorld(dt, now, t); updateCommon(dt, now, t); pumpChunkQueue(6); tickCrate(dt); tickAudio(now); }
+  if (S.connected) { if (S.inBsm) updateBsm(dt, now, t); else if (S.inCas) updateCas(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else updateWorld(dt, now, t); updateCommon(dt, now, t); pumpChunkQueue(6); tickCrate(dt); tickAudio(now); }
   trackPerf(dt);
   stylePreviewTick(dt, t);
   if (qualityLevel > 0) composer.render(); else renderer.render(scene, camera);
@@ -4982,7 +4564,7 @@ function buildParkour() {
   const s1 = cachedSprite('🏆 TOP · daily reward', { color: '#fde047', size: 44, scale: 0.55 }); s1.position.set(T.x, T.h + 2.6, T.y); g.add(s1);
   scene.add(g);
 }
-const pkG = (z) => (S.f === 0 && !S.inMine && !S.inBsm && !S.inIsle ? G.pkGround(S.x, S.y, z) : 0);
+const pkG = (z) => (S.f === 0 && !S.inMine && !S.inBsm ? G.pkGround(S.x, S.y, z) : 0);
 function updateWorld(dt, now, t) {
   if (!pkBuilt && S.connected) buildParkour();
   if (G.PARKOUR.cup) G.PARKOUR.cup.rotation.y = t * 1.5;
@@ -4991,7 +4573,7 @@ function updateWorld(dt, now, t) {
   // movement with a little momentum (snappy on the ground, floaty in the air), gravity for jumps, no input while ragdolled
   const V = S.vel || (S.vel = { x: 0, y: 0 }); let tvx = 0, tvy = 0, sprint = 1;
   if (S.free) {   /* 🎥 free camera: you stand still, the camera flies (WASD, Space up, Shift down) */
-    if (S.inMine || S.inBsm || S.inIsle || S.map) S.free = null;
+    if (S.inMine || S.inBsm || S.map) S.free = null;
     else if (!modalKind && document.activeElement !== chatInput) { const yaw = S.cam.yaw, cl = Math.cos(S.cam.look), sp = 14 * dt; let f = 0, r = 0, u = 0;
       if (S.keys.w || S.keys.arrowup) f += 1; if (S.keys.s || S.keys.arrowdown) f -= 1; if (S.keys.d || S.keys.arrowright) r += 1; if (S.keys.a || S.keys.arrowleft) r -= 1; if (S.keys[' ']) u += 1; if (S.keys.shift) u -= 1;
       S.free.x += (-Math.sin(yaw) * cl * f + Math.cos(yaw) * r) * sp; S.free.z += (-Math.cos(yaw) * cl * f - Math.sin(yaw) * r) * sp; S.free.y = Math.max(0.3, Math.min(400, S.free.y + (Math.sin(S.cam.look) * f + u) * sp)); }
@@ -5350,4 +4932,4 @@ function zAudit(root = scene) {
   }
   return out;
 }
-window.__ct = { S, send, mining, MP, fpGun, fpHand, BSM, ISL, camera, scene, crack, zAudit, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts
+window.__ct = { S, send, openModal, closeModal, mining, MP, fpGun, fpHand, BSM, camera, scene, crack, zAudit, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts

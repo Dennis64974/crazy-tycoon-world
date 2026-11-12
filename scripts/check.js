@@ -72,6 +72,10 @@ const finish = (code) => { try { browser.kill(); } catch {} try { srv.kill(); } 
   await key('m'); await key('v'); await wait(800);
   (await modalText()).includes('Floor set') ? ok('Tower panel opens') : fail('Tower panel did not render');
   await key('Escape'); await wait(500);
+  // every menu renders (catches menus that still use removed code)
+  { const kinds = ['armory', 'boosts', 'crates', 'enchants', 'feedback', 'guild', 'help', 'lines', 'medals', 'menu', 'news', 'prestige', 'profile', 'ranks', 'style', 'tower', 'travel', 'works'], empty = [];
+    for (const kd of kinds) { await ev(`window.__ct.openModal('${kd}'); true`); await wait(250); if (!(await modalText()).trim()) empty.push(kd); }
+    await ev('window.__ct.closeModal(); true'); empty.length ? fail('menus rendered empty: ' + empty.join(', ')) : ok(`all ${kinds.length} menus open`); }
   // an update restart (what npm run online does): the page must ride it out and come back logged in by itself
   { const old = srv, gone = new Promise((r) => old.once('exit', r)); old.send({ cmd: 'shutdown' }); await gone; await wait(600);
     const notice = await ev(`(document.getElementById('netNotice')||{}).textContent||''`); startSrv(); await wait(5000);

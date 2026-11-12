@@ -29,6 +29,20 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-12 @claude: third side mode scrapped; git repo
+- User: the third mode is "a mess of code and not even a full mode": scrap it entirely and start over. Removed EVERYTHING of
+  Sky Isles, the Lab and Reactor Rush (they were one lineage: isles -> Lab -> Lab 2 -> Rush): shared rules (ISLE*, PETS, EGGS,
+  BREAKS, RR, RUSH_UPS, LAB_SHOP, labTowerMult…), lab/isle boosts, crate pools ('lab', 'isle'), CRATES.lab, achievements
+  lmelt/liso/lruns/ldist, daily quests rush_*, server isle section + labHandlers + rollCrate cases + Runners board + Volt Storm
+  event, client isle/rush scenes, HUDs, modals ('egg', 'isle', Perks → Rush tab), key 4, toolbar button, CSS. ~1,000 lines.
+- Migration `sideScrapV1` (ensurePlayer): lifetime Cores (+ un-migrated isle/Data progress) -> fixed `p.legacyBonus` added in
+  `G.sideMult` (same % the Lab gave), lab/isle keys -> Common keys, lab/isle boosts removed from boostInv, p.lab / p.isle /
+  labV1-4 / labGift* deleted, one login toast. Tested on a copy of the 2026-11-11 cloud backup: 8 players, bonuses +5%..+14%.
+- Milestone 'lab' steps became crates 25 / level 30 / crates 150 / medals 40 / ach 120. Changelog 2026-11-13d says the modes are retired.
+- Git: `git init` with a baseline commit (.gitattributes keeps LF; feedback.txt is ignored: player data).
+- check.js: `window.__ct.openModal` hook; the check now opens all 18 menus.
+- NOT deployed. Next: pick the new mode's concept (TASKS U1).
+
 ### 2026-11-12 @claude: research + multi-agent setup + cleanup
 - GAMEPLAY-RESEARCH.txt (ideas R1-R30 with sources), AGENTS.md (rules for 3 agents working at once: claims, editing
   big shared files, per-agent test ports), TASKS.md (board), CODEMAP.md (where things are). Older log → NOTES-ARCHIVE.md.
@@ -37,7 +51,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 - Another agent was removing the dead old-Lab modal from client.js at the same time; leftovers listed in TASKS.md T1.
 
 
-### 2026-11-13: ⚡ Reactor Rush fully restored, fixed, and polished
+### 2026-11-13: ⚡ Reactor Rush fully restored, fixed, and polished (SUPERSEDED: the mode was scrapped on 2026-11-12, see above)
 - User: "find remenants of the third side mode. fix it up and implement it properly".
 - Re-opened Reactor Rush (`G.THIRD_MODE_OPEN = true` in `shared/game.js`):
   - Toolbar button ⚡ Rush (key 4, `data-act="lab"`) restored in `public/index.html`.

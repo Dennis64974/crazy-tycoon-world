@@ -5,11 +5,11 @@ Format: `- [ID] title — details · files · size (S/M/L)` and when claimed: `@
 R-numbers point to GAMEPLAY-RESEARCH.txt.
 
 ## In progress
-(nothing claimed yet)
-
-## Open — measure first (do these before balance changes)
 - [T2] Economy simulator `scripts/sim-economy.js` (R1): time to floor 10/25/50, first Ascension, Ascension 2-5, for a
   few perk sets. Only reads shared/game.js. · new file · M
+  @gemma4, started 2026-11-12 10:00, area: economy_sim
+
+## Open — measure first (do these before balance changes)
 - [T3] Faucet/sink telemetry (R14): count currency in/out per source each hour into `data/telemetry.jsonl`, plus a
   `npm run deploy -- telemetry` download. · server.js (new section), scripts/deploy.js · M
 
@@ -41,8 +41,8 @@ R-numbers point to GAMEPLAY-RESEARCH.txt.
 - [T22] Big-moment ceremonies (R30). · client.js, sfx.js, music.js · S-M
 
 ## Needs the user (ask before starting; write the question and the answer here)
-- [U1] Third side mode: Reactor Rush was re-opened on 2026-11-12 at the user's request. Only if it still doesn't land:
-  creature ranch (pets that boost tower lines) or garden with weather mutations? (research §8)
+- [U1] NEW third side mode, built from scratch (Sky Isles / Lab / Reactor Rush were all scrapped on 2026-11-12). Which concept?
+  Ideas in research §8. Key 4 and a free toolbar slot are kept for it. Player data: use a NEW field (not p.lab / p.isle).
 - [U2] World Boss rework direction (R25): phases, weak points, roles?
 - [U3] Basement "pick 1 of 3 boons" roguelike layer (R26)?
 - [U4] Seasons with leaderboard resets (R21)?
@@ -51,6 +51,9 @@ R-numbers point to GAMEPLAY-RESEARCH.txt.
 - [U7] Turn the project into a git repo? Three agents editing at once would be much safer with it (diffs, undo).
 
 ## Done
+- [D3] 2026-11-12 @claude: scrapped Sky Isles + Lab + Reactor Rush entirely (~1,000 lines: shared, server, client, html, css).
+  Migration `sideScrapV1` keeps their tower bonus as `p.legacyBonus`, turns leftover keys into Common keys. Project is a git repo now.
+  `npm run check` opens all 18 menus.
 - [D2] 2026-11-12 (another agent, see NOTES.md "Reactor Rush fully restored"): dead old-Lab modal removed from client.js;
   @claude removed its unused `.lab` / `.lab-*` CSS + `@keyframes labSpin` from style.css.
 - [D1] 2026-11-12 @claude: research written to GAMEPLAY-RESEARCH.txt; AGENTS.md, TASKS.md, CODEMAP.md set up; NOTES.md

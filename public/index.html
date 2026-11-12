@@ -26,7 +26,7 @@
       <div class="row"><span>Earned</span><b id="net">$0</b></div>
       <div class="row goal" id="nextFloorRow" title="Build it at the console on your top floor, or in the Tower panel (V)"><span id="nextFloorLbl">🏗️ Next floor</span><b id="nextFloor">$0</b></div>
       <div class="row small"><span>Location</span><b id="where">-</b></div>
-      <div class="chips"><span id="chipStars" class="chip hidden" title="Prestige Stars: spend them in the Prestige Shop (K)">⭐ 0</span><span id="chipRank" class="chip">⛏️ Rank A</span><span id="chipRush" class="chip hidden" title="Rush Mastery: your Reactor Rush lifetime Cores boost what your tower sells">⚡ ⚛️0</span><span id="chipBsm" class="chip hidden" title="Basement Mastery: your deepest Basement floor boosts what your tower sells (M to go down)">🔫 B0</span><span id="chipKeys" class="chip hidden"></span></div>
+      <div class="chips"><span id="chipStars" class="chip hidden" title="Prestige Stars: spend them in the Prestige Shop (K)">⭐ 0</span><span id="chipRank" class="chip">⛏️ Rank A</span><span id="chipBsm" class="chip hidden" title="Basement Mastery: your deepest Basement floor boosts what your tower sells (M to go down)">🔫 B0</span><span id="chipKeys" class="chip hidden"></span></div>
       <div class="chips" id="boostChips"></div>
       <div class="chips"><span class="chip hidden" id="chipVault" title="Your offline earnings: walk up to the Tower Core and press F">💰</span></div>
     </div>
@@ -70,19 +70,6 @@
         <button class="btn danger" id="bpLeave">🚪 Leave</button>
       </div>
     </div>
-    <div id="islePanel" class="panel hidden">
-      <div class="mp-head"><span id="ipZone" class="rank">1</span><div><div class="t" id="ipTitle">Sky Isles</div><div class="small muted" id="ipSub"></div></div></div>
-      <div class="mp-next"><div class="row"><span>☁️ Next</span><b id="ipNext"></b></div><div class="bar"><div id="ipNextFill"></div></div></div>
-      <div class="row ip-ev hidden" id="ipEvRow"><b id="ipEv"></b></div>
-      <div class="mp-grid">
-        <div><span>🪙 Coins</span><b id="ipCoins">0</b></div><div><span>💎 Gems</span><b id="ipGems">0</b></div>
-        <div><span>💪 Pet dmg/s</span><b id="ipDps">0</b></div><div><span>🐾 Pets</span><b id="ipPets">0</b></div>
-      </div>
-      <div class="btnrow mp-actions">
-        <button class="btn primary" id="ipEgg">🥚 Egg</button><button class="btn" id="ipPetsBtn">🐾 Pets</button>
-        <button class="btn" id="ipRebirth">♻️ Rebirth</button><button class="btn danger" id="ipLeave">Leave</button>
-      </div>
-    </div>
     <div id="bsmBar" class="hidden"><div class="bbhp"><span id="bbHp">❤️ 100</span><div class="bar"><div id="bbHpFill"></div></div></div><div id="bbGuns"></div><div id="bbHeat" class="hidden" title="SMG heat: it locks for a moment when full"><div></div></div></div>
     <div id="bsmBanner"></div>
     <div id="bsmHurt"></div>
@@ -109,8 +96,6 @@
       <div class="small muted mp-hint">Hold click: mine · Q: bomb · F: chest / anvil · R: top</div>
     </div>
     <div id="casHud" class="hidden panel"><div class="lh-t">🎰 CASINO</div><div class="lh-e">💵 <b id="casCash">$0</b></div><div class="small">Bet <b id="casBet">$0</b> · max <span id="casMax"></span> (25% of your cash)</div><div class="lh-btns"><button class="btn cas-pct" data-p="0">Min</button><button class="btn cas-pct" data-p="0.01">1%</button><button class="btn cas-pct" data-p="0.05">5%</button><button class="btn cas-pct" data-p="0.1">10%</button><button class="btn cas-pct" data-p="0.25">25%</button></div><div id="casRou" class="hidden cas-sec"><div class="small"><b>🎲 Roulette</b> · bet on: <span id="rouSel">nothing yet</span></div><div class="lh-btns"><button class="btn rou-pick" data-t="red">🔴 Red x2</button><button class="btn rou-pick" data-t="black">⚫ Black x2</button><button class="btn rou-pick" data-t="odd">Odd x2</button><button class="btn rou-pick" data-t="even">Even x2</button><button class="btn rou-pick" data-t="low">1-18 x2</button><button class="btn rou-pick" data-t="high">19-36 x2</button><button class="btn rou-pick" data-t="d1">1-12 x3</button><button class="btn rou-pick" data-t="d2">13-24 x3</button><button class="btn rou-pick" data-t="d3">25-36 x3</button><input id="rouNum" type="number" min="0" max="36" value="7" class="txt" style="width:56px"><button class="btn rou-pick" data-t="num">🎯 Number x36</button><button class="btn primary" id="rouSpin">🎲 Spin</button></div></div><div id="casBj" class="hidden cas-sec"><div class="small"><b>🃏 Blackjack</b> · <span id="casBjTxt">Deal to start (blackjack pays 3:2, dealer stands on 17)</span></div><div class="lh-btns"><button class="btn primary" id="bjDeal">Deal</button><button class="btn" id="bjHit">Hit</button><button class="btn" id="bjStand">Stand</button><button class="btn" id="bjDouble">Double</button></div></div><div id="casCrash" class="hidden cas-sec"><div class="small"><b>📈 Crash</b> · the multiplier climbs until it crashes: cash out in time!</div><div class="lh-btns"><button class="btn" id="crashBtn">📈 Start a round</button></div></div><div class="small" id="casLast">Click a slot machine, the wheel or Heads / Tails to play.</div><div class="small muted" id="casStats"></div><div class="lh-btns"><button class="btn" id="casLeave">🚪 Leave</button></div><div class="small muted">Slots up to x500 · Wheel x6 · Coin x1.94 · Roulette x36 · Crash · Blackjack 3:2 · free wheel spin daily · 6 leave</div></div>
-    <div id="rushHud" class="hidden panel"><div class="lh-t">⚡ REACTOR RUSH</div><div class="lh-e">⚡ <b id="rhVolts">0</b> <span class="small muted">Volts</span></div><div class="small muted" id="rhBest"></div><div id="rushLobby"><div class="lh-btns"><button class="btn primary" id="rhRun">▶ Run (Space)</button></div><div class="small"><b>Upgrades</b> (they reset when you Overcharge)</div><div id="rushUps" class="rush-ups"></div><div class="lh-btns"><button class="btn" id="rhOver">⚛️ Overcharge</button><button class="btn" id="rhPerks">🌟 Core perks</button><button class="btn" id="rhLeave">🚪 Leave</button></div><div class="small" id="rushLast"></div><div class="small muted">A / D lanes · Space jump · S slide · orbs refill fuel · 4 leave</div></div></div>
-    <div id="rushRun" class="hidden"><div id="rrDist">0 m</div><div class="rr-fuel"><div id="rrFuel"></div></div><div id="rrInfo" class="small"></div></div>
     <div id="bossMe" class="hidden"><div class="bm-row"><span class="bm-l">❤️ YOU</span><div class="bm-track"><div id="bmHp"></div></div><span id="bmScrap">🔩 0</span></div><div class="bm-charge hidden" id="bmCharge"><div></div></div><div class="bm-ko hidden" id="bmKo">💀 KNOCKED OUT · back in <b>10</b>s</div><div class="bm-keys">F smash · F in the air: slam · hold Z: heavy slam · X: throw scrap · R: dodge · hit it from behind!</div></div>
     <div id="bossCombo" class="hidden"><div class="cl">⚔️ BOSS COMBO <b class="cn">0</b></div><div class="cm">×1.00</div><div class="cbarw"><div class="cbar"></div></div></div>
     <div id="comboHud" class="hidden"><div class="cl">🔥 COMBO <b class="cn">0</b></div><div class="cm">×1.00</div><div class="cbarw"><div class="cbar"></div></div></div>
@@ -121,7 +106,6 @@
       <span class="tb-sep"></span>
       <button data-act="mine" title="Your mine"><i>⛏️</i>Mine<kbd>2</kbd></button>
       <button data-act="basement" title="The Basement shooter"><i>🔫</i>Basement<kbd>3</kbd></button>
-      <button data-act="lab" title="Reactor Rush endless runner"><i>⚡</i>Rush<kbd>4</kbd></button>
       <button data-act="casino" title="The Casino: slots, wheel, coin flip"><i>🎰</i>Casino<kbd>6</kbd></button>
       <button data-act="works" title="Great Works of the Capital"><i>🏛️</i>Works<kbd>L</kbd></button>
       <span class="tb-sep"></span>
