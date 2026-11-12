@@ -8,6 +8,16 @@
         "baseURL": "http://127.0.0.1:11434/v1"
       },
       "models": {
+        "gpt-oss:20b": {
+          "name": "GPT-OSS 20B",
+          "limit": {
+            "context": 32768,
+            "output": 8192
+          },
+          "options": {
+            "max_tokens": 8192
+          }
+        },
         "gemma4:12b": {
           "name": "Gemma 4 12B",
           "limit": {
@@ -21,5 +31,7 @@
       }
     }
   },
-  "model": "ollama/gemma4:12b"
+  "model": "ollama/gpt-oss:20b",
+  "small_model": "ollama/gpt-oss:20b",
+  "instructions": ["AGENTS.md", "CLAUDE.md", "CODEMAP.md"]
 }
