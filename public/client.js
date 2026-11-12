@@ -2799,7 +2799,7 @@ function handle(m) {
     case 'feedbackOk': feedbackDraft.text = ''; if (modalKind === 'feedback') closeModal(); break;
     case 'toast': toast(m.text, m.kind); if (m.kind === 'alarm') { flashAlarm(); sfx('alarm'); } else if (m.kind === 'err') sfx('error'); else if (m.kind === 'good') sfx('notify'); break;
     case 'event': setEvent(m.event); break;
-    case 'tp': { const df = (m.f ?? S.f) !== S.f; S.x = m.x; S.y = m.y; S.f = m.f ?? S.f; if (df || Math.hypot(S.cam.tx - S.x, S.cam.ty - S.y) > 8) { S.cam.tx = S.x; S.cam.ty = S.y; } if (S.f > 0) S.towerChunk = G.ck(...G.chunkOf(S.x, S.y)); if (df) sfx('elevator'); if (m.ding) sfx('quest'); break; }
+    case 'tp': { const df = (m.f ?? S.f) !== S.f; if (m.z !== undefined || df || Math.hypot(m.x - S.x, m.y - S.y) > 3) { S.jz = +m.z || 0; S.air = false; S.jvz = 0; S.pkOn = -1; if (S.vel) S.vel.x = S.vel.y = 0; if (m.z !== undefined) { S.pkRun = null; sfx('quest'); } } S.x = m.x; S.y = m.y; S.f = m.f ?? S.f; if (df || Math.hypot(S.cam.tx - S.x, S.cam.ty - S.y) > 8) { S.cam.tx = S.x; S.cam.ty = S.y; } if (S.f > 0) S.towerChunk = G.ck(...G.chunkOf(S.x, S.y)); if (df) sfx('elevator'); if (m.ding) sfx('quest'); break; }
     case 'fx': if (m.kind === 'collect') { sfx('collect'); addFloat(m.x, 3, m.y, m.text, '#fde047'); burstWorld(m.x, m.y, '#ffd23f', 50, 2); burstWorld(m.x, m.y, '#fde68a', 25, 3); } else if (m.kind === 'pickup') addFloat(m.x, 1.5, m.y, m.text, '#fff27a'); break;
     case 'mapInfo': if (m.plot) { plotData = m; if (modalKind === 'plot') drawPlotMap(); break; } mapData = m; if (modalKind === 'base') drawLandMap(); break;
     case 'mineState': { const nb = new Uint8Array(Uint8Array.from(atob(m.blocks), (c) => c.charCodeAt(0))); if (nb.length !== MW * MD * MH) break; mineBlocks = nb; } rebuildMine(); mining.target = null; mining.pending = false; mining.opt = []; mining.inst = -1; break;
@@ -4387,6 +4387,7 @@ function findInteract() {
   }
   { const tc = S.f > 0 ? S.chunks.get(S.towerChunk) : chunkAtTile(Math.floor(S.x), Math.floor(S.y));
     if (tc && tc.foot && G.inFoot(tc.foot, S.x, S.y)) { const de = dist(S.x, S.y, tc.foot.elev.x + 1, tc.foot.elev.y + 1); if (de < 2.4) consider(de - 1, `⇅ Elevator (floor ${S.f + 1} of ${tc.floors})`, () => openModal('elevator', tc)); } }  for (const b of BTN.list) if (b.big && btnRoot.visible) { const d = dist(S.x, S.y, b.x, b.z); if (d < 1.4) consider(d - 0.5, `Press: ${b.title} (${b.cost > 0 ? '$' + fmt(b.cost) : 'maxed'})`, () => pressButton(b)); }
+  if (S.pkCpBest && S.f === 0 && (S.pkz || 0) < 0.6) { const P0 = G.PARKOUR.start, d = dist(S.x, S.y, P0.x, P0.y); if (d < 5) consider(d - 1, `🚩 Back up to checkpoint ${S.pkCpBest} (${G.PARKOUR.SECS[S.pkCpBest] || 'top'} next; not timed)`, () => send({ t: 'pkCp' })); }
   if (S.boss) { const d = dist(S.x, S.y, bossView.pos.x, bossView.pos.y); if (d < G.BOSS.hitRange + 0.5) consider(0, '⚔️ F smash · jump + F slam · hold Z heavy · X throw scrap · R dodge', () => {}); }
   const c = chunkAtTile(Math.floor(S.x), Math.floor(S.y));
   if (c && c.owner) {
@@ -4523,7 +4524,7 @@ function setFov(f) { const near = S.inMine || S.inBsm ? NEAR_MINE : NEAR_WORLD; 
 function worldJump() {
   if (S.free || S.inMine || !S.connected || S.map || modalKind || S.rag || (S.me && S.me.stunLeft > 0)) return;
   if (!S.air) { S.air = true; S.jvz = 7.2; S.jz = (S.jz || 0) + 0.001; S.jumps = 1; sfx('jump'); send({ t: 'jump' }); hand.jump = 1; }
-  else if (S.jumps === 1) { S.jumps = 2; startMyRagdoll(); }
+  else if (S.jumps === 1 && !pkNear()) { S.jumps = 2; startMyRagdoll(); }
 }
 function startMyRagdoll() {
   if (!myView) return; const V = S.vel || { x: 0, y: 0 }, seed = 1 + Math.floor(Math.random() * 2e9);
@@ -4548,7 +4549,7 @@ function placeFirstPerson() {
   if (S.free) { camera.position.set(S.free.x, S.free.y, S.free.z); return; }
   if (S.tpd > 0) {   /* 📷 pull back behind your shoulder along where you look (shorter indoors so the walls don't swallow it) */
     const inside = S.f > 0 || (S.me && blockedTower()), d = inside ? Math.min(S.tpd, 3.2) : S.tpd, cl = Math.cos(S.cam.look);
-    camera.position.x += Math.sin(S.cam.yaw) * cl * d + Math.cos(S.cam.yaw) * 0.55; camera.position.z += Math.cos(S.cam.yaw) * cl * d - Math.sin(S.cam.yaw) * 0.55; camera.position.y = Math.max(S.camY + 0.3, camera.position.y - Math.sin(S.cam.look) * d + 0.35);
+    camera.position.x += Math.sin(S.cam.yaw) * cl * d + Math.cos(S.cam.yaw) * 0.55; camera.position.z += Math.cos(S.cam.yaw) * cl * d - Math.sin(S.cam.yaw) * 0.55; camera.position.y = Math.max(S.camY + (S.jz || 0) + 0.3, camera.position.y - Math.sin(S.cam.look) * d + 0.35);
   }
 }
 function blockedTower() { const F = G.footOf(S.me.home); return S.x >= F.x0 && S.x < F.x1 && S.y >= F.y0 && S.y < F.y1; }
@@ -4557,25 +4558,40 @@ function placeCamera(target, pitch) {
   camera.position.set(target.x + Math.sin(S.cam.yaw) * Math.cos(pitch) * S.cam.dist, target.y + Math.sin(pitch) * S.cam.dist, target.z + Math.cos(S.cam.yaw) * Math.cos(pitch) * S.cam.dist);
   camera.lookAt(target);
 }
-// 🧗 Sky Climb: floating platforms in the Capital (built once)
-let pkBuilt = false, pkSentAt = 0;
+// 🧗 Sky Climb: floating platforms in the Capital (built once; sliders, lifts and ghost tiles move every frame in pkTick)
+let pkBuilt = false, pkSentAt = 0; const pkDyn = [];
+const pkTime = () => Date.now() / 1000;   /* everyone's course moves on the wall clock, so players see the same sliders */
+const pkNear = () => S.f === 0 && !S.inMine && !S.inBsm && Math.hypot(S.x - G.PARKOUR.ax, S.y - G.PARKOUR.ay) < 16;
 function buildParkour() {
-  pkBuilt = true; const g = new THREE.Group(), N = G.PARKOUR.P.length;
-  G.PARKOUR.P.forEach((q, i) => {
-    const col = new THREE.Color().setHSL((i / N) * 0.8, 0.75, 0.55), slab = new THREE.Mesh(box(q.s, 0.3, q.s), std('#334155', { metal: 0.5, rough: 0.4 }));
-    slab.position.set(q.x, q.h - 0.15, q.y); slab.castShadow = slab.receiveShadow = true; g.add(slab);
-    const rim = new THREE.Mesh(box(q.s + 0.08, 0.08, q.s + 0.08), glow('#' + col.getHexString(), 2.2)); rim.position.set(q.x, q.h - 0.37, q.y); g.add(rim);   /* glowing edge under the slab */
+  pkBuilt = true; const g = new THREE.Group(), K = G.PARKOUR, N = K.P.length;
+  const SEC_COL = ['#38bdf8', '#a78bfa', '#f472b6', '#e2e8f0', '#fb923c', '#4ade80'];
+  K.P.forEach((q, i) => {
+    const col = q.cp ? '#2dd4bf' : i === N - 1 ? '#fde047' : SEC_COL[q.sec] || '#38bdf8';
+    let mat = std(q.cp ? '#134e4a' : '#334155', { metal: 0.5, rough: 0.4 }), rimMat = glow(col, 2.2);
+    if (q.bl) { mat = keep(mat.clone()); mat.transparent = true; rimMat = keep(rimMat.clone()); rimMat.transparent = true; }
+    const slab = new THREE.Mesh(box(q.sx, G.PK.T, q.sy), mat), rim = new THREE.Mesh(box(q.sx + 0.08, 0.08, q.sy + 0.08), rimMat);
+    slab.rotation.y = rim.rotation.y = -q.ro; slab.castShadow = slab.receiveShadow = true;
+    const place = (st) => { slab.position.set(st.x, st.h - G.PK.T / 2, st.y); rim.position.set(st.x, st.h - G.PK.T - 0.07, st.y); };   /* the glowing edge sits under the slab */
+    place(q); g.add(slab, rim);
+    if (q.mv || q.bl) pkDyn.push({ q, slab, rim, mat, rimMat, place });
+    if (q.cp) { const f = cachedSprite(`🚩 ${q.cp} · ${K.SECS[q.cp] || 'Top'} next`, { color: '#5eead4', size: 40, scale: 0.45 }); f.position.set(q.x, q.h + 1.9, q.y); g.add(f); }
   });
-  const T = G.PARKOUR.top, cup = new THREE.Mesh(new THREE.OctahedronGeometry(0.55), glow('#fde047', 4)); cup.position.set(T.x, T.h + 1.4, T.y); cup.userData.spin = 1; g.add(cup); G.PARKOUR.cup = cup;
-  const pole = new THREE.Mesh(cyl(0.18, 0.25, T.h, 8), std('#1e293b', { metal: 0.6 })); pole.position.set(G.PARKOUR.ax, T.h / 2, G.PARKOUR.ay); g.add(pole);
-  const s0 = cachedSprite('🧗 SKY CLIMB · reach the top for a daily reward', { color: '#fde68a', size: 44, scale: 0.6 }); s0.position.set(G.PARKOUR.P[0].x, 2.6, G.PARKOUR.P[0].y); g.add(s0);
+  const T = K.top, cup = new THREE.Mesh(new THREE.OctahedronGeometry(0.55), glow('#fde047', 4)); cup.position.set(T.x, T.h + 1.4, T.y); g.add(cup); K.cup = cup;
+  const pole = new THREE.Mesh(cyl(G.PK.POLE * 0.8, G.PK.POLE, T.h + 3, 12), std('#1e293b', { metal: 0.6 })); pole.position.set(K.ax, (T.h + 3) / 2, K.ay); pole.castShadow = true; g.add(pole);
+  const s0 = cachedSprite('🧗 SKY CLIMB · 6 sections · 🏆 daily reward · ⏱️ timed', { color: '#fde68a', size: 44, scale: 0.6 }); s0.position.set(K.start.x, K.start.h + 2.2, K.start.y); g.add(s0);
   const s1 = cachedSprite('🏆 TOP · daily reward', { color: '#fde047', size: 44, scale: 0.55 }); s1.position.set(T.x, T.h + 2.6, T.y); g.add(s1);
   scene.add(g);
 }
-const pkG = (z) => (S.f === 0 && !S.inMine && !S.inBsm ? G.pkGround(S.x, S.y, z) : 0);
+function pkTick(t) {   /* move the sliders/lifts, fade the ghost tiles (they flicker just before they go) */
+  if (!pkBuilt) return; const tt = pkTime();
+  for (const d of pkDyn) { const st = G.pkAt(d.q, tt); d.place(st);
+    if (d.q.bl) { const B = d.q.bl, fr = (((tt / B.per + B.ph) % 1) + 1) % 1, warn = st.on && fr > B.on - 0.12;
+      d.mat.opacity = st.on ? (warn ? 0.45 + 0.4 * (Math.sin(t * 40) > 0) : 1) : 0.1; d.rimMat.opacity = st.on ? 1 : 0.25; d.mat.depthWrite = st.on && !warn; d.slab.castShadow = st.on; } }
+  if (G.PARKOUR.cup) G.PARKOUR.cup.rotation.y = t * 1.5;
+}
 function updateWorld(dt, now, t) {
   if (!pkBuilt && S.connected) buildParkour();
-  if (G.PARKOUR.cup) G.PARKOUR.cup.rotation.y = t * 1.5;
+  pkTick(t);
   const me = S.me; camKeys(dt);
   const stunned = me && me.stunLeft > 0;
   // movement with a little momentum (snappy on the ground, floaty in the air), gravity for jumps, no input while ragdolled
@@ -4594,19 +4610,33 @@ function updateWorld(dt, now, t) {
       sprint = S.keys.shift ? G.SPRINT : 1; tvx = vx * G.walkSpeed * sprint; tvy = vz * G.walkSpeed * sprint; S.moving = true;
     }
   }
+  const climb = pkNear(), pkT = pkTime();
+  { const q = climb && !S.air && S.pkOn >= 0 && G.PARKOUR.P[S.pkOn], c = S.pkCarry, b = q && q.mv && G.pkAt(q, pkT);   /* ride a slider: move with it since last frame */
+    if (b && c && c.i === S.pkOn) { S.x += b.x - c.x; S.y += b.y - c.y; } S.pkCarry = b ? { i: S.pkOn, x: b.x, y: b.y } : null; }
+  const pkBlk = (x, y) => climb && G.pkHit(x, y, S.jz || 0, pkT) && !G.pkHit(S.x, S.y, S.jz || 0, pkT);   /* already inside one (a slider pushed you)? you can walk out */
   if (!S.rag) {
     const acc = Math.min(1, dt * (S.air ? 6 : 30)); V.x += (tvx - V.x) * acc; V.y += (tvy - V.y) * acc;
     if (S.dash) { if (performance.now() < S.dash.until) { V.x = S.dash.vx; V.y = S.dash.vy; } else { S.dash = null; V.x *= 0.3; V.y *= 0.3; } }
     if (Math.abs(V.x) + Math.abs(V.y) > 0.02) {
       const ox = S.x, oy = S.y, nx = S.x + V.x * dt, ny = S.y + V.y * dt;
-      if (!blocked(nx, S.y, now)) S.x = nx; else V.x = 0; if (!blocked(S.x, ny, now)) S.y = ny; else V.y = 0;
+      if (!blocked(nx, S.y, now) && !pkBlk(nx, S.y)) S.x = nx; else V.x = 0; if (!blocked(S.x, ny, now) && !pkBlk(S.x, ny)) S.y = ny; else V.y = 0;
       if (!S.air) footsteps(Math.hypot(S.x - ox, S.y - oy), sprint > 1);
     }
   }
-  if (S.air) { const z0 = S.jz || 0; S.jvz -= 24 * dt; S.jz += S.jvz * dt; const gz = S.jvz < 0 ? pkG(z0) : 0; if (S.jz <= gz) { const hard = -S.jvz; S.jz = gz; S.jvz = 0; S.air = false; S.jumps = 0; S.landKick = Math.min(1, hard / 9); if (hard > 3) sfx('land'); } }
-  else if ((S.jz || 0) > 0) { if (pkG(S.jz + 0.01) < S.jz - 0.01) { S.air = true; S.jvz = 0; S.jumps = 1; } }   /* walked off a platform */
-  S.pkz = S.air ? pkG(S.jz || 0) : S.jz || 0;
-  { const T = G.PARKOUR.top; if (!S.air && S.pkz >= T.h - 0.01 && now - pkSentAt > 30000) { pkSentAt = now; send({ t: 'pkTop' }); } }
+  if (S.air) { const z0 = S.jz || 0; S.jvz -= 24 * dt; S.jz += S.jvz * dt;
+    if (climb && S.jvz > 0) { const c = G.pkCeil(S.x, S.y, z0, S.jz, pkT); if (c !== null) { S.jz = c; S.jvz = 0; sfx('land'); } }
+    const sp = S.jvz <= 0 && climb ? G.pkSupport(S.x, S.y, z0 + 0.12, pkT) : { i: -1, h: 0 };
+    if (S.jz <= sp.h) { const hard = -S.jvz; S.jz = sp.h; S.jvz = 0; S.air = false; S.jumps = 0; S.pkOn = sp.i; S.landKick = Math.min(1, hard / 9); if (hard > 3) sfx('land'); } }
+  else if (climb || (S.jz || 0) > 0) { const q = S.pkOn >= 0 && G.PARKOUR.P[S.pkOn], zp = Math.max((S.jz || 0) + 0.12, q && q.mv ? G.pkAt(q, pkT).h + 0.01 : 0);   /* a lift that moved a lot since last frame (low fps) still holds you */
+    const sp = climb ? G.pkSupport(S.x, S.y, zp, pkT) : { i: -1, h: 0 };
+    if (sp.i < 0 && (S.jz || 0) > 0.01) { S.air = true; S.jvz = 0; S.jumps = 1; S.pkOn = -1; }   /* walked off, or the tile faded */
+    else { S.jz = sp.h; S.pkOn = sp.i; } }
+  S.pkz = S.air ? (climb ? G.pkGround(S.x, S.y, S.jz || 0, pkT) : 0) : S.jz || 0;
+  if (climb && !S.air && S.pkOn >= 0) { const q = G.PARKOUR.P[S.pkOn];   /* ⏱️ the clock starts when you leave the start pad; 🚩 checkpoints */
+    if (S.pkOn === 0) S.pkRun = { t0: now, cp: 0 };
+    else if (q.cp && S.pkRun && q.cp > S.pkRun.cp) { S.pkRun.cp = q.cp; toast(`🚩 Checkpoint ${q.cp} · ${G.PARKOUR.SECS[q.cp - 1]} done · ⏱️ ${((now - S.pkRun.t0) / 1000).toFixed(1)} s. Next: ${G.PARKOUR.SECS[q.cp] || 'the top'}`, 'good'); sfx('quest'); }
+    if (q.cp) S.pkCpBest = Math.max(S.pkCpBest || 0, q.cp); }
+  { if (!S.air && S.pkOn === G.PARKOUR.P.length - 1 && now - pkSentAt > 30000) { pkSentAt = now; send({ t: 'pkTop', ms: S.pkRun ? Math.round(now - S.pkRun.t0) : 0 }); S.pkRun = null; } }
   S.landKick = Math.max(0, (S.landKick || 0) - dt * 4);
   if (S.rag) tickMyRagdoll(now);
   { const a = +S.cam.yaw.toFixed(2), l = +S.cam.look.toFixed(2), turned = Math.abs(a - (S.sentA ?? 99)) > 0.03 || Math.abs(l - (S.sentL ?? 99)) > 0.04;   /* where you look travels with your moves */
@@ -4615,7 +4645,7 @@ function updateWorld(dt, now, t) {
   // which tower am I inside? (drives the cut-away view)
   if (S.f === 0) { const c0 = chunkAtTile(Math.floor(S.x), Math.floor(S.y)); S.towerChunk = c0 && c0.foot && G.inFoot(c0.foot, S.x, S.y) ? c0.k : null; }
   S.camY = (S.camY ?? 0) + ((S.f * G.TOWER.FH + 0.8) - (S.camY ?? 0)) * Math.min(1, dt * 8);
-  if (S.map) updateMapView(dt, now); else if (S.rag && myView && myView.rag) placeRagCam(); else if (firstPerson()) placeFirstPerson(); else { camTarget.set(S.cam.tx, S.camY, S.cam.ty); placeCamera(camTarget, S.cam.pitch); }
+  if (S.map) updateMapView(dt, now); else if (S.rag && myView && myView.rag) placeRagCam(); else if (firstPerson()) placeFirstPerson(); else { S.camPk = (S.camPk || 0) + ((S.pkz || 0) - (S.camPk || 0)) * Math.min(1, dt * 6); camTarget.set(S.cam.tx, S.camY + S.camPk, S.cam.ty); placeCamera(camTarget, S.cam.pitch); }
   { const ch = $('crosshair'), hide = !firstPerson() || !!modalKind; if (ch.classList.contains('hidden') !== hide) ch.classList.toggle('hidden', hide); }
   dayNight(now);
   // world boss

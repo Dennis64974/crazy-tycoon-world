@@ -10,7 +10,8 @@
     "check": "node scripts/check.js",
     "deploy": "node scripts/deploy.js",
     "test:ranch": "node scripts/test-ranch.js",
-    "test:ranch-server": "node scripts/test-ranch-server.js"
+    "test:ranch-server": "node scripts/test-ranch-server.js",
+    "test:parkour": "node scripts/test-parkour.js"
   },
   "dependencies": {
     "three": "^0.170.0",

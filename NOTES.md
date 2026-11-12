@@ -29,12 +29,27 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-12 @claude: 🧗 Sky Climb v2: real collision + a harder course (user: fix parkour collision, make it more complicated)
+- shared/game.js: G.PARKOUR rebuilt by a generator (48 platforms, 6 sections: Steps, Beams, Sliders, Ghost Tiles,
+  Long Jumps, Lifts; 🚩 checkpoint pad after each; top 33.4 m). Platforms are rotated boxes (sx along the path, sy across,
+  ro); movers  and ghost tiles  run on the wall clock (G.pkAt(q, t)). Helpers: G.PK (sizes), pkSupport, pkGround,
+  pkHit (side/pole), pkCeil (head bump), pkCpAt.
+- client.js: sides and the pole block you, heads bump undersides, you land with your body width (0.2 m), sliders/lifts carry
+  you, ghost tiles drop you; camera follows you up (S.camPk); no double-jump ragdoll near the course (it fell through to the
+  ground); a long teleport resets your height. ⏱️ run timer from the start pad, checkpoint toasts, E at the foot = back to
+  your checkpoint (untimed).
+- server.js: move tracks s.pkCp (checkpoints reached this session); new pkCp handler teleports there (tp with z);
+  pkTop takes { ms } and keeps p.pkBest (best time, only for runs without a checkpoint jump, >= 20 s); pz clamp 60.
+- scripts/test-parkour.js (npm run test:parkour): every jump reachable, Long Jumps need sprint, headroom, no shortcuts.
+  Headless Chrome test: stand, edge, side block, jumps, slider, ghost tile, lift all OK. npm run check passes.
+- NOT deployed yet: the user runs npm run deploy.
+
 ### 2026-11-12 @claude: the old modes' tower bonus removed too (user: remove Sky Isles and Reactor Rush entirely, and their bonuses)
 - G.sideMult no longer adds p.legacyBonus. sideScrapV1 now only converts keys and deletes data; new sideScrapV2 deletes
   p.legacyBonus (live since the 17:06 deploy), the rush/isle/lab stat counters and workSrc.lab, with a login toast saying the
   bonus is gone (p.sideScrapLost). News: one entry 2026-11-13e replaces 13d/13b/13a; Lab line removed from 12c.
   Unused #labHud CSS removed; 'Isotope Aura' renamed 'Emerald Aura' (same id). Tested on a copy of the 16:25 live save.
-- NOT deployed yet: the user runs npm run deploy.
+- Deployed by the user 2026-11-12 17:19 UTC; verified (HTTP 200, clean logs).
 
 ### 2026-11-12 17:06 UTC: DEPLOYED (scrap of the old third modes + hidden Critter Ranch)
 - Incident before it: opencode ran a deploy on its own; deploy/deploy.json key had been changed to a folder, and the upload list

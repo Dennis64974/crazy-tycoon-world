@@ -1299,6 +1299,12 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-13f', date: 'Nov 13, 2026', title: '🧗 A new, harder Sky Climb', items: [
+      '🧗 The Sky Climb is rebuilt: 48 platforms in 6 sections (Steps, Beams, Sliders, Ghost Tiles, Long Jumps, Lifts) up to 33 m.',
+      '🧱 Real collision: platforms and the pole are solid from the side and below (you bump your head), and you land on the edge of a platform, not only its middle.',
+      '🚩 A checkpoint after every section: fall off and press E at the foot of the climb to go back up to it.',
+      '⏱️ Runs from the start pad are timed; your best time is kept. Sprint (Shift) for the Long Jumps!',
+    ] },
     { id: '2026-11-13e', date: 'Nov 13, 2026', title: '🛠️ Sky Isles and Reactor Rush are gone', items: [
       '🛠️ The old third modes (Sky Isles, the Lab, Reactor Rush) have been removed completely, including the tower bonus they gave.',
       '🔑 Leftover Rush or Isle crate keys became Common Crate keys.',
@@ -1344,14 +1350,61 @@
     ] },
   ];
 
-  // 🧗 Sky Climb: 40 platforms spiralling up to ~29 m (each step 0.72 m up, a jump reaches 1.08 m); the top pays a daily reward
-  const PARKOUR = (() => { const c = hubSites(0, 0).center, ax = c.x + 30, ay = c.y + 20, N = 40, P = [];
-    for (let i = 0; i < N; i++) { const a = i * 0.52, r = 6.5; P.push({ x: ax + Math.cos(a) * r, y: ay + Math.sin(a) * r, h: 0.55 + i * 0.72, s: i === N - 1 ? 3.4 : 2.1 }); }
-    return { ax, ay, P, top: P[N - 1] }; })();
-  /* the highest platform top under (x, y) that is at or below height z (0 = the ground) */
-  const pkGround = (x, y, z) => { let g = 0; for (const q of PARKOUR.P) if (q.h <= z + 0.001 && q.h > g && Math.abs(x - q.x) <= q.s / 2 && Math.abs(y - q.y) <= q.s / 2) g = q.h; return g; };
+  // 🧗 Sky Climb v2: six sections winding up a pole in the Capital (steps, beams, sliders, ghost tiles, long jumps, lifts),
+  // a 🚩 checkpoint pad after each. Jump: 7.2 m/s up with gravity 24 -> 1.08 m high, 0.6 s in the air; walk 9 m/s, sprint 14.4.
+  // A platform: { x, y, h (top), sx (along the path), sy (across), ro (yaw), c/s (cos/sin ro), mv?: { dx, dy, dz, per, ph }, bl?: { per, on, ph }, cp?, sec }
+  // scripts/test-parkour.js checks every jump can be made and nothing hits your head.
+  const PK = { T: 0.3, R: 0.3, HEAD: 1.75, LAND: 0.2, POLE: 0.7 };
+  const PARKOUR = (() => {
+    const c = hubSites(0, 0).center, ax = c.x + 30, ay = c.y + 20, P = [], CP = [], SECS = ['Steps', 'Beams', 'Sliders', 'Ghost Tiles', 'Long Jumps', 'Lifts'];
+    let a = 0, h = 0, half = 0, sec = 0;
+    const put = (o) => {
+      const r = o.r, first = !P.length; a += first ? 0 : (half + o.gap + o.sx / 2) / r; h = first ? o.h : h + o.up; half = o.sx / 2;
+      const ro = a + Math.PI / 2, q = { x: ax + Math.cos(a) * r, y: ay + Math.sin(a) * r, h: +h.toFixed(3), sx: o.sx, sy: o.sy, ro, c: Math.cos(ro), s: Math.sin(ro), sec };
+      if (o.slide) q.mv = { dx: Math.cos(a) * o.slide, dy: Math.sin(a) * o.slide, dz: 0, per: o.per, ph: o.ph };   /* slides in and out from the pole */
+      if (o.lift) { q.mv = { dx: 0, dy: 0, dz: o.lift, per: o.per, ph: o.ph }; h += o.lift; }   /* goes up and down by +-lift; the next jump is from its top */
+      if (o.bl) q.bl = o.bl;
+      if (o.cp) { q.cp = CP.length + 1; CP.push(q); sec++; }
+      P.push(q); return q;
+    };
+    const cp = (r, gap, up) => put({ r, sx: 3, sy: 3, gap, up, cp: 1 });
+    put({ r: 7, sx: 3, sy: 3, h: 0.55 });   /* start pad */
+    for (let i = 0; i < 9; i++) put({ r: 7, sx: 2.1, sy: 2.1, gap: 1.3 + (i % 3) * 0.3, up: 0.7 });   /* 1 Steps */
+    cp(7, 1.4, 0.6);
+    for (let i = 0; i < 7; i++) put({ r: 7 + (i % 2 ? 0.7 : -0.7), sx: 3, sy: 0.55, gap: 1.5, up: 0.45 });   /* 2 Beams: narrow and zig-zagging */
+    cp(7, 1.5, 0.5);
+    for (let i = 0; i < 5; i++) put({ r: 7.5, sx: 1.9, sy: 1.9, gap: 1.8, up: 0.6, slide: 1.9, per: 3.6, ph: i * 0.27 });   /* 3 Sliders */
+    cp(7, 1.8, 0.6);
+    for (let i = 0; i < 7; i++) put({ r: 7, sx: 1.7, sy: 1.7, gap: 1.7, up: 0.55, bl: { per: 3, on: 0.62, ph: 1 - i * 0.16 } });   /* 4 Ghost Tiles: they fade out in a wave */
+    cp(7, 1.7, 0.5);
+    for (let i = 0; i < 4; i++) put({ r: 10, sx: 2, sy: 1.5, gap: i ? 6.2 : 4.5, up: 0.15 });   /* 5 Long Jumps: sprint (Shift) or you won't make it */
+    cp(10, 6.2, 0.15);
+    for (let i = 0; i < 3; i++) {   /* 6 Lifts: two pillars, then a lift that carries you up to the next one */
+      put({ r: 10, sx: 1, sy: 1, gap: 1.6, up: 0.75 }); put({ r: 10, sx: 1, sy: 1, gap: 1.8, up: 0.75 });
+      put({ r: 10, sx: 2, sy: 2, gap: 1.6, up: 0.2 + 1.3, lift: 1.3, per: 5, ph: i * 0.3 });
+    }
+    const top = put({ r: 10, sx: 3.6, sy: 3.6, gap: 1.6, up: 0.7 });
+    return { ax, ay, P, CP, SECS, top, start: P[0] };
+  })();
+  /* where a platform is at time t (seconds); on === false while a ghost tile is faded out */
+  const pkAt = (q, t) => { if (!q.mv && !q.bl) return q; const M = q.mv, k = M ? Math.sin((t / M.per + M.ph) * 2 * Math.PI) : 0;
+    return { x: q.x + (M ? M.dx * k : 0), y: q.y + (M ? M.dy * k : 0), h: q.h + (M ? M.dz * k : 0), on: !q.bl || ((((t / q.bl.per + q.bl.ph) % 1) + 1) % 1) < q.bl.on }; };
+  const pkIn = (q, st, x, y, m) => { const dx = x - st.x, dy = y - st.y; return Math.abs(dx * q.c + dy * q.s) <= q.sx / 2 + m && Math.abs(-dx * q.s + dy * q.c) <= q.sy / 2 + m; };
+  /* the platform you stand on: the highest top under (x, y) at or below height z ({ i: -1, h: 0 } = the ground) */
+  const pkSupport = (x, y, z, t) => { let i = -1, g = 0; PARKOUR.P.forEach((q, j) => { const st = pkAt(q, t); if (st.on !== false && st.h <= z + 0.001 && st.h > g && pkIn(q, st, x, y, PK.LAND)) { g = st.h; i = j; } }); return { i, h: g }; };
+  const pkGround = (x, y, z, t = 0) => pkSupport(x, y, z, t).h;
+  /* does a body with its feet at z, standing at (x, y), overlap a platform's side or the pole? */
+  const pkHit = (x, y, z, t) => {
+    if (Math.hypot(x - PARKOUR.ax, y - PARKOUR.ay) < PK.POLE + PK.R && z < PARKOUR.top.h) return true;
+    for (const q of PARKOUR.P) { const st = pkAt(q, t); if (st.on !== false && z < st.h - 0.05 && z + PK.HEAD > st.h - PK.T && pkIn(q, st, x, y, PK.R)) return true; }
+    return false;
+  };
+  /* jumping from feet z0 up to z1: the feet height where your head hits a platform's underside, or null */
+  const pkCeil = (x, y, z0, z1, t) => { let b = null; for (const q of PARKOUR.P) { const st = pkAt(q, t), u = st.h - PK.T - PK.HEAD; if (st.on !== false && z0 <= u + 0.01 && z1 > u && (b === null || u < b) && pkIn(q, st, x, y, PK.R * 0.6)) b = u; } return b; };
+  /* the checkpoint pad you're standing on (1...), or 0 */
+  const pkCpAt = (x, y, z) => { for (const q of PARKOUR.CP) if (Math.abs(z - q.h) < 0.4 && pkIn(q, q, x, y, 0.6)) return q.cp; return 0; };
   return {
-    CASINO, casinoMaxBet, rouletteWin, crashMult, bjValue, CHANGELOG, PARKOUR, pkGround,
+    CASINO, casinoMaxBet, rouletteWin, crashMult, bjValue, CHANGELOG, PARKOUR, PK, pkAt, pkSupport, pkGround, pkHit, pkCeil, pkCpAt,
     MILESTONES, msDone, msCount, cosMilestone, cosUnlocked, achTiers,
     COS, COS_LIST, COS_RARITY, RARITY_ORDER, PLAYER_SLOTS, TOWER_SLOTS, SLOT_INFO, SKIN_TONES, HAIR_STYLES, HAIR_COLORS, cosOfSlot, climbOf, cosGate, gateText, cosCurrency, cosPrice, CRATE_POOL,
     TICK_MS, TICK, CHUNK, AOI, DIRS, ck, parseCk, chunkOf, districtOfChunk, dk, isHubChunk, hubSites, spiral, districtName,

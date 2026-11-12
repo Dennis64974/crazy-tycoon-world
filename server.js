@@ -1456,7 +1456,8 @@ const handlers = {
   move(s, m) {
     if (s.inMine) return;
     const x = +m.x, y = +m.y; if (!isFinite(x) || !isFinite(y)) return;
-    { const z = +m.z; s.pz = isFinite(z) && !s.inMine && !s.f ? Math.max(0, Math.min(40, z)) : 0; }   /* standing height on the 🧗 Sky Climb */
+    { const z = +m.z; s.pz = isFinite(z) && !s.inMine && !s.f ? Math.max(0, Math.min(60, z)) : 0; }   /* standing height on the 🧗 Sky Climb */
+    if (s.pz > 0) { const n = G.pkCpAt(x, y, s.pz); if (n > (s.pkCp || 0)) s.pkCp = n; const S0 = G.PARKOUR.start; if (Math.abs(s.pz - S0.h) < 0.3 && dist(x, y, S0.x, S0.y) < 2) s.pkAssist = false; }   /* 🚩 checkpoints reached this session; back on the start pad = a fresh timed run */
     { const a = +m.a, l = +m.l; if (isFinite(a)) s.lookA = Math.atan2(Math.sin(a), Math.cos(a)); if (isFinite(l)) s.lookL = Math.max(-1.5, Math.min(1.5, l)); }   /* where they look (cosmetic) */
     const now = Date.now(), dt = Math.min(1, (now - s.lastMove) / 1000); s.lastMove = now;
     const sp = G.walkSpeed * G.SPRINT;
@@ -1584,13 +1585,20 @@ const handlers = {
     send(s, res); setTimeout(() => { if (!s.cleaned) send(s, meState(s)); }, C[game].ms);
   },
   // 🧗 reached the top of the Sky Climb (server checks you stand on the top platform; one reward per day)
-  pkTop(s) {
-    const p = s.p, T = G.PARKOUR.top; if (s.inMine || s.f || dist(s.x, s.y, T.x, T.y) > T.s || !(s.pz >= T.h - 0.3)) return;
-    const d = today(); if (p.pkDay === d) return toast(s, "🧗 You already took today's Sky Climb reward. Climb again tomorrow!");
+  pkTop(s, m) {
+    const p = s.p, T = G.PARKOUR.top; if (s.inMine || s.f || dist(s.x, s.y, T.x, T.y) > Math.max(T.sx, T.sy) || !(s.pz >= T.h - 0.3)) return;
+    let tm = '';   /* ⏱️ a run from the start pad without checkpoint jumps is timed; the best one is kept */
+    { const ms = Math.round(+(m && m.ms)); if (!s.pkAssist && isFinite(ms) && ms >= 20000 && ms < 3600000) { const best = !p.pkBest || ms < p.pkBest; if (best) p.pkBest = ms; tm = ` ⏱️ ${(ms / 1000).toFixed(1)} s${best ? ' (new best!)' : ` (best ${(p.pkBest / 1000).toFixed(1)} s)`}.`; } }
+    const d = today(); if (p.pkDay === d) return toast(s, `🧗 Top again!${tm} Today's reward is already taken: come back tomorrow.`, tm ? 'good' : 'info');
     p.pkDay = d; bump(p, 'skyClimbs'); giveKey(p, 'rare'); const cash = rewardCash(p, 200 * p.level, 600); gain(p, cash, s); gainXP(p, G.xpForLevel(p.level) * 0.5, s);
-    send(s, meState(s)); sfxTo(s, 'medal'); toast(s, `🧗 SKY CLIMB! +$${G.fmt(cash)}, half a level of XP and a 💎 Rare Crate key. Come back tomorrow for another.`, 'good');
+    send(s, meState(s)); sfxTo(s, 'medal'); toast(s, `🧗 SKY CLIMB!${tm} +$${G.fmt(cash)}, half a level of XP and a 💎 Rare Crate key. Come back tomorrow for another.`, 'good');
     sysChat(`🧗 ${p.name} reached the top of the Sky Climb!`, 'rare');
-  },   // older clients
+  },
+  // 🚩 from the foot of the Sky Climb, go back up to the last checkpoint you reached this session (that run is no longer timed)
+  pkCp(s) {
+    const n = s.pkCp || 0, S0 = G.PARKOUR.start; if (s.inMine || s.f || !n || s.pz > 1 || dist(s.x, s.y, S0.x, S0.y) > 6) return;
+    const q = G.PARKOUR.CP[n - 1]; s.pz = q.h; s.pkAssist = true; tpTo(s, q.x, q.y, 0, { z: q.h });
+  },
   // { scope: 'all' | 'kind' | 'line', k?, f?, x?, y?, max? }: raise many machines, cheapest level first, as far as cash allows
   upgradeMany(s, m) {
     const p = s.p; let list;
