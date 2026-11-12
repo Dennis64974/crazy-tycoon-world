@@ -268,7 +268,7 @@
   const ascSellMult = (asc) => 1 + 0.5 * (asc || 0);
   // Fixed ore value (no market): base price x Ascensions x Mine Mastery x Golden Touch (world buffs are added on the server)
   // every side mode adds its own bonus to what the tower sells; they ADD (not multiply), so no single mode runs away with it
-  const sideMult = (p) => 1 + (masteryMult(p.mine) - 1) + (bsmTowerMult(p) - 1) + ((p && p.legacyBonus) || 0) + ((p && p.ranchMastery) || 0);   /* ranchMastery: set by ranch-server.js */
+  const sideMult = (p) => 1 + (masteryMult(p.mine) - 1) + (bsmTowerMult(p) - 1) + ((p && p.ranchMastery) || 0);   /* ranchMastery: set by ranch-server.js */
   const oreValue = (t, p) => ITEMS[t].price * (p ? ascSellMult(p.asc) * sideMult(p) * (1 + 0.1 * shopLv(p, 'ore')) * medalMult(p) : 1);
   // what the next floor costs you, with the Architect perk (server + client)
   const floorPrice = (p, f) => Math.round(TOWER.floorCost(absF(p.asc, f)) * 1);   /* Architect (cheaper floors) was removed: refunded once (archV1) */
@@ -1227,7 +1227,7 @@
     .forEach(([slot, k, n, c, anim]) => cosAdd(`twx_${slot}_${k}`, { slot, name: n, col: c, col2: '#ffffff', anim, rarity: 'mythic', exclusive: true, size: 2.6, op: 0.4, ei: 3, pat: 1 }));
   // ---- 🏅 milestone rewards: never in crates, unlocked for free when you reach the milestone (index into MILESTONES) ----
   [['hat', 'hat_ms_builder', "Foreman's Cap", 'cap', '#facc15', 8, 'rare'], ['top', 'top_ms_miner', "Miner's Hoodie", 'hoodie', '#0e7490', 14, 'epic'], ['back', 'back_ms_delver', "Delver's Cape", 'cape', '#7f1d1d', 17, 'epic'],
-   ['aura', 'aura_ms_lab', 'Isotope Aura', null, '#84cc16', 21, 'epic'], ['trail', 'trail_ms_gold', 'Golden Trail', null, '#fbbf24', 26, 'legendary'], ['face', 'face_ms_visor', 'Architect Visor', 'visor', '#38bdf8', 30, 'legendary'],
+   ['aura', 'aura_ms_lab', 'Emerald Aura', null, '#84cc16', 21, 'epic'], ['trail', 'trail_ms_gold', 'Golden Trail', null, '#fbbf24', 26, 'legendary'], ['face', 'face_ms_visor', 'Architect Visor', 'visor', '#38bdf8', 30, 'legendary'],
    ['back', 'back_ms_wings', 'Ascended Wings', 'wings', '#fef08a', 34, 'legendary'], ['top', 'top_ms_suit', 'Tycoon Suit', 'suit', '#111827', 38, 'legendary'], ['hat', 'hat_ms_crown', 'Crown of the Tower', 'crown', '#fbbf24', 42, 'mythic'],
    ['aura', 'aura_ms_eternal', 'Eternal Aura', null, '#ff3d7f', 46, 'mythic'], ['hand', 'hand_ms_star', 'Star Gauntlet', 'goldg', '#fde68a', 44, 'mythic'], ['shoes', 'shoes_ms_rocket', 'Prestige Rockets', null, '#a855f7', 40, 'mythic']]
     .forEach(([slot, id, name, kind, col, mil, rarity]) => cosAdd(id, { slot, name, col, rarity, mil, ...(slot === 'top' ? { style: kind, col2: '#fbbf24', pattern: rarity === 'mythic' ? 'glow' : undefined } : slot === 'shoes' ? { style: 'rocket' } : kind ? { kind } : {}), ...(slot === 'aura' && rarity === 'mythic' ? { anim: 'rainbow' } : {}), ...(slot === 'hand' ? { metal: 0.9 } : {}) }));
@@ -1299,10 +1299,10 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
-    { id: '2026-11-13d', date: 'Nov 13, 2026', title: '🛠️ Reactor Rush and the Sky Isles are retired', items: [
-      '🛠️ The old third modes (Sky Isles, the Lab, Reactor Rush) are gone for good. A brand-new side mode is being built from scratch for key 4.',
-      '🏙️ Nothing is lost: whatever tower bonus those modes gave you stays as a permanent bonus on what your tower sells.',
+    { id: '2026-11-13e', date: 'Nov 13, 2026', title: '🛠️ Sky Isles and Reactor Rush are gone', items: [
+      '🛠️ The old third modes (Sky Isles, the Lab, Reactor Rush) have been removed completely, including the tower bonus they gave.',
       '🔑 Leftover Rush or Isle crate keys became Common Crate keys.',
+      '🐾 A brand-new side mode is being built from scratch for key 4.',
     ] },
     { id: '2026-11-13c', date: 'Nov 13, 2026', title: '🧍 Character upgrade: new bodies, new gear', items: [
       '🧍 Better characters: knees and elbows that bend, hands with fingers and a thumb, ears, a belt, blinking painted eyes, plus four new hair styles (Ponytail, Afro, Waves, Undercut) and six new hair colours.',
@@ -1311,16 +1311,6 @@
       '👕 New clothes: steel/gilded/obsidian armour, tactical vests, robes, ponchos, jerseys, kimonos, greaves, cargo pants, kilts, plated boots, light-up sneakers and winged sandals.',
       '🎒 New backs (shields, quiver, parasol, hoverboard, banner, butterfly wings), auras that orbit, form a pillar or bloom, trails that rise, fall or burst as confetti, and claws, boxing gloves, mittens and wristbands for your hands.',
       '🎁 Everything new drops from the same crates. 🧤 Hand items stay the rarest.',
-    ] },
-    { id: '2026-11-13b', date: 'Nov 13, 2026', title: 'Reactor Rush is closed for now', items: [
-      '🚧 The third mode (key 4) is closed while we work out something better. Nothing is lost: your ⚛️ Cores and the tower bonus they give stay.',
-      '🔑 Leftover Rush Crate keys became Common Crate keys.',
-    ] },
-    { id: '2026-11-13a', date: 'Nov 13, 2026', title: '⚡ Reactor Rush replaces the Lab', items: [
-      '⚡ The Lab is gone. Key 4 is now REACTOR RUSH: sprint down a neon reactor tunnel, switch lanes (A / D), jump (Space) and slide (S) past barriers and lasers, and grab energy orbs.',
-      '⛽ Fuel drains as you run; orbs refill it, hits cost fuel. Every run pays ⚡ Volts for upgrades (fuel tank, orb value, recharge, magnet, shields, combo, gold orbs), so every run goes further.',
-      '⚛️ Reach 2,000 m in a run to Overcharge: trade your Volts and upgrades for Cores (permanent perks, and your tower sells for more).',
-      '🔁 Your old Lab progress: lifetime Isotopes became lifetime Cores (your tower bonus stays), and everything you spent on Lab perks came back as Cores.',
     ] },
     { id: '2026-11-12d', date: 'Nov 12, 2026', title: 'The Casino opens', items: [
       '🎰 New: the Casino (toolbar or key 6). Walk in and play Slots, the Wheel of Fortune and Coin Flip with your tower cash.',
@@ -1332,7 +1322,6 @@
       '🤖 World Boss rework: you have HP now. Get knocked out and the Titan heals, and if time runs out the Titan wins (no rewards).',
       '⚔️ New attacks: hold Z for a Heavy Slam, press F in mid-air to slam, pick up scrap from Scrap Rain and throw it with X.',
       '🎯 Hit the Titan from behind for +50% damage. Heavy, air and thrown hits fill a stagger meter that knocks it dizzy.',
-      '⚛️ THE LAB IS NEW: a walk-in Merge Reactor (key 4). Pick up energy cores and drop them on a core of the same tier to fuse them; a printer drops free cores, ☢️ Meltdowns still give Isotopes. Old Data became Isotopes.',
       '⛏️ Mine Expansion (Workshop → gear): make your mine wider and deeper, up to 32 × 32 blocks.',
       '🏗️ The Architect perk is gone: everyone who had it got their ⭐ Stars back.',
       '📰 This changelog! Find it again any time on the toolbar or in the Menu.',
@@ -1341,7 +1330,7 @@
       '🧗 Sky Climb: a spiral of floating platforms in the Capital. Reach the top once a day for a rare key, cash and XP.',
       '📷 Third person: scroll out in first person (or F5). 🎥 Free camera: N. Right mouse frees the cursor.',
       '👥 Players tab on the leaderboard: everyone, online first, and where they are.',
-      '🏛️ Every mode builds the Great Works now: mined blocks, Basement kills and Lab Meltdowns add points.',
+      '🏛️ Every mode builds the Great Works now: mined blocks and Basement kills add points.',
       '🌍 Four new world events (Scrap Surge, Fusion Hour, Builders\' Rally, Combo Frenzy), and events come more often.',
       '🔫 Basement floors wait until you step forward or fire. Aiming shows a red holo sight.',
       '🎵 New songs for day, night and the mine, and sound effects that vary more.',

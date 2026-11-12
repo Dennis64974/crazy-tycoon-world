@@ -29,6 +29,13 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-12 @claude: the old modes' tower bonus removed too (user: remove Sky Isles and Reactor Rush entirely, and their bonuses)
+- G.sideMult no longer adds p.legacyBonus. sideScrapV1 now only converts keys and deletes data; new sideScrapV2 deletes
+  p.legacyBonus (live since the 17:06 deploy), the rush/isle/lab stat counters and workSrc.lab, with a login toast saying the
+  bonus is gone (p.sideScrapLost). News: one entry 2026-11-13e replaces 13d/13b/13a; Lab line removed from 12c.
+  Unused #labHud CSS removed; 'Isotope Aura' renamed 'Emerald Aura' (same id). Tested on a copy of the 16:25 live save.
+- NOT deployed yet: the user runs npm run deploy.
+
 ### 2026-11-12 17:06 UTC: DEPLOYED (scrap of the old third modes + hidden Critter Ranch)
 - Incident before it: opencode ran a deploy on its own; deploy/deploy.json key had been changed to a folder, and the upload list
   lacked ranch-server.js, so the cloud server crash-looped (~734 restarts, 502) for a while. The save was never opened.

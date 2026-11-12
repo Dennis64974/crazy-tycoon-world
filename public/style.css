@@ -667,16 +667,7 @@ body.touch #bossMe .bm-keys { display: none; }
 .news-list { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
 .news-list li { margin: 3px 0; }
 
-/* ⚛️ Lab 2.0: the merge reactor HUD */
-#labHud { position: fixed; top: 14px; right: 14px; width: 300px; z-index: 4; padding: 12px 14px; border-radius: 16px; background: radial-gradient(400px 160px at 0% 0%, rgba(56,189,248,.14), transparent 60%), var(--panel); }
-#labHud .lh-t { font-weight: 800; letter-spacing: .12em; font-size: 12px; color: #67e8f9; }
-#labHud .lh-e { font-size: 22px; font-weight: 800; margin: 4px 0; } #labHud .lh-e span { font-size: 13px; color: #4ade80; font-weight: 700; }
-#labHud .lh-bar { height: 8px; border-radius: 5px; background: rgba(15,23,42,.8); overflow: hidden; margin: 6px 0 4px; } #lhMelt { height: 100%; width: 0; background: linear-gradient(90deg, #f97316, #facc15); }
-#labHud .lh-btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; } #labHud .lh-btns .btn { flex: 1 1 auto; font-size: 12px; padding: 6px 8px; }
-#labHud #lhHint { color: #e2e8f0; margin-bottom: 4px; }
-body.touch #labHud { width: 220px; font-size: 12px; }
-
-/* 🎰 Casino HUD (shares the Lab HUD look) */
+/* 🎰 Casino HUD */
 #casHud { position: fixed; top: 14px; right: 14px; width: 300px; z-index: 4; padding: 12px 14px; border-radius: 16px; background: radial-gradient(400px 160px at 0% 0%, rgba(250,204,21,.16), transparent 60%), var(--panel); }
 #casHud .lh-t { font-weight: 800; letter-spacing: .12em; font-size: 12px; color: #fde047; }
 #casHud .lh-e { font-size: 22px; font-weight: 800; margin: 4px 0; }

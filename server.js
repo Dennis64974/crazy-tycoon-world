@@ -231,16 +231,17 @@ function ensurePlayer(p) {
   refreshMedals(p, null, true);   // floors already finished count straight away
   // Prison Prestige Shop: tokens for every prestige already done; anyone who bought the old Auto-Sell enchant keeps it as a perk
   (p.keys ??= { common: 0, rare: 0, legendary: 0 }).bsm ??= 0;
-  if (!p.sideScrapV1) {   /* the old third side modes (Sky Isles -> Lab -> Reactor Rush) were scrapped: their tower bonus is kept as a fixed bonus, their keys become Common keys */
-    p.sideScrapV1 = true; const L = p.lab || {}, I = p.isle || {};
-    let total = L.isoTotal || 0;
-    if (p.lab && !p.labV2) total += Math.floor((L.dataTotal || 0) / 400);
-    if (p.isle && !p.labV1) total += Math.round(2 * (I.rebTotal ?? I.reb ?? 0) + 25 * (I.trans || 0) + 0.5 * Object.keys(I.idx || {}).length);
-    const link = p.labV3 ? ((L.up && L.up.link) || 0) : 0, bonus = total > 0 ? 0.15 * Math.log10(1 + total) * (1 + 0.05 * link) : 0;
-    if (bonus > 0) { p.legacyBonus = Math.round(bonus * 1e4) / 1e4; p.sideScrapGift = Math.round(bonus * 100); }
+  if (!p.sideScrapV1) {   /* the old third side modes (Sky Isles -> Lab -> Reactor Rush) were removed: their keys become Common keys, everything else goes */
+    p.sideScrapV1 = true;
     if (p.keys) { const k = (p.keys.lab || 0) + (p.keys.isle || 0); if (k > 0) { p.keys.common = (p.keys.common || 0) + k; p.sideScrapKeys = k; } delete p.keys.lab; delete p.keys.isle; }
     if (p.boostInv) for (const k of Object.keys(p.boostInv)) { const b = G.BOOSTS[k.split(':')[0]]; if (!b || b.zone === 'lab' || b.zone === 'isle') delete p.boostInv[k]; }
     for (const k of ['lab', 'isle', 'labV1', 'labV2', 'labV3', 'labV4', 'labGift', 'labGift2', 'labGift3']) delete p[k];
+  }
+  if (!p.sideScrapV2) {   /* and the tower bonus they left behind (p.legacyBonus, 2026-11-12) is removed too, with their stats and Great Works source */
+    p.sideScrapV2 = true; if (p.legacyBonus) p.sideScrapLost = Math.round(p.legacyBonus * 100);
+    delete p.legacyBonus; delete p.sideScrapGift;
+    if (p.workSrc) delete p.workSrc.lab;
+    const c = p.stats && p.stats.c; if (c) for (const k of Object.keys(c)) if (/^(rush|isle|lab)[A-Z]/.test(k) || k === 'keys_lab' || k === 'keys_isle') delete c[k];
   }
   ranch.ensure(p);
   p.bsm ??= {}; { const b = p.bsm;
@@ -625,7 +626,7 @@ function meState(s) {
     stunLeft: Math.max(0, s.stunUntil - now),
     counts: Object.fromEntries(G.MACHINE_ORDER.map((k) => [k, G.countOf(p.machines, k)])),
     topLines: G.topFloorLines(p),
-    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm, inBsm: !!s.inBsm, bsm: bsmView(s), legacyBonus: p.legacyBonus || 0, ranch: p.ranch, ranchOpen: ranch.isOpen(), ranchMastery: p.ranchMastery || 0, floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0,
+    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm, inBsm: !!s.inBsm, bsm: bsmView(s), ranch: p.ranch, ranchOpen: ranch.isOpen(), ranchMastery: p.ranchMastery || 0, floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0,
     level: p.level, xp: p.xp, xpNext: G.xpForLevel(p.level), pick: p.pick, keys: p.keys, cos: p.cos, tcos: p.tcos, ach: p.ach, daily: p.daily,
     boostInv: p.boostInv,
     boosts: Object.fromEntries(Object.entries(p.boosts).map(([k, v]) => [k, Math.max(0, v - now)]).filter(([, v]) => v > 0)),
@@ -806,7 +807,7 @@ function attach(ws, p, token) {
   send(s, meState(s)); send(s, worksState()); send(s, leaderboard());
   if (p.bsm && p.bsm.gunRefund4) { const v = p.bsm.gunRefund4 - 1; delete p.bsm.gunRefund4; setTimeout(() => toast(s, `🔫 Guns 4.0: new Rivet Carbine, Steam Spinner and Boom Tube grenade launcher, with their own upgrades${v > 0 ? `. Your gun upgrades were reset: 🔩 ${G.fmt(v)} Scrap back` : ''}. Check the Armory!`, 'good'), 6500); }
   if (p.bsm && p.bsm.gunRefund) { const v = p.bsm.gunRefund; delete p.bsm.gunRefund; setTimeout(() => toast(s, `🔫 Guns 3.0: every gun now plays differently, so gun upgrades were reset and you got 🔩 ${G.fmt(v)} Scrap back. Re-spend it in the Armory!`, 'good'), 6000); }
-  if (p.sideScrapGift || p.sideScrapKeys) { const g = p.sideScrapGift || 0, k = p.sideScrapKeys || 0; delete p.sideScrapGift; delete p.sideScrapKeys; setTimeout(() => toast(s, `🛠️ Reactor Rush and the Sky Isles are gone: a brand-new side mode is being built. ${g ? `Your progress there stays as a permanent +${g}% on what your tower sells. ` : ''}${k ? `Your ${k} leftover mode keys became Common Crate keys.` : ''}`, 'good'), 7000); }
+  if (p.sideScrapKeys || p.sideScrapLost) { const k = p.sideScrapKeys || 0, lost = p.sideScrapLost || 0; delete p.sideScrapKeys; delete p.sideScrapLost; setTimeout(() => toast(s, `🛠️ Sky Isles and Reactor Rush are gone for good${lost ? `, and so is the +${lost}% tower bonus they gave` : ''}. ${k ? `Your ${k} leftover mode keys became Common Crate keys. ` : ''}A brand-new side mode is on its way.`, 'info'), 7000); }
   if (p.archRefund) { const n = p.archRefund; delete p.archRefund; setTimeout(() => toast(s, `🏗️ The Architect perk was removed: your ${n} level${n > 1 ? "s were" : " was"} refunded in ⭐ Prestige Stars.`, "good"), 5500); }
   if (p.mine.refundV3) { const v = p.mine.refundV3; delete p.mine.refundV3; setTimeout(() => toast(s, `⛏️ Mine Bots and bombs were retired: you got 💠 ${G.fmt(v)} Shards back. New: ⚡ Ore Rushes, 📜 Mine Contracts and Prestige Pickaxes!`, 'good'), 5000); }
   if (p.medalAway) { const n = p.medalAway; delete p.medalAway; setTimeout(() => toast(s, `🏅 Your floors earned ${n} medal${n > 1 ? 's' : ''} while you were away! See them in Tower (V) → Medals.`, 'good'), 3500); }
