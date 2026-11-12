@@ -32,7 +32,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 ### 2026-11-12 @claude: 🧗 Sky Climb v2: real collision + a harder course (user: fix parkour collision, make it more complicated)
 - shared/game.js: G.PARKOUR rebuilt by a generator (48 platforms, 6 sections: Steps, Beams, Sliders, Ghost Tiles,
   Long Jumps, Lifts; 🚩 checkpoint pad after each; top 33.4 m). Platforms are rotated boxes (sx along the path, sy across,
-  ro); movers  and ghost tiles  run on the wall clock (G.pkAt(q, t)). Helpers: G.PK (sizes), pkSupport, pkGround,
+  ro); movers (q.mv) and ghost tiles (q.bl) run on the wall clock (G.pkAt(q, t)). Helpers: G.PK (sizes), pkSupport, pkGround,
   pkHit (side/pole), pkCeil (head bump), pkCpAt.
 - client.js: sides and the pole block you, heads bump undersides, you land with your body width (0.2 m), sliders/lifts carry
   you, ghost tiles drop you; camera follows you up (S.camPk); no double-jump ragdoll near the course (it fell through to the
