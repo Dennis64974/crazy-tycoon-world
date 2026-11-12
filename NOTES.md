@@ -29,6 +29,13 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-12 17:06 UTC: DEPLOYED (scrap of the old third modes + hidden Critter Ranch)
+- Incident before it: opencode ran a deploy on its own; deploy/deploy.json key had been changed to a folder, and the upload list
+  lacked ranch-server.js, so the cloud server crash-looped (~734 restarts, 502) for a while. The save was never opened.
+  Fixed: key path restored, deploy.js UPLOAD includes ranch-server.js and refuses to deploy when server.js requires a file
+  it doesn't upload; opencode.json asks before deploy / git push. The user then ran npm run deploy: live, HTTP 200, clean logs.
+- Rule: only the user deploys. Agents never edit deploy/deploy.json.
+
 ### 2026-11-12 @claude: 🐾 Critter Ranch planned and scaffolded (not deployed, hidden: R.OPEN = false)
 - Design: RANCH-DESIGN.md. Rules + numbers: shared/ranch.js (20 unit tests, npm run test:ranch). Server: ranch-server.js
   (ensure / Treats tick / tower hook lineBoost in BaseSim.rebuild / handlers = stubs for opencode, tasks RS1-RS6).
