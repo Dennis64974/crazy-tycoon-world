@@ -29,6 +29,15 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-12 @claude: models past rectangles (user: players, machines/tower parts, world props)
+- client.js helpers next to box(): rbox(w, h, d, r, seg) (cached RoundedBoxGeometry), sbox (avatar parts), mbox (machines,
+  seg 1 chamfer), capsule(r, len) (limbs). Avatars: rounded-cube head (HEAD = sizes) + PLANE_FACE bent onto it, ears are
+  spheres, hair crowns/backs are squashed copies of the head shape (shell()), capsule limbs, rounded torso/hands/shoes.
+- Machines (MODELS): round posts/legs/feet, chamfered bodies; belts unchanged (they tile). Trees: TREE_GEO2 broad-leaf
+  (3 leaf blobs, ~300 tris) mixed with the pines per chunk (2 instanced meshes). Capital board: round legs, rounded frame.
+- Cost measured in headless Chrome (one tower, nearby chunks): 211k -> 328k triangles, 375 -> 444 draw calls. npm run check passes.
+- NOT deployed yet: the user runs npm run deploy.
+
 ### 2026-11-12 @claude: 🧗 Sky Climb v2: real collision + a harder course (user: fix parkour collision, make it more complicated)
 - shared/game.js: G.PARKOUR rebuilt by a generator (48 platforms, 6 sections: Steps, Beams, Sliders, Ghost Tiles,
   Long Jumps, Lifts; 🚩 checkpoint pad after each; top 33.4 m). Platforms are rotated boxes (sx along the path, sy across,

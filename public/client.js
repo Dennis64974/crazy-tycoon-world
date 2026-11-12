@@ -12,6 +12,7 @@ import { createMusic } from './music.js';
 import { createSfx } from './sfx.js';
 import { createRanchUI } from './ranch.js';   // 🐾 Critter Ranch menu (public/ranch.js)
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const G = window.G, fmt = G.fmt, CH = G.CHUNK;
 const $ = (id) => document.getElementById(id);
@@ -424,6 +425,16 @@ const box = (w, h, d) => {
   return g;
 };
 const boxRaw = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+// Soft boxes: real rounded edges. seg 3 = smooth (avatars: few of them), seg 1 = a cheap chamfer (instanced machines).
+// r defaults to 30% of the thinnest side; cached and shared like box(), so never transform what it returns.
+const _rboxCache = new Map();
+const rbox = (w, h, d, r, seg = 3) => {
+  const m = Math.min(w, h, d); r = Math.max(0.001, Math.min(r ?? m * 0.3, m / 2 - 0.001)); const k = [w, h, d, r.toFixed(4), seg].join('|'); let g = _rboxCache.get(k);
+  if (!g) { g = new RoundedBoxGeometry(w, h, d, seg, r); g.userData.keep = true; _rboxCache.set(k, g); }
+  return g;
+};
+const sbox = (w, h, d) => rbox(w, h, d, Math.min(w, h, d) * 0.32);   /* avatar parts */
+const mbox = (w, h, d, r = 0.035) => rbox(w, h, d, r, 1);            /* machine bodies */
 const cyl = (rt, rb, h, s = 12) => new THREE.CylinderGeometry(rt, rb, h, s);
 const M4 = (x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, s = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(s, s, s));
 const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _a = new THREE.Matrix4(), _c = new THREE.Color();
@@ -436,30 +447,30 @@ const metalDark = std('#3d4350', { metal: 0.5 });
 const MODELS = {
   belt: [P(box(1, 0.1, 0.86), beltMat, M4(0, 0.05, 0)), P(box(1, 0.16, 0.07), std('#59606b', { metal: 0.6 }), M4(0, 0.08, 0.46)), P(box(1, 0.16, 0.07), std('#59606b', { metal: 0.6 }), M4(0, 0.08, -0.46))],
   // Export Dock: a green loading bay with a lit pad, a funnel, corner posts, a cash sign, and the shipping crate bobbing above
-  export: [P(box(0.94, 0.18, 0.94), std('#166534', { rough: 0.6 }), M4(0, 0.09, 0)), P(box(0.74, 0.02, 0.74), glow('#4ade80', 2), M4(0, 0.19, 0)),
+  export: [P(mbox(0.94, 0.18, 0.94, 0.05), std('#166534', { rough: 0.6 }), M4(0, 0.09, 0)), P(box(0.74, 0.02, 0.74), glow('#4ade80', 2), M4(0, 0.19, 0)),
     P(new THREE.CylinderGeometry(0.36, 0.24, 0.16, 4, 1), std('#14532d', { metal: 0.5, rough: 0.35 }), M4(0, 0.29, 0, 0, Math.PI / 4)),
-    ...[[0.42, 0.42], [-0.42, 0.42], [0.42, -0.42], [-0.42, -0.42]].map(([x, z]) => P(box(0.07, 0.42, 0.07), std('#86efac', { metal: 0.6, rough: 0.3 }), M4(x, 0.39, z))),
+    ...[[0.42, 0.42], [-0.42, 0.42], [0.42, -0.42], [-0.42, -0.42]].map(([x, z]) => P(cyl(0.04, 0.04, 0.42, 10), std('#86efac', { metal: 0.6, rough: 0.3 }), M4(x, 0.39, z))),
     ...[[0.42, 0.42], [-0.42, 0.42], [0.42, -0.42], [-0.42, -0.42]].map(([x, z]) => P(new THREE.SphereGeometry(0.045, 8, 6), glow('#bbf7d0', 2.2), M4(x, 0.63, z))),
-    P(box(0.05, 0.2, 0.3), glow('#fde047', 2), M4(-0.47, 0.82, 0)), P(box(0.04, 0.28, 0.04), std('#475569', { metal: 0.6 }), M4(-0.47, 0.58, 0)),
-    P(box(0.4, 0.4, 0.4), std('#b7791f', { rough: 0.9 }), M4(0, 0.6, 0), { anim: 'bob' })],
+    P(box(0.05, 0.2, 0.3), glow('#fde047', 2), M4(-0.47, 0.82, 0)), P(cyl(0.022, 0.022, 0.28, 8), std('#475569', { metal: 0.6 }), M4(-0.47, 0.58, 0)),
+    P(mbox(0.4, 0.4, 0.4, 0.05), std('#b7791f', { rough: 0.9 }), M4(0, 0.6, 0), { anim: 'bob' })],
   // A hopper on legs: ore drops through the funnel and slides down the ramp out of the front (+X)
   dropper: [
-    P(box(0.92, 0.1, 0.92), metalDark, M4(0, 0.05, 0)),
-    ...[[0.36, 0.36], [-0.36, 0.36], [0.36, -0.36], [-0.36, -0.36]].map(([x, z]) => P(box(0.09, 0.95, 0.09), std('#475569', { metal: 0.6, rough: 0.35 }), M4(x, 0.55, z))),
+    P(mbox(0.92, 0.1, 0.92, 0.03), metalDark, M4(0, 0.05, 0)),
+    ...[[0.36, 0.36], [-0.36, 0.36], [0.36, -0.36], [-0.36, -0.36]].map(([x, z]) => P(cyl(0.045, 0.055, 0.95, 10), std('#475569', { metal: 0.6, rough: 0.35 }), M4(x, 0.55, z))),
     P(new THREE.CylinderGeometry(0.5, 0.16, 0.42, 4, 1), std('#eab308', { metal: 0.45, rough: 0.35 }), M4(0, 0.86, 0, 0, Math.PI / 4)),
-    P(box(0.78, 0.36, 0.78), std('#facc15', { metal: 0.35, rough: 0.4 }), M4(0, 1.24, 0)),
+    P(mbox(0.78, 0.36, 0.78, 0.07), std('#facc15', { metal: 0.35, rough: 0.4 }), M4(0, 1.24, 0)),
     P(box(0.62, 0.05, 0.62), basicWhite, M4(0, 1.44, 0), { tint: true }),
     P(box(0.5, 0.05, 0.42), std('#2b303b', { metal: 0.5 }), M4(0.24, 0.42, 0, 0, 0, -0.45)),
-    P(box(0.08, 0.14, 0.34), glow('#fde047', 2.5), M4(0.4, 1.24, 0), { anim: 'pulse' }),
+    P(mbox(0.08, 0.14, 0.34, 0.03), glow('#fde047', 2.5), M4(0.4, 1.24, 0), { anim: 'pulse' }),
     P(cyl(0.07, 0.07, 0.2, 8), std('#cbd5e1', { metal: 0.8, rough: 0.2 }), M4(0, 1.56, 0), { anim: 'spin' }),
   ],
   // Ore Upgrader: a glowing gate the ore rides through
   upgrader: [
     P(box(1, 0.1, 0.86), std('#2a2335', { rough: 0.8 }), M4(0, 0.05, 0)),
-    P(box(0.16, 1.15, 0.16), std('#701a75', { metal: 0.5, rough: 0.35 }), M4(0, 0.58, 0.44)),
-    P(box(0.16, 1.15, 0.16), std('#701a75', { metal: 0.5, rough: 0.35 }), M4(0, 0.58, -0.44)),
-    P(box(0.32, 0.18, 1.08), std('#a21caf', { metal: 0.4, rough: 0.35 }), M4(0, 1.18, 0)),
-    ...[0.44, -0.44].map((z) => P(box(0.22, 0.06, 0.22), std('#4a044e', { metal: 0.5 }), M4(0, 0.03 + 0.11, z))),   // feet
+    P(cyl(0.075, 0.085, 1.15, 12), std('#701a75', { metal: 0.5, rough: 0.35 }), M4(0, 0.58, 0.44)),
+    P(cyl(0.075, 0.085, 1.15, 12), std('#701a75', { metal: 0.5, rough: 0.35 }), M4(0, 0.58, -0.44)),
+    P(mbox(0.32, 0.18, 1.08, 0.07), std('#a21caf', { metal: 0.4, rough: 0.35 }), M4(0, 1.18, 0)),
+    ...[0.44, -0.44].map((z) => P(cyl(0.12, 0.13, 0.06, 14), std('#4a044e', { metal: 0.5 }), M4(0, 0.03 + 0.11, z))),   // feet
     ...[0.3, -0.3].map((z) => P(new THREE.SphereGeometry(0.05, 8, 6), glow('#f0abfc', 2.5), M4(0.17, 1.18, z))),        // emitter lights on the crossbar
     P(box(0.03, 0.95, 0.74), std('#f0abfc', { emissive: '#e879f9', ei: 1.6, opacity: 0.28 }), M4(0, 0.58, 0)),
     P(new THREE.TorusGeometry(0.38, 0.035, 6, 28), glow('#f0abfc', 3), M4(0, 0.58, 0, 0, Math.PI / 2), { anim: 'scan' }),
@@ -604,6 +615,14 @@ const TREE_GEO = (() => {
   const g = mergeGeometries([part(new THREE.CylinderGeometry(0.16, 0.22, 1.1, 8), 0.55, 0, '#6b4423'), part(new THREE.ConeGeometry(1.0, 2.4, 12), 1.75, 0, '#2f7d32'), part(new THREE.ConeGeometry(0.72, 1.7, 12), 2.75, 0.5, '#3f8f38')]);
   g.userData.keep = true; return g;
 })();
+const TREE_GEO2 = (() => {   /* broad-leaf: a trunk with a fork and a cloud of round leaf clumps */
+  const part = (g0, x, y, z, hex) => { const geo = g0.index ? g0.toNonIndexed() : g0; geo.translate(x, y, z); const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); geo.deleteAttribute('uv'); return geo; };
+  const fork = new THREE.CylinderGeometry(0.07, 0.1, 0.8, 5, 1, true); fork.rotateZ(0.5);
+  const g = mergeGeometries([part(new THREE.CylinderGeometry(0.15, 0.24, 1.6, 7, 1, true), 0, 0.8, 0, '#6b4423'), part(fork, -0.25, 1.75, 0, '#6b4423'),
+    part(new THREE.IcosahedronGeometry(1.0, 1), 0, 2.45, 0, '#3f8f38'), part(new THREE.IcosahedronGeometry(0.72, 1), 0.62, 2.1, 0.3, '#2f7d32'),
+    part(new THREE.IcosahedronGeometry(0.66, 1), -0.5, 2.6, -0.3, '#4a9a3a')]);   /* ~300 triangles: thousands of these are on screen */
+  g.userData.keep = true; return g;
+})();
 const TREE_MAT = keep(swayMat(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.85 }), 0.022, 0));
 // Ground texture: 8 px per tile. Wild land blends smoothly between biomes (bilinear across tile centres, including the
 // neighbouring chunks' edge tiles so there are no seams) with grass speckle; owned land is stone paving with grout lines.
@@ -732,12 +751,15 @@ class ChunkView {
         const b = this.tiles.biome[ti]; if (this.tiles.dep[ti] || b === 2 || (b !== 1 && G.hash2(lx, ly, 9) > 0.35) || spots.some((q) => q[0] === lx + 0.5 && q[1] === ly + 0.5)) continue; spots.push([lx + 0.5, ly + 0.5, b]);
       }
       if (spots.length) {
-        const trees = new THREE.InstancedMesh(TREE_GEO, TREE_MAT, spots.length);   // trunk + crowns are one mesh: 1 draw call per chunk
-        spots.forEach(([x, z, b], i) => {
-          const r = G.hash2(x * 7, z * 3, 1), sc = 0.75 + r * 0.8, k = 0.86 + G.hash2(x, z, 11) * 0.28;
-          trees.setMatrixAt(i, M4(x, 0, z, 0, r * 6.28, 0, sc)); trees.setColorAt(i, _c.setRGB(k * 0.96, k, k * 0.9));
-        });
-        trees.castShadow = true; this.dyn.add(trees);
+        /* pines in the forest biome, mostly broad-leaf trees elsewhere: one instanced mesh per kind (1 draw call each) */
+        const kinds = [[], []]; for (const sp of spots) kinds[G.hash2(sp[0] * 5, sp[1] * 11, 23) < (sp[2] === 1 ? 0.2 : 0.55) ? 1 : 0].push(sp);
+        kinds.forEach((list, kd) => { if (!list.length) return;
+          const trees = new THREE.InstancedMesh(kd ? TREE_GEO2 : TREE_GEO, TREE_MAT, list.length);
+          list.forEach(([x, z], i) => {
+            const r = G.hash2(x * 7, z * 3, 1), sc = (kd ? 0.7 : 0.75) + r * 0.8, k = 0.86 + G.hash2(x, z, 11) * 0.28;
+            trees.setMatrixAt(i, M4(x, 0, z, 0, r * 6.28, 0, sc)); trees.setColorAt(i, _c.setRGB(k * 0.96, k, k * 0.9));
+          });
+          trees.castShadow = true; this.dyn.add(trees); });
       }
     }
     // ground cover on wild land: bushes, grass tufts and a few flowers (cheap: no shadows; skipped on Low)
@@ -1044,8 +1066,8 @@ function buildCapital(H, grp) {
   const bt = boardTexture(1024, 560); worksView.board = bt;
   const bx = H.center.x, bz = H.center.y + 16;
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(13, 7.1), new THREE.MeshBasicMaterial({ map: bt.t, toneMapped: false })); scr.position.set(bx, 6, bz + 0.18);
-  const frame = new THREE.Mesh(box(13.8, 7.9, 0.3), std('#111827', { metal: 0.5 })); frame.position.set(bx, 6, bz);
-  for (const x of [-5, 5]) { const leg = new THREE.Mesh(box(0.4, 2.2, 0.4), std('#111827')); leg.position.set(bx + x, 1.1, bz); grp.add(leg); }
+  const frame = new THREE.Mesh(rbox(13.8, 7.9, 0.3, 0.12, 2), std('#111827', { metal: 0.5 })); frame.position.set(bx, 6, bz);
+  for (const x of [-5, 5]) { const leg = new THREE.Mesh(cyl(0.18, 0.24, 2.2, 14), std('#111827')); leg.position.set(bx + x, 1.1, bz); grp.add(leg); }
   grp.add(scr, frame);
   updateWorksView();
 }
@@ -1173,7 +1195,14 @@ function faceTex(blink) {
 const FACE_TEX = faceTex(false), FACE_TEX_BLINK = faceTex(true);
 const FACE_MAT = keep(new THREE.MeshStandardMaterial({ map: FACE_TEX, transparent: true, roughness: 0.8, depthWrite: false }));
 const FACE_MAT_BLINK = keep(new THREE.MeshStandardMaterial({ map: FACE_TEX_BLINK, transparent: true, roughness: 0.8, depthWrite: false }));
-const PLANE_FACE = (() => { const g = new THREE.PlaneGeometry(0.36, 0.38); g.userData.keep = true; return g; })();
+/* the head is a rounded cube (HEAD_R); the painted face is a sheet bent to sit just on its front, corners included */
+const HEAD = { x: 0.2, y: 0.21, z: 0.19, r: 0.12 };
+const PLANE_FACE = (() => { const g = new THREE.PlaneGeometry(0.36, 0.38, 24, 24); g.rotateY(Math.PI / 2); const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i), z = p.getZ(i), dy = Math.max(0, Math.abs(y) - (HEAD.y - HEAD.r)), dz = Math.max(0, Math.abs(z) - (HEAD.z - HEAD.r)), d2 = dy * dy + dz * dz;
+    p.setX(i, HEAD.x - HEAD.r + Math.sqrt(Math.max(0, HEAD.r * HEAD.r - d2)) + 0.004); }
+  g.computeVertexNormals(); g.userData.keep = true; return g; })();
+const _capCache = new Map();
+const capsule = (r, len) => { const k = r + '|' + len; let g = _capCache.get(k); if (!g) { g = new THREE.CapsuleGeometry(r, Math.max(0.001, len - 2 * r), 5, 14); g.userData.keep = true; _capCache.set(k, g); } return g; };   /* a rounded limb, len end to end */
 const _patternMats = new Map();
 // a top's material: plain colour, stripes, or a glowing mythic gradient
 function topMat(c) {
@@ -1205,21 +1234,21 @@ function handParts(g, h, mat, skin, side) {
   const kind = h && h.kind;
   if (kind === 'boxing' || kind === 'mitten') {
     const b = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), mat); b.scale.set(1, 1.15, 1); b.position.set(0.015, -0.04, 0); b.castShadow = true; g.add(b);
-    const cuff = new THREE.Mesh(box(0.14, 0.08, 0.14), mat); cuff.position.set(0, 0.07, 0); cuff.castShadow = true; g.add(cuff);
-    if (kind === 'boxing') { const c = new THREE.Mesh(box(0.2, 0.07, 0.18), std('#f8fafc', { rough: 0.9 })); c.position.set(-0.01, 0.02, 0); c.castShadow = true; g.add(c); }
+    const cuff = new THREE.Mesh(sbox(0.14, 0.08, 0.14), mat); cuff.position.set(0, 0.07, 0); cuff.castShadow = true; g.add(cuff);
+    if (kind === 'boxing') { const c = new THREE.Mesh(sbox(0.2, 0.07, 0.18), std('#f8fafc', { rough: 0.9 })); c.position.set(-0.01, 0.02, 0); c.castShadow = true; g.add(c); }
     return;
   }
-  const palm = new THREE.Mesh(box(0.12, 0.15, 0.14), mat); palm.position.set(0, -0.02, 0); palm.castShadow = true; g.add(palm);
+  const palm = new THREE.Mesh(sbox(0.12, 0.15, 0.14), mat); palm.position.set(0, -0.02, 0); palm.castShadow = true; g.add(palm);
   for (let i = 0; i < 3; i++) {
-    const z = (i - 1) * 0.045, f = new THREE.Mesh(box(0.04, 0.085, 0.036), mat); f.position.set(0, -0.135, z); f.castShadow = true; g.add(f);
+    const z = (i - 1) * 0.045, f = new THREE.Mesh(sbox(0.04, 0.085, 0.036), mat); f.position.set(0, -0.135, z); f.castShadow = true; g.add(f);
     if (kind === 'claw' || kind === 'dragon') {
       const c = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.075, 6), kind === 'dragon' ? glow(h.col, 1.8) : std('#e2e8f0', { metal: 0.9, rough: 0.2 }));
       c.position.set(0, -0.21, z); c.rotation.z = Math.PI; g.add(c);
     }
   }
-  const th = new THREE.Mesh(box(0.05, 0.07, 0.05), mat); th.position.set(0.035, -0.06, -side * 0.085); th.rotation.x = side * 0.35; th.castShadow = true; g.add(th);
+  const th = new THREE.Mesh(sbox(0.05, 0.07, 0.05), mat); th.position.set(0.035, -0.06, -side * 0.085); th.rotation.x = side * 0.35; th.castShadow = true; g.add(th);
   if (kind === 'power') { const k = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), mat); k.position.set(0.01, -0.06, 0); k.scale.set(1.1, 1.2, 1.1); k.castShadow = true; g.add(k); }
-  if (kind === 'wrist') { const w = new THREE.Mesh(box(0.15, 0.055, 0.15), glow(h.col, 1.6)); w.position.set(0, 0.075, 0); g.add(w); }
+  if (kind === 'wrist') { const w = new THREE.Mesh(sbox(0.15, 0.055, 0.15), glow(h.col, 1.6)); w.position.set(0, 0.075, 0); g.add(w); }
 }
 function makeHat(id) {
   const c = G.COS[id] || G.COS['hat_' + id]; const kind = c ? c.kind : id, col = c && c.col, c2 = c && c.col2;
@@ -1393,84 +1422,85 @@ class PlayerView {
     const sl = SLEEVES[top.style] ?? 1; this.mats = { mSkin, mTop, mLegs, sleeve: sl ? mTop : mSkin };
     const put = (grp, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; grp.add(m); return m; };
     // torso + pelvis + belt
-    put(this.lower, box(0.3, 0.2, 0.42), mLegs, 0, AV.hip, 0);
-    put(this.lower, box(0.36, 0.06, 0.52), std('#1f2937', { rough: 0.5 }), 0, AV.hip + 0.1, 0);
-    put(this.lower, box(0.07, 0.05, 0.08), std('#fbbf24', { metal: 0.8, rough: 0.25 }), 0.19, AV.hip + 0.13, 0);
-    this.torso = put(this.upper, box(0.34, 0.56, 0.5), mTop, 0, AV.torso, 0);
-    put(this.upper, box(0.14, 0.1, 0.14), mSkin, 0, 1.5, 0);
-    if (top.style === 'jacket') put(this.upper, box(0.012, 0.5, 0.16), mTop2, 0.172, AV.torso, 0);
-    if (top.style === 'suit') { put(this.upper, box(0.012, 0.5, 0.15), std('#f8fafc'), 0.172, AV.torso, 0); put(this.upper, box(0.014, 0.34, 0.07), std(top.col2 === '#f8fafc' ? '#dc2626' : top.col2, { rough: 0.5 }), 0.178, 1.2, 0); }
-    if (top.style === 'hoodie') { put(this.upper, box(0.14, 0.24, 0.42), mTop, -0.2, 1.52, 0); put(this.upper, box(0.012, 0.14, 0.3), mTop, 0.173, 1.04, 0); }
+    put(this.lower, sbox(0.3, 0.2, 0.42), mLegs, 0, AV.hip, 0);
+    put(this.lower, sbox(0.36, 0.06, 0.52), std('#1f2937', { rough: 0.5 }), 0, AV.hip + 0.1, 0);
+    put(this.lower, sbox(0.07, 0.05, 0.08), std('#fbbf24', { metal: 0.8, rough: 0.25 }), 0.19, AV.hip + 0.13, 0);
+    this.torso = put(this.upper, sbox(0.34, 0.56, 0.5), mTop, 0, AV.torso, 0);
+    put(this.upper, cyl(0.07, 0.075, 0.12, 12), mSkin, 0, 1.5, 0);   /* neck */
+    if (top.style === 'jacket') put(this.upper, sbox(0.012, 0.5, 0.16), mTop2, 0.172, AV.torso, 0);
+    if (top.style === 'suit') { put(this.upper, sbox(0.012, 0.5, 0.15), std('#f8fafc'), 0.172, AV.torso, 0); put(this.upper, sbox(0.014, 0.34, 0.07), std(top.col2 === '#f8fafc' ? '#dc2626' : top.col2, { rough: 0.5 }), 0.178, 1.2, 0); }
+    if (top.style === 'hoodie') { put(this.upper, sbox(0.14, 0.24, 0.42), mTop, -0.2, 1.52, 0); put(this.upper, sbox(0.012, 0.14, 0.3), mTop, 0.173, 1.04, 0); }
     if (top.style === 'armour') {
-      put(this.upper, box(0.06, 0.42, 0.46), mTop, 0.19, AV.torso, 0); put(this.upper, box(0.05, 0.4, 0.44), mTop, -0.19, AV.torso, 0);
-      for (const s of [-1, 1]) put(this.upper, box(0.2, 0.12, 0.22), mTop, 0, 1.41, s * 0.3);
-      put(this.upper, box(0.07, 0.05, 0.48), mTop2, 0.2, 1.4, 0); put(this.upper, box(0.36, 0.05, 0.52), mTop2, 0, 0.92, 0);
+      put(this.upper, sbox(0.06, 0.42, 0.46), mTop, 0.19, AV.torso, 0); put(this.upper, sbox(0.05, 0.4, 0.44), mTop, -0.19, AV.torso, 0);
+      for (const s of [-1, 1]) put(this.upper, sbox(0.2, 0.12, 0.22), mTop, 0, 1.41, s * 0.3);
+      put(this.upper, sbox(0.07, 0.05, 0.48), mTop2, 0.2, 1.4, 0); put(this.upper, sbox(0.36, 0.05, 0.52), mTop2, 0, 0.92, 0);
     }
     if (top.style === 'vest') {
-      put(this.upper, box(0.05, 0.4, 0.4), mTop, 0.19, AV.torso, 0);
-      for (const s of [-1, 1]) { put(this.upper, box(0.05, 0.1, 0.14), mTop2, 0.22, 1.06, s * 0.11); put(this.upper, box(0.05, 0.1, 0.1), mTop2, 0.19, 1.44, s * 0.15); }
+      put(this.upper, sbox(0.05, 0.4, 0.4), mTop, 0.19, AV.torso, 0);
+      for (const s of [-1, 1]) { put(this.upper, sbox(0.05, 0.1, 0.14), mTop2, 0.22, 1.06, s * 0.11); put(this.upper, sbox(0.05, 0.1, 0.1), mTop2, 0.19, 1.44, s * 0.15); }
     }
     if (top.style === 'robe') {
-      put(this.upper, box(0.36, 0.72, 0.52), mTop, 0, 1.06, 0);
-      put(this.upper, box(0.37, 0.09, 0.53), mTop2, 0, 1.22, 0);
-      for (const s of [-1, 1]) put(this.upper, box(0.02, 0.6, 0.11), mTop2, 0.185, 1.06, s * 0.1);
+      put(this.upper, sbox(0.36, 0.72, 0.52), mTop, 0, 1.06, 0);
+      put(this.upper, sbox(0.37, 0.09, 0.53), mTop2, 0, 1.22, 0);
+      for (const s of [-1, 1]) put(this.upper, sbox(0.02, 0.6, 0.11), mTop2, 0.185, 1.06, s * 0.1);
     }
     if (top.style === 'poncho') {
-      put(this.upper, box(0.4, 0.38, 0.64), mTop, 0, 1.27, 0);
-      for (const s of [-1, 1]) put(this.upper, box(0.4, 0.06, 0.05), mTop2, 0, 1.07, s * 0.29);
-      put(this.upper, box(0.24, 0.1, 0.3), mTop2, 0, 1.46, 0);
+      put(this.upper, sbox(0.4, 0.38, 0.64), mTop, 0, 1.27, 0);
+      for (const s of [-1, 1]) put(this.upper, sbox(0.4, 0.06, 0.05), mTop2, 0, 1.07, s * 0.29);
+      put(this.upper, sbox(0.24, 0.1, 0.3), mTop2, 0, 1.46, 0);
     }
     if (top.style === 'jersey') {
-      put(this.upper, box(0.02, 0.2, 0.3), mTop2, 0.178, 1.28, 0);
-      put(this.upper, box(0.35, 0.04, 0.51), mTop2, 0, 1.3, 0);
+      put(this.upper, sbox(0.02, 0.2, 0.3), mTop2, 0.178, 1.28, 0);
+      put(this.upper, sbox(0.35, 0.04, 0.51), mTop2, 0, 1.3, 0);
     }
     if (top.style === 'kimono') {
-      for (const s of [-1, 1]) put(this.upper, box(0.03, 0.52, 0.22), mTop2, 0.185, 1.18, s * 0.11);
-      put(this.upper, box(0.36, 0.1, 0.52), mTop2, 0, 1.08, 0);
-      put(this.upper, box(0.08, 0.12, 0.12), mTop2, -0.2, 1.08, 0);
+      for (const s of [-1, 1]) put(this.upper, sbox(0.03, 0.52, 0.22), mTop2, 0.185, 1.18, s * 0.11);
+      put(this.upper, sbox(0.36, 0.1, 0.52), mTop2, 0, 1.08, 0);
+      put(this.upper, sbox(0.08, 0.12, 0.12), mTop2, -0.2, 1.08, 0);
     }
     // head: skull, ears, painted face, hair, hat / face cosmetics
     this.head = new THREE.Group(); this.head.position.y = AV.head; this.upper.add(this.head);
-    put(this.head, box(0.4, 0.42, 0.38), mSkin, 0, 0, 0);
-    for (const s of [-1, 1]) put(this.head, box(0.06, 0.1, 0.05), mSkin, -0.02, 0.02, s * 0.2);
-    { const f = new THREE.Mesh(PLANE_FACE, FACE_MAT); f.position.set(0.202, 0, 0); f.rotation.y = Math.PI / 2; this.head.add(f); this.faceMesh = f; }
+    put(this.head, rbox(HEAD.x * 2, HEAD.y * 2, HEAD.z * 2, HEAD.r, 4), mSkin, 0, 0, 0);
+    for (const s of [-1, 1]) put(this.head, new THREE.SphereGeometry(0.05, 12, 8), mSkin, -0.02, 0.01, s * 0.19).scale.set(0.75, 1.15, 0.55);   /* ears */
+    { const f = new THREE.Mesh(PLANE_FACE, FACE_MAT); this.head.add(f); this.faceMesh = f; }
     const hm = std(G.HAIR_COLORS[L.hc] || G.HAIR_COLORS[1], { rough: 0.85 }), hs = L.hs | 0;
-    if (hs === 0) put(this.head, box(0.41, 0.05, 0.39), hm, -0.01, 0.22, 0);
-    if (hs >= 1 && hs <= 4 || hs === 6 || hs === 8 || hs === 10) { put(this.head, box(0.42, 0.1, 0.4), hm, -0.01, 0.2, 0); put(this.head, box(0.06, 0.3, 0.4), hm, -0.19, 0.04, 0); }   // the back sits a bit lower than the crown (no shared top faces)
+    const shell = (sx, sy, sz, x, y) => put(this.head, rbox(HEAD.x * 2 + 0.03, HEAD.y * 2 + 0.02, HEAD.z * 2 + 0.03, HEAD.r + 0.015, 4), hm, x, y, 0).scale.set(sx, sy, sz);   /* hair hugs the rounded head: a slightly bigger head shape, squashed */
+    if (hs === 0) shell(1, 0.2, 1, -0.005, 0.205);
+    if (hs >= 1 && hs <= 4 || hs === 6 || hs === 8 || hs === 10) { shell(1, 0.3, 1, -0.008, 0.19); shell(0.4, 0.88, 1, -0.13, 0.03); }   // crown + the back (its top sits lower: no shared top faces)
     if (hs === 2) for (let i = 0; i < 5; i++) { const s = put(this.head, new THREE.ConeGeometry(0.06, 0.18, 6), hm, -0.12 + (i % 3) * 0.1, 0.3, (i - 2) * 0.08); s.rotation.z = (i % 2 ? 0.3 : -0.2); }
-    if (hs === 3) { put(this.head, box(0.07, 0.55, 0.42), hm, -0.2, -0.095, 0); for (const z of [-0.2, 0.2]) put(this.head, box(0.22, 0.42, 0.03), hm, -0.07, -0.02, z); }
+    if (hs === 3) { put(this.head, sbox(0.07, 0.55, 0.42), hm, -0.2, -0.095, 0); for (const z of [-0.2, 0.2]) put(this.head, sbox(0.22, 0.42, 0.03), hm, -0.07, -0.02, z); }
     if (hs === 4) put(this.head, new THREE.SphereGeometry(0.1, 10, 8), hm, -0.24, 0.2, 0);
-    if (hs === 5) put(this.head, box(0.36, 0.14, 0.08), hm, -0.02, 0.27, 0);
+    if (hs === 5) put(this.head, sbox(0.36, 0.14, 0.08), hm, -0.02, 0.27, 0);
     if (hs === 6) for (let i = 0; i < 7; i++) put(this.head, new THREE.SphereGeometry(0.09, 8, 6), hm, -0.15 + (i % 4) * 0.1, 0.24, ((i * 3) % 5 - 2) * 0.08);
-    if (hs === 8) { for (const [x, y, z, r] of [[-0.25, 0.02, 0, 0.1], [-0.28, -0.11, 0, 0.09], [-0.29, -0.22, 0, 0.07]]) put(this.head, new THREE.SphereGeometry(r, 10, 8), hm, x, y, z); put(this.head, box(0.08, 0.06, 0.11), std('#111827', { rough: 0.6 }), -0.22, 0.1, 0); }
+    if (hs === 8) { for (const [x, y, z, r] of [[-0.25, 0.02, 0, 0.1], [-0.28, -0.11, 0, 0.09], [-0.29, -0.22, 0, 0.07]]) put(this.head, new THREE.SphereGeometry(r, 10, 8), hm, x, y, z); put(this.head, sbox(0.08, 0.06, 0.11), std('#111827', { rough: 0.6 }), -0.22, 0.1, 0); }
     if (hs === 9) { put(this.head, new THREE.SphereGeometry(0.15, 12, 10), hm, 0, 0.23, 0); for (const [x, z] of [[-0.12, 0], [0.12, 0], [0, 0.13], [0, -0.13], [-0.09, 0.1], [0.09, -0.1]]) put(this.head, new THREE.SphereGeometry(0.13, 10, 8), hm, x, 0.2, z); }
     if (hs === 10) for (const s of [-1, 1]) { put(this.head, new THREE.SphereGeometry(0.075, 10, 8), hm, 0.1, 0.1, s * 0.2); put(this.head, new THREE.SphereGeometry(0.07, 10, 8), hm, -0.04, 0.02, s * 0.21); put(this.head, new THREE.SphereGeometry(0.06, 10, 8), hm, -0.16, -0.08, s * 0.18); }
-    if (hs === 11) { put(this.head, box(0.42, 0.08, 0.4), hm, -0.01, 0.22, 0); put(this.head, box(0.22, 0.05, 0.34), hm, 0.06, 0.27, 0); }
+    if (hs === 11) { shell(1, 0.26, 1, -0.008, 0.2); put(this.head, sbox(0.22, 0.05, 0.34), hm, 0.06, 0.27, 0); }
     this.hatSlot = new THREE.Group(); this.hatSlot.position.y = 0.21; this.head.add(this.hatSlot, this.mask); this.mask.position.y = 0.05;
     if (eq.hat && C(eq.hat)) this.hatSlot.add(makeHat(eq.hat));
     if (eq.face && C(eq.face)) this.head.add(makeFace(C(eq.face)));
     // arms (shoulder and elbow pivots) and legs (hip and knee pivots)
     for (const side of [-1, 1]) {
       const a = new THREE.Group(); a.position.set(0, AV.shoulder, side * 0.33); this.upper.add(a);
-      put(a, box(0.15, 0.32, 0.15), sl >= 1 ? mTop : mSkin, 0, -0.16, 0);
+      put(a, capsule(0.08, 0.34), sl >= 1 ? mTop : mSkin, 0, -0.16, 0);
       const elbow = new THREE.Group(); elbow.position.y = -0.32; a.add(elbow);
-      put(elbow, box(0.14, 0.3, 0.14), sl >= 2 ? mTop : mSkin, 0, -0.15, 0);
+      put(elbow, capsule(0.072, 0.32), sl >= 2 ? mTop : mSkin, 0, -0.15, 0);
       const hg = new THREE.Group(); hg.position.set(0.01, -0.36, 0); elbow.add(hg); handParts(hg, hand, mHand, skin, side);
-      if (hand && hand.kind === 'watch') put(elbow, box(0.15, 0.04, 0.15), glow(hand.col, 1.4), 0, -0.3, 0);
+      if (hand && hand.kind === 'watch') put(elbow, sbox(0.15, 0.04, 0.15), glow(hand.col, 1.4), 0, -0.3, 0);
       this.limbs.push({ pivot: a, elbow, side, arm: true, rz: 0, rx: 0, ez: 0 });
       const l = new THREE.Group(); l.position.set(0, AV.hip + 0.02 + side * 0.005, side * 0.11); this.lower.add(l);   // soles clear the floor; left/right tops never at the same height
-      put(l, box(0.19, 0.4, 0.19), mLegs, 0, -0.2, 0);
-      if (legs.style === 'cargo') for (const s of [-1, 1]) put(l, box(0.18, 0.13, 0.05), mLegs, 0, -0.22, s * 0.105);
+      put(l, capsule(0.1, 0.44), mLegs, 0, -0.2, 0);
+      if (legs.style === 'cargo') for (const s of [-1, 1]) put(l, sbox(0.18, 0.13, 0.05), mLegs, 0, -0.22, s * 0.105);
       const knee = new THREE.Group(); knee.position.y = -0.4; l.add(knee);
-      put(knee, box(0.17, 0.36, 0.17), legs.style === 'shorts' ? mSkin : mLegs, 0, -0.17, 0);
-      if (legs.style === 'joggers') put(knee, box(0.18, 0.05, 0.18), std('#f8fafc'), 0, -0.315, 0);
-      if (legs.style === 'greaves') { put(knee, box(0.03, 0.26, 0.16), mShoe, 0.09, -0.15, 0); put(knee, box(0.06, 0.08, 0.18), mShoe, 0.08, -0.02, 0); }
-      if (shoes.style === 'boots') put(knee, box(0.26, 0.24, 0.2), mShoe, 0.03, -0.32, 0);
-      else if (shoes.style === 'plated') { put(knee, box(0.27, 0.22, 0.21), mShoe, 0.03, -0.33, 0); put(knee, box(0.02, 0.06, 0.19), glow(shoes.col, 1.5), 0.17, -0.33, 0); }
-      else put(knee, box(0.27, 0.12, 0.2), mShoe, 0.04, -0.37, 0);
-      if (shoes.style === 'lightup') put(knee, box(0.28, 0.03, 0.21), glow(shoes.col, 2.2), 0.04, -0.435, 0);
-      else put(knee, box(0.28, 0.03, 0.21), mSole, 0.04, -0.435, 0);
-      if (shoes.style === 'winged') for (const s of [-1, 1]) { const w = put(knee, box(0.02, 0.14, 0.12), std(shoes.col2 || '#fbbf24', { metal: 0.5, rough: 0.3 }), -0.06, -0.36, s * 0.13); w.userData.wing = s; }
+      put(knee, capsule(0.088, 0.38), legs.style === 'shorts' ? mSkin : mLegs, 0, -0.17, 0);
+      if (legs.style === 'joggers') put(knee, sbox(0.18, 0.05, 0.18), std('#f8fafc'), 0, -0.315, 0);
+      if (legs.style === 'greaves') { put(knee, sbox(0.03, 0.26, 0.16), mShoe, 0.09, -0.15, 0); put(knee, sbox(0.06, 0.08, 0.18), mShoe, 0.08, -0.02, 0); }
+      if (shoes.style === 'boots') put(knee, sbox(0.26, 0.24, 0.2), mShoe, 0.03, -0.32, 0);
+      else if (shoes.style === 'plated') { put(knee, sbox(0.27, 0.22, 0.21), mShoe, 0.03, -0.33, 0); put(knee, sbox(0.02, 0.06, 0.19), glow(shoes.col, 1.5), 0.17, -0.33, 0); }
+      else put(knee, sbox(0.27, 0.12, 0.2), mShoe, 0.04, -0.37, 0);
+      if (shoes.style === 'lightup') put(knee, sbox(0.28, 0.03, 0.21), glow(shoes.col, 2.2), 0.04, -0.435, 0);
+      else put(knee, sbox(0.28, 0.03, 0.21), mSole, 0.04, -0.435, 0);
+      if (shoes.style === 'winged') for (const s of [-1, 1]) { const w = put(knee, sbox(0.02, 0.14, 0.12), std(shoes.col2 || '#fbbf24', { metal: 0.5, rough: 0.3 }), -0.06, -0.36, s * 0.13); w.userData.wing = s; }
       if (shoes.style === 'rocket') { const fl = put(knee, new THREE.ConeGeometry(0.05, 0.16, 8), glow('#f97316', 3), -0.08, -0.42, 0); fl.rotation.z = -Math.PI / 2; fl.userData.flick = side; }
       this.limbs.push({ pivot: l, knee, side, arm: false, rz: 0, rx: 0, kz: 0 });
     }

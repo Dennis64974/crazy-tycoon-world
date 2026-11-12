@@ -1299,6 +1299,11 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-13g', date: 'Nov 13, 2026', title: '🧍 Rounder characters, machines and trees', items: [
+      '🧍 Characters are no longer boxes: a rounded head with the face wrapped onto it, hair that fits, rounded arms, legs, hands and shoes.',
+      '🏭 Droppers, Ore Upgraders and Export Docks have round posts and legs and softer bodies.',
+      '🌳 Broad-leaf trees now grow among the pines; the Capital board stands on round legs.',
+    ] },
     { id: '2026-11-13f', date: 'Nov 13, 2026', title: '🧗 A new, harder Sky Climb', items: [
       '🧗 The Sky Climb is rebuilt: 48 platforms in 6 sections (Steps, Beams, Sliders, Ghost Tiles, Long Jumps, Lifts) up to 33 m.',
       '🧱 Real collision: platforms and the pole are solid from the side and below (you bump your head), and you land on the edge of a platform, not only its middle.',
