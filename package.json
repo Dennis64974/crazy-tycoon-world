@@ -8,7 +8,9 @@
     "start": "node server.js",
     "online": "node scripts/online.js",
     "check": "node scripts/check.js",
-    "deploy": "node scripts/deploy.js"
+    "deploy": "node scripts/deploy.js",
+    "test:ranch": "node scripts/test-ranch.js",
+    "test:ranch-server": "node scripts/test-ranch-server.js"
   },
   "dependencies": {
     "three": "^0.170.0",

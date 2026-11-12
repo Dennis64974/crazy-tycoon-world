@@ -268,7 +268,7 @@
   const ascSellMult = (asc) => 1 + 0.5 * (asc || 0);
   // Fixed ore value (no market): base price x Ascensions x Mine Mastery x Golden Touch (world buffs are added on the server)
   // every side mode adds its own bonus to what the tower sells; they ADD (not multiply), so no single mode runs away with it
-  const sideMult = (p) => 1 + (masteryMult(p.mine) - 1) + (bsmTowerMult(p) - 1) + ((p && p.legacyBonus) || 0);
+  const sideMult = (p) => 1 + (masteryMult(p.mine) - 1) + (bsmTowerMult(p) - 1) + ((p && p.legacyBonus) || 0) + ((p && p.ranchMastery) || 0);   /* ranchMastery: set by ranch-server.js */
   const oreValue = (t, p) => ITEMS[t].price * (p ? ascSellMult(p.asc) * sideMult(p) * (1 + 0.1 * shopLv(p, 'ore')) * medalMult(p) : 1);
   // what the next floor costs you, with the Architect perk (server + client)
   const floorPrice = (p, f) => Math.round(TOWER.floorCost(absF(p.asc, f)) * 1);   /* Architect (cheaper floors) was removed: refunded once (archV1) */

@@ -9,6 +9,58 @@ R-numbers point to GAMEPLAY-RESEARCH.txt.
   few perk sets. Only reads shared/game.js. · new file · M
   @gemma4, started 2026-11-12 10:00, area: economy_sim
 
+## 🐾 Critter Ranch (new side mode; read RANCH-DESIGN.md first)
+How to work on these: do ONE task at a time, in order. Each one says the file, the function and how to test it.
+Only edit the file named in the task. Run the test named in the task until it passes, then `npm run check` with your ports.
+Server tests: `TEST_PORT=4522 npm run test:ranch-server` (all) or `node scripts/test-ranch-server.js RS1` (one group).
+PowerShell: `$env:TEST_PORT=4522; node scripts/test-ranch-server.js RS1`.
+In every server handler: follow the 4 rules at the top of ranch-server.js (isOpen, settleNow, validate, done).
+
+Server (file: ranch-server.js, object `handlers`; replace the `return err(s, '🚧 …')` stub)
+- [RS1] `ranchHatch(s, m)`: hatch an egg. Steps: `const p = s.p, r = p.ranch; settleNow(p);` → `const E = R.eggById(m && m.egg)`,
+  refuse if missing → refuse if `!R.eggUnlocked(E.id, G.climbOf(p))` → refuse if `r.crits.length >= R.penCap(r)` → free if
+  `r.free > 0 && E.id === 'meadow'` (then `r.free--`) else refuse if `r.treats < E.cost`, else `r.treats -= E.cost` →
+  `const h = R.rollHatch(E.id, R.hatchLuck(r), Math.random)` → push `{ u: r.nu++, s: h.s, star: 1, lv: 1, xp: 0, tr: h.tr, sh: h.sh, job: null, lk: false }`
+  → `r.idx[R.idxKey(c)] = 1; r.hatched++; bump(p, 'ranchHatch');` → `send(s, { t: 'ranchHatched', c })` → `done(s, false)`.
+  Test: RS1 group. · S
+- [RS2] `ranchAssign(s, m)`: `m.f === null` → take the critter off (`c.job = null; done(s, true)`). Otherwise f and slot must be
+  integers (`Number.isInteger`) and the line must exist: `sims.get(p.id).lines.some((L) => L.f === f && L.slot === slot)`.
+  If another critter works there (`workerOn(p, f, slot)`) it gets `job = null` (swap). A critter that had no job needs a free
+  permit: count of critters with a job < `R.workerCap(r)` (a swap doesn't need one). Then `c.job = { f, slot }; done(s, true)`.
+  Test: RS2 (includes "+5% line income": that proves the tower hook works). · S
+- [RS3] `ranchMerge(s, m)`: `const g = R.mergeGroup(r, m && m.u)`; refuse if null. Keep `g[0]`: `star + 1`, `lv` = best lv of
+  the 3, `xp = 0`; remove the other two from `r.crits`; add `r.idx[R.idxKey(kept)] = 1`; `done(s, false)`. Test: RS3. · S
+- [RS4] `ranchFeed(s, m)`: n must be an integer >= 1 and <= r.treats; refuse a critter at `R.maxLevel(c.star)`;
+  `r.treats -= n; R.addXp(c, n * R.FEED_XP); done(s, false)`. Test: RS4. · S
+- [RS5] `ranchUp(s, m)`: id must be a string AND `Object.prototype.hasOwnProperty.call(R.UPGRADES, id)` (blocks '__proto__');
+  refuse at max level or if `r.treats < R.upCost(id, lv)`; then pay and `r.up[id] = lv + 1`. Test: RS5. · S
+- [RS6] `ranchLock` toggles `c.lk`. `ranchRelease`: refuse locked or working critters; remove it; refund
+  `R.EGGS[R.SPECIES[c.s].eggIndex].cost * 0.25` Treats. Test: RS6. · S
+
+Client (file: public/ranch.js; test: `npm run check` with your ports, then look at it: `RANCH_OPEN=1 PORT=4523 SAVE_FILE=<temp>/t.json DEV_CASH=1e9 node server.js`, open http://localhost:4523, press 4)
+- [RC1] Eggs tab (`renderEggs`): a card per `R.EGGS` entry; see the comment above the function. · S
+- [RC2] Pen tab (`renderPen`): per critter Feed (10 / 100 / max), Merge (enabled when `R.mergeGroup(r, c.u)`), 🔒 Lock, Release
+  (ask twice: first click arms it for 3 s). Rarity colour from `R.RAR[sp.r].color`, trait icon `R.TRAITS[c.tr].icon`. · M
+- [RC3] Jobs tab (`renderJobs`): on open `send({ t: 'lineIncome' })`; the reply `{ t: 'lineIncome', lines: [[f, slot, ips], …] }`
+  is handled in client.js; to receive it add `'lineIncome'` to what onMsg gets (ask in TASKS if unsure). Show each line with
+  its worker and a dropdown of idle critters → `ranchAssign`. · M
+- [RC4] Upgrades tab (`renderUps`). · S
+- [RC5] Index tab (`renderIndex`): grid of species × stars. · S
+- [RC6] Hatch reveal in `onMsg` for 'ranchHatched': a big card with the critter, rarity colour, `ctx.sfx('lucky')`. · S
+
+Hooks (after RS* and RC* are done; small edits in other files: claim them first)
+- [RH1] Worker badge: line consoles and the Lines menu (client.js `renderLines`) show 🐾 + the critter's +% on a line with a worker. · M
+- [RH2] Great Works: in `ranchHatch`, `pledgePoints(p, 500 * (1 + eggIndex), 'ranch')` (pass pledgePoints into makeRanch ctx in server.js). · S
+- [RH3] Achievements (shared/game.js ACH list, cat '🐾 Ranch'): hatches, Index entries, best stars. Stats via `bump`. · S
+- [RH4] Crates: 🍖 Treats and 🥚 free-egg rewards in tower crate pools (shared CRATE_POOLS + server rollCrate cases). · M
+- [RH5] Leaderboard tab 🐾 Ranchers (Index entries) next to Miners (server leaderboard function + client LB_TABS). · M
+- [RH6] Changelog entry + set `OPEN = true` in shared/ranch.js. ONLY when the user says the Ranch is ready. · S
+
+Physical (later, bigger; plan with the user/Claude first)
+- [RP1] Workers visible next to their line in the tower (low-poly critter by `shape`, bobbing). · L
+- [RP2] Walk-in ranch room like the Casino (`CAS_ORIGIN` pattern): pen with wandering resting critters, incubator console. · L
+- [RP3] One companion critter that follows you in the world (Style menu toggle). · M
+
 ## Open — measure first (do these before balance changes)
 - [T3] Faucet/sink telemetry (R14): count currency in/out per source each hour into `data/telemetry.jsonl`, plus a
   `npm run deploy -- telemetry` download. · server.js (new section), scripts/deploy.js · M
@@ -45,8 +97,7 @@ R-numbers point to GAMEPLAY-RESEARCH.txt.
 - [T22] Big-moment ceremonies (R30). · client.js, sfx.js, music.js · S-M
 
 ## Needs the user (ask before starting; write the question and the answer here)
-- [U1] NEW third side mode, built from scratch (Sky Isles / Lab / Reactor Rush were all scrapped on 2026-11-12). Which concept?
-  Ideas in research §8. Key 4 and a free toolbar slot are kept for it. Player data: use a NEW field (not p.lab / p.isle).
+- [U1] Third side mode: DECIDED 2026-11-12 = 🐾 Critter Ranch (RANCH-DESIGN.md, tasks above).
 - [U2] World Boss rework direction (R25): phases, weak points, roles?
 - [U3] Basement "pick 1 of 3 boons" roguelike layer (R26)?
 - [U4] Seasons with leaderboard resets (R21)?

@@ -29,6 +29,17 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-12 @claude: 🐾 Critter Ranch planned and scaffolded (not deployed, hidden: R.OPEN = false)
+- Design: RANCH-DESIGN.md. Rules + numbers: shared/ranch.js (20 unit tests, npm run test:ranch). Server: ranch-server.js
+  (ensure / Treats tick / tower hook lineBoost in BaseSim.rebuild / handlers = stubs for opencode, tasks RS1-RS6).
+  Bot test npm run test:ranch-server (37 checks; verified passing with a throwaway reference implementation, then stubs restored).
+  Client: public/ranch.js (menu skeleton, Pen list), key 4 + hidden toolbar 🐾 button (shown when me.ranchOpen). sideMult adds p.ranchMastery.
+  check.js runs with RANCH_OPEN=1 and opens the Ranch menu (19 menus).
+- Friend's report on the LIVE server ('can't mine', 'prestige shop reverted, can't buy'): live = last night's deploy; logs clean.
+  Reproduced on copies (live code + downloaded save, temp password): server mines and sells fine for that account and perk
+  buying works. The Perks menu opens on the 🏙️ Tower tab and that player has 0 ⭐ (never Ascended), so nothing there is
+  affordable; their 84 🔶 are on the ⛏️ Mine tab. Mining not reproduced; waiting for details (screenshot / does a block crack?).
+
 ### 2026-11-12 @claude: third side mode scrapped; git repo
 - User: the third mode is "a mess of code and not even a full mode": scrap it entirely and start over. Removed EVERYTHING of
   Sky Isles, the Lab and Reactor Rush (they were one lineage: isles -> Lab -> Lab 2 -> Rush): shared rules (ISLE*, PETS, EGGS,

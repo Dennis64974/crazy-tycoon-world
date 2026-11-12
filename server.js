@@ -8,6 +8,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const G = require('./shared/game.js');
+const makeRanch = require('./ranch-server.js');   // 🐾 Critter Ranch (all of it lives in ranch-server.js)
 
 const PORT = Number(process.env.PORT) || 3001;
 const DATA_DIR = path.join(__dirname, 'data');
@@ -241,6 +242,7 @@ function ensurePlayer(p) {
     if (p.boostInv) for (const k of Object.keys(p.boostInv)) { const b = G.BOOSTS[k.split(':')[0]]; if (!b || b.zone === 'lab' || b.zone === 'isle') delete p.boostInv[k]; }
     for (const k of ['lab', 'isle', 'labV1', 'labV2', 'labV3', 'labV4', 'labGift', 'labGift2', 'labGift3']) delete p[k];
   }
+  ranch.ensure(p);
   p.bsm ??= {}; { const b = p.bsm;
     if (b.scrap !== undefined && !b.v2) {
       let back = 0; for (let i = 0; i < (b.rank || 0); i++) back += Math.round(250 * Math.pow(1.55, i));
@@ -504,6 +506,7 @@ function syncBelts(p) {
 // two Ore Upgraders -> Export Dock, so its ore per second and the value of each ore are known exactly. This costs a few
 // operations per line per tick, so EVERY tower runs all the time (75 full towers = ~37k lines, still under a millisecond).
 // Clients animate the ore on the belts themselves from the same numbers (public/client.js: line visuals).
+const ranch = makeRanch({ G, send, toast, err, meState, sfxTo, bump, sessions, sims });
 class BaseSim {
   constructor(p) { this.p = p; this.frac = {}; this.rebuild(); }
   rebuild() {
@@ -518,8 +521,8 @@ class BaseSim {
     this.lines = [...byLine.values()].filter((L) => L.d && L.e).map((L) => {
       const T = G.TOWER.tiers[Math.min(G.levelOf(L.d), G.TOWER.tiers.length - 1)], bt = G.BELT_TIERS[Math.min(L.belt === 99 ? 0 : L.belt, G.BELT_TIERS.length - 1)];
       let upg = 1; for (let i = 0; i < L.ups.length && i < G.UPGRADER_MAX_PASSES; i++) upg *= G.upgraderMult(G.levelOf(L.ups[i]));
-      const t = G.oreOfFloor(G.absF(p.asc, L.f));
-      return { t, f: L.f, slot: L.slot, af: G.absF(p.asc, L.f), rate: T.rate, gild: T.gild, cap: bt.speed * 3, mult: G.lineValueMult(L.slot, L.f) * upg, exp: G.exportBonus(G.levelOf(L.e)), ups: L.ups.length, wp: G.workPoints(t), base: G.ITEMS[t].price };
+      const t = G.oreOfFloor(G.absF(p.asc, L.f)), rb = ranch.lineBoost(p, L.f, L.slot);   /* 🐾 a critter working on this line */
+      return { t, f: L.f, slot: L.slot, af: G.absF(p.asc, L.f), rate: T.rate * rb.rate, gild: T.gild + rb.gild, cap: bt.speed * 3, mult: G.lineValueMult(L.slot, L.f) * upg * rb.mult, exp: G.exportBonus(G.levelOf(L.e)), ups: L.ups.length, wp: G.workPoints(t), base: G.ITEMS[t].price };
     });
   }
   step(dt) {
@@ -622,7 +625,7 @@ function meState(s) {
     stunLeft: Math.max(0, s.stunUntil - now),
     counts: Object.fromEntries(G.MACHINE_ORDER.map((k) => [k, G.countOf(p.machines, k)])),
     topLines: G.topFloorLines(p),
-    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm, inBsm: !!s.inBsm, bsm: bsmView(s), legacyBonus: p.legacyBonus || 0, floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0,
+    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm, inBsm: !!s.inBsm, bsm: bsmView(s), legacyBonus: p.legacyBonus || 0, ranch: p.ranch, ranchOpen: ranch.isOpen(), ranchMastery: p.ranchMastery || 0, floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0,
     level: p.level, xp: p.xp, xpNext: G.xpForLevel(p.level), pick: p.pick, keys: p.keys, cos: p.cos, tcos: p.tcos, ach: p.ach, daily: p.daily,
     boostInv: p.boostInv,
     boosts: Object.fromEntries(Object.entries(p.boosts).map(([k, v]) => [k, Math.max(0, v - now)]).filter(([, v]) => v > 0)),
@@ -1419,6 +1422,7 @@ const bsmHandlers = {
 const handlers = {
   ...mineHandlers,
   ...bsmHandlers,
+  ...ranch.handlers,
   // New players choose where their tower stands: { cx, cy } moves the starter plot there, { keep: true } keeps it.
   // Allowed once, before you build anything on your plot (so nothing can be lost by moving).
   pickPlot(s, m) {
@@ -2054,6 +2058,7 @@ setInterval(() => {
   }
   bossTick(now);
   bsmTick(now);
+  ranch.tick(dt);
   bossAcc += dt;
   if (boss && bossAcc >= 0.1) { bossAcc = 0; bossCast({ t: 'boss', boss: { hp: boss.hp, max: boss.max, x: +boss.x.toFixed(2), y: +boss.y.toFixed(2), left: boss.ends - now, fighters: boss.dmg.size, rage: boss.rage ? 1 : 0, daze: boss.daze > now ? 1 : 0, chg: boss.atk && boss.atk.k === 'charge' ? 1 : 0, fx: +boss.fdx.toFixed(2), fy: +boss.fdy.toFixed(2), st: Math.round(boss.stag), sc: boss.scraps.map((c) => [c.id, +c.x.toFixed(1), +c.y.toFixed(1)]) } }); }
   // per-player world logic

@@ -10,6 +10,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { createMusic } from './music.js';
 import { createSfx } from './sfx.js';
+import { createRanchUI } from './ranch.js';   // 🐾 Critter Ranch menu (public/ranch.js)
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const G = window.G, fmt = G.fmt, CH = G.CHUNK;
@@ -2691,6 +2692,7 @@ $('userInput').value = store.get('ct3_user') || '';
 connect(true);
 
 function handle(m) {
+  if (m.t && m.t.startsWith('ranch')) { ranchUI().onMsg(m); return; }   /* 🐾 public/ranch.js */
   switch (m.t) {
     case 'authErr': reconnecting = false; netNotice(null); if (!m.silent) $('loginStatus').textContent = m.text; else store.del('ct3_token'); $('login').classList.remove('hidden'); break;
     case 'welcome': {
@@ -3064,6 +3066,7 @@ function setEvent(e) { S.event = e; S.eventEnd = e ? performance.now() + e.left 
 const etaText = (s) => (s < 60 ? `${Math.ceil(s)}s` : s < 3600 ? `${Math.ceil(s / 60)}m` : s < 86400 ? `${(s / 3600).toFixed(1)}h` : `${(s / 86400).toFixed(1)}d`);
 function updateHUD() {
   const me = S.me; if (!me) return;
+  { const b = $('tbRanch'); if (b) b.classList.toggle('hidden', !me.ranchOpen); }   /* 🐾 hidden until the Ranch opens */
   $('cash').title = '$' + Math.floor(me.cash).toLocaleString();
   { const v = Math.floor(me.vault || 0), chip = $('chipVault'); if (chip) { chip.classList.toggle('hidden', !(v > 0)); if (v > 0) chip.textContent = `💰 $${fmt(v)} waiting in your Core`; } }
   { const prevCash = S.cashPrev; S.cashPrev = me.cash;   // the counter itself rolls in updateCommon
@@ -3172,7 +3175,7 @@ function addFloat(x, h, y, text, color) { const d = document.createElement('div'
 // Modals
 // =====================================================================
 let modalKind = null, welcomeData = null, configTarget = null, mapData = null;
-const LIVE_MODALS = ['armory', 'prestige', 'works', 'enchants', 'base', 'travel', 'profile', 'tower', 'config', 'lines', 'medals', 'style', 'enchants'];
+const LIVE_MODALS = ['ranch', 'armory', 'prestige', 'works', 'enchants', 'base', 'travel', 'profile', 'tower', 'config', 'lines', 'medals', 'style', 'enchants'];
 const feedbackDraft = { cat: 'idea', text: '' };
 const ODDS_OPEN = new Set();   /* which crate odds lists are open (survives the menu re-rendering) */
 let armoryTab = 'guns', workshopTab = 'ench', profileTab = 'daily', guildForm = { name: '', tag: '' };
@@ -3180,10 +3183,10 @@ let armoryTab = 'guns', workshopTab = 'ench', profileTab = 'daily', guildForm = 
 // ---------- Hotkeys: ONE table drives the keys, the toolbar badges, the Menu key list and the help ----------
 // Menus are letters (mostly their first letter), places are numbers 1-5 (in the Basement Q / E switch guns), Tab = leaderboard, M = map.
 const KEY_MODAL = { b: 'lines', v: 'tower', k: 'prestige', c: 'crates', g: 'style', p: 'profile', o: 'guild', l: 'works', tab: 'ranks' };
-const TRAVEL_KEYS = { '1': 'home', '2': 'mine', '3': 'basement', '5': 'capital', '6': 'casino' };   /* 4 is kept for the next side mode */
+const TRAVEL_KEYS = { '1': 'home', '2': 'mine', '3': 'basement', '4': 'ranch', '5': 'capital', '6': 'casino' };
 const KEY_GROUPS = [
   ['📋 Menus', [['B', '🛒 Lines'], ['V', '🏙️ Tower & medals'], ['K', '🌟 Perks (Prestige Shop)'], ['C', '🎁 Crates & boosts'], ['G', '🧍 Style'], ['P', '⭐ Profile & quests'], ['O', '🛡️ Guild'], ['L', '🏛️ Great Works'], ['Tab', '🏆 Leaderboard'], ['M', '🌍 World map'], ['Esc', 'close a menu']]],
-  ['🧭 Go to', [['1 · H', '🏠 Your tower'], ['2', '⛏️ Mine'], ['3', '🔫 Basement'], ['5', '👑 Capital'], ['6', '🎰 Casino']]],
+  ['🧭 Go to', [['1 · H', '🏠 Your tower'], ['2', '⛏️ Mine'], ['3', '🔫 Basement'], ['4', '🐾 Ranch'], ['5', '👑 Capital'], ['6', '🎰 Casino']]],
   ['🎮 Play', [['WASD', 'walk'], ['Shift', 'sprint'], ['Space', 'jump (twice: ragdoll)'], ['F', 'use / collect / hit the boss'], ['R', 'dodge-roll · mine: back to the top'], ['U · Shift+U', 'upgrade machine · max'], ['Q / E', 'turn · Basement: switch gun'], ['T', 'auto-fire / mine / tap'], ['C', 'Basement: slide'], ['PgUp · PgDn', 'tower floor up / down'], ['Enter', 'chat (/g = guild)'], ['F5 · wheel', '📷 third person'], ['N', '🎥 free camera'], ['Right mouse', 'free the cursor']]],
 ];
 const keysGrid = () => el('div', { class: 'keys-groups' }, ...KEY_GROUPS.map(([t, rows]) => el('div', { class: 'keys-group' }, el('div', { class: 'keys-gt' }, t), ...rows.map(([k, d]) => el('div', { class: 'kv' }, el('kbd', {}, k), el('span', {}, d))))));
@@ -3225,6 +3228,8 @@ function worksShareSlider(me) {
   estimate(share);
   return el('div', { class: 'card share-card' }, el('div', { class: 't' }, '⚖️ Where your profit goes'), lab, input, est);
 }
+// 🐾 the Critter Ranch menu, made on first use (public/ranch.js)
+let _ranchUI = null; const ranchUI = () => _ranchUI || (_ranchUI = createRanchUI({ S, send, el, fmt, toast, sfx, openModal, renderModal, closeModal }));
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {   // on* handlers, html, and live properties (disabled / checked / value) are set directly
@@ -3951,6 +3956,8 @@ function renderModal() {
         el('div', { class: 'grid' }, ...L.map((q) => el('div', { class: 'card' + (q.done ? ' done' : '') }, el('div', { class: 't' }, (q.done ? '✅ ' : '📜 ') + G.bountyText(q)), el('div', { class: 'small muted' }, `${fmt(q.prog)} / ${fmt(q.n)}`), el('div', { class: 'bar' }, el('div', { style: `width:${Math.min(100, (q.prog / q.n) * 100)}%` }))))));
     }
     body.append(el('div', { class: 'btnrow', style: 'margin-top:10px' }, S.inBsm ? el('button', { class: 'btn danger', onclick: () => { closeModal(); send({ t: 'leaveBsm' }); } }, '🚪 Leave the Basement') : el('button', { class: 'btn primary', onclick: () => { closeModal(); send({ t: 'enterBsm' }); } }, '🔫 Go down to the Basement (3)')));
+  } else if (K === 'ranch') {
+    ranchUI().renderModal(body, me);   /* public/ranch.js */
   } else if (K === 'enchants') {
     // 🛠️ Mine Workshop: enchants (core + procs + late), contracts, pickaxes & gear
     if (workshopTab === 'bots' || workshopTab === 'bombs') workshopTab = 'ctr';
@@ -4200,6 +4207,7 @@ function action(a) {
   else if (a === 'guild') { send({ t: 'guildList' }); openModal('guild'); }
   else if (a === 'capital') send({ t: 'travel', to: 0 });
   else if (a === 'casino') enterCasView(!S.inCas);
+  else if (a === 'ranch') { if (S.me && S.me.ranchOpen) openModal('ranch'); else toast('🚧 The Critter Ranch is still being built.'); }
   else if (a === 'map') toggleMap();
   else openModal(a);
   sfx('click');
