@@ -1,6 +1,6 @@
 # Working together: rules for every AI agent on this project
 
-Three AI agents work in this folder AT THE SAME TIME (Claude Code, opencode, and a third agent). All of you edit the
+Several AI agents may work in this folder AT THE SAME TIME (now: Claude Code and opencode running a local model; maybe a third later). All of you edit the
 same files, and none of you can see what the others are doing except through these files. Read this before you
 start; it takes two minutes and prevents lost work.
 

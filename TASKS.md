@@ -35,6 +35,10 @@ R-numbers point to GAMEPLAY-RESEARCH.txt.
 - [T18] Tip a line / like a tower / Tower of the Week (R19). · server, client · M
 - [T19] Titan fight revives (R19/R25 part; small and separate from the bigger rework). · server (World Boss), client · S
 
+## Open — make the code easier for small/local models
+- [T23] Split public/client.js (~4,900 lines, very long lines) into ES modules by section (render helpers, mine, Basement,
+  casino, network, HUD, modals, input). Pure move, no behaviour change; run the check after each module. · public/*.js · L
+
 ## Open — feel
 - [T20] Gun feel: hit markers, hit flash, damage numbers, hitstop, casings (R27). · client.js (The Basement), sfx.js · S-M
 - [T21] Audio variety: round-robin variants, beat-quantised sell chimes (R29). · sfx.js, music.js · M
