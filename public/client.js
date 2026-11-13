@@ -499,7 +499,7 @@ const MODELS = {
     ...[[0.36, 0.36], [-0.36, 0.36], [0.36, -0.36], [-0.36, -0.36]].map(([x, z]) => P(cyl(0.045, 0.055, 0.95, 10), std('#475569', { metal: 0.6, rough: 0.35 }), M4(x, 0.55, z))),
     P(new THREE.CylinderGeometry(0.4, 0.15, 0.42, 20, 1), std('#eab308', { metal: 0.45, rough: 0.35 }), M4(0, 0.86, 0)),
     P(rbox(0.78, 0.36, 0.78, 0.11, 3), std('#facc15', { metal: 0.3, rough: 0.4 }), M4(0, 1.24, 0)),
-    P(rbox(0.8, 0.07, 0.8, 0.03, 2), HAZARD_MAT, M4(0, 1.09, 0)),
+    P(rbox(0.8, 0.07, 0.8, 0.03, 2), HAZARD_MAT, M4(0, 1.075, 0)),
     ...[[0.39, 0.25], [0.39, -0.25], [-0.39, 0.25], [-0.39, -0.25]].map(([x, z]) => P(RIVET_GEO, RIVET_MAT, M4(x + Math.sign(x) * 0.005, 1.3, z, 0, 0, -Math.sign(x) * Math.PI / 2))),
     P(cyl(0.045, 0.045, 0.3, 12), std('#64748b', { metal: 0.75, rough: 0.3 }), M4(-0.27, 1.5, 0.27)),
     P(ELBOW_GEO, std('#64748b', { metal: 0.75, rough: 0.3 }), M4(-0.27, 1.65, 0.15, 0, -Math.PI / 2, 0)),
@@ -1100,7 +1100,7 @@ function buildCapitalDecor(H, grp, PR) {
   const many = (geo, mat, list, o = {}) => { const im = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((m, i) => { im.setMatrixAt(i, m); if (o.col) im.setColorAt(i, _c.set(o.col(i))); }); im.castShadow = !!o.shadow; im.receiveShadow = true; grp.add(im); return im; };
   const at = (x, z, ry, lx, ly, lz, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { const c = Math.cos(ry), sn = Math.sin(ry); return new THREE.Matrix4().compose(new THREE.Vector3(x + lx * c + lz * sn, ly, z - lx * sn + lz * c), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz)); };
   /* the rim of the plaza: planters with a round tree and flowers, and a bench between each pair, facing the middle */
-  const skip = (deg) => [[-90, 14], [180, 14], [0, 14], [34, 24], [90, 12], [126, 14], [54, 12]].some(([c, w]) => Math.abs(((deg - c + 540) % 360) - 180) < w);   /* monuments, Sky Climb, spawn */
+  const skip = (deg) => [[-90, 20], [180, 20], [0, 20], [34, 24], [90, 12], [126, 14], [54, 12]].some(([c, w]) => Math.abs(((deg - c + 540) % 360) - 180) < w);   /* monuments, Sky Climb, spawn */
   const planters = [], benches = [];
   for (let i = 0; i < 36; i++) { const deg = i * 10 + 5; if (skip(deg)) continue; const a = deg * Math.PI / 180, x = cx + Math.cos(a) * (PR - 7), z = cz + Math.sin(a) * (PR - 7); (i % 2 ? benches : planters).push([x, z, -a + Math.PI / 2]); }
   const P = (fn) => planters.map(([x, z, ry]) => fn(x, z, ry)), B = (fn) => benches.map(([x, z, ry]) => fn(x, z, ry));
@@ -1114,7 +1114,7 @@ function buildCapitalDecor(H, grp, PR) {
   for (const [x, z] of planters) for (let k = 0; k < 9; k++) { const a = (k / 9) * Math.PI * 2 + rnd(), r = 0.55 + rnd() * 0.4; fl.push(at(x, z, 0, Math.cos(a) * r, 0.76, Math.sin(a) * r, 0, 0, 1, 0.8, 1)); }
   many(new THREE.IcosahedronGeometry(0.11, 0), std('#ffffff', { rough: 0.6 }), fl, { col: () => flCols[Math.floor(rnd() * flCols.length)] });
   /* benches: wooden slats on curly iron legs */
-  for (const lz of [-0.18, 0, 0.18]) many(rbox(1.9, 0.07, 0.16, 0.03, 2), std('#b7793a', { rough: 0.8 }), B((x, z, ry) => at(x, z, ry, 0, 0.5, lz)), { shadow: true });
+  many(rbox(1.9, 0.08, 0.52, 0.035, 2), std('#b7793a', { rough: 0.8 }), B((x, z, ry) => at(x, z, ry, 0, 0.5, 0)), { shadow: true });
   for (const ly of [0.78, 0.98]) many(rbox(1.9, 0.14, 0.06, 0.025, 2), std('#b7793a', { rough: 0.8 }), B((x, z, ry) => at(x, z, ry, 0, ly, 0.29, 0.12)), { shadow: true });
   for (const lx of [-0.8, 0.8]) { many(rbox(0.07, 0.5, 0.5, 0.03, 2), std('#1f2937', { metal: 0.6, rough: 0.4 }), B((x, z, ry) => at(x, z, ry, lx, 0.25, 0))); many(rbox(0.07, 0.62, 0.07, 0.03, 2), std('#1f2937', { metal: 0.6, rough: 0.4 }), B((x, z, ry) => at(x, z, ry, lx, 0.72, 0.29, 0.12))); }
   /* 🎪 market stalls by the market spot: striped awnings, counters, crates of goods */
@@ -1127,7 +1127,7 @@ function buildCapitalDecor(H, grp, PR) {
   many(new THREE.PlaneGeometry(3.6, 1.7), awn, S_((x, z, ry) => at(x, z, ry, 0, 3.0, 0.55, -Math.PI / 2 + 0.32)), { shadow: true });
   const goods = []; for (const [x, z, ry] of stalls) for (let k = 0; k < 6; k++) goods.push(at(x, z, ry, -1.2 + k * 0.48, 1.2, 0.5 + (k % 2) * 0.25, 0, rnd()));
   many(new THREE.IcosahedronGeometry(0.17, 0), std('#ffffff', { rough: 0.5 }), goods, { col: () => goodsCols[Math.floor(rnd() * goodsCols.length)], shadow: true });
-  const crates = []; for (const [x, z, ry] of stalls) for (const [lx, lz] of [[-1.9, 1.6], [1.9, 1.5], [2.2, 0.6]]) crates.push(at(x, z, ry + rnd() * 0.5, lx, 0.3, lz));
+  const crates = []; for (const [x, z, ry] of stalls) for (const [lx, lz] of [[-1.9, 1.6], [1.9, 1.5], [2.2, 0.6]]) { const sy = 0.75 + rnd() * 0.5; crates.push(at(x, z, ry + rnd() * 0.5, lx, 0.3 * sy, lz, 0, 0, 1, sy, 1)); }   /* every crate a different height: no shared tops */
   many(rbox(0.6, 0.6, 0.6, 0.05, 2), std('#c08a4b', { rough: 0.85 }), crates, { shadow: true });
   /* 📌 a notice board by the contract spot: a roofed wooden board with pinned notes */
   { const bx = H.board.x, bz = H.board.y, ry = Math.atan2(cx - bx, cz - bz), wood = std('#8b5a2b', { rough: 0.8 });
@@ -1149,7 +1149,7 @@ function buildCapitalDecor(H, grp, PR) {
   ringT.repeat.set(24, 1);
   const rg = new THREE.RingGeometry(31, 32.6, 160, 1), uv = rg.attributes.uv, pp = rg.attributes.position;
   for (let i = 0; i < uv.count; i++) { const x = pp.getX(i), y = pp.getY(i); uv.setXY(i, (Math.atan2(y, x) / (Math.PI * 2) + 0.5), Math.hypot(x, y) > 31.8 ? 1 : 0); }
-  const ring = new THREE.Mesh(rg, decal(new THREE.MeshStandardMaterial({ map: ringT, roughness: 0.6 }), 2)); ring.rotation.x = -Math.PI / 2; ring.position.set(cx, 0.055, cz); grp.add(ring);
+  const ring = new THREE.Mesh(rg, decal(new THREE.MeshStandardMaterial({ map: ringT, roughness: 0.6 }), 2)); ring.rotation.x = -Math.PI / 2; ring.position.set(cx, 0.08, cz); grp.add(ring);   /* 2.5 cm above the star: no shared height */
 }
 const _dIdx = new Map();
 function districtIdx(dx, dy) { const k = dx + ',' + dy; let v = _dIdx.get(k); if (v === undefined) { v = -1; for (let i = 0; i < 2048; i++) { const [x, y] = G.spiral(i); if (x === dx && y === dy) { v = i; break; } } _dIdx.set(k, v); } return v; }
