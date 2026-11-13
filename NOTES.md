@@ -37,7 +37,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
   (the user: the Style preview is not a valid reference).
 - Consoles: rbox desk/panel/plinth, capsule edges and strip. Belts: rail box + BELT_TOPRAIL cylinder (seamless), bolts
   lower, tier lights are spheres. Terrain: BIOME_COL brighter, paintGround adds vnoise patches on green tiles.
-- npm run check passes. NOT deployed yet.
+- npm run check passes. Deployed 2026-11-13 (user: "deploy it").
 
 ### 2026-11-13 @claude: Capital decor + ragdoll fix (user: "move on"; "when i ragdoll i see the old blocky model")
 - buildCapitalDecor(H, grp, PR) (capital only, all InstancedMesh, no collision): planters with trees/flowers and benches on
