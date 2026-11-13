@@ -34,10 +34,13 @@ kbd { background: rgba(255,255,255,.14); border-radius: 4px; padding: 0 5px; fon
 .chip.raid { background: rgba(255,77,109,.25); border-color: var(--raid); color: #ffd0d8; }
 .chip.good { background: rgba(74,222,128,.15); border-color: var(--good); }
 
-#quest { top: 262px; left: 14px; width: 240px; border-color: rgba(255,210,63,.4); }
-#quest .qh { font-family: var(--display); font-weight: 600; color: var(--gold); margin-bottom: 4px; }
-#questText { font-size: 13px; line-height: 1.4; }
-#questReward { color: var(--good); margin-top: 4px; }
+/* 📜 Goals menu (J): the objective used to be a HUD panel that the stats panel grew into */
+.goal-now { border: 1px solid rgba(255,210,63,.45); background: rgba(255,210,63,.07); border-radius: 12px; padding: 12px 14px; margin: 8px 0 14px; }
+.goal-now .gl { font-family: var(--display); font-weight: 600; color: var(--gold); font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
+.goal-now .gt { font-size: 16px; line-height: 1.4; margin: 4px 0; }
+.goal-now .gr { color: var(--good); }
+.goal-next { margin: 0 0 14px; padding-left: 20px; }
+.goal-next li { margin: 3px 0; }
 
 #event { top: 14px; left: 50%; transform: translateX(-50%); text-align: center; max-width: 480px; border-color: var(--gold); box-shadow: 0 0 30px rgba(255,210,63,.25); }
 #event .ev-title { font-family: var(--display); font-weight: 700; font-size: 20px; color: var(--gold); }
@@ -193,7 +196,7 @@ canvas.landmap { width: 100%; max-width: 460px; aspect-ratio: 1; border-radius: 
 .feat b { display: block; color: #fff; margin-bottom: 3px; }
 
 @media (max-width: 1100px) {
-  #lb, #minimapWrap, #quest { display: none; }
+  #lb, #minimapWrap { display: none; }
   #chat { width: calc(100vw - 28px); bottom: 84px; }
   #chatLog { height: 80px; }
   #toolbar { flex-wrap: wrap; justify-content: center; width: calc(100vw - 28px); }
@@ -617,7 +620,7 @@ body.touch #toolbar { display: none; }
 body.touch.tb-open #toolbar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; position: fixed; left: 50%; top: 64px; bottom: auto; transform: translateX(-50%); width: min(94vw, 460px); padding: 12px; border-radius: 18px; background: rgba(10,16,30,.94); z-index: 40; }
 body.touch.tb-open #toolbar .tb-sep { display: none; }
 body.touch #toolbar button { min-width: 0 !important; padding: 10px 4px !important; } body.touch #toolbar kbd { display: none; }
-body.touch #lb, body.touch #quest { display: none !important; }
+body.touch #lb { display: none !important; }
 body.touch #chat { display: none; } body.touch.chat-open #chat { display: flex; top: 64px; bottom: auto; left: 50%; transform: translateX(-50%); width: min(94vw, 460px); z-index: 41; }
 body.touch #minimapWrap { transform: scale(.62); transform-origin: top right; top: 8px; bottom: auto; right: 8px; }
 body.touch #stats { transform: scale(.82); transform-origin: top left; }

@@ -33,7 +33,6 @@
     <div id="bossBar" class="hidden"><div class="bb-name">🤖 SCRAP TITAN <span id="bossInfo" class="small"></span></div><div class="bb-track"><div id="bossFill"></div></div><button class="btn primary hidden" id="bossGo">🗺️ Travel to fight</button></div>
     <div id="levelUp" class="hidden"><div class="lu-t">LEVEL UP!</div><div class="lu-n" id="luNum">2</div><div class="lu-r" id="luReward"></div></div>
     <div id="fps" class="hidden"></div>
-    <div id="quest" class="panel"><div class="qh">📜 Objective</div><div id="questText"></div><div id="questReward" class="small"></div></div>
 
     <div id="event" class="panel hidden"></div>
 
@@ -100,6 +99,8 @@
     <div id="bossCombo" class="hidden"><div class="cl">⚔️ BOSS COMBO <b class="cn">0</b></div><div class="cm">×1.00</div><div class="cbarw"><div class="cbar"></div></div></div>
     <div id="comboHud" class="hidden"><div class="cl">🔥 COMBO <b class="cn">0</b></div><div class="cm">×1.00</div><div class="cbarw"><div class="cbar"></div></div></div>
     <div id="toolbar">
+      <button data-act="goals" title="Your objective and daily quests"><i>📜</i>Goals<kbd>J</kbd><span class="dotc hidden" id="goalDot"></span></button>
+      <span class="tb-sep"></span>
       <button data-act="build" title="Conveyor lines"><i>🛒</i>Lines<kbd>B</kbd></button>
       <button data-act="tower" title="Your tower, floors and medals"><i>🏙️</i>Tower<kbd>V</kbd></button>
       <button data-act="prestige" title="Permanent perks (Prestige Shop)"><i>🌟</i>Perks<kbd>K</kbd></button>

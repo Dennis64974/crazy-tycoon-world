@@ -3117,8 +3117,9 @@ function updateHUD() {
     const total = Object.values(me.keys).reduce((a, n) => a + (n || 0), 0), ob = document.getElementById('openAll');
     if (ob) { ob.textContent = total ? `🎁 Open all (${total} key${total > 1 ? 's' : ''})` : '🎁 Open all'; ob.disabled = !total; }
   }
-  const q = G.QUESTS[me.quest]; $('quest').classList.toggle('hidden', !q || S.inMine);
-  if (q) { $('questText').textContent = q.text; $('questReward').textContent = `Reward: $${fmt(Math.max(q.reward, (me.prod || 0) * 120))}`; }
+  { const q = G.QUESTS[me.quest], dq = (me.daily && me.daily.quests) || [];   /* 📜 Goals (J): a dot on the toolbar button while there is an objective you have not looked at */
+    $('goalDot').classList.toggle('hidden', !q || modalKind === 'goals' || store.get('ct3_goalSeen') === String(me.quest));
+    if (modalKind === 'goals' && S.goalKey !== me.quest + ':' + dq.map((x) => x.done ? 1 : 0).join('')) renderModal(); }
   $('banner').classList.add('hidden');
   $('stun').classList.toggle('hidden', !(me.stunLeft > 0));
   // mine panel
@@ -3212,10 +3213,10 @@ let armoryTab = 'guns', workshopTab = 'ench', profileTab = 'daily', guildForm = 
 // menu hotkeys (used inside menus too: same key closes, another key switches)
 // ---------- Hotkeys: ONE table drives the keys, the toolbar badges, the Menu key list and the help ----------
 // Menus are letters (mostly their first letter), places are numbers 1-5 (in the Basement Q / E switch guns), Tab = leaderboard, M = map.
-const KEY_MODAL = { b: 'lines', v: 'tower', k: 'prestige', c: 'crates', g: 'style', p: 'profile', o: 'guild', l: 'works', tab: 'ranks' };
+const KEY_MODAL = { j: 'goals', b: 'lines', v: 'tower', k: 'prestige', c: 'crates', g: 'style', p: 'profile', o: 'guild', l: 'works', tab: 'ranks' };
 const TRAVEL_KEYS = { '1': 'home', '2': 'mine', '3': 'basement', '4': 'ranch', '5': 'capital', '6': 'casino' };
 const KEY_GROUPS = [
-  ['📋 Menus', [['B', '🛒 Lines'], ['V', '🏙️ Tower & medals'], ['K', '🌟 Perks (Prestige Shop)'], ['C', '🎁 Crates & boosts'], ['G', '🧍 Style'], ['P', '⭐ Profile & quests'], ['O', '🛡️ Guild'], ['L', '🏛️ Great Works'], ['Tab', '🏆 Leaderboard'], ['M', '🌍 World map'], ['Esc', 'close a menu']]],
+  ['📋 Menus', [['J', '📜 Goals (objective & daily quests)'], ['B', '🛒 Lines'], ['V', '🏙️ Tower & medals'], ['K', '🌟 Perks (Prestige Shop)'], ['C', '🎁 Crates & boosts'], ['G', '🧍 Style'], ['P', '⭐ Profile & quests'], ['O', '🛡️ Guild'], ['L', '🏛️ Great Works'], ['Tab', '🏆 Leaderboard'], ['M', '🌍 World map'], ['Esc', 'close a menu']]],
   ['🧭 Go to', [['1 · H', '🏠 Your tower'], ['2', '⛏️ Mine'], ['3', '🔫 Basement'], ['4', '🐾 Ranch'], ['5', '👑 Capital'], ['6', '🎰 Casino']]],
   ['🎮 Play', [['WASD', 'walk'], ['Shift', 'sprint'], ['Space', 'jump (twice: ragdoll)'], ['F', 'use / collect / hit the boss'], ['R', 'dodge-roll · mine: back to the top'], ['U · Shift+U', 'upgrade machine · max'], ['Q / E', 'turn · Basement: switch gun'], ['T', 'auto-fire / mine / tap'], ['C', 'Basement: slide'], ['PgUp · PgDn', 'tower floor up / down'], ['Enter', 'chat (/g = guild)'], ['F5 · wheel', '📷 third person'], ['N', '🎥 free camera'], ['Right mouse', 'free the cursor']]],
 ];
@@ -4059,7 +4060,18 @@ function renderModal() {
       const es = G.ERA_SETS[Math.min((tc && tc.owner && tc.owner.asc) || 0, G.ERA_SETS.length - 1)], grid = el('div', { class: 'floorgrid' });
       for (let f = Math.min(n, (set + 1) * G.TOWER.SET) - 1; f >= set * G.TOWER.SET; f--) grid.append(el('button', { class: 'btn' + (f === S.f ? ' primary' : ''), disabled: f === S.f, onclick: () => go(f) }, f === 0 ? '🚪 1' : String(f + 1)));
       body.append(el('h3', { style: `color:${es.trim || '#a5d8ff'}` }, `${es.name}: floors ${set * G.TOWER.SET + 1}–${Math.min(n, (set + 1) * G.TOWER.SET)}`), grid);
-    }  } else if (K === 'profile') {
+    }  } else if (K === 'goals') {
+    const q = G.QUESTS[me.quest], dq = (me.daily && me.daily.quests) || [];
+    S.goalKey = me.quest + ':' + dq.map((x) => x.done ? 1 : 0).join(''); store.set('ct3_goalSeen', String(me.quest)); $('goalDot').classList.add('hidden');
+    body.append(el('h2', {}, '📜 Goals'));
+    if (q) {
+      body.append(el('div', { class: 'goal-now' }, el('div', { class: 'gl' }, `Objective ${me.quest + 1} of ${G.QUESTS.length}`), el('div', { class: 'gt' }, q.text),
+        el('div', { class: 'gr small' }, `Reward: $${fmt(Math.max(q.reward, (me.prod || 0) * 120))} + XP · completes by itself when you do it`)));
+      const next = G.QUESTS.slice(me.quest + 1, me.quest + 3);
+      if (next.length) body.append(el('div', { class: 'small muted' }, 'Up next'), el('ol', { class: 'goal-next small muted', start: me.quest + 2 }, ...next.map((x) => el('li', {}, x.text))));
+    } else body.append(el('div', { class: 'goal-now' }, el('div', { class: 'gl' }, 'Objectives'), el('div', { class: 'gt' }, `✅ All ${G.QUESTS.length} objectives done. Keep climbing your tower!`)));
+    body.append(el('h3', {}, '📅 Daily quests'), dailyGrid(me), el('div', { class: 'small muted', style: 'margin-top:8px' }, 'New quests every day (UTC). Daily login streaks pay up to 7x. Achievements and stats are in ⭐ Profile (P).'));
+  } else if (K === 'profile') {
     const pct = Math.min(100, (me.xp / me.xpNext) * 100);
     body.append(el('h2', {}, `⭐ ${store.get('ct3_user') || 'You'}: Level ${me.level}`),
       el('div', { class: 'bar' }, el('div', { style: `width:${pct}%;background:linear-gradient(90deg,#a78bfa,#f0abfc)` })),
@@ -4070,14 +4082,7 @@ function renderModal() {
     for (const [k, label] of [['daily', '📅 Daily quests'], ['ach', '🏆 Achievements'], ['stats', '📊 Stats']]) tabs.append(el('button', { class: 'lbtab' + (profileTab === k ? ' on' : ''), onclick: () => { profileTab = k; renderModal(); } }, label));
     body.append(tabs);
     if (profileTab === 'daily') {
-      const list = el('div', { class: 'grid' });
-      for (const q of (me.daily && me.daily.quests) || []) {
-        const def = G.DAILY_POOL.find((d) => d.id === q.id); if (!def) continue;
-        const prog = q.done ? q.target : Math.min(q.target, Math.max(0, statFor(def) - q.base));
-        list.append(el('div', { class: 'card' + (q.done ? ' done' : '') }, el('div', { class: 't' }, def.text(q.target)), el('div', { class: 'bar' }, el('div', { style: `width:${(prog / q.target) * 100}%` })),
-          el('div', { class: 'small muted' }, q.done ? '✔ Complete' : `${fmt(prog)} / ${fmt(q.target)} · reward $${fmt(Math.max(40 * me.level, (me.prod || 0) * 300))} + ${G.CRATES[q.key].icon} key`)));
-      }
-      body.append(list, el('div', { class: 'small muted', style: 'margin-top:8px' }, 'New quests every day (UTC). Daily login streaks pay up to 7x.'));
+      body.append(dailyGrid(me), el('div', { class: 'small muted', style: 'margin-top:8px' }, 'New quests every day (UTC). Daily login streaks pay up to 7x.'));
     } else if (profileTab === 'ach') {
       const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'], st = me.achStat || {};
       let got = 0; for (const t of G.ACH_TRACKS) got += Math.min(t.tiers.length, me.ach[t.id] || 0);
@@ -4454,6 +4459,16 @@ function frame(now) {
   trackPerf(dt);
   stylePreviewTick(dt, t);
   if (qualityLevel > 0) composer.render(); else renderer.render(scene, camera);
+}
+function dailyGrid(me) {   /* the daily quest cards, shown in 📜 Goals (J) and ⭐ Profile (P) */
+  const list = el('div', { class: 'grid' });
+  for (const q of (me.daily && me.daily.quests) || []) {
+    const def = G.DAILY_POOL.find((d) => d.id === q.id); if (!def) continue;
+    const prog = q.done ? q.target : Math.min(q.target, Math.max(0, statFor(def) - q.base));
+    list.append(el('div', { class: 'card' + (q.done ? ' done' : '') }, el('div', { class: 't' }, def.text(q.target)), el('div', { class: 'bar' }, el('div', { style: `width:${(prog / q.target) * 100}%` })),
+      el('div', { class: 'small muted' }, q.done ? '✔ Complete' : `${fmt(prog)} / ${fmt(q.target)} · reward $${fmt(Math.max(40 * me.level, (me.prod || 0) * 300))} + ${G.CRATES[q.key].icon} key`)));
+  }
+  return list;
 }
 const statFor = (def) => (S.me && S.me.qstat ? S.me.qstat[def.id] || 0 : 0);
 applyQuality(qualityLevel);
