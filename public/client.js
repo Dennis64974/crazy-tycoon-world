@@ -649,13 +649,13 @@ const worldRoot = new THREE.Group(); scene.add(worldRoot);
 for (const p of Object.values(itemPools)) worldRoot.attach(p);
 
 // ground under everything
-const groundMat = texDetail(new THREE.MeshStandardMaterial({ color: 0x5a9a45, roughness: 1 }), 'grass');
+const groundMat = texDetail(new THREE.MeshStandardMaterial({ color: 0x67b24a, roughness: 1 }), 'grass');
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), groundMat); ground.rotation.x = -Math.PI / 2; ground.position.y = -0.25; groundMat.polygonOffset = true; groundMat.polygonOffsetFactor = 2; groundMat.polygonOffsetUnits = 8; ground.receiveShadow = true; worldRoot.add(ground);
 
 // =====================================================================
 // Chunk views
 // =====================================================================
-const BIOME_COL = ['#5f9f47', '#3f7f3a', '#d6c184', '#8a8c84', '#a89878'];
+const BIOME_COL = ['#6cb84a', '#4b9a3e', '#e8d293', '#a3a296', '#b99c74'];   /* cartoon: lush grass, warm sand and stone */
 const BIOME_RGB = BIOME_COL.map((h) => { const c = new THREE.Color(h); return [c.r * 255, c.g * 255, c.b * 255]; });
 const TREE_GREENS = ['#2f7d32', '#3a8a3a', '#2a6f3a', '#4a8f2f', '#356e2c'];
 // one tree = trunk + two crowns merged into a single geometry with vertex colours (tinted per instance for variety)
@@ -694,6 +694,9 @@ function paintGround(cv, d) {
       const mix = (k) => (a[k] * (1 - tx) + bb[k] * tx) * (1 - ty) + (cc[k] * (1 - tx) + dd[k] * tx) * ty;
       const speck = n > 0.93 ? 18 : n < 0.06 ? -16 : (n - 0.5) * 10;
       r = mix(0) + speck; gg = mix(1) + speck * 1.15; b = mix(2) + speck * 0.6;
+      /* painted look: big soft patches, sunny yellow-green or deep green, that run across tiles and chunks */
+      const wx = (ox * PX + px) / (PX * 9), wy = (oy * PX + py) / (PX * 9), pn = G.vnoise(wx, wy, 41) * 0.65 + G.vnoise(wx * 2.7, wy * 2.7, 42) * 0.35 - 0.5;
+      if (gg > r + 15) { r += pn * 34; gg += pn * 26; b += pn * 4; }
     }
     const dep = cv.tiles.dep[ly * CH + lx];
     if (dep) { const k = DEP_RGB[dep - 1]; r = r * 0.6 + k[0] * 0.4; gg = gg * 0.6 + k[1] * 0.4; b = b * 0.6 + k[2] * 0.4; }
