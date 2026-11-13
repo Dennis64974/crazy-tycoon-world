@@ -34,9 +34,25 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const MAX_ANISO = Math.min(16, renderer.capabilities.getMaxAnisotropy());   // sharp floors and ground at grazing angles
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;   // crisper and cheaper than the soft filter
-renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.05;   // AgX: filmic, handles bright neon/sun gracefully
+renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.12;   // AgX: filmic, handles bright neon/sun gracefully
 renderer.domElement.id = 'game'; document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
+/* 🎨 Cartoon lighting for every lit material (patched into three's shared shader code before anything compiles):
+   - a soft sky-coloured rim on edges that face away from you (the bright outline look of cartoon shooters); it follows
+     the hemisphere light, so it fades at night and in the mine, and skips up-facing surfaces (floors stay clean)
+   - a gentle "wrap" fill, so the shadow side of round things is a coloured mid-tone instead of a dark smudge */
+THREE.ShaderChunk.lights_fragment_end += `
+#if NUM_HEMI_LIGHTS > 0
+{
+  float rimF = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 3.0);
+  float upF = dot(geometryNormal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+  rimF *= 1.0 - smoothstep(0.35, 0.8, upF);
+  vec3 skyC = hemisphereLights[0].skyColor;
+  reflectedLight.indirectDiffuse += skyC * rimF * (material.diffuseColor * 0.75 + 0.05);
+  reflectedLight.indirectDiffuse += skyC * material.diffuseColor * 0.08;
+}
+#endif
+`;
 // ---------- custom shader effects (patched into the standard materials, so lighting/shadows/fog still work) ----------
 const SHADER_TIME = { value: 0 }, DETAIL_STR = { value: 1 };   // DETAIL_STR: how strongly the real surface textures show (per quality)
 const GLSL_HASH = 'float hash13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }\n';
@@ -105,12 +121,12 @@ const stars = (() => {
   const p = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.7, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }));
   p.frustumCulled = false; p.renderOrder = -1; p.onBeforeRender = () => p.position.copy(camera.position); scene.add(p); return p;
 })();
-const hemi = new THREE.HemisphereLight(0xdcefff, 0x4a6b3a, 0.8); scene.add(hemi);
+const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x6b8a45, 0.95); scene.add(hemi);   /* warm green bounce from the ground, cool sky above */
 // soft clouds: puffy clusters drifting high above, wrapping around the camera; dimmed at night
 const clouds = (() => {
-  const PUFFS = 7, N = 28, m = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x9aa6b8, emissiveIntensity: 0.35, transparent: true, opacity: 0.92, fog: false }), N * PUFFS);
+  const PUFFS = 10, N = 34, m = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xb4c4dc, emissiveIntensity: 0.35, transparent: true, opacity: 0.95, fog: false }), N * PUFFS);
   const list = []; let k = 0;
-  for (let i = 0; i < N; i++) { const cl = { x: (Math.random() - 0.5) * 700, z: (Math.random() - 0.5) * 700, y: 95 + Math.random() * 40, s: 6 + Math.random() * 7, puffs: [] }; for (let j = 0; j < PUFFS; j++) cl.puffs.push([(Math.random() - 0.5) * 2.6, (Math.random() - 0.3) * 0.7, (Math.random() - 0.5) * 1.4, 0.55 + Math.random() * 0.6, k++]); list.push(cl); }
+  for (let i = 0; i < N; i++) { const cl = { x: (Math.random() - 0.5) * 700, z: (Math.random() - 0.5) * 700, y: 95 + Math.random() * 40, s: 7 + Math.random() * 8, puffs: [] }; for (let j = 0; j < PUFFS; j++) { const a = (j / PUFFS) * 2.6 - 1.3; cl.puffs.push([a + (Math.random() - 0.5) * 0.5, (1 - a * a / 1.7) * 0.55 * Math.random(), (Math.random() - 0.5) * 1.2, 0.5 + (1 - Math.abs(a) / 1.3) * 0.55 + Math.random() * 0.25, k++]); } list.push(cl); }   /* a dome: big puffs in the middle, small at the ends */
   m.frustumCulled = false; m.renderOrder = -1; scene.add(m); return { m, list };
 })();
 function tickClouds(dt) {
@@ -123,7 +139,7 @@ function tickClouds(dt) {
   m.instanceMatrix.needsUpdate = true;
   const day = 1 - (S.night || 0); m.material.opacity = 0.35 + 0.57 * day; m.material.emissiveIntensity = 0.1 + 0.55 * day;
 }
-const sun = new THREE.DirectionalLight(0xfff0d8, 2.3);
+const sun = new THREE.DirectionalLight(0xffe7c2, 2.5);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 420 });
 sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.045; scene.add(sun, sun.target);
@@ -152,15 +168,15 @@ gtaoPass.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, r
 let aoScale = 1; { const setSz = gtaoPass.setSize.bind(gtaoPass); gtaoPass.setSize = (w, h) => setSz(Math.max(1, Math.round(w * aoScale)), Math.max(1, Math.round(h * aoScale))); }
 composer.addPass(gtaoPass);
 // subtle glow on genuinely bright things only (neon, gems, lamps); no haze over the whole screen
-const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.32, 0.2, 0.96);
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.42, 0.3, 0.92);
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 // a light colour grade: a touch more contrast and saturation, and a soft vignette that pulls the eye to the middle
 const gradePass = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, vig: { value: 0.28 }, sat: { value: 1.16 }, con: { value: 1.06 }, sharp: { value: 0 }, texel: { value: new THREE.Vector2(1 / innerWidth, 1 / innerHeight) } },
+  uniforms: { tDiffuse: { value: null }, vig: { value: 0.24 }, sat: { value: 1.24 }, con: { value: 1.07 }, sharp: { value: 0 }, texel: { value: new THREE.Vector2(1 / innerWidth, 1 / innerHeight) } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
   // contrast-adaptive sharpening (AMD CAS-style): crisp edges and texture detail at 1440p+ without ringing on hard edges
-  fragmentShader: 'uniform sampler2D tDiffuse; uniform float vig; uniform float sat; uniform float con; uniform float sharp; uniform vec2 texel; varying vec2 vUv; void main(){ vec4 t = texture2D(tDiffuse, vUv); vec3 c = t.rgb; if (sharp > 0.) { vec3 n = texture2D(tDiffuse, vUv + vec2(0., texel.y)).rgb, so = texture2D(tDiffuse, vUv - vec2(0., texel.y)).rgb, e = texture2D(tDiffuse, vUv + vec2(texel.x, 0.)).rgb, w = texture2D(tDiffuse, vUv - vec2(texel.x, 0.)).rgb; vec3 mn = min(c, min(min(n, so), min(e, w))), mx = max(c, max(max(n, so), max(e, w))); vec3 amp = sqrt(clamp(min(mn, 1. - mx) / max(mx, 1e-4), 0., 1.)); vec3 wt = -amp * sharp * 0.2; c = clamp((c + (n + so + e + w) * wt) / (1. + 4. * wt), 0., 1.); } float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(vec3(l), c, sat); c = (c - 0.5) * con + 0.5; vec2 q = vUv - 0.5; c *= 1. - vig * smoothstep(0.25, 0.85, dot(q, q) * 2.2); gl_FragColor = vec4(clamp(c, 0., 1.), t.a); }',
+  fragmentShader: 'uniform sampler2D tDiffuse; uniform float vig; uniform float sat; uniform float con; uniform float sharp; uniform vec2 texel; varying vec2 vUv; void main(){ vec4 t = texture2D(tDiffuse, vUv); vec3 c = t.rgb; if (sharp > 0.) { vec3 n = texture2D(tDiffuse, vUv + vec2(0., texel.y)).rgb, so = texture2D(tDiffuse, vUv - vec2(0., texel.y)).rgb, e = texture2D(tDiffuse, vUv + vec2(texel.x, 0.)).rgb, w = texture2D(tDiffuse, vUv - vec2(texel.x, 0.)).rgb; vec3 mn = min(c, min(min(n, so), min(e, w))), mx = max(c, max(max(n, so), max(e, w))); vec3 amp = sqrt(clamp(min(mn, 1. - mx) / max(mx, 1e-4), 0., 1.)); vec3 wt = -amp * sharp * 0.2; c = clamp((c + (n + so + e + w) * wt) / (1. + 4. * wt), 0., 1.); } float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(vec3(l), c, sat); c *= mix(vec3(0.95, 0.99, 1.07), vec3(1.05, 1.0, 0.93), smoothstep(0.1, 0.85, l)); c = (c - 0.5) * con + 0.5; vec2 q = vUv - 0.5; c *= 1. - vig * smoothstep(0.25, 0.85, dot(q, q) * 2.2); gl_FragColor = vec4(clamp(c, 0., 1.), t.a); }',
 });
 composer.addPass(gradePass);
 function syncSize() { renderer.setSize(innerWidth, innerHeight); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); const pr = renderer.getPixelRatio(); gradePass.uniforms.texel.value.set(1 / (innerWidth * pr), 1 / (innerHeight * pr)); }
@@ -4490,8 +4506,8 @@ const statFor = (def) => (S.me && S.me.qstat ? S.me.qstat[def.id] || 0 : 0);
 applyQuality(qualityLevel);
 const myStyle = () => { const me = S.me; return me ? { lv: me.level, tg: me.guild && me.guild.tag, pk: me.pick, look: myLook() } : {}; };
 // ---------- day / night (shared clock, so every player sees the same sky) ----------
-const DAY = { top: new THREE.Color(0x3d7bd9), bottom: new THREE.Color(0xd6e8f7), fog: new THREE.Color(0xb9d4ee) };
-const DUSK = { top: new THREE.Color(0x3b2a6b), bottom: new THREE.Color(0xf4a261), fog: new THREE.Color(0xd99a7a) };
+const DAY = { top: new THREE.Color(0x2a6fe0), bottom: new THREE.Color(0xd2ecff), fog: new THREE.Color(0xb6daf6) };
+const DUSK = { top: new THREE.Color(0x4a2d80), bottom: new THREE.Color(0xff9e5e), fog: new THREE.Color(0xe39a78) };
 const NIGHT = { top: new THREE.Color(0x050a1c), bottom: new THREE.Color(0x1b2a4a), fog: new THREE.Color(0x101a30) };
 const _c1 = new THREE.Color(), _c2 = new THREE.Color();
 // Reflections: every ~10 s the sky (gradient + sun + a ground below the horizon) is captured into an environment map, so
@@ -4514,8 +4530,8 @@ function dayNight(now) {
   const mix = (k) => _c1.copy(NIGHT[k]).lerp(DAY[k], day).lerp(DUSK[k], dusk * 0.6);
   skyMat.uniforms.top.value.copy(mix('top')); skyMat.uniforms.bottom.value.copy(mix('bottom')); FOG_WORLD.color.copy(mix('fog'));
   // nights keep enough moonlight + sky fill that factory floors stay readable (they used to go pitch black)
-  sun.intensity = 0.35 + day * 2.0; hemi.intensity = 0.5 + day * 0.35; scene.environmentIntensity = 0.32 + day * 0.18;
-  sun.color.copy(_c2.set(0xfff0d8).lerp(SUN_DUSK, dusk * 0.7).lerp(SUN_NIGHT, 1 - day));
+  sun.intensity = 0.35 + day * 2.25; hemi.intensity = 0.55 + day * 0.45; scene.environmentIntensity = 0.32 + day * 0.2;
+  sun.color.copy(_c2.set(0xffe7c2).lerp(SUN_DUSK, dusk * 0.7).lerp(SUN_NIGHT, 1 - day));
   // factory work lights: at night the tower floors glow softly (their own texture as the emissive map), like a lit hall
   for (const fm of [FLOOR_MATS.ground, FLOOR_MATS.upper]) fm.emissiveIntensity = (1 - day) * 0.42;
   const lamp = _lampMat || (_lampMat = matCache.get(LAMP_KEY)); if (lamp) lamp.emissiveIntensity = 1.5 + (1 - day) * 4;
