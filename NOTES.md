@@ -35,7 +35,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
   clone (scale.x negative). updateHand: P0 pose, left arm mirrored, half a step out of phase, no poke.
 - Never point the arm straight ahead palm-down (the user read it as a salute). Deployed 2026-11-13.
 - Later the same day (user): left arm removed, glove removed (the hand shows skin or the hand cosmetic), arm moved out
-  to the right like the reference (P0 in updateHand). Not deployed yet.
+  to the right like the reference (P0 in updateHand). Deployed 2026-11-13.
 
 ### 2026-11-13 @claude: face accessories + ragdoll joints (user: "press on"; "the knees and elbow are not actually on the player")
 - makeFace rewritten for the squircle head: faceShell(key, puff, w) = skull copy pushed out where w(x, y, z) > 0 (beard,
