@@ -19,6 +19,16 @@
     const [dx, dy] = districtOfChunk(cx, cy), lx = cx - dx * DISTRICT, ly = cy - dy * DISTRICT;
     return dx === 0 && dy === 0 && lx >= 2 && lx <= 5 && ly >= 2 && ly <= 5;   // the Capital (4x4 chunks) is the only hub
   }
+  /* 🛣️ Streets: every third chunk row and column is a street nobody can build on, so towers stand in 2x2 blocks
+     with a 40-tile avenue around each block (32-tile street chunk + the 4-tile yards on both sides). */
+  const ROAD_EVERY = 3, ROAD_W = 12, WALK_W = 2;   /* road 12 tiles wide in the middle of the street chunk, 2-tile sidewalks */
+  const mod3 = (v) => ((v % ROAD_EVERY) + ROAD_EVERY) % ROAD_EVERY;
+  const isRoadChunk = (cx, cy) => !isHubChunk(cx, cy) && (mod3(cx) === ROAD_EVERY - 1 || mod3(cy) === ROAD_EVERY - 1);
+  /* what lies at local tile (lx, ly) of a street chunk: 0 verge (grass), 1 sidewalk, 2 road */
+  function roadAt(cx, cy, lx, ly) {
+    const a = (CHUNK - ROAD_W) / 2, b = a + ROAD_W, band = (v) => (v >= a && v < b ? 2 : v >= a - WALK_W && v < b + WALK_W ? 1 : 0);
+    return Math.max(mod3(cx) === ROAD_EVERY - 1 ? band(lx) : 0, mod3(cy) === ROAD_EVERY - 1 ? band(ly) : 0);
+  }
   // Hub sites (world tile coords) for a district
   function hubSites(dx, dy) {
     if (dx === 0 && dy === 0) {   // the Capital: 128x128 tiles, three Great Works around a big plaza
@@ -1309,6 +1319,11 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-13o', date: 'Nov 13, 2026', title: '🛣️ The city got streets', items: [
+      '🛣️ Every third row and column of plots is now a street with sidewalks, so towers stand in blocks of 4 with wide avenues between them.',
+      '🏗️ Move your tower any time: Menu → Account → Move my tower. Every floor, line and upgrade comes along (free, once every 10 minutes).',
+      '🏡 Towers that stood where a street now runs moved to the closest free plot, with everything in them.',
+    ] },
     { id: '2026-11-13n', date: 'Nov 13, 2026', title: '⛏️ Your mine grows with you', items: [
       '⛏️ Like a prison server: your mine starts small (12 × 12) and grows 2 blocks wider every 3 ranks, up to 28 × 28 at rank Z.',
       '🌟 Every prestige (up to 4) makes it 2 blocks bigger for good, and Mine Expansions from the Workshop still add on top (up to 40 × 40).',
@@ -1440,7 +1455,7 @@
     CASINO, casinoMaxBet, rouletteWin, crashMult, bjValue, CHANGELOG, PARKOUR, PK, pkAt, pkSupport, pkGround, pkHit, pkCeil, pkCpAt,
     MILESTONES, msDone, msCount, cosMilestone, cosUnlocked, achTiers,
     COS, COS_LIST, COS_RARITY, RARITY_ORDER, PLAYER_SLOTS, TOWER_SLOTS, SLOT_INFO, SKIN_TONES, HAIR_STYLES, HAIR_COLORS, cosOfSlot, climbOf, cosGate, gateText, cosCurrency, cosPrice, CRATE_POOL,
-    TICK_MS, TICK, CHUNK, AOI, DIRS, ck, parseCk, chunkOf, districtOfChunk, dk, isHubChunk, hubSites, spiral, districtName,
+    TICK_MS, TICK, CHUNK, AOI, DIRS, ck, parseCk, chunkOf, districtOfChunk, dk, isHubChunk, isRoadChunk, roadAt, hubSites, spiral, districtName,
     hash2, vnoise, RAWS, tileInfo, chunkTiles, vaultOf, inVault, TOWER, footOf, inFoot, isElevTile, wallBlocks,
     ITEMS, ITEM_IDS, LINES, LINE_SLOTS, lineMachines, slotAt, usedSlots, lineCost, addonCost,
     absF, topFloorLines, topFloorReady, floorReqLv, floorReqUpg, floorReqExp, floorReqText, linePos, lineValueMult, floorOreMult, orePriceAt, beltTierFor, ORE_BASE, ERA_SETS, ORE_STEP, oreOfFloor, floorsInSet, maxFloorsFor, ascSellMult, oreValue, MACHINES, MACHINE_ORDER, machineCost, GILD_MULT, BELT_TIERS, TIER_COLORS, UPGRADER_MAX_PASSES, upgraderMult, exportBonus,

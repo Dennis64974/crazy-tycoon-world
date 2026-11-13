@@ -677,13 +677,22 @@ const TREE_MAT = keep(swayMat(new THREE.MeshStandardMaterial({ color: 0xffffff, 
 // neighbouring chunks' edge tiles so there are no seams) with grass speckle; owned land is stone paving with grout lines.
 function paintGround(cv, d) {
   const PX = 8, N = CH * PX, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), img = g.createImageData(N, N), D = img.data;
-  const ox = cv.ox, oy = cv.oy, owned = !!d.owner, hub = G.isHubChunk(cv.cx, cv.cy);
+  const ox = cv.ox, oy = cv.oy, owned = !!d.owner, hub = G.isHubChunk(cv.cx, cv.cy), m3 = (v) => ((v % 3) + 3) % 3;
+  const road = G.isRoadChunk(cv.cx, cv.cy) ? (m3(cv.cx) === 2 ? 1 : 0) | (m3(cv.cy) === 2 ? 2 : 0) : 0;
   const bio = (lx, ly) => (lx >= 0 && ly >= 0 && lx < CH && ly < CH) ? cv.tiles.biome[ly * CH + lx] : G.tileInfo(ox + lx, oy + ly).biome;
   const B = []; for (let ly = -1; ly <= CH; ly++) { const row = []; for (let lx = -1; lx <= CH; lx++) row.push(BIOME_RGB[bio(lx, ly)]); B.push(row); }
   for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
     const o = (py * N + px) * 4, lx = px >> 3, ly = py >> 3, n = G.hash2(ox * PX + px, oy * PX + py, 5);
     let r, gg, b;
-    if (owned || hub) {
+    const rd = road ? G.roadAt(cv.cx, cv.cy, lx, ly) : 0;
+    if (rd === 2) {   /* 🛣️ asphalt with a dashed yellow centre line */
+      const v = 66 + (n - 0.5) * 12 + (G.hash2(ox + lx, oy + ly, 77) - 0.5) * 6; r = v; gg = v + 2; b = v + 6;
+      const vert = road & 1, hor = road & 2, cxp = CH * PX / 2, both = vert && hor && G.roadAt(cv.cx, cv.cy, lx, 0) === 2 && G.roadAt(cv.cx, cv.cy, 0, ly) === 2;
+      if (!both && ((vert && Math.abs(px + 0.5 - cxp) < 2.5 && ((py >> 4) & 1)) || (hor && Math.abs(py + 0.5 - cxp) < 2.5 && ((px >> 4) & 1)))) { r = 236; gg = 196; b = 60; }
+    } else if (rd === 1) {   /* sidewalk slabs with a kerb line */
+      const tint = (G.hash2(ox + lx, oy + ly, 98) - 0.5) * 12, edge = (px & 7) === 0 || (py & 7) === 0, base = 176 + tint + (n - 0.5) * 8 - (edge ? 28 : 0);
+      r = base; gg = base + 2; b = base + 4;
+    } else if (owned || hub) {
       // paving stones: each tile a slab with its own tint, darker grout at the edges
       const tint = (G.hash2(ox + lx, oy + ly, 99) - 0.5) * 16, edge = (px & 7) === 0 || (py & 7) === 0, base = (owned ? 158 : 168) + tint + (n - 0.5) * 10 - (edge ? 34 : 0);
       r = base; gg = base + 3; b = base + (owned ? 9 : 2);
@@ -714,7 +723,7 @@ function groundCover(cv) {
   const bush = [], tuft = [], flower = [];
   for (let i = 0; i < 260; i++) {
     const x = G.hash2(cv.cx, cv.cy, 1000 + i) * CH, z = G.hash2(cv.cx, cv.cy, 2000 + i) * CH, ti = Math.floor(z) * CH + Math.floor(x), b = cv.tiles.biome[ti];
-    if (cv.tiles.dep[ti] || b === 2 || b === 3) continue;
+    if (cv.tiles.dep[ti] || b === 2 || b === 3 || G.roadAt(cv.cx, cv.cy, Math.floor(x), Math.floor(z))) continue;
     const r = G.hash2(cv.cx * 13 + i, cv.cy, 7);
     if (r < 0.08) bush.push([x, z, r]); else if (r < 0.85) tuft.push([x, z, r]); else if (b === 0) flower.push([x, z, r]);
   }
@@ -800,7 +809,7 @@ class ChunkView {
       const spots = [];
       for (let i = 0; i < 40; i++) {
         const lx = Math.floor(G.hash2(this.cx, this.cy, 300 + i) * CH), ly = Math.floor(G.hash2(this.cx, this.cy, 500 + i) * CH), ti = ly * CH + lx;
-        const b = this.tiles.biome[ti]; if (this.tiles.dep[ti] || b === 2 || (b !== 1 && G.hash2(lx, ly, 9) > 0.35) || spots.some((q) => q[0] === lx + 0.5 && q[1] === ly + 0.5)) continue; spots.push([lx + 0.5, ly + 0.5, b]);
+        const b = this.tiles.biome[ti]; if (G.roadAt(this.cx, this.cy, lx, ly) || this.tiles.dep[ti] || b === 2 || (b !== 1 && G.hash2(lx, ly, 9) > 0.35) || spots.some((q) => q[0] === lx + 0.5 && q[1] === ly + 0.5)) continue; spots.push([lx + 0.5, ly + 0.5, b]);
       }
       if (spots.length) {
         /* pines in the forest biome, mostly broad-leaf trees elsewhere: one instanced mesh per kind (1 draw call each) */
@@ -3461,7 +3470,7 @@ function drawLandMap() {
   g.clearRect(0, 0, c.width, c.height);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const x = mapData.cx - r + i, y = mapData.cy - r + j, k = G.ck(x, y), o = owners.get(k), [dx, dy] = G.districtOfChunk(x, y), open = districtOpenC(dx, dy);
-    g.fillStyle = G.isHubChunk(x, y) && open ? '#cbbd9c' : o ? o[2] : open ? '#2f5f2c' : '#1a2230';
+    g.fillStyle = G.isHubChunk(x, y) && open ? '#cbbd9c' : o ? o[2] : G.isRoadChunk(x, y) ? '#3b3f48' : open ? '#2f5f2c' : '#1a2230';
     g.globalAlpha = o && !mine.has(k) ? 0.65 : 1; g.fillRect(i * cell + 1, j * cell + 1, cell - 2, cell - 2); g.globalAlpha = 1;
     if (mine.has(k)) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(i * cell + 2, j * cell + 2, cell - 4, cell - 4); }
     if (canClaim(x, y)) { g.fillStyle = 'rgba(255,210,63,.35)'; g.fillRect(i * cell + 3, j * cell + 3, cell - 6, cell - 6); g.fillStyle = '#ffd23f'; g.font = `${Math.floor(cell * 0.6)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('+', i * cell + cell / 2, j * cell + cell / 2); }
@@ -3491,11 +3500,11 @@ function requestPlots() {
 }
 function plotInfo(x, y) {
   const owners = new Map((plotData ? plotData.claims : []).map((q) => [G.ck(q[0], q[1]), q])), k = G.ck(x, y), [dx, dy] = G.districtOfChunk(x, y);
-  const open = districtOpenC(dx, dy), hub = G.isHubChunk(x, y), o = owners.get(k), mineNow = S.me && G.ck(S.me.home[0], S.me.home[1]) === k;
+  const open = districtOpenC(dx, dy), hub = G.isHubChunk(x, y), road = G.isRoadChunk(x, y), o = owners.get(k), mineNow = S.me && G.ck(S.me.home[0], S.me.home[1]) === k;
   const biome = hub ? null : BIOME_INFO[G.tileInfo(x * G.CHUNK + 16, y * G.CHUNK + 16).biome] || BIOME_INFO[0];
   const H = G.hubSites(0, 0), toMarket = Math.round(dist(x * G.CHUNK + 16, y * G.CHUNK + 16, H.center.x, H.center.y));
   const neigh = G.DIRS.map(([a, b]) => owners.get(G.ck(x + a, y + b))).filter((q) => q && !(S.me && q[3] === S.me.name)).map((q) => q[3]);
-  return { x, y, k, open, hub, o, mineNow, biome, toMarket, neigh, free: open && !hub && (!o || mineNow), district: open ? G.districtName(districtIdx(dx, dy)) : null, capital: dx === 0 && dy === 0 };
+  return { x, y, k, open, hub, road, o, mineNow, biome, toMarket, neigh, free: open && !hub && !road && (!o || mineNow), district: open ? G.districtName(districtIdx(dx, dy)) : null, capital: dx === 0 && dy === 0 };
 }
 function drawPlotMap() {
   const c = document.querySelector('canvas.plotmap'); if (!c || !plotData) return;
@@ -3505,6 +3514,7 @@ function drawPlotMap() {
     const x = plotData.cx - r + i, y = plotData.cy - r + j, P = plotInfo(x, y), px = i * cell, py = j * cell;
     if (!P.open) { g.fillStyle = '#111827'; g.fillRect(px + 1, py + 1, cell - 2, cell - 2); continue; }
     if (P.hub) g.fillStyle = '#f5b301';
+    else if (P.road) g.fillStyle = '#3b3f48';
     else if (P.o && !P.mineNow) g.fillStyle = P.o[2];
     else g.fillStyle = P.biome[1];
     g.globalAlpha = P.o && !P.mineNow ? 0.55 : 1; g.fillRect(px + 1, py + 1, cell - 2, cell - 2); g.globalAlpha = 1;
@@ -3525,6 +3535,7 @@ function renderPlotSide() {
   const P = plotHover || plotSel; box.innerHTML = '';
   if (!P) { box.append(el('div', { class: 'small muted' }, 'Hover a plot to see what it is like. Green and brown squares are free.')); }
   else if (!P.open) box.append(el('div', { class: 'small muted' }, 'This land has not opened yet. New districts open as the world fills up.'));
+  else if (P.road) box.append(el('div', { class: 't' }, '🛣️ Street'), el('div', { class: 'small muted' }, 'Streets keep room between the tower blocks. Nobody can build here.'));
   else if (P.hub) box.append(el('div', { class: 't' }, `🏪 ${P.district} Hub`), el('div', { class: 'small muted' }, P.capital ? 'The Capital: Market, Contracts, the World Project and the Scrap Titan boss.' : 'Market and Contract board. Nobody can build here.'));
   else {
     box.append(el('div', { class: 't' }, P.mineNow ? '🏠 Your plot right now' : P.o ? `🏙️ ${P.o[3]}'s tower` : '🟩 Free plot'),
@@ -3535,7 +3546,7 @@ function renderPlotSide() {
   }
   const sel = plotSel;
   box.append(el('div', { class: 'btnrow', style: 'margin-top:12px' },
-    el('button', { class: 'btn primary', disabled: !sel || !sel.free, onclick: () => { send({ t: 'pickPlot', cx: sel.x, cy: sel.y }); afterPlotPick(); } }, sel ? (sel.mineNow ? '🏠 Keep this one' : sel.free ? '🏡 Move here' : '⛔ Taken') : 'Click a free plot')));
+    el('button', { class: 'btn primary', disabled: !sel || !sel.free, onclick: () => { if (sel.mineNow && !S.me.pickPlot) return closeModal(); send({ t: 'pickPlot', cx: sel.x, cy: sel.y }); afterPlotPick(); } }, sel ? (sel.mineNow ? '🏠 Keep this one' : sel.free ? (S.me.pickPlot ? '🏡 Move here' : '🏗️ Move my tower here') : sel.road ? '🛣️ Street' : '⛔ Taken') : 'Click a free plot')));
 }
 function afterPlotPick() { closeModal(); if (!store.get('ct3_help')) { store.set('ct3_help', '1'); setTimeout(() => openModal('help'), 600); } }
 // ---------- upgrades ----------
@@ -4074,15 +4085,17 @@ function renderModal() {
     if (!G.shopLv(me, 'linesMenu')) { body.append(el('h2', {}, '📋 Lines Menu'), el('div', { class: 'notice' }, 'Run your lines with the consoles on each floor of your tower. The 📋 Lines Menu perk (⭐ 1 in Perks, K) lets you manage every line from anywhere.'), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => openModal('prestige') }, '🌟 Open Perks'))); }
     else renderLines(body);
   } else if (K === 'plot') {
-    body.append(el('h2', {}, '🏡 Choose your plot'),
-      el('div', { class: 'small muted' }, 'This is where your tower will stand. Pick any free square. Plots in the Capital district are close to the Great Works and the World Boss. You can choose until you start building.'));
+    const moving = !me.pickPlot;
+    body.append(el('h2', {}, moving ? '🏗️ Move my tower' : '🏡 Choose your plot'),
+      el('div', { class: 'small muted' }, moving ? 'Pick a free square and your whole tower moves there: every floor, line and upgrade comes along. Grey squares are streets. Free; you can move once every 10 minutes.'
+        : 'This is where your tower will stand. Pick any free square (grey squares are streets). Plots in the Capital district are close to the Great Works and the World Boss. You can move later from Menu → Account.'));
     const wrap = el('div', { class: 'plotwrap' }), cvp = el('canvas', { class: 'plotmap', width: 520, height: 520 }), side = el('div', { class: 'card plotside', id: 'plotSide' });
     wrap.append(cvp, side); body.append(wrap);
     const cellAt = (e) => { if (!plotData) return null; const r = cvp.getBoundingClientRect(), N = plotData.r * 2 + 1, i = Math.floor(((e.clientX - r.left) / r.width) * N), j = Math.floor(((e.clientY - r.top) / r.height) * N); return plotInfo(plotData.cx - plotData.r + i, plotData.cy - plotData.r + j); };
     cvp.onmousemove = (e) => { const P = cellAt(e); if (!P || (plotHover && plotHover.k === P.k)) return; plotHover = P; drawPlotMap(); };
     cvp.onmouseleave = () => { plotHover = null; drawPlotMap(); };
     cvp.onclick = (e) => { const P = cellAt(e); if (P) { plotSel = P; sfx('click'); drawPlotMap(); } };
-    body.append(el('div', { class: 'btnrow' },
+    if (!moving) body.append(el('div', { class: 'btnrow' },
       el('button', { class: 'btn', onclick: () => { send({ t: 'pickPlot', keep: true }); afterPlotPick(); } }, '🏠 Keep the plot I was given'),
       el('button', { class: 'btn', onclick: () => { closeModal(); toggleMap(true); toast('Look around, then pick your plot from Menu → Account before you start building.', 'good'); } }, '🌍 Look around first')));
     plotSel = S.me ? plotInfo(S.me.home[0], S.me.home[1]) : null; plotHover = null;
@@ -4092,6 +4105,7 @@ function renderModal() {
     body.append(el('h2', {}, '🏰 Your Base'), el('div', { class: 'small muted', id: 'baseInfo' }));
     if (me.pickPlot) body.append(el('div', { class: 'card', style: 'margin:10px 0;border-color:var(--gold)' }, el('div', { class: 't' }, '🏡 You can still choose where your tower stands'),
       el('div', { class: 'small muted' }, 'Free until you place, upgrade or build anything.'), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => openModal('plot') }, 'Choose my plot'))));
+    else body.append(el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => openModal('plot') }, '🏗️ Move my tower')));
     body.append(el('h3', {}, 'Land'), el('div', { class: 'small muted', id: 'landInfo' }));
     const cv = el('canvas', { class: 'landmap', width: 500, height: 500 }); body.append(cv);
     body.append(el('div', { class: 'small muted' }, 'Map of the area around you. White outline = your tower. Sand = the Capital.'));

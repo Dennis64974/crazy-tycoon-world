@@ -29,6 +29,15 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-13 @claude: 🛣️ streets between plots + move your tower (user: "players need a way to move plots, there should be some sort of spacing in the plots")
+- shared: `isRoadChunk(cx,cy)` = every 3rd chunk column/row (global, cx%3==2 or cy%3==2, not the Capital) is a street; `roadAt` paints a
+  12-tile road + 2-tile sidewalks in its middle. Towers now stand in 2x2 blocks with ~40-tile avenues between blocks.
+- server: `claimable` excludes streets; `relocateTower(p, nh)` shifts every machine by the chunk delta; `pickPlot` after the first pick
+  = move (free, 10 min cooldown `p.plotMovedAt`, not from the mine/basement; visitors upstairs are put outside).
+  Migration `W.roadsV1`: towers on a street chunk move to `nearestFreePlot` (machines and all), toast via `p.roadMoved`.
+- client: street paint in `paintGround`, no trees/bushes on road/sidewalk, plot picker + land map show streets grey,
+  Menu → Account → "🏗️ Move my tower" (reuses the plot picker). News '2026-11-13o'. Tested on a save copy + in-world; check passes. NOT deployed yet.
+
 ### 2026-11-13 @claude: ⛏️ the mine grows with progression, prison-server style (user: "make the mine start smaller and get bigger with progression")
 - shared `mineSize(M)`: 12 + 2 per 3 ranks (28 at Z) + 2 per prestige (max 4) + 2 per Mine Expansion, capped at MINE.maxSize 40.
   A prestige (rank → A) shrinks it again. Depth H stays 32. Existing players' mines refill at their new size on next load.
@@ -36,7 +45,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
   `finishCave()` merges it; `resizeMine(sz)` rebuilds the cave live (no more page reload); `mineState` resizes from the
   buffer length (it arrives before `me`). server: quake/beam bounds used G.MINE.D instead of MD_ (fixed).
 - Tested in-world (scratchpad mgrow.js): rank A = 12x12, rankupMax inside the mine → 26x26 rebuilt in place, no errors.
-  News '2026-11-13n'. npm run check passes. NOT deployed yet.
+  News '2026-11-13n'. npm run check passes. Deployed 2026-11-13.
 
 ### 2026-11-13 @claude: Mining level cap 99 → 500 (user: "raise mining level cap to 500")
 - shared: MINING_MAX 500, COMBAT_MAX 99 (Basement combat level keeps its cap; `skillLevel(xp, max)` is a binary search now).

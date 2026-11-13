@@ -150,7 +150,25 @@ function depCount(cx, cy) {
 }
 const districtOpen = (dx, dy) => { for (let i = 0; i < W.districts; i++) { const [x, y] = G.spiral(i); if (x === dx && y === dy) return true; } return false; };
 const districtIndex = (dx, dy) => { for (let i = 0; i < 4096; i++) { const [x, y] = G.spiral(i); if (x === dx && y === dy) return i; } return -1; };
-function claimable(cx, cy) { const [dx, dy] = G.districtOfChunk(cx, cy); return districtOpen(dx, dy) && !G.isHubChunk(cx, cy) && !W.claims[G.ck(cx, cy)]; }
+function claimable(cx, cy) { const [dx, dy] = G.districtOfChunk(cx, cy); return districtOpen(dx, dy) && !G.isHubChunk(cx, cy) && !G.isRoadChunk(cx, cy) && !W.claims[G.ck(cx, cy)]; }
+/* the closest free plot to a chunk (for towers that had to make way for a street) */
+function nearestFreePlot(cx, cy) {
+  for (let r = 1; r <= 24; r++) { let best = null, bd = Infinity;
+    for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
+      if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) !== r || !claimable(x, y)) continue;
+      const d = Math.hypot(x - cx, y - cy) + Math.random() * 0.01; if (d < bd) { bd = d; best = [x, y]; } }
+    if (best) return best; }
+  return findHomestead();
+}
+/* move a whole tower (every floor, machine and upgrade) to chunk nh; returns the old home chunk key */
+function relocateTower(p, nh) {
+  const oldK = G.ck(p.home[0], p.home[1]), nk = G.ck(nh[0], nh[1]), ddx = (nh[0] - p.home[0]) * G.CHUNK, ddy = (nh[1] - p.home[1]) * G.CHUNK;
+  for (const m of p.machines) { m.x += ddx; m.y += ddy; }
+  for (const k of p.claims) if (W.claims[k] === p.id) delete W.claims[k];
+  p.home = [nh[0], nh[1]]; p.claims = [nk]; W.claims[nk] = p.id; bases.delete(p.id);
+  return oldK;
+}
+const PLOT_MOVE_GAP = 10 * 60 * 1000;   /* moving your tower again needs a 10 minute wait */
 function freeChunkCount() {
   let n = 0;
   for (let i = 0; i < W.districts; i++) { const [dx, dy] = G.spiral(i); for (let ly = 0; ly < 8; ly++) for (let lx = 0; lx < 8; lx++) if (claimable(dx * 8 + lx, dy * 8 + ly)) n++; }
@@ -804,6 +822,7 @@ function attach(ws, p, token) {
     offline: away > 120 && offlineGain > 0 ? { seconds: Math.floor(away), amount: offlineGain } : null, daily, isNew: !p.machines.length && p.lifetime === 0, bossOn: !!boss, pickPlot: !p.plotPicked });
   setPos(s, sp.x, sp.y);
   if (p.movedNotice) { delete p.movedNotice; setTimeout(() => toast(s, '🏛️ The Capital grew into a huge plaza, so your tower moved to a new plot (everything came with it). Press H to go home.', 'good'), 2500); }
+  if (p.roadMoved) { delete p.roadMoved; setTimeout(() => toast(s, '🛣️ The city got streets! Your tower stood where a street now runs, so it moved to the closest free plot (everything came with it). Menu → Account → Move my tower to pick another spot.', 'good'), 3500); }
   send(s, meState(s)); send(s, worksState()); send(s, leaderboard());
   if (p.bsm && p.bsm.gunRefund4) { const v = p.bsm.gunRefund4 - 1; delete p.bsm.gunRefund4; setTimeout(() => toast(s, `🔫 Guns 4.0: new Rivet Carbine, Steam Spinner and Boom Tube grenade launcher, with their own upgrades${v > 0 ? `. Your gun upgrades were reset: 🔩 ${G.fmt(v)} Scrap back` : ''}. Check the Armory!`, 'good'), 6500); }
   if (p.bsm && p.bsm.gunRefund) { const v = p.bsm.gunRefund; delete p.bsm.gunRefund; setTimeout(() => toast(s, `🔫 Guns 3.0: every gun now plays differently, so gun upgrades were reset and you got 🔩 ${G.fmt(v)} Scrap back. Re-spend it in the Armory!`, 'good'), 6000); }
@@ -1438,7 +1457,22 @@ const handlers = {
   // Allowed once, before you build anything on your plot (so nothing can be lost by moving).
   pickPlot(s, m) {
     const p = s.p;
-    if (p.plotPicked) return err(s, 'Your plot is already set. You can pick only before you start building.');
+    if (p.plotPicked) {   /* 🏡 move an existing tower: everything comes along */
+      if (m.keep) return;
+      const cx = m.cx | 0, cy = m.cy | 0;
+      if (G.ck(cx, cy) === G.ck(p.home[0], p.home[1])) return toast(s, '🏠 Your tower already stands here.');
+      if (s.inMine || s.inBsm) return err(s, 'Leave the mine first.');
+      const wait = (p.plotMovedAt || 0) + PLOT_MOVE_GAP - Date.now();
+      if (wait > 0) return err(s, `You moved recently. You can move again in ${Math.ceil(wait / 60000)} min.`);
+      if (!claimable(cx, cy)) return err(s, 'That plot is taken, a street, or not open yet. Pick a free one.');
+      const oldK = relocateTower(p, [cx, cy]); p.plotMovedAt = Date.now();
+      baseChanged(p, [oldK, G.ck(cx, cy)]);
+      for (const o of sessions.values()) if (o !== s && o.f > 0 && o.towerId === p.id) { const sp = homeSpawn(p); tpTo(o, sp.x, sp.y, 0); toast(o, `🏡 ${p.name} moved their tower, so you were taken outside.`); }
+      const sp = homeSpawn(p); tpTo(s, sp.x, sp.y, 0); send(s, meState(s));
+      const [dx, dy] = G.districtOfChunk(cx, cy);
+      toast(s, `🏡 Your tower moved to ${G.districtName(districtIndex(dx, dy))}! Every floor and machine came with it.`, 'good');
+      return maybeExpandFrontier();
+    }
     const oldK = G.ck(p.home[0], p.home[1]);
     if (m.keep) { p.plotPicked = true; send(s, meState(s)); return toast(s, '🏡 This is home! Good luck, tycoon.', 'good'); }
     const cx = m.cx | 0, cy = m.cy | 0, k = G.ck(cx, cy);
@@ -2194,6 +2228,21 @@ function migrateWorld() {
       p.home = nh; p.claims = [nk, ...p.claims.filter((k) => k !== nk)]; W.claims[nk] = p.id; bases.delete(p.id);
       p.movedNotice = true;
       console.log(`Capital expansion: moved ${p.name}'s tower to chunk ${nh}`);
+    }
+  }
+  /* 🛣️ Streets: towers standing on a new street chunk move to the closest free plot (machines and all). */
+  if (!W.roadsV1) {
+    W.roadsV1 = true;
+    for (const p of Object.values(db.players)) {
+      if (!p.home) continue;
+      const extra = p.claims.filter((k) => k !== G.ck(p.home[0], p.home[1]) && G.isRoadChunk(...G.parseCk(k)));
+      for (const k of extra) if (W.claims[k] === p.id) delete W.claims[k];
+      p.claims = p.claims.filter((k) => !extra.includes(k));
+    }
+    for (const p of Object.values(db.players)) {
+      if (!p.home || !G.isRoadChunk(p.home[0], p.home[1])) continue;
+      const from = p.home.slice(), nh = nearestFreePlot(from[0], from[1]); relocateTower(p, nh); p.roadMoved = true;
+      console.log(`Streets: moved ${p.name}'s tower from chunk ${from} to ${nh}`);
     }
   }
 }
