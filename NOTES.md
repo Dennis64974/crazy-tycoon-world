@@ -36,7 +36,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 - startRagdoll builds the cartoon body (TORSO_GEO + HIPS_GEO, capsule limbs, ball hands, rbox shoes, bare forearms for
   short sleeves); only the limb capsules are disposed (parts.own). window.__ct.startMyRagdoll exists for tests.
 - Machine 'pulse' now scales in the part's own frame (it used to slide the Dropper window through the hazard band).
-- npm run check passes. NOT deployed yet.
+- npm run check passes. Deployed 2026-11-13 (user: "deploy and press on").
 
 ### 2026-11-13 @claude: 🎨 cartoon graphics overhaul (user: "all of it, big overhaul", Fortnite-style cartoon as the style reference)
 - Characters (client.js near HEAD): squircle() head (HEAD_GEO, analytic normals), real eyes (EYE_GEO + EYE_TEX sphere UVs,
