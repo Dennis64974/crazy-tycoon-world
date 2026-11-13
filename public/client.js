@@ -470,21 +470,42 @@ const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _a = new THREE.Matrix4
 // =====================================================================
 const P = (geo, mat, m, extra = {}) => ({ geo: keep(geo), mat: keep(mat), m: m || new THREE.Matrix4(), ...extra });
 const metalDark = std('#3d4350', { metal: 0.5 });
+/* 🏭 cartoon machine bits: a chunky bevelled gear, hazard stripes, rivets, pipe elbows */
+const GEAR_GEO = (() => { const sh = new THREE.Shape(), T = 10, ro = 0.17, ri = 0.135;
+  for (let i = 0; i < T * 4; i++) { const a = (i / (T * 4)) * Math.PI * 2, r = (i % 4 < 2) ? ro : ri; if (i === 0) sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); else sh.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+  sh.closePath(); const hole = new THREE.Path(); hole.absarc(0, 0, 0.045, 0, Math.PI * 2, true); sh.holes.push(hole);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.01, bevelSegments: 2, curveSegments: 8 }); g.translate(0, 0, -0.02); return g; })();
+const HAZARD_MAT = (() => { const t = canvasTex(64, 16, (g, w, h) => { g.fillStyle = '#facc15'; g.fillRect(0, 0, w, h); g.fillStyle = '#1f2937'; for (let x = -16; x < w + 16; x += 16) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 8, h); g.lineTo(x + 16, 0); g.lineTo(x + 8, 0); g.closePath(); g.fill(); } });
+  t.repeat.set(3, 1); t.userData.keep = true; return new THREE.MeshStandardMaterial({ map: t, roughness: 0.5, metalness: 0.2 }); })();
+const RIVET_GEO = new THREE.SphereGeometry(0.022, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), RIVET_MAT = std('#e5e7eb', { metal: 0.85, rough: 0.25 });
+const ELBOW_GEO = new THREE.TorusGeometry(0.12, 0.045, 8, 14, Math.PI / 2);
+const DOLLAR_MAT = (() => { const t = canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#14532d'; g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill(); g.fillStyle = '#bbf7d0'; g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('$', 32, 35); });
+  t.userData.keep = true; return new THREE.MeshStandardMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.9, transparent: true, alphaTest: 0.5, roughness: 0.4, side: THREE.DoubleSide }); })();
 const MODELS = {
   belt: [P(box(1, 0.1, 0.86), beltMat, M4(0, 0.05, 0)), P(box(1, 0.16, 0.07), std('#59606b', { metal: 0.6 }), M4(0, 0.08, 0.46)), P(box(1, 0.16, 0.07), std('#59606b', { metal: 0.6 }), M4(0, 0.08, -0.46))],
   // Export Dock: a green loading bay with a lit pad, a funnel, corner posts, a cash sign, and the shipping crate bobbing above
   export: [P(mbox(0.94, 0.18, 0.94, 0.05), std('#166534', { rough: 0.6 }), M4(0, 0.09, 0)), P(box(0.74, 0.02, 0.74), glow('#4ade80', 2), M4(0, 0.19, 0)),
-    P(new THREE.CylinderGeometry(0.36, 0.24, 0.16, 4, 1), std('#14532d', { metal: 0.5, rough: 0.35 }), M4(0, 0.29, 0, 0, Math.PI / 4)),
+    P(new THREE.CylinderGeometry(0.34, 0.22, 0.18, 20, 1), std('#14532d', { metal: 0.5, rough: 0.35 }), M4(0, 0.29, 0)),
+    P(new THREE.TorusGeometry(0.34, 0.03, 8, 24), std('#22c55e', { metal: 0.5, rough: 0.3 }), M4(0, 0.38, 0, Math.PI / 2)),
+    ...[0.485, -0.485].map((z) => P(box(0.96, 0.07, 0.025), HAZARD_MAT, M4(0, 0.12, z))),
+    P(new THREE.CircleGeometry(0.13, 20), DOLLAR_MAT, M4(-0.512, 0.82, 0, 0, -Math.PI / 2)),
     ...[[0.42, 0.42], [-0.42, 0.42], [0.42, -0.42], [-0.42, -0.42]].map(([x, z]) => P(cyl(0.04, 0.04, 0.42, 10), std('#86efac', { metal: 0.6, rough: 0.3 }), M4(x, 0.39, z))),
     ...[[0.42, 0.42], [-0.42, 0.42], [0.42, -0.42], [-0.42, -0.42]].map(([x, z]) => P(new THREE.SphereGeometry(0.045, 8, 6), glow('#bbf7d0', 2.2), M4(x, 0.63, z))),
-    P(box(0.05, 0.2, 0.3), glow('#fde047', 2), M4(-0.47, 0.82, 0)), P(cyl(0.022, 0.022, 0.28, 8), std('#475569', { metal: 0.6 }), M4(-0.47, 0.58, 0)),
+    P(cyl(0.15, 0.15, 0.04, 22), glow('#fde047', 1.4), M4(-0.47, 0.82, 0, 0, 0, Math.PI / 2)), P(cyl(0.022, 0.022, 0.28, 8), std('#475569', { metal: 0.6 }), M4(-0.47, 0.58, 0)),
     P(mbox(0.4, 0.4, 0.4, 0.05), std('#b7791f', { rough: 0.9 }), M4(0, 0.6, 0), { anim: 'bob' })],
   // A hopper on legs: ore drops through the funnel and slides down the ramp out of the front (+X)
   dropper: [
     P(mbox(0.92, 0.1, 0.92, 0.03), metalDark, M4(0, 0.05, 0)),
     ...[[0.36, 0.36], [-0.36, 0.36], [0.36, -0.36], [-0.36, -0.36]].map(([x, z]) => P(cyl(0.045, 0.055, 0.95, 10), std('#475569', { metal: 0.6, rough: 0.35 }), M4(x, 0.55, z))),
-    P(new THREE.CylinderGeometry(0.5, 0.16, 0.42, 4, 1), std('#eab308', { metal: 0.45, rough: 0.35 }), M4(0, 0.86, 0, 0, Math.PI / 4)),
-    P(mbox(0.78, 0.36, 0.78, 0.07), std('#facc15', { metal: 0.35, rough: 0.4 }), M4(0, 1.24, 0)),
+    P(new THREE.CylinderGeometry(0.4, 0.15, 0.42, 20, 1), std('#eab308', { metal: 0.45, rough: 0.35 }), M4(0, 0.86, 0)),
+    P(rbox(0.78, 0.36, 0.78, 0.11, 3), std('#facc15', { metal: 0.3, rough: 0.4 }), M4(0, 1.24, 0)),
+    P(rbox(0.8, 0.07, 0.8, 0.03, 2), HAZARD_MAT, M4(0, 1.09, 0)),
+    ...[[0.39, 0.25], [0.39, -0.25], [-0.39, 0.25], [-0.39, -0.25]].map(([x, z]) => P(RIVET_GEO, RIVET_MAT, M4(x + Math.sign(x) * 0.005, 1.3, z, 0, 0, -Math.sign(x) * Math.PI / 2))),
+    P(cyl(0.045, 0.045, 0.3, 12), std('#64748b', { metal: 0.75, rough: 0.3 }), M4(-0.27, 1.5, 0.27)),
+    P(ELBOW_GEO, std('#64748b', { metal: 0.75, rough: 0.3 }), M4(-0.27, 1.65, 0.15, 0, -Math.PI / 2, 0)),
+    P(cyl(0.065, 0.055, 0.06, 12), std('#1f2937', { rough: 0.6 }), M4(-0.27, 1.77, 0.12, Math.PI / 2)),
+    P(GEAR_GEO, std('#94a3b8', { metal: 0.8, rough: 0.28 }), M4(0, 1.24, -0.415), { anim: 'gear' }),
+    P(cyl(0.05, 0.05, 0.06, 12), std('#ef4444', { rough: 0.4 }), M4(0, 1.24, -0.44, Math.PI / 2)),
     P(box(0.62, 0.05, 0.62), basicWhite, M4(0, 1.44, 0), { tint: true }),
     P(box(0.5, 0.05, 0.42), std('#2b303b', { metal: 0.5 }), M4(0.24, 0.42, 0, 0, 0, -0.45)),
     P(mbox(0.08, 0.14, 0.34, 0.03), glow('#fde047', 2.5), M4(0.4, 1.24, 0), { anim: 'pulse' }),
@@ -495,7 +516,8 @@ const MODELS = {
     P(box(1, 0.1, 0.86), std('#2a2335', { rough: 0.8 }), M4(0, 0.05, 0)),
     P(cyl(0.075, 0.085, 1.15, 12), std('#701a75', { metal: 0.5, rough: 0.35 }), M4(0, 0.58, 0.44)),
     P(cyl(0.075, 0.085, 1.15, 12), std('#701a75', { metal: 0.5, rough: 0.35 }), M4(0, 0.58, -0.44)),
-    P(mbox(0.32, 0.18, 1.08, 0.07), std('#a21caf', { metal: 0.4, rough: 0.35 }), M4(0, 1.18, 0)),
+    P(new THREE.CapsuleGeometry(0.12, 0.88, 4, 14), std('#a21caf', { metal: 0.4, rough: 0.35 }), M4(0, 1.18, 0, Math.PI / 2)),
+    ...[0.44, -0.44].flatMap((z) => [0.38, 0.6, 0.82].map((y) => P(new THREE.TorusGeometry(0.105, 0.025, 8, 18), glow('#e879f9', 1.8), M4(0, y, z, Math.PI / 2)))),
     ...[0.44, -0.44].map((z) => P(cyl(0.12, 0.13, 0.06, 14), std('#4a044e', { metal: 0.5 }), M4(0, 0.03 + 0.11, z))),   // feet
     ...[0.3, -0.3].map((z) => P(new THREE.SphereGeometry(0.05, 8, 6), glow('#f0abfc', 2.5), M4(0.17, 1.18, z))),        // emitter lights on the crossbar
     P(box(0.03, 0.95, 0.74), std('#f0abfc', { emissive: '#e879f9', ei: 1.6, opacity: 0.28 }), M4(0, 0.58, 0)),
@@ -1020,7 +1042,7 @@ class ChunkView {
       else if (part.anim === 'scan') { _a.makeRotationY(t * 1.5 + j * 1.3); _m.multiply(_a); }
       else if (part.anim === 'bob') { _a.makeTranslation(0, Math.abs(Math.sin(t * 4 + j)) * 0.12, 0); _m.multiply(_a); }
       else if (part.anim === 'pulse') { const s = 1 + Math.sin(t * 6 + j) * 0.15; _a.makeScale(s, s, s); _m.multiply(_a); }
-      _m.multiply(part.m); mesh.setMatrixAt(n, _m);
+      _m.multiply(part.m); if (part.anim === 'gear') { _a.makeRotationZ(t * 2.2 + j * 0.7); _m.multiply(_a); } mesh.setMatrixAt(n, _m);
     }
     mesh.count = n; mesh.visible = n > 0; mesh.instanceMatrix.needsUpdate = true; if (part.tint && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;   /* batches with nothing on the visible floors are skipped */
   }
