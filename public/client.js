@@ -1434,7 +1434,7 @@ class PlayerView {
     // torso + pelvis + belt
     put(this.lower, HIPS_GEO, mLegs, 0, AV.hip, 0);
     put(this.lower, cyl(0.218, 0.212, 0.06, 26), std('#1f2937', { rough: 0.5 }), 0, AV.hip + 0.1, 0).scale.set(0.7, 1, 1);
-    put(this.lower, mbox(0.05, 0.05, 0.075, 0.012), std('#fbbf24', { metal: 0.8, rough: 0.25 }), 0.152, AV.hip + 0.1, 0);
+    put(this.lower, mbox(0.05, 0.072, 0.075, 0.012), std('#fbbf24', { metal: 0.8, rough: 0.25 }), 0.152, AV.hip + 0.103, 0);
     this.torso = put(this.upper, TORSO_GEO, mTop, 0, AV.torso, 0);
     put(this.upper, cyl(0.07, 0.075, 0.12, 12), mSkin, 0, 1.5, 0);   /* neck */
     if (top.style === 'jacket') put(this.upper, sbox(0.012, 0.5, 0.16), mTop2, 0.172, AV.torso, 0);
