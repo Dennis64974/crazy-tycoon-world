@@ -182,6 +182,17 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
   // loudness trim so small frequent sounds (clicks, steps, digs) sit at a steady level under the big stingers
   const TRIM = { drop: 2, dock: 2.5, dockGild: 1.3, click: 3.5, open: 2, close: 3, reel: 1.5, dig: 2.6, hit: 2, jump: 4, land: 2, remove: 2, place: 1.6, cash: 1.5, notify: 1.2, step_grass: 2.6, step_concrete: 2.1, step_metal: 2.3, step_stone: 2.3 };
   const BIG = { level: 1.6, achievement: 2, win: 1.4, medal: 1.4, overdrive: 1.5, boss: 1.4 };   // stingers that duck the music
+  /* voice cap: at most MAXV sounds ring at once and MAX_SAME copies of one sound; big stingers and UI sounds always play.
+     When it gets crowded, faint far-away sounds are dropped first. LEN is roughly how long a sound rings (seconds). */
+  const MAXV = 12, MAX_SAME = 3, LEN = { level: 1.6, achievement: 1.8, win: 1.4, medal: 1.4, overdrive: 1.4, boss: 1.6, lucky: 0.9, collect: 0.8 }, voices = [];
+  function admit(name, t, k) {
+    for (let i = voices.length - 1; i >= 0; i--) if (voices[i].end <= t) voices.splice(i, 1);
+    if (!BIG[name] && !UI.has(name)) {
+      if (voices.length >= MAXV || (voices.length >= MAXV / 2 && k < 0.08 * volume())) return false;
+      let same = 0; for (const v of voices) if (v.name === name) same++; if (same >= MAX_SAME) return false;
+    }
+    voices.push({ name, end: t + (LEN[name] || 0.35) }); return true;
+  }
 
   function play(name, o = {}) {
     const fn = D[name]; if (!fn || !(volume() > 0) || !ready(true)) return;
@@ -193,6 +204,7 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
       if (o.near) { const f = nearGain(d); if (f <= 0.01) return; k *= f; }   // machines: full volume right next to them, silent ~9 m away
       else { if (d > 80) return; k *= 1 / (1 + d / 12); } pan = d > 0.5 ? ((dx * Math.cos(L.yaw) - dz * Math.sin(L.yaw)) / d) * 0.8 : 0;
     }
+    if (!admit(name, t, k)) return;
     { const r = recent[name] && t - recent[name].t < 1.5 ? recent[name] : (recent[name] = { t, n: 0 }); r.t = t; r.n = Math.min(10, r.n + 1); if (r.n > 3 && !BIG[name]) k *= 1 / (1 + 0.07 * (r.n - 3)); }   /* the same sound over and over gets a little softer */
     let out = UI.has(name) ? uiIn : worldIn;
     if (!UI.has(name) && VARY[name]) { const tf = a.createBiquadFilter(); tf.type = 'lowpass'; tf.frequency.value = 3500 + Math.random() * 9000; tf.Q.value = 0.5 + Math.random() * 0.6; tf.connect(out); out = tf; k *= 0.88 + Math.random() * 0.24; }   /* a slightly different colour every time */

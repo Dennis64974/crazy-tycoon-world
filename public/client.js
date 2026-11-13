@@ -2450,6 +2450,7 @@ function bsmMsg(m) {
       if ((fl & 4) && v.A.shieldBits && !v.shieldGone) { v.shieldGone = true; for (const m of v.A.shieldBits) m.visible = false; bsmBurst(x, 1.2, y, '#94a3b8', 26, 4); sfx('clank'); } }   /* Plate Knight's shield broke */
     for (const [id, v] of BSM.ents) if (!seen.has(id)) { const E = G.ENEMIES[v.k]; bsmBurst(v.x, 0.6, v.y, E.color, E.boss ? 60 : 18, E.boss ? 6 : 3.5); bsmRoot.remove(v.g); disposeTree(v.g); BSM.ents.delete(id); }
     BSM.bolts = m.b; BSM.boltAt = now; BSM.hp = m.hp; BSM.max = m.mx;
+    for (const o of BSM.bolts) { let ts = 9; for (const ob of BSM.obs || []) if (ob[4] > 1.1) { const h = G.bsmRayBox(o[0], o[1], o[2] || 0, o[3] || 0, ob); if (h && h[0] < ts) ts = h[0]; } o[5] = ts; }   /* when the bolt reaches cover: stop drawing it there */
     if (S.me && S.me.bsm) { const was = S.me.bsm.scrap; S.me.bsm.scrap = m.sc; S.me.bsm.xp = m.xp; if (modalKind === 'armory' && was !== m.sc && now - (BSM.armAt || 0) > 400) { BSM.armAt = now; liveRefresh(); } }
   }
   else if (m.t === 'bsmShot') {
@@ -2616,7 +2617,7 @@ function updateBsm(dt, now, t) {
   }
   // bolts (extrapolated between updates)
   { const age = Math.min(0.15, (now - BSM.boltAt) / 1000); let n = 0;
-    for (const o of BSM.bolts) { _m.makeTranslation(o[0] + (o[2] || 0) * age, 1.1, o[1] + (o[3] || 0) * age); boltMesh.setColorAt(n, BOLT_COLS[o[4] || 0]); boltMesh.setMatrixAt(n++, _m); if (n >= 80) break; }
+    for (const o of BSM.bolts) { if (age > o[5]) continue; _m.makeTranslation(o[0] + (o[2] || 0) * age, 1.1, o[1] + (o[3] || 0) * age); boltMesh.setColorAt(n, BOLT_COLS[o[4] || 0]); boltMesh.setMatrixAt(n++, _m); if (n >= 80) break; }
     if (boltMesh.instanceColor) boltMesh.instanceColor.needsUpdate = true;
     flushInst(boltMesh, n); }
   // particles + tracers

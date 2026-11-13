@@ -1290,7 +1290,9 @@ function bsmTick(now) {
       if (E.ranged && now >= e.shotAt && d < 22) {
         const R = E.ranged; e.shotAt = now + R.every * (0.8 + Math.random() * 0.4);
         const n = R.ring || R.burst || 1, a0 = Math.atan2(uy, ux), bs = R.bs || B.boltSpeed, step = R.ring ? (Math.PI * 2) / n : R.spread || 0.22;
-        for (let i = 0; i < n; i++) { const a = a0 + (R.ring ? i * step : n > 1 ? (i - (n - 1) / 2) * step : 0); r.bolts.push({ x: e.x + Math.cos(a) * E.r, y: e.y + Math.sin(a) * E.r, vx: Math.cos(a) * bs, vy: Math.sin(a) * bs, dmg: E.dmg * dm * 0.8, ttl: 4, c: R.c || 0 }); }
+        for (let i = 0; i < n; i++) { const a = a0 + (R.ring ? i * step : n > 1 ? (i - (n - 1) / 2) * step : 0), bx = e.x + Math.cos(a) * E.r, by = e.y + Math.sin(a) * E.r;
+          if (G.bsmBlocked(e.x, e.y, bx, by, r.obs, 1.1) || G.bsmInObs(bx, by, r.obs, 1.1)) continue;   /* a big enemy pressed against a pillar must not fire out of its far side */
+          r.bolts.push({ x: bx, y: by, vx: Math.cos(a) * bs, vy: Math.sin(a) * bs, dmg: E.dmg * dm * 0.8, ttl: 4, c: R.c || 0 }); }
       }
       if (E.summon && now >= (e.sumAt ||= now + 3000)) {
         e.sumAt = now + E.summon.every; const have = r.ents.filter((o) => o.k === E.summon.k && o.hp > 0).length;
@@ -1301,9 +1303,12 @@ function bsmTick(now) {
     r.ents = r.ents.filter((e) => e.hp > 0);
     if (r.nades && r.nades.length) { for (let i = r.nades.length - 1; i >= 0; i--) { const n = r.nades[i]; if (bsmNadeStep(s, n, dt, now)) { r.nades.splice(i, 1); if (r.serial !== ser) break; } } if (r.serial !== ser) continue; }
     for (let i = r.bolts.length - 1; i >= 0; i--) {
-      const o = r.bolts[i]; o.x += o.vx * dt; o.y += o.vy * dt; o.ttl -= dt;
-      if (Math.hypot(o.x - r.x, o.y - r.y) < B.boltR + B.playerR && (r.z || 0) < 1.1 + B.boltR) { r.bolts.splice(i, 1); bsmHurt(s, o.dmg, now); if (r.serial !== ser) break; continue; }
-      if (o.ttl <= 0 || o.x < 0 || o.y < 0 || o.x > B.W || o.y > B.D || G.bsmInObs(o.x, o.y, r.obs, 1.1)) r.bolts.splice(i, 1);
+      /* swept: the bolt travels px,py -> x,y this tick; tall cover (> 1.1 m) on that path stops it, and it can only hit you before the cover */
+      const o = r.bolts[i], px = o.x, py = o.y, mx = o.vx * dt, my = o.vy * dt; o.x += mx; o.y += my; o.ttl -= dt;
+      let tb = 2; for (const ob of r.obs) if (ob[4] > 1.1) { const h = G.bsmRayBox(px, py, mx, my, ob); if (h && h[0] < tb) tb = h[0]; }
+      const L2 = mx * mx + my * my, u = L2 > 0 ? Math.max(0, Math.min(Math.min(1, tb), ((r.x - px) * mx + (r.y - py) * my) / L2)) : 0;
+      if (Math.hypot(px + mx * u - r.x, py + my * u - r.y) < B.boltR + B.playerR && (r.z || 0) < 1.1 + B.boltR) { r.bolts.splice(i, 1); bsmHurt(s, o.dmg, now); if (r.serial !== ser) break; continue; }
+      if (tb <= 1 || o.ttl <= 0 || o.x < 0 || o.y < 0 || o.x > B.W || o.y > B.D || G.bsmInObs(o.x, o.y, r.obs, 1.1)) r.bolts.splice(i, 1);
     }
     if (r.serial !== ser) continue;
     if (now - (r.lastHit || 0) > B.regenDelay && r.hp < r.max) r.hp = Math.min(r.max, r.hp + (0.6 * (b.perks.regen || 0) + 0.5) * bm(s.p, 'regen') * dt);
