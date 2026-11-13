@@ -35,6 +35,8 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
   warpaint/blush follow headX. Hats: cap brim, bandana, pirate, tricorn, samurai rounded.
 - Ragdoll: RAG_PTS 11-14 = elbows/knees, limbs are two capsules each (upper/fore, thigh/shin). Verified IN THE WORLD
   (the user: the Style preview is not a valid reference).
+- Consoles: rbox desk/panel/plinth, capsule edges and strip. Belts: rail box + BELT_TOPRAIL cylinder (seamless), bolts
+  lower, tier lights are spheres. Terrain: BIOME_COL brighter, paintGround adds vnoise patches on green tiles.
 - npm run check passes. NOT deployed yet.
 
 ### 2026-11-13 @claude: Capital decor + ragdoll fix (user: "move on"; "when i ragdoll i see the old blocky model")
