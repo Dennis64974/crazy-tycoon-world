@@ -29,6 +29,15 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-13 @claude: Capital decor + ragdoll fix (user: "move on"; "when i ragdoll i see the old blocky model")
+- buildCapitalDecor(H, grp, PR) (capital only, all InstancedMesh, no collision): planters with trees/flowers and benches on
+  the plaza rim (skip() keeps monuments, Sky Climb, spawn, market and board angles clear), 3 market stalls at H.market, a
+  roofed notice board at H.board, a mosaic star (r 9, y 0.055) and a patterned ring (r 31-32.6, y 0.08). Lamps are lanterns.
+- startRagdoll builds the cartoon body (TORSO_GEO + HIPS_GEO, capsule limbs, ball hands, rbox shoes, bare forearms for
+  short sleeves); only the limb capsules are disposed (parts.own). window.__ct.startMyRagdoll exists for tests.
+- Machine 'pulse' now scales in the part's own frame (it used to slide the Dropper window through the hazard band).
+- npm run check passes. NOT deployed yet.
+
 ### 2026-11-13 @claude: 🎨 cartoon graphics overhaul (user: "all of it, big overhaul", Fortnite-style cartoon as the style reference)
 - Characters (client.js near HEAD): squircle() head (HEAD_GEO, analytic normals), real eyes (EYE_GEO + EYE_TEX sphere UVs,
   blink = squash scale.y), capsule brows in the hair colour, nose, MOUTH_GEO torus smile; hairGeo(front, side, back, puff)
