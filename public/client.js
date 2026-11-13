@@ -1084,13 +1084,73 @@ function ensureHub(dx, dy) {
   { const tex = FLOOR_TEX.clone(); tex.repeat.set(PR / 3, PR / 3); tex.needsUpdate = true;
     const pave = new THREE.Mesh(new THREE.CircleGeometry(PR, 96), texDetail(decal(new THREE.MeshStandardMaterial({ map: tex, color: 0xc9c0ae, roughness: 0.9 })), 'concrete')); pave.rotation.x = -Math.PI / 2; pave.position.set(H.center.x, 0.03, H.center.y); pave.receiveShadow = true; grp.add(pave); }
   const nm = textSprite(H.capital ? `👑 ${G.districtName(idx)}` : `🏙️ ${G.districtName(idx)} Hub`, { color: '#fde68a', size: 80, scale: H.capital ? 4 : 3 }); nm.position.set(H.center.x, H.capital ? 13 : 9, H.center.y + (H.capital ? 22 : 14)); grp.add(nm);
-  const poles = new THREE.InstancedMesh(cyl(0.08, 0.1, 3.2, 6), std('#1f2937', { metal: 0.6 }), NL), bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.25, 10, 8), glow('#fff1b8', 3), NL);
-  for (let i = 0; i < NL; i++) { const a = (i / NL) * Math.PI * 2, x = H.center.x + Math.cos(a) * (PR - 2), z = H.center.y + Math.sin(a) * (PR - 2); poles.setMatrixAt(i, M4(x, 1.6, z)); bulbs.setMatrixAt(i, M4(x, 3.3, z)); }
-  poles.castShadow = true; grp.add(poles, bulbs);
+  /* 🏮 lantern lamp posts: a stepped base, a slim pole with a collar, a cap and a glass lantern around a glowing bulb */
+  const lampParts = [[cyl(0.22, 0.3, 0.35, 12), std('#273449', { metal: 0.6, rough: 0.4 }), 0.175], [cyl(0.07, 0.09, 3, 10), std('#1f2937', { metal: 0.6, rough: 0.35 }), 1.85], [new THREE.TorusGeometry(0.11, 0.035, 6, 14), std('#d4a017', { metal: 0.85, rough: 0.3 }), 0.9, Math.PI / 2],
+    [cyl(0.14, 0.1, 0.12, 10), std('#1f2937', { metal: 0.6 }), 3.36], [new THREE.CylinderGeometry(0.22, 0.2, 0.42, 8, 1), std('#fff7d6', { opacity: 0.35, rough: 0.1 }), 3.63], [new THREE.SphereGeometry(0.13, 10, 8), glow('#fff1b8', 3), 3.63],
+    [new THREE.ConeGeometry(0.3, 0.28, 8), std('#1f2937', { metal: 0.6, rough: 0.35 }), 3.98], [new THREE.SphereGeometry(0.05, 8, 6), std('#d4a017', { metal: 0.85, rough: 0.3 }), 4.15]];
+  for (const [geo, mat, y, rx] of lampParts) { const im = new THREE.InstancedMesh(geo, mat, NL); for (let i = 0; i < NL; i++) { const a = (i / NL) * Math.PI * 2; im.setMatrixAt(i, M4(H.center.x + Math.cos(a) * (PR - 2), y, H.center.y + Math.sin(a) * (PR - 2), rx || 0)); } im.castShadow = y < 3.3; grp.add(im); }
+  if (H.capital) buildCapitalDecor(H, grp, PR);
   buildCapital(H, grp);
   hubs.set(key, { grp, dx, dy });
 }
 
+/* 🌳 Capital decor (no collision, kept off the paths: the boss arena in the middle, the monuments, the Sky Climb, spawn) */
+function buildCapitalDecor(H, grp, PR) {
+  const cx = H.center.x, cz = H.center.y, rnd = seeded(77);
+  const many = (geo, mat, list, o = {}) => { const im = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((m, i) => { im.setMatrixAt(i, m); if (o.col) im.setColorAt(i, _c.set(o.col(i))); }); im.castShadow = !!o.shadow; im.receiveShadow = true; grp.add(im); return im; };
+  const at = (x, z, ry, lx, ly, lz, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { const c = Math.cos(ry), sn = Math.sin(ry); return new THREE.Matrix4().compose(new THREE.Vector3(x + lx * c + lz * sn, ly, z - lx * sn + lz * c), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz)); };
+  /* the rim of the plaza: planters with a round tree and flowers, and a bench between each pair, facing the middle */
+  const skip = (deg) => [[-90, 14], [180, 14], [0, 14], [34, 24], [90, 12], [126, 14], [54, 12]].some(([c, w]) => Math.abs(((deg - c + 540) % 360) - 180) < w);   /* monuments, Sky Climb, spawn */
+  const planters = [], benches = [];
+  for (let i = 0; i < 36; i++) { const deg = i * 10 + 5; if (skip(deg)) continue; const a = deg * Math.PI / 180, x = cx + Math.cos(a) * (PR - 7), z = cz + Math.sin(a) * (PR - 7); (i % 2 ? benches : planters).push([x, z, -a + Math.PI / 2]); }
+  const P = (fn) => planters.map(([x, z, ry]) => fn(x, z, ry)), B = (fn) => benches.map(([x, z, ry]) => fn(x, z, ry));
+  many(cyl(1.15, 1.3, 0.7, 20), std('#d6cbb5', { rough: 0.8 }), P((x, z) => at(x, z, 0, 0, 0.35, 0)), { shadow: true });
+  many(new THREE.TorusGeometry(1.17, 0.09, 8, 28), std('#b8ad97', { rough: 0.7 }), P((x, z) => at(x, z, 0, 0, 0.7, 0, Math.PI / 2)));
+  many(new THREE.CircleGeometry(1.1, 20), std('#5b3a21', { rough: 1 }), P((x, z) => at(x, z, 0, 0, 0.66, 0, -Math.PI / 2)));
+  many(cyl(0.13, 0.18, 1.9, 8), std('#7c4a1e', { rough: 0.9 }), P((x, z) => at(x, z, 0, 0, 1.6, 0)), { shadow: true });
+  const blob = new THREE.IcosahedronGeometry(0.85, 1), leafCols = ['#4ade80', '#22c55e', '#86efac', '#16a34a'];
+  for (const [dx, dy, dz, sc] of [[0, 2.9, 0, 1.15], [0.55, 2.55, 0.3, 0.8], [-0.5, 2.6, -0.35, 0.85]]) many(blob, std('#ffffff', { rough: 0.8 }), P((x, z) => at(x, z, 0, dx, dy, dz, 0, 0, sc, sc * 0.92, sc)), { shadow: true, col: () => leafCols[Math.floor(rnd() * leafCols.length)] });
+  const fl = [], flCols = ['#f472b6', '#facc15', '#f87171', '#a78bfa', '#ffffff', '#fb923c'];
+  for (const [x, z] of planters) for (let k = 0; k < 9; k++) { const a = (k / 9) * Math.PI * 2 + rnd(), r = 0.55 + rnd() * 0.4; fl.push(at(x, z, 0, Math.cos(a) * r, 0.76, Math.sin(a) * r, 0, 0, 1, 0.8, 1)); }
+  many(new THREE.IcosahedronGeometry(0.11, 0), std('#ffffff', { rough: 0.6 }), fl, { col: () => flCols[Math.floor(rnd() * flCols.length)] });
+  /* benches: wooden slats on curly iron legs */
+  for (const lz of [-0.18, 0, 0.18]) many(rbox(1.9, 0.07, 0.16, 0.03, 2), std('#b7793a', { rough: 0.8 }), B((x, z, ry) => at(x, z, ry, 0, 0.5, lz)), { shadow: true });
+  for (const ly of [0.78, 0.98]) many(rbox(1.9, 0.14, 0.06, 0.025, 2), std('#b7793a', { rough: 0.8 }), B((x, z, ry) => at(x, z, ry, 0, ly, 0.29, 0.12)), { shadow: true });
+  for (const lx of [-0.8, 0.8]) { many(rbox(0.07, 0.5, 0.5, 0.03, 2), std('#1f2937', { metal: 0.6, rough: 0.4 }), B((x, z, ry) => at(x, z, ry, lx, 0.25, 0))); many(rbox(0.07, 0.62, 0.07, 0.03, 2), std('#1f2937', { metal: 0.6, rough: 0.4 }), B((x, z, ry) => at(x, z, ry, lx, 0.72, 0.29, 0.12))); }
+  /* 🎪 market stalls by the market spot: striped awnings, counters, crates of goods */
+  const awn = (() => { const t = TEX.awning.clone(); t.repeat.set(3, 1); t.needsUpdate = true; return new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, side: THREE.DoubleSide }); })();
+  const stalls = [[-8, 0], [0, -2], [8, 0]].map(([dx, dz]) => [H.market.x + dx, H.market.y + dz, Math.atan2(cx - (H.market.x + dx), cz - (H.market.y + dz))]);
+  const S_ = (fn) => stalls.map(([x, z, ry]) => fn(x, z, ry)), goodsCols = ['#f97316', '#facc15', '#ef4444', '#84cc16', '#a855f7'];
+  many(rbox(3.2, 1.0, 1.2, 0.08, 2), std('#9a6b3f', { rough: 0.8 }), S_((x, z, ry) => at(x, z, ry, 0, 0.5, 0.6)), { shadow: true });
+  many(rbox(3.4, 0.08, 1.35, 0.03, 2), std('#e7c9a0', { rough: 0.7 }), S_((x, z, ry) => at(x, z, ry, 0, 1.04, 0.6)));
+  for (const lx of [-1.6, 1.6]) for (const lz of [-0.1, 1.2]) many(cyl(0.06, 0.06, 2.9, 8), std('#7c4a1e', { rough: 0.8 }), S_((x, z, ry) => at(x, z, ry, lx, 1.45, lz)), { shadow: true });
+  many(new THREE.PlaneGeometry(3.6, 1.7), awn, S_((x, z, ry) => at(x, z, ry, 0, 3.0, 0.55, -Math.PI / 2 + 0.32)), { shadow: true });
+  const goods = []; for (const [x, z, ry] of stalls) for (let k = 0; k < 6; k++) goods.push(at(x, z, ry, -1.2 + k * 0.48, 1.2, 0.5 + (k % 2) * 0.25, 0, rnd()));
+  many(new THREE.IcosahedronGeometry(0.17, 0), std('#ffffff', { rough: 0.5 }), goods, { col: () => goodsCols[Math.floor(rnd() * goodsCols.length)], shadow: true });
+  const crates = []; for (const [x, z, ry] of stalls) for (const [lx, lz] of [[-1.9, 1.6], [1.9, 1.5], [2.2, 0.6]]) crates.push(at(x, z, ry + rnd() * 0.5, lx, 0.3, lz));
+  many(rbox(0.6, 0.6, 0.6, 0.05, 2), std('#c08a4b', { rough: 0.85 }), crates, { shadow: true });
+  /* 📌 a notice board by the contract spot: a roofed wooden board with pinned notes */
+  { const bx = H.board.x, bz = H.board.y, ry = Math.atan2(cx - bx, cz - bz), wood = std('#8b5a2b', { rough: 0.8 });
+    many(rbox(4.2, 2.4, 0.18, 0.06, 2), wood, [at(bx, bz, ry, 0, 2.1, 0)], { shadow: true });
+    for (const lx of [-1.9, 1.9]) many(cyl(0.12, 0.14, 3.6, 10), wood, [at(bx, bz, ry, lx, 1.8, -0.05)], { shadow: true });
+    many(new THREE.CylinderGeometry(0.08, 2.6, 0.7, 4, 1), std('#b91c1c', { rough: 0.6 }), [at(bx, bz, ry, 0, 3.75, 0, 0, 0, 1, 1, 0.32)].map((m) => m.multiply(new THREE.Matrix4().makeRotationY(Math.PI / 4))), { shadow: true });
+    const notes = [], noteCols = ['#fef3c7', '#fde68a', '#bfdbfe', '#fbcfe8', '#ffffff'];
+    for (let k = 0; k < 9; k++) notes.push(at(bx, bz, ry, -1.5 + (k % 5) * 0.75 + rnd() * 0.1, 2.6 - Math.floor(k / 5) * 0.95 - rnd() * 0.15, 0.115, 0, 0, (rnd() - 0.5) * 0.3));
+    many(rbox(0.55, 0.7, 0.02, 0.008, 1), std('#ffffff', { rough: 0.9 }), notes, { col: () => noteCols[Math.floor(rnd() * noteCols.length)] });
+    many(new THREE.SphereGeometry(0.04, 6, 4), std('#ef4444', { rough: 0.4 }), notes.map((m) => m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.28, 0.02)))); }
+  /* ✨ a mosaic in the paving: a gold eight-point star in the middle and a patterned ring around the arena */
+  const mos = canvasTex(512, 512, (g, w) => { g.clearRect(0, 0, w, w); const c = w / 2;
+    g.fillStyle = 'rgba(30,58,138,.55)'; g.beginPath(); g.arc(c, c, c - 4, 0, Math.PI * 2); g.fill();
+    for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2, r = k % 2 ? c * 0.55 : c * 0.95; g.fillStyle = k % 2 ? '#f59e0b' : '#fde68a'; g.beginPath(); g.moveTo(c, c); g.lineTo(c + Math.cos(a - 0.2) * c * 0.25, c + Math.sin(a - 0.2) * c * 0.25); g.lineTo(c + Math.cos(a) * r, c + Math.sin(a) * r); g.lineTo(c + Math.cos(a + 0.2) * c * 0.25, c + Math.sin(a + 0.2) * c * 0.25); g.fill(); }
+    g.strokeStyle = '#fde68a'; g.lineWidth = 8; g.beginPath(); g.arc(c, c, c - 8, 0, Math.PI * 2); g.stroke(); });
+  mos.wrapS = mos.wrapT = THREE.ClampToEdgeWrapping;
+  const star = new THREE.Mesh(new THREE.CircleGeometry(9, 64), decal(new THREE.MeshStandardMaterial({ map: mos, transparent: true, roughness: 0.6 }), 2)); star.rotation.x = -Math.PI / 2; star.position.set(cx, 0.055, cz); grp.add(star);
+  const ringT = canvasTex(256, 32, (g, w, h) => { g.fillStyle = '#c2410c'; g.fillRect(0, 0, w, h); for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? '#fde68a' : '#fb923c'; g.beginPath(); g.moveTo(k * 32, h / 2); g.lineTo(k * 32 + 16, 4); g.lineTo(k * 32 + 32, h / 2); g.lineTo(k * 32 + 16, h - 4); g.fill(); } });
+  ringT.repeat.set(24, 1);
+  const rg = new THREE.RingGeometry(31, 32.6, 160, 1), uv = rg.attributes.uv, pp = rg.attributes.position;
+  for (let i = 0; i < uv.count; i++) { const x = pp.getX(i), y = pp.getY(i); uv.setXY(i, (Math.atan2(y, x) / (Math.PI * 2) + 0.5), Math.hypot(x, y) > 31.8 ? 1 : 0); }
+  const ring = new THREE.Mesh(rg, decal(new THREE.MeshStandardMaterial({ map: ringT, roughness: 0.6 }), 2)); ring.rotation.x = -Math.PI / 2; ring.position.set(cx, 0.055, cz); grp.add(ring);
+}
 const _dIdx = new Map();
 function districtIdx(dx, dy) { const k = dx + ',' + dy; let v = _dIdx.get(k); if (v === undefined) { v = -1; for (let i = 0; i < 2048; i++) { const [x, y] = G.spiral(i); if (x === dx && y === dy) { v = i; break; } } _dIdx.set(k, v); } return v; }
 // =====================================================================
