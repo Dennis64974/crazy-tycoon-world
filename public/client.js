@@ -272,11 +272,11 @@ const TEX = {
   awning: canvasTex(64, 64, (g, w, h) => { for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#fff4e0' : '#e63946'; g.fillRect(i * 8, 0, 8, h); } }),
   rock: canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#2a2530'; g.fillRect(0, 0, w, h); for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.06})`; g.fillRect(Math.random() * w, Math.random() * h, 3, 3); } }),
 };
-// Tower floors: darker matte factory tiles (the old light-grey slabs blew out to white in the sun and bloomed)
+// Tower floors: light warm tiles (bright albedo: indoors they sit in the shadow of the floor above, lit only by sky fill)
 const FLOOR_TEX = canvasTex(128, 128, (g, w, h) => {
-  g.fillStyle = '#8a929e'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#9a948a'; g.fillRect(0, 0, w, h);
   for (let ty = 0; ty < 2; ty++) for (let tx = 0; tx < 2; tx++) {
-    const v = 128 + ((tx + ty) % 2 ? 8 : -6) + Math.floor(Math.random() * 6); g.fillStyle = `rgb(${v},${v + 6},${v + 14})`; g.fillRect(tx * 64 + 2, ty * 64 + 2, 60, 60);
+    const v = 206 + ((tx + ty) % 2 ? 8 : -6) + Math.floor(Math.random() * 6); g.fillStyle = `rgb(${v + 6},${v + 3},${v})`; g.fillRect(tx * 64 + 2, ty * 64 + 2, 60, 60);
     for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.06})`; g.fillRect(tx * 64 + 2 + Math.random() * 58, ty * 64 + 2 + Math.random() * 58, 2, 2); }
   }
   g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2); g.beginPath(); g.moveTo(64, 0); g.lineTo(64, h); g.moveTo(0, 64); g.lineTo(w, 64); g.stroke();
@@ -297,9 +297,19 @@ const _nh = (x, y, s) => G.hash2(Math.floor(x / s), Math.floor(y / s), 13);
 const DETAIL_NORMAL = normalTex(256, (x, y) => (_nh(x, y, 1) * 0.35 + _nh(x, y, 4) * 0.4 + _nh(x, y, 16) * 0.25) + (G.hash2(x, y, 5) > 0.997 ? 3 : 0), 1.6);
 const FLOOR_NORMAL = normalTex(128, (x, y) => { const gx = Math.min(x % 64, 63 - (x % 64)), gy = Math.min(y % 64, 63 - (y % 64)), groove = Math.min(gx, gy) < 2 ? -1 : 0; return groove * 2 + G.hash2(x, y, 3) * 0.15; }, 2.2);
 const FLOOR_MATS = {
-  ground: detailMat(new THREE.MeshStandardMaterial({ map: FLOOR_TEX, normalMap: FLOOR_NORMAL, normalScale: new THREE.Vector2(0.7, 0.7), color: 0x5c646f, roughness: 0.75, metalness: 0.08 })),
-  upper: detailMat(new THREE.MeshStandardMaterial({ map: FLOOR_TEX, normalMap: FLOOR_NORMAL, normalScale: new THREE.Vector2(0.7, 0.7), color: 0x687282, roughness: 0.75, metalness: 0.08 })),
+  ground: detailMat(new THREE.MeshStandardMaterial({ map: FLOOR_TEX, normalMap: FLOOR_NORMAL, normalScale: new THREE.Vector2(0.7, 0.7), color: 0xb3ab9c, roughness: 0.7, metalness: 0.05, envMapIntensity: 0.45 })),
+  upper: detailMat(new THREE.MeshStandardMaterial({ map: FLOOR_TEX, normalMap: FLOOR_NORMAL, normalScale: new THREE.Vector2(0.7, 0.7), color: 0xa39d90, roughness: 0.7, metalness: 0.05, envMapIntensity: 0.45 })),
 };
+/* 💡 the ceiling of every floor: soft off-white panels with a glowing light panel in each, 2 cm under the slab above */
+const CEIL_TEX = canvasTex(128, 128, (g, w, h) => {
+  g.fillStyle = '#d9d6cf'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#c4c0b8'; for (const v of [0, 64]) { g.fillRect(v, 0, 3, h); g.fillRect(0, v, w, 3); }
+  g.fillStyle = '#fffaf0'; g.fillRect(18, 18, 28, 28); g.fillRect(82, 82, 28, 28);
+}); CEIL_TEX.repeat.set(6, 6); CEIL_TEX.userData.keep = true;
+const CEIL_GLOW = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.fillRect(18, 18, 28, 28); g.fillRect(82, 82, 28, 28); });
+CEIL_GLOW.repeat.set(6, 6); CEIL_GLOW.userData.keep = true;
+const CEIL_MAT = decal(new THREE.MeshStandardMaterial({ map: CEIL_TEX, emissive: 0xfff1d6, emissiveMap: CEIL_GLOW, emissiveIntensity: 1.25, roughness: 0.85 }));
+const CEIL_GEO = (() => { const g = new THREE.PlaneGeometry(24, 24); g.rotateX(Math.PI / 2); return g; })();   /* faces down */
 const TOWER_GEO_RAW = {
   slab: new THREE.BoxGeometry(24 + 0.4, 0.2, 24 + 0.4), wallX: new THREE.BoxGeometry(24, 3.2 - 0.2, 0.12), wallZ: new THREE.BoxGeometry(0.12, 3.2 - 0.2, 24), post: new THREE.BoxGeometry(0.3, 3.2, 0.3),
   bandX: new THREE.BoxGeometry(24 + 0.5, 0.12, 0.16), bandZ: new THREE.BoxGeometry(0.16, 0.12, 24 - 0.2), pad: new THREE.BoxGeometry(2, 0.06, 2),
@@ -884,6 +894,7 @@ class ChunkView {
       bandZ: { geo: TOWER_GEO.bandZ, mat: TOWER_MATS.band, per: [[ox, FH - 0.08, cz], [ox + N, FH - 0.08, cz]], col: trimCol },
       medal: { geo: MEDAL_GEO, mat: MEDAL_MAT, per: [[cx, FH * 0.5, oz - 0.95], [ox - 0.95, FH * 0.5, cz], [ox + N + 0.95, FH * 0.5, cz]], col: medalCol, skip: (f) => !medTier(f) },
       pad: { geo: TOWER_GEO.pad, mat: TOWER_MATS.pad, per: [[F.elev.x - this.ox + 1, 0.14, F.elev.y - this.oy + 1]] },
+      ceil: { geo: CEIL_GEO, mat: CEIL_MAT, per: [[cx, FH - 0.125, cz]], top: true },
     };
     // everything detailed goes in detailGroup; far away the tower is drawn as one block (farShell) instead
     this.detailGroup = new THREE.Group(); this.dyn.add(this.detailGroup);
@@ -896,7 +907,7 @@ class ChunkView {
       for (let f = from; f < floors; f++) for (const [x, y, z] of P.per) { _m.makeTranslation(x, f * FH + y, z); if (P.skip && P.skip(f)) _m.elements[0] = _m.elements[5] = _m.elements[10] = 0; mesh.setMatrixAt(i, _m); if (P.col) mesh.setColorAt(i, P.col(f)); i++; }
       mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere(); this.detailGroup.add(mesh);
-      this.shell.push({ mesh, from, per: P.per.length, name });
+      this.shell.push({ mesh, from, per: P.per.length, name, top: !!P.top });
     }
     // floor tile lines: one geometry for the whole tower, drawn up to the cut-away
     const pts = [];
@@ -957,7 +968,7 @@ class ChunkView {
     const vis = this.computeVis(); if (cut !== Infinity) vis[1] = Math.min(vis[1], cut);
     if (!this.vis || vis[0] !== this.vis[0] || vis[1] !== this.vis[1]) { this.vis = vis; for (const e of this.parts) this.writeMatrices(e, performance.now() / 1000); }
     const shown = Math.min(this.floors, cut + 1);
-    if (this.shell) for (const e of this.shell) e.mesh.count = Math.max(0, shown - e.from) * e.per;
+    if (this.shell) for (const e of this.shell) e.mesh.count = Math.max(0, shown - e.from - (e.top && cut !== Infinity ? 1 : 0)) * e.per;   /* cut away: the ceiling of the floor you look into goes too */
     if (this.lines) this.lines.geometry.setDrawRange(0, shown * this.linesPerFloor * 2 > 0 ? shown * this.linesPerFloor : 0);
     if (this.roof) this.roof.visible = !inside || !S.map;
     this.cut = cut;
@@ -4534,6 +4545,7 @@ function dayNight(now) {
   sun.color.copy(_c2.set(0xffe7c2).lerp(SUN_DUSK, dusk * 0.7).lerp(SUN_NIGHT, 1 - day));
   // factory work lights: at night the tower floors glow softly (their own texture as the emissive map), like a lit hall
   for (const fm of [FLOOR_MATS.ground, FLOOR_MATS.upper]) fm.emissiveIntensity = (1 - day) * 0.42;
+  CEIL_MAT.emissiveIntensity = 1.1 + (1 - day) * 0.9;
   const lamp = _lampMat || (_lampMat = matCache.get(LAMP_KEY)); if (lamp) lamp.emissiveIntensity = 1.5 + (1 - day) * 4;
   S.night = 1 - day; skyMat.uniforms.sunAmt.value = day; refreshSkyEnv(now); skyMat.uniforms.sunCol.value.set(0xfff2d0).lerp(_c2.set(0xff9a5a), dusk * 0.8);
   // stars come out, tower windows glow warm and the neon reads from far away
