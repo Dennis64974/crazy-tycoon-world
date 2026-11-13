@@ -2031,7 +2031,7 @@ fpPick.scale.setScalar(0.75); fpPick.visible = false; camera.add(fpPick);
 // something (F, or pressing a button). In the mine a fist grips the pickaxe instead.
 const fpHand = new THREE.Group(), fpFist = new THREE.Mesh(rbox(0.1, 0.12, 0.1, 0.035, 3), shadedMats('#f1c27d'));
 fpFist.position.set(0, -0.27, 0); fpFist.renderOrder = 10; fpPick.add(fpFist);
-fpHand.visible = false; fpHand.scale.setScalar(1); camera.add(fpHand);
+fpHand.visible = false; fpHand.scale.setScalar(1.3); camera.add(fpHand);
 const hand = { ph: 0, swX: 0, swY: 0, lastYaw: 0, lastLook: 0, poke: 9, jump: 0 };
 // First-person hand: built from your look (skin, the sleeve of your top, your hand cosmetic) with lit materials, so it
 // sits in the scene's light. Two-segment fingers curl a little, the thumb tucks in on the left (it's your right hand).
@@ -2042,21 +2042,28 @@ function buildHand(L) {
   const eq = L.eq || {}, skin = G.SKIN_TONES[L.sk] || G.SKIN_TONES[1], top = (eq.top && G.COS[eq.top]) || { style: 'tee', col: L.col }, h = eq.hand && G.COS[eq.hand];
   const mSkin = std(skin, { rough: 0.6 }), mHand = handMat(h, skin), sl = SLEEVES[top.style] ?? 1, mSleeve = sl >= 2 ? topMat(top) : mSkin;
   const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.renderOrder = 10; fpHand.add(m); return m; };
-  /* FPS "ready" pose: the forearm rises from the bottom-right corner toward the middle (updateHand tilts it), the hand is
-     turned thumb-up (palm facing in, never palm-down) and loosely closed: each finger bends at the knuckle and again
-     toward the palm, the thumb rests across the front */
-  add(capsule(0.052, 0.42), mSleeve, 0, 0, 0.17, Math.PI / 2);                                // forearm
-  if (sl >= 2) add(cyl(0.058, 0.058, 0.05, 20), mSleeve, 0, 0, -0.005, Math.PI / 2);          // cuff
-  add(capsule(0.04, 0.09), mSkin, 0, 0, -0.02, Math.PI / 2).scale.set(1.15, 1, 0.8);          // wrist
-  const hg = new THREE.Group(); hg.rotation.z = 1.35; fpHand.add(hg);                          // roll: back of the hand faces out (right), thumb on top
-  const addH = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = add(geo, mat, x, y, z, rx, ry, rz); hg.add(m); return m; };
-  addH(rbox(0.105, 0.058, 0.115, 0.027, 3), mHand, 0, 0.002, -0.075);                         // back of the hand
-  for (const [x, l] of [[-0.036, 0.04], [-0.012, 0.046], [0.012, 0.044], [0.036, 0.038]]) {
-    addH(capsule(0.0135, l + 0.02), mHand, x, -0.006, -0.135 - l / 2, Math.PI / 2 - 0.35);    // first segment, from the knuckle
-    addH(capsule(0.0125, 0.05), mHand, x, -0.04, -0.15 - l * 0.6, Math.PI / 2 + 1.25);        // tip curled back toward the palm
-  }
-  addH(capsule(0.017, 0.07), mHand, -0.035, -0.05, -0.115, 0.2, 0, Math.PI / 2 - 0.35);      // thumb across the front of the fingers
-  if (h && h.kind === 'ring') addH(new THREE.TorusGeometry(0.0155, 0.005, 6, 14), std(h.col, { metal: 0.95, rough: 0.15 }), 0.012, -0.006, -0.14, Math.PI / 2 - 0.35);
+  /* Military-shooter style first-person arm: a tapered forearm (rolled cuff on long sleeves), and a relaxed, half-open hand
+     turned thumb-up, never palm-down. Fingers have three joints and the thumb two (nested pivots, each curling toward
+     the palm). With no hand cosmetic it wears a fingerless tactical glove: padded knuckles, a wrist strap, bare fingertips. */
+  const gloved = !h, mGlove = std('#33312b', { rough: 0.85 }), mPad = std('#1f1e1b', { rough: 0.7 }), mStrap = std('#7a6a4f', { rough: 0.7 }), mBack = gloved ? mGlove : mHand, mTip = gloved ? mSkin : mHand;
+  add(new THREE.CylinderGeometry(0.044, 0.06, 0.46, 20), mSleeve, 0, 0, 0.21, Math.PI / 2);   // forearm, wider toward the elbow
+  if (sl >= 2) { add(new THREE.TorusGeometry(0.05, 0.016, 8, 22), mSleeve, 0, 0, 0.0); add(new THREE.TorusGeometry(0.052, 0.012, 8, 22), mSleeve, 0, 0, 0.035); }   // rolled cuff
+  add(capsule(0.038, 0.08), gloved ? mStrap : mSkin, 0, 0, -0.025, Math.PI / 2).scale.set(1.18, 1, 0.82);   // wrist (the glove's strap)
+  const hg = new THREE.Group(); hg.rotation.z = 1.15; hg.position.z = -0.01; fpHand.add(hg);   // roll: back of the hand faces out, thumb on top
+  const addH = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, parent = hg) => { const m = add(geo, mat, x, y, z, rx, ry, rz); parent.add(m); return m; };
+  addH(rbox(0.098, 0.046, 0.105, 0.022, 3), mBack, 0, 0, -0.075);                            // palm / back of the hand
+  if (gloved) { addH(rbox(0.094, 0.012, 0.022, 0.006, 2), mPad, 0, 0.023, -0.113); for (const x of [-0.024, 0, 0.024]) addH(capsule(0.004, 0.05), mPad, x, 0.0235, -0.075, Math.PI / 2); }   // slim knuckle guard + stitched ribs
+  const joint = (parent, x, y, z, curl) => { const j = new THREE.Group(); j.position.set(x, y, z); j.rotation.x = -curl; parent.add(j); return j; };
+  const seg = (j, r, len, mat) => { const m = new THREE.Mesh(capsule(r, len), mat); m.rotation.x = Math.PI / 2; m.position.z = -len / 2 + r * 0.6; m.renderOrder = 10; j.add(m); return m; };
+  const FINGERS = [[-0.035, 0.044, 0.03, 0.025, 0.0108, 0.42], [-0.012, 0.052, 0.034, 0.027, 0.0118, 0.34], [0.012, 0.05, 0.033, 0.026, 0.0116, 0.38], [0.034, 0.04, 0.027, 0.022, 0.0102, 0.48]];   // x, 3 lengths, radius, curl
+  FINGERS.forEach(([x, l1, l2, l3, r, c], i) => {
+    const j1 = joint(hg, x, -0.004, -0.125, c * 0.8); seg(j1, r * 1.08, l1, mBack); addH(ball(r * 1.15, 10, 8), mBack, 0, 0, 0, 0, 0, 0, j1);   // knuckle
+    const j2 = joint(j1, 0, 0, -l1 + r * 0.6, c * 1.1); seg(j2, r, l2, mTip);
+    const j3 = joint(j2, 0, 0, -l2 + r * 0.6, c * 0.8); seg(j3, r * 0.92, l3, mTip);
+    if (h && h.kind === 'ring' && i === 2) addH(new THREE.TorusGeometry(r * 1.25, 0.0045, 6, 14), std(h.col, { metal: 0.95, rough: 0.15 }), 0, 0, -l1 * 0.55, 0, 0, 0, j1).rotation.x = 0;
+  });
+  { const t1 = joint(hg, -0.042, -0.018, -0.05, 0); t1.rotation.set(-0.35, 0.55, 0.9); seg(t1, 0.0155, 0.045, mBack);   // thumb: base on the inside of the palm, angled forward and across
+    const t2 = joint(t1, 0, 0, -0.045 + 0.009, 0.45); seg(t2, 0.014, 0.034, mTip); }
   if (h && h.kind === 'watch') { add(box(0.112, 0.112, 0.035), std('#1f2937', { rough: 0.4 }), 0, 0, 0.025); add(box(0.05, 0.01, 0.045), glow(h.col, 2), 0, 0.057, 0.025); }
   if (h && h.kind === 'robot') for (const x of [-0.03, 0, 0.03]) addH(box(0.012, 0.012, 0.012), glow('#22d3ee', 3), x, 0.033, -0.11);
   if (h && (h.kind === 'iron' || h.kind === 'goldg')) add(box(0.114, 0.114, 0.18), mHand, 0, 0, 0.06);   // gauntlet cuff
@@ -2080,7 +2087,7 @@ function updateHand(dt, t) {
   const bx = Math.sin(hand.ph) * (0.016 + 0.014 * run) * walk, by = -Math.abs(Math.cos(hand.ph)) * (0.02 + 0.02 * run) * walk;
   const air = S.air ? Math.max(-0.05, Math.min(0.06, -(S.jvz || 0) * 0.008)) : 0;
   const pump = Math.sin(hand.ph) * 0.05 * run;   /* sprinting: the arm pumps */
-  fpHand.position.set(0.25 + bx + hand.swX - flick * 0.03, -0.27 + by + hand.swY + air + hand.ly - (1 - up) * 0.35 + Math.sin(t * 1.7) * 0.004, -0.46 - pk * 0.14 + pump);
+  fpHand.position.set(0.27 + bx + hand.swX - flick * 0.03, -0.26 + by + hand.swY + air + hand.ly - (1 - up) * 0.35 + Math.sin(t * 1.7) * 0.004, -0.46 - pk * 0.14 + pump);
   fpHand.rotation.set(0.3 - run * 0.15 + pk * 0.25 + hand.jump * 0.15 + pump * 1.6 - (1 - up) * 0.5, 0.85 + hand.swX * 1.5 + flick * 0.35, 0.1 + bx * 2.5 + flick * 0.4, 'YXZ');   /* forearm up from the bottom-right, angled in toward the middle */
 }
 let fpPickLv = -1;
