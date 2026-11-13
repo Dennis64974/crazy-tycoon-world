@@ -1381,13 +1381,13 @@ function makeHat(id) {
     case 'horns': for (const s of [-1, 1]) add(new THREE.ConeGeometry(0.07, 0.3, 8), glow('#dc2626', 1.2), 0, 0.1, s * 0.15, s * 0.5); break;
     case 'crown': { add(cyl(0.24, 0.22, 0.18, 8, 1), std('#ffd23f', { metal: 0.9, rough: 0.2 }), 0, 0.08, 0); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; add(new THREE.ConeGeometry(0.05, 0.14, 4), std('#ffd23f', { metal: 0.9, rough: 0.2 }), Math.cos(a) * 0.2, 0.22, Math.sin(a) * 0.2); } break; }
     case 'halo': add(new THREE.TorusGeometry(0.25, 0.035, 8, 28), glow('#fef08a', 3), 0, 0.35, 0, Math.PI / 2); break;
-    case 'cap': add(new THREE.SphereGeometry(0.235, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), std(col, { rough: 0.7 }), 0, -0.02, 0); add(box(0.24, 0.025, 0.3), std(col, { rough: 0.7 }), 0.25, -0.025, 0); break;
+    case 'cap': add(new THREE.SphereGeometry(0.235, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), std(col, { rough: 0.7 }), 0, -0.02, 0); add(new THREE.CylinderGeometry(0.22, 0.22, 0.03, 20, 1, false, 0, Math.PI), std(col, { rough: 0.7 }), 0.1, -0.035, 0, 0, -0.18);   /* brim, tipped down a little */ add(new THREE.SphereGeometry(0.025, 8, 6), std(col, { rough: 0.7 }), 0, 0.215, 0); break;
     case 'beanie': add(new THREE.SphereGeometry(0.235, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), std(col, { rough: 0.9 }), 0, -0.04, 0); add(new THREE.SphereGeometry(0.06, 8, 6), std('#f8fafc', { rough: 0.9 }), 0, 0.2, 0); break;
-    case 'bandana': add(box(0.44, 0.09, 0.42), std(col, { rough: 0.8 }), 0, -0.055, 0); add(box(0.05, 0.12, 0.08), std(col, { rough: 0.8 }), -0.24, -0.08, 0, 0, 0.4); break;
+    case 'bandana': add(new THREE.TorusGeometry(0.212, 0.045, 8, 36), std(col, { rough: 0.8 }), 0, -0.07, 0, Math.PI / 2); for (const s of [-1, 1]) add(new THREE.CapsuleGeometry(0.03, 0.1, 4, 8), std(col, { rough: 0.8 }), -0.25, -0.12, s * 0.04, s * 0.5, 0, 0.5); break;
     case 'phones': add(new THREE.TorusGeometry(0.24, 0.025, 6, 20, Math.PI), std('#1f2937'), 0, -0.04, 0, 0, 0, Math.PI / 2); for (const s of [-1, 1]) add(cyl(0.08, 0.08, 0.06, 14), std(col, { rough: 0.4 }), 0, -0.12, s * 0.23, Math.PI / 2); break;
     case 'viking': add(new THREE.SphereGeometry(0.235, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), std('#94a3b8', { metal: 0.8, rough: 0.3 }), 0, -0.03, 0); for (const s of [-1, 1]) add(new THREE.ConeGeometry(0.05, 0.28, 8), std('#f5f5f4'), 0, 0.12, s * 0.27, s * 0.9); break;
     case 'chef': add(cyl(0.2, 0.2, 0.16, 16), std('#ffffff', { rough: 0.9 }), 0, 0.06, 0); add(new THREE.SphereGeometry(0.26, 14, 10), std('#ffffff', { rough: 0.9 }), 0, 0.26, 0); break;
-    case 'pirate': add(box(0.5, 0.18, 0.3), std('#111827'), 0, 0.06, 0); add(box(0.02, 0.08, 0.08), std('#f5f5f4'), 0.16, 0.09, 0); break;
+    case 'pirate': add(new THREE.SphereGeometry(0.235, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2), std('#111827', { rough: 0.8 }), 0, -0.07, 0); add(rbox(0.56, 0.2, 0.3, 0.09, 3), std('#111827', { rough: 0.8 }), 0, 0.03, 0); add(new THREE.SphereGeometry(0.035, 10, 8), std('#f5f5f4'), 0.16, 0.07, 0); for (const s of [-1, 1]) add(new THREE.CapsuleGeometry(0.012, 0.06, 4, 6), std('#f5f5f4'), 0.165, 0.07, 0, s * 0.8); break;
     case 'flower': for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; add(new THREE.SphereGeometry(0.06, 8, 6), std(['#f472b6', '#fde047', '#a78bfa', '#fb923c'][i % 4]), Math.cos(a) * 0.22, 0.02, Math.sin(a) * 0.22); } break;
     case 'antenna': for (const s of [-1, 1]) { add(cyl(0.012, 0.012, 0.32, 6), std('#1f2937'), 0, 0.14, s * 0.08, s * 0.3); add(new THREE.SphereGeometry(0.045, 8, 6), glow('#84cc16', 1.5), 0, 0.3, s * 0.13); } break;
     case 'propeller': add(new THREE.SphereGeometry(0.235, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), std('#ef4444'), 0, -0.02, 0); { const p = add(box(0.5, 0.015, 0.06), std('#facc15'), 0, 0.25, 0); p.userData.spinY = 18; } add(cyl(0.015, 0.015, 0.06, 6), std('#1f2937'), 0, 0.22, 0); break;
@@ -1397,13 +1397,13 @@ function makeHat(id) {
     case 'saturn': add(new THREE.SphereGeometry(0.14, 16, 12), glow('#f59e0b', 1), 0, 0.35, 0); { const r = add(new THREE.TorusGeometry(0.24, 0.02, 6, 30), glow('#fde68a', 2), 0, 0.35, 0, 1.2); r.userData.spinY = 1.5; } break;
     case 'flame': for (let i = 0; i < 5; i++) { const f = add(new THREE.ConeGeometry(0.08 - i * 0.008, 0.3 + (i % 2) * 0.15, 8), glow(i % 2 ? '#fde047' : '#f97316', 3), (i - 2) * 0.05, 0.18, ((i * 7) % 5 - 2) * 0.05); f.userData.flick = i; } break;
     case 'samurai': add(new THREE.SphereGeometry(0.24, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), std(col, { rough: 0.35, metal: 0.6 }), 0, 0, 0); add(cyl(0.42, 0.42, 0.035, 24), std(col, { rough: 0.4, metal: 0.6 }), 0, 0, 0);
-      add(box(0.3, 0.12, 0.34), std(col, { rough: 0.5, metal: 0.5 }), -0.17, -0.12, 0);
-      add(box(0.05, 0.3, 0.03), std(c2 || '#fbbf24', { metal: 0.9, rough: 0.2 }), 0.18, 0.15, 0, 0, -0.35);
+      add(rbox(0.3, 0.12, 0.36, 0.05, 3), std(col, { rough: 0.5, metal: 0.5 }), -0.17, -0.12, 0);
+      add(new THREE.CapsuleGeometry(0.025, 0.26, 4, 8), std(c2 || '#fbbf24', { metal: 0.9, rough: 0.2 }), 0.18, 0.15, 0, 0, -0.35);
       for (const s of [-1, 1]) add(new THREE.ConeGeometry(0.045, 0.32, 6), std(c2 || '#fbbf24', { metal: 0.9, rough: 0.2 }), 0, 0.15, s * 0.2, s * 0.95);
       break;
     case 'tricorn': add(cyl(0.44, 0.44, 0.035, 20), std(col, { rough: 0.8 }), 0, 0, 0); add(new THREE.SphereGeometry(0.2, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), std(col, { rough: 0.8 }), 0, 0, 0);
-      for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; add(box(0.32, 0.1, 0.03), std(col, { rough: 0.8 }), Math.cos(a) * 0.2, 0.08, Math.sin(a) * 0.2, 0, 0, -a); }
-      add(box(0.03, 0.06, 0.06), std(c2 || '#fbbf24', { metal: 0.8 }), 0.2, 0.06, 0); break;
+      for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; add(rbox(0.34, 0.12, 0.04, 0.02, 2), std(col, { rough: 0.8 }), Math.cos(a) * 0.2, 0.08, Math.sin(a) * 0.2, 0, 0, -a); }
+      add(new THREE.SphereGeometry(0.035, 10, 8), std(c2 || '#fbbf24', { metal: 0.8 }), 0.215, 0.08, 0); break;
     case 'jester': add(new THREE.SphereGeometry(0.24, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), std(col, { rough: 0.9 }), 0, -0.01, 0);
       for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2, cone = add(new THREE.ConeGeometry(0.09, 0.42, 8), std(i % 2 ? (c2 || '#fde047') : col, { rough: 0.9 }), Math.cos(a) * 0.14, 0.22, Math.sin(a) * 0.14);
         cone.rotation.set(Math.sin(a) * 0.55, 0, -Math.cos(a) * 0.55); add(new THREE.SphereGeometry(0.055, 8, 6), glow(c2 || '#fde047', 1.6), Math.cos(a) * 0.26, 0.42, Math.sin(a) * 0.26); } break;
@@ -1424,33 +1424,45 @@ function makeHat(id) {
   return g;
 }
 // face cosmetics, drawn on the head (head space: front is +x)
+/* Face accessories, head space (front is +x). Cloth and masks are shells: a copy of the skull pushed out where they cover
+   (faceShell's weight 0..1, soft at the edges), so they hug the rounded head; glasses and patches sit on the face curve (headX). */
+const _faceShells = new Map();
+const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+function faceShell(key, puff, w) { let g = _faceShells.get(key); if (!g) { g = squircle(HEAD.x, HEAD.y, HEAD.z, HEAD.n, 56, 40, (x, y, z) => 0.95 + (puff - 0.95) * w(x, y, z)); _faceShells.set(key, g); } return g; }
+const EYE_Y = 0.045, EYE_Z = 0.082, eyeX = headX(EYE_Y, EYE_Z);
 function makeFace(c) {
-  const g = new THREE.Group(), add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m; }, col = c.col;
+  const g = new THREE.Group(), add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = false; g.add(m); return m; }, col = c.col;
+  const strap = (mat, y, tilt = 0) => add(new THREE.TorusGeometry(0.212, 0.016, 6, 40), mat, 0, y, 0, Math.PI / 2 + tilt);   /* a band all the way round the head */
+  const lens = (mat, s, sc = 1) => add(EYE_GEO, mat, eyeX + 0.026, EYE_Y, s * EYE_Z, 0, -s * 0.32).scale.set(0.016, 0.054 * sc, 0.062 * sc);   /* in front of the eye, a bit bigger */
+  const temples = (mat) => { for (const s of [-1, 1]) add(capsule(0.009, 0.2), mat, 0.05, EYE_Y + 0.01, s * 0.2, 0, 0, Math.PI / 2); };
+  const onFace = (geo, mat, y, z, out = 0.004) => { const m = add(geo, mat, headX(y, z) + out, y, z, 0, -Math.atan2(z, 0.2) * 0.9); return m; };
   switch (c.kind) {
-    case 'shades': add(box(0.03, 0.08, 0.36), std('#111827', { rough: 0.1, metal: 0.4 }), 0.215, 0.05, 0); add(box(0.032, 0.02, 0.38), std(col, { metal: 0.6 }), 0.216, 0.095, 0); break;
-    case 'glasses': case 'gold3d': for (const s of [-1, 1]) { add(new THREE.TorusGeometry(0.06, 0.012, 6, 16), std(col === '#ef4444' && c.kind === 'gold3d' ? (s < 0 ? '#ef4444' : '#22d3ee') : col, { metal: 0.5 }), 0.215, 0.05, s * 0.09, 0, Math.PI / 2); if (c.kind === 'gold3d') add(box(0.01, 0.1, 0.1), std(s < 0 ? '#ef4444' : '#22d3ee', { opacity: 0.6 }), 0.214, 0.05, s * 0.09); } add(box(0.01, 0.012, 0.06), std(col), 0.215, 0.06, 0); break;
-    case 'monocle': add(new THREE.TorusGeometry(0.065, 0.012, 6, 16), std(col, { metal: 0.9, rough: 0.2 }), 0.215, 0.05, 0.09, 0, Math.PI / 2); add(cyl(0.004, 0.004, 0.2, 4), std(col, { metal: 0.9 }), 0.215, -0.05, 0.14); break;
-    case 'eyepatch': add(box(0.025, 0.09, 0.1), std('#111827'), 0.215, 0.05, -0.09); add(box(0.41, 0.02, 0.39), std('#111827'), 0, 0.09, 0); break;
-    case 'stache': add(box(0.03, 0.04, 0.17), std(col), 0.212, -0.06, 0); break;
-    case 'beard': case 'grayb': add(box(0.1, 0.18, 0.38), std(col, { rough: 0.95 }), 0.16, -0.16, 0); add(box(0.03, 0.04, 0.17), std(col, { rough: 0.95 }), 0.212, -0.06, 0); break;
-    case 'mask': add(box(0.03, 0.17, 0.35), std(col, { rough: 0.9 }), 0.207, -0.1, 0); break;
-    case 'ninja': add(box(0.43, 0.19, 0.41), std(col, { rough: 0.9 }), 0, -0.11, 0); add(box(0.43, 0.1, 0.41), std(col, { rough: 0.9 }), 0, 0.17, 0); break;
-    case 'clown': add(new THREE.SphereGeometry(0.05, 10, 8), std(col, { rough: 0.3 }), 0.225, -0.01, 0); break;
-    case 'visor': add(box(0.035, 0.07, 0.4), glow(col, 2.2), 0.215, 0.05, 0).userData.rainbow = c.anim === 'rainbow'; break;
-    case 'goggles': for (const s of [-1, 1]) { add(new THREE.TorusGeometry(0.065, 0.016, 6, 16), std(col, { metal: 0.8, rough: 0.25 }), 0.215, 0.05, s * 0.09, 0, 0, Math.PI / 2); add(new THREE.CircleGeometry(0.055, 16), std('#1f2937', { rough: 0.15, metal: 0.4 }), 0.212, 0.05, s * 0.09, 0, 0, Math.PI / 2); }
-      add(box(0.03, 0.035, 0.06), std(col, { metal: 0.8 }), 0.215, 0.055, 0); add(box(0.42, 0.03, 0.4), std('#3f2a1d', { rough: 0.9 }), 0, 0.06, 0); break;
-    case 'cybermask': add(box(0.05, 0.18, 0.34), std('#111827', { rough: 0.35, metal: 0.5 }), 0.21, -0.1, 0);
-      add(box(0.02, 0.025, 0.3), glow(col, 2), 0.238, -0.02, 0); add(box(0.02, 0.025, 0.3), glow(col, 2), 0.238, -0.17, 0);
-      for (const s of [-1, 1]) add(box(0.012, 0.12, 0.03), glow(col, 2), 0.237, -0.1, s * 0.16); break;
-    case 'scarf': add(box(0.05, 0.13, 0.4), std(col, { rough: 0.95 }), 0.205, -0.13, 0); add(box(0.05, 0.16, 0.08), std(col, { rough: 0.95 }), 0.205, -0.16, 0.2); add(box(0.06, 0.22, 0.06), std(col, { rough: 0.95 }), -0.19, -0.12, 0.1, 0, 0.3); break;
-    case 'warpaint': for (const s of [-1, 1]) for (let i = 0; i < 2; i++) add(box(0.008, 0.04, 0.02), std(col, { rough: 0.9 }), 0.207, 0.02 + i * 0.04, s * (0.12 + i * 0.02));
-      add(box(0.008, 0.03, 0.1), std(col, { rough: 0.9 }), 0.207, 0.14, 0); break;
-    case 'lasereye': add(box(0.03, 0.07, 0.1), std('#111827', { rough: 0.3 }), 0.216, 0.05, -0.09); add(new THREE.SphereGeometry(0.035, 10, 8), glow(col, 3), 0.24, 0.05, -0.09); add(box(0.012, 0.02, 0.4), glow(col, 1.5), 0.21, 0.06, 0); break;
-    case 'gasmask': add(box(0.05, 0.22, 0.34), std(col, { rough: 0.7 }), 0.21, -0.08, 0);
-      for (const s of [-1, 1]) add(cyl(0.055, 0.055, 0.05, 12), std('#1f2937', { rough: 0.4 }), 0.225, -0.1, s * 0.15, 0, Math.PI / 2);
-      add(cyl(0.05, 0.05, 0.06, 12), std('#1f2937', { rough: 0.4 }), 0.24, -0.14, 0, 0, Math.PI / 2); break;
-    case 'vr': add(box(0.07, 0.14, 0.36), std('#111827', { rough: 0.25, metal: 0.4 }), 0.22, 0.05, 0); add(box(0.02, 0.06, 0.3), glow(col, 1.2), 0.258, 0.05, 0); add(box(0.44, 0.03, 0.4), std('#1f2937'), 0, 0.07, 0); break;
-    case 'blush': for (const s of [-1, 1]) add(box(0.008, 0.03, 0.05), std(col, { rough: 0.5 }), 0.207, -0.01, s * 0.12); add(new THREE.OctahedronGeometry(0.03), glow('#fde047', 2), 0.22, 0.16, 0.14); break;
+    case 'shades': { const dark = std('#111827', { rough: 0.08, metal: 0.5 }); for (const s of [-1, 1]) lens(dark, s, 1.1); add(capsule(0.01, 0.06), std(col, { metal: 0.6 }), eyeX + 0.03, EYE_Y + 0.025, 0, Math.PI / 2); temples(std(col, { metal: 0.6 })); break; }
+    case 'glasses': case 'gold3d': for (const s of [-1, 1]) { const fc = col === '#ef4444' && c.kind === 'gold3d' ? (s < 0 ? '#ef4444' : '#22d3ee') : col; add(new THREE.TorusGeometry(0.058, 0.011, 8, 20), std(fc, { metal: 0.5 }), eyeX + 0.03, EYE_Y, s * EYE_Z, 0, Math.PI / 2 - s * 0.32);
+        if (c.kind === 'gold3d') add(new THREE.CircleGeometry(0.056, 20), std(s < 0 ? '#ef4444' : '#22d3ee', { opacity: 0.6 }), eyeX + 0.029, EYE_Y, s * EYE_Z, 0, Math.PI / 2 - s * 0.32); }
+      add(capsule(0.009, 0.06), std(col, { metal: 0.5 }), eyeX + 0.032, EYE_Y + 0.01, 0, Math.PI / 2); temples(std(col, { metal: 0.5 })); break;
+    case 'monocle': add(new THREE.TorusGeometry(0.062, 0.012, 8, 20), std(col, { metal: 0.9, rough: 0.2 }), eyeX + 0.03, EYE_Y, EYE_Z, 0, Math.PI / 2 - 0.32); add(cyl(0.004, 0.004, 0.2, 4), std(col, { metal: 0.9 }), eyeX + 0.02, -0.06, 0.13); break;
+    case 'eyepatch': { const m = std('#111827', { rough: 0.6 }); add(EYE_GEO, m, eyeX + 0.012, EYE_Y, -EYE_Z, 0, 0.32).scale.set(0.02, 0.06, 0.055); strap(m, 0.09, 0.35); break; }
+    case 'stache': for (const s of [-1, 1]) { const m = add(capsule(0.022, 0.1), std(col, { rough: 0.9 }), headX(-0.045, 0.04) + 0.012, -0.045, s * 0.04, 0, 0, 0); m.rotation.set(Math.PI / 2 + s * 0.35, -s * 0.25, 0, 'YXZ'); } break;
+    case 'beard': case 'grayb': add(faceShell('beard', 1.09, (x, y) => smooth(0.3, 0.45, -y) * smooth(-0.5, -0.1, x)), std(col, { rough: 0.95 }), 0, 0, 0);
+      for (const s of [-1, 1]) { const m = add(capsule(0.022, 0.1), std(col, { rough: 0.95 }), headX(-0.045, 0.04) + 0.012, -0.045, s * 0.04); m.rotation.set(Math.PI / 2 + s * 0.35, -s * 0.25, 0, 'YXZ'); } break;
+    case 'mask': add(faceShell('mask', 1.14, (x, y) => smooth(-0.1, 0.02, -y) * smooth(-0.15, 0.25, x)), std(col, { rough: 0.9 }), 0, 0, 0); break;
+    case 'ninja': add(faceShell('ninja', 1.12, (x, y) => 1 - smooth(0.1, 0.03, Math.abs(y - 0.21)) * smooth(0.2, 0.45, x)), std(col, { rough: 0.9 }), 0, 0, 0); break;
+    case 'clown': add(new THREE.SphereGeometry(0.05, 14, 10), std(col, { rough: 0.3 }), headX(-0.025, 0) + 0.02, -0.025, 0); break;
+    case 'visor': add(faceShell('visor', 1.17, (x, y) => smooth(0.4, 0.3, Math.abs(y - 0.21)) * smooth(0.0, 0.3, x)), glow(col, 2.2), 0, 0, 0).userData.rainbow = c.anim === 'rainbow'; break;   /* a glowing band that wraps the eyes */
+    case 'goggles': for (const s of [-1, 1]) { add(new THREE.TorusGeometry(0.062, 0.018, 8, 20), std(col, { metal: 0.8, rough: 0.25 }), eyeX + 0.03, EYE_Y, s * EYE_Z, 0, Math.PI / 2 - s * 0.32); lens(std('#1f2937', { rough: 0.15, metal: 0.4 }), s, 1.05); }
+      add(capsule(0.014, 0.06), std(col, { metal: 0.8 }), eyeX + 0.03, EYE_Y + 0.005, 0, Math.PI / 2); strap(std('#3f2a1d', { rough: 0.9 }), EYE_Y + 0.01); break;
+    case 'cybermask': add(faceShell('cyber', 1.1, (x, y) => smooth(-0.08, 0.04, -y) * smooth(-0.15, 0.25, x)), std('#111827', { rough: 0.35, metal: 0.5 }), 0, 0, 0);
+      add(new THREE.TorusGeometry(0.225, 0.012, 6, 24, 1.3), glow(col, 2), 0, -0.03, 0, Math.PI / 2, 0, -0.65); add(new THREE.TorusGeometry(0.21, 0.012, 6, 24, 1.1), glow(col, 2), 0, -0.15, 0, Math.PI / 2, 0, -0.55); break;
+    case 'scarf': add(new THREE.TorusGeometry(0.15, 0.06, 10, 24), std(col, { rough: 0.95 }), 0, -0.24, 0, Math.PI / 2); add(capsule(0.045, 0.24), std(col, { rough: 0.95 }), 0.12, -0.33, 0.08, 0, 0, 0.25); break;
+    case 'warpaint': { const m = std(col, { rough: 0.9 }); for (const s of [-1, 1]) for (let i = 0; i < 2; i++) onFace(capsule(0.008, 0.06), m, -0.02 - i * 0.035, s * (0.115 + i * 0.012), -0.002).rotation.x = Math.PI / 2;
+      onFace(capsule(0.008, 0.07), m, 0.155, 0, 0).rotation.z = 0; break; }
+    case 'lasereye': add(EYE_GEO, std('#111827', { rough: 0.3 }), eyeX + 0.012, EYE_Y, -EYE_Z, 0, 0.32).scale.set(0.02, 0.06, 0.055); add(new THREE.SphereGeometry(0.03, 10, 8), glow(col, 3), eyeX + 0.03, EYE_Y, -EYE_Z); strap(std('#111827', { rough: 0.4 }), 0.09, 0.35); break;
+    case 'gasmask': add(faceShell('gas', 1.1, (x, y) => smooth(-0.05, 0.06, -y) * smooth(-0.15, 0.25, x)), std(col, { rough: 0.7 }), 0, 0, 0);
+      for (const s of [-1, 1]) add(cyl(0.05, 0.05, 0.05, 14), std('#1f2937', { rough: 0.4 }), headX(-0.07, 0.11) + 0.035, -0.07, s * 0.11, 0, -s * 0.5, Math.PI / 2);
+      add(cyl(0.045, 0.045, 0.06, 14), std('#1f2937', { rough: 0.4 }), headX(-0.1, 0) + 0.045, -0.1, 0, 0, 0, Math.PI / 2); break;
+    case 'vr': add(rbox(0.09, 0.14, 0.34, 0.04, 3), std('#111827', { rough: 0.25, metal: 0.4 }), eyeX + 0.03, EYE_Y + 0.005, 0); add(rbox(0.02, 0.06, 0.28, 0.01, 2), glow(col, 1.2), eyeX + 0.078, EYE_Y + 0.005, 0); strap(std('#1f2937'), EYE_Y + 0.02); break;
+    case 'blush': for (const s of [-1, 1]) onFace(new THREE.SphereGeometry(0.03, 10, 8), std(col, { rough: 0.5, opacity: 0.8 }), -0.03, s * 0.12, -0.012).scale.set(0.35, 0.7, 1.2); add(new THREE.OctahedronGeometry(0.03), glow('#fde047', 2), headX(0.16, 0.14) + 0.02, 0.16, 0.14); break;
   }
   return g;
 }
