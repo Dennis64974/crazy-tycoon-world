@@ -1271,8 +1271,9 @@ function animateWorks(t) { for (const it of Object.values(worksView.items)) for 
 // jump; arms and legs swing from shoulder / hip pivots with a speed-based gait. A double jump ragdolls it (RAG_MS).
 const RAG_MS = 3000, RIG_UP = new THREE.Vector3(0, 1, 0), _rv = new THREE.Vector3();
 const AV = { hip: 0.86, torso: 1.2, shoulder: 1.44, head: 1.74 };
-const RAG_PTS = [[0, 1.74, 0, 0.22], [0, 1.5, 0, 0.1], [0, 0.9, 0, 0.14], [0, 1.44, -0.33, 0.08], [0, 1.44, 0.33, 0.08], [0.02, 0.76, -0.35, 0.07], [0.02, 0.76, 0.35, 0.07], [0, 0.84, -0.11, 0.09], [0, 0.84, 0.11, 0.09], [0, 0.07, -0.11, 0.08], [0, 0.07, 0.11, 0.08]];   // x y z radius, avatar space (faces +x)
-const RAG_LINKS = [[0, 1], [1, 2], [1, 3], [1, 4], [3, 4], [3, 5], [4, 6], [2, 7], [2, 8], [7, 8], [7, 9], [8, 10], [3, 7], [4, 8], [3, 8], [4, 7], [0, 3], [0, 4]];
+const RAG_PTS = [[0, 1.74, 0, 0.22], [0, 1.5, 0, 0.1], [0, 0.9, 0, 0.14], [0, 1.44, -0.33, 0.08], [0, 1.44, 0.33, 0.08], [0.02, 0.76, -0.35, 0.07], [0.02, 0.76, 0.35, 0.07], [0, 0.84, -0.11, 0.09], [0, 0.84, 0.11, 0.09], [0, 0.07, -0.11, 0.08], [0, 0.07, 0.11, 0.08],
+  [0.01, 1.12, -0.34, 0.07], [0.01, 1.12, 0.34, 0.07], [0.02, 0.45, -0.11, 0.08], [0.02, 0.45, 0.11, 0.08]];   // x y z radius, avatar space (faces +x); 11-12 elbows, 13-14 knees
+const RAG_LINKS = [[0, 1], [1, 2], [1, 3], [1, 4], [3, 4], [3, 11], [11, 5], [4, 12], [12, 6], [2, 7], [2, 8], [7, 8], [7, 13], [13, 9], [8, 14], [14, 10], [3, 7], [4, 8], [3, 8], [4, 7], [0, 3], [0, 4]];
 const seeded = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const SLEEVES = { tank: 0, tee: 1, long: 2, hoodie: 2, jacket: 2, suit: 2, armour: 2, vest: 0, robe: 2, poncho: 0, jersey: 1, kimono: 2 };
 const defaultLook = (col) => ({ sk: 1, hs: 1, hc: 1, col: col || '#38bdf8', eq: {} });
@@ -1549,7 +1550,7 @@ class PlayerView {
     this.limbs = []; const eq = L.eq || {}, skin = G.SKIN_TONES[L.sk] || G.SKIN_TONES[1], C = (id) => (id ? G.COS[id] : null);
     const top = C(eq.top) || { style: 'tee', col: L.col || this.color, id: 'base' }, legs = C(eq.legs) || { style: 'pants', col: '#2b4c7e' }, shoes = C(eq.shoes) || { style: 'sneakers', col: '#f1f5f9' }, hand = C(eq.hand);
     const mSkin = std(skin, { rough: 0.6 }), mTop = topMat(top), mTop2 = std(top.col2 || '#f8fafc', { rough: 0.7 }), mLegs = std(legs.col, { rough: 0.8, emissive: legs.glow ? '#6366f1' : '#000000', ei: legs.glow ? 0.6 : 1 }), mShoe = std(shoes.col, { rough: 0.45, metal: shoes.col === '#fbbf24' ? 0.8 : 0.05 }), mSole = std('#e5e7eb', { rough: 0.8 }), mHand = handMat(hand, skin);
-    const sl = SLEEVES[top.style] ?? 1; this.mats = { mSkin, mTop, mLegs, sleeve: sl ? mTop : mSkin, fore: sl >= 2 ? mTop : mSkin, mShoe, mHand };
+    const sl = SLEEVES[top.style] ?? 1; this.mats = { mSkin, mTop, mLegs, sleeve: sl ? mTop : mSkin, fore: sl >= 2 ? mTop : mSkin, shin: legs.style === 'shorts' ? mSkin : mLegs, mShoe, mHand };
     const put = (grp, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; grp.add(m); return m; };
     // torso + pelvis + belt
     put(this.lower, HIPS_GEO, mLegs, 0, AV.hip, 0);
@@ -1738,10 +1739,12 @@ class PlayerView {
     const L = (a, b) => links.find((l) => l[0] === a && l[1] === b)[2];
     const head = this.head.clone(true); head.userData.shared = true; grp.add(head);   // the real head (hair, face, hat), shared geometry
     const torso = new THREE.Group(), tl = L(1, 2); mesh(torso, TORSO_GEO, M.mTop, 0).scale.y = Math.max(0.3, tl / 0.6); mesh(torso, HIPS_GEO, M.mLegs, -tl / 2 - 0.02); grp.add(torso);
-    const arm = (a, b) => limb(0.078, L(a, b), M.sleeve, (g, e) => { mesh(g, ball(0.082), M.sleeve, -e);
-      if (M.fore && M.fore !== M.sleeve) { const fg = new THREE.CapsuleGeometry(0.08, Math.max(0.01, e - 0.16), 4, 12); own.push(fg); mesh(g, fg, M.fore, e / 2); }   /* short sleeves: a bare forearm */ mesh(g, ball(0.07, 14, 10), M.mHand || M.mSkin, e + 0.05).scale.set(0.85, 1.1, 1.02); });
-    const leg = (a, b) => limb(0.095, L(a, b), M.mLegs, (g, e) => { const sh = mesh(g, rbox(0.2, 0.13, 0.27, 0.06, 4), M.mShoe || M.mLegs, e + 0.04); sh.position.z = 0.04; });
-    const parts = { head, torso, arms: [arm(3, 5), arm(4, 6)], legs: [leg(7, 9), leg(8, 10)], own };
+    /* two segments per limb that bend at the elbow / knee, like the standing character */
+    const upper = (a, b) => limb(0.08, L(a, b), M.sleeve, (g, e) => { mesh(g, ball(0.082), M.sleeve, -e); });
+    const fore = (a, b) => limb(0.072, L(a, b), M.fore || M.sleeve, (g, e) => { mesh(g, ball(0.073), M.fore || M.sleeve, -e); mesh(g, ball(0.07, 14, 10), M.mHand || M.mSkin, e + 0.05).scale.set(0.85, 1.1, 1.02); });
+    const thigh = (a, b) => limb(0.1, L(a, b), M.mLegs, () => {});
+    const shin = (a, b) => limb(0.088, L(a, b), M.shin || M.mLegs, (g, e) => { mesh(g, ball(0.09), M.shin || M.mLegs, -e); const sh = mesh(g, rbox(0.2, 0.13, 0.27, 0.06, 4), M.mShoe || M.mLegs, e + 0.04); sh.position.z = 0.04; });
+    const parts = { head, torso, arms: [upper(3, 11), fore(11, 5), upper(4, 12), fore(12, 6)], legs: [thigh(7, 13), shin(13, 9), thigh(8, 14), shin(14, 10)], own };
     scene.add(grp); this.g.visible = false;
     this.rag = { pts, links, grp, parts, t: 0, acc: 0 };
   }
@@ -1768,7 +1771,7 @@ class PlayerView {
     if (!f.self) { const p = R.pts[2], k = Math.min(1, dt * 3), ox = (x - p.x) * k, oz = (y - p.z) * k; if (Math.abs(ox) + Math.abs(oz) < 3) for (const q of R.pts) { q.x += ox; q.px += ox; q.z += oz; q.pz += oz; } }
     const P = R.pts, put = (m, a, b) => { m.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); _rv.set(b.x - a.x, b.y - a.y, b.z - a.z).normalize(); m.quaternion.setFromUnitVectors(RIG_UP, _rv); };
     R.parts.head.position.set(P[0].x, P[0].y, P[0].z); _rv.set(P[0].x - P[1].x, P[0].y - P[1].y, P[0].z - P[1].z).normalize(); R.parts.head.quaternion.setFromUnitVectors(RIG_UP, _rv);
-    put(R.parts.torso, P[2], P[1]); put(R.parts.arms[0], P[3], P[5]); put(R.parts.arms[1], P[4], P[6]); put(R.parts.legs[0], P[7], P[9]); put(R.parts.legs[1], P[8], P[10]);
+    put(R.parts.torso, P[2], P[1]); const A = R.parts.arms, Lg = R.parts.legs; put(A[0], P[3], P[11]); put(A[1], P[11], P[5]); put(A[2], P[4], P[12]); put(A[3], P[12], P[6]); put(Lg[0], P[7], P[13]); put(Lg[1], P[13], P[9]); put(Lg[2], P[8], P[14]); put(Lg[3], P[14], P[10]);
     if (R.t * 1000 > RAG_MS && !f.self) this.endRagdoll();
   }
   dispose() { this.endRagdoll(); scene.remove(this.g); for (const grp of [this.upper, this.lower]) for (const o of grp.children) disposeTree(o); }
