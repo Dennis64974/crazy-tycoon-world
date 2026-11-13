@@ -1041,8 +1041,7 @@ class ChunkView {
       if (part.anim === 'spin') { _a.makeRotationY(t * 5 + j); _m.multiply(_a); }
       else if (part.anim === 'scan') { _a.makeRotationY(t * 1.5 + j * 1.3); _m.multiply(_a); }
       else if (part.anim === 'bob') { _a.makeTranslation(0, Math.abs(Math.sin(t * 4 + j)) * 0.12, 0); _m.multiply(_a); }
-      else if (part.anim === 'pulse') { const s = 1 + Math.sin(t * 6 + j) * 0.15; _a.makeScale(s, s, s); _m.multiply(_a); }
-      _m.multiply(part.m); if (part.anim === 'gear') { _a.makeRotationZ(t * 2.2 + j * 0.7); _m.multiply(_a); } mesh.setMatrixAt(n, _m);
+      _m.multiply(part.m); if (part.anim === 'gear') { _a.makeRotationZ(t * 2.2 + j * 0.7); _m.multiply(_a); } else if (part.anim === 'pulse') { const s = 1 + Math.sin(t * 6 + j) * 0.15; _a.makeScale(s, s, s); _m.multiply(_a); }   /* gear / pulse: in the part's own frame */ mesh.setMatrixAt(n, _m);
     }
     mesh.count = n; mesh.visible = n > 0; mesh.instanceMatrix.needsUpdate = true; if (part.tint && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;   /* batches with nothing on the visible floors are skipped */
   }
@@ -1538,7 +1537,7 @@ class PlayerView {
     this.limbs = []; const eq = L.eq || {}, skin = G.SKIN_TONES[L.sk] || G.SKIN_TONES[1], C = (id) => (id ? G.COS[id] : null);
     const top = C(eq.top) || { style: 'tee', col: L.col || this.color, id: 'base' }, legs = C(eq.legs) || { style: 'pants', col: '#2b4c7e' }, shoes = C(eq.shoes) || { style: 'sneakers', col: '#f1f5f9' }, hand = C(eq.hand);
     const mSkin = std(skin, { rough: 0.6 }), mTop = topMat(top), mTop2 = std(top.col2 || '#f8fafc', { rough: 0.7 }), mLegs = std(legs.col, { rough: 0.8, emissive: legs.glow ? '#6366f1' : '#000000', ei: legs.glow ? 0.6 : 1 }), mShoe = std(shoes.col, { rough: 0.45, metal: shoes.col === '#fbbf24' ? 0.8 : 0.05 }), mSole = std('#e5e7eb', { rough: 0.8 }), mHand = handMat(hand, skin);
-    const sl = SLEEVES[top.style] ?? 1; this.mats = { mSkin, mTop, mLegs, sleeve: sl ? mTop : mSkin };
+    const sl = SLEEVES[top.style] ?? 1; this.mats = { mSkin, mTop, mLegs, sleeve: sl ? mTop : mSkin, fore: sl >= 2 ? mTop : mSkin, mShoe, mHand };
     const put = (grp, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; grp.add(m); return m; };
     // torso + pelvis + belt
     put(this.lower, HIPS_GEO, mLegs, 0, AV.hip, 0);
@@ -1720,17 +1719,24 @@ class PlayerView {
       return { x, y, z, px: x - ivx, py: y - ivy, pz: z - ivz, r };
     });
     const links = RAG_LINKS.map(([a, b]) => [a, b, Math.hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y, pts[a].z - pts[b].z)]);
-    const grp = new THREE.Group(), M = this.mats, seg = (w, len, d, mat) => { const m = new THREE.Mesh(boxRaw(w, Math.max(0.05, len), d), mat); m.castShadow = true; grp.add(m); return m; };
+    /* the ragdoll is the same cartoon body as the live character: the chest + hips, capsule limbs with a hand / a shoe at the end */
+    const grp = new THREE.Group(), M = this.mats, own = [];
+    const mesh = (g, geo, mat, y) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.castShadow = true; g.add(m); return m; };
+    const limb = (r, len, mat, end) => { const g = new THREE.Group(), geo = new THREE.CapsuleGeometry(r, Math.max(0.01, len - 2 * r), 4, 12); own.push(geo); mesh(g, geo, mat, 0); end(g, len / 2); grp.add(g); return g; };
     const L = (a, b) => links.find((l) => l[0] === a && l[1] === b)[2];
     const head = this.head.clone(true); head.userData.shared = true; grp.add(head);   // the real head (hair, face, hat), shared geometry
-    const parts = { head, torso: seg(0.34, L(1, 2), 0.5, M.mTop), arms: [seg(0.15, L(3, 5), 0.15, M.sleeve), seg(0.15, L(4, 6), 0.15, M.sleeve)], legs: [seg(0.19, L(7, 9), 0.19, M.mLegs), seg(0.19, L(8, 10), 0.19, M.mLegs)] };
+    const torso = new THREE.Group(), tl = L(1, 2); mesh(torso, TORSO_GEO, M.mTop, 0).scale.y = Math.max(0.3, tl / 0.6); mesh(torso, HIPS_GEO, M.mLegs, -tl / 2 - 0.02); grp.add(torso);
+    const arm = (a, b) => limb(0.078, L(a, b), M.sleeve, (g, e) => { mesh(g, ball(0.082), M.sleeve, -e);
+      if (M.fore && M.fore !== M.sleeve) { const fg = new THREE.CapsuleGeometry(0.08, Math.max(0.01, e - 0.16), 4, 12); own.push(fg); mesh(g, fg, M.fore, e / 2); }   /* short sleeves: a bare forearm */ mesh(g, ball(0.07, 14, 10), M.mHand || M.mSkin, e + 0.05).scale.set(0.85, 1.1, 1.02); });
+    const leg = (a, b) => limb(0.095, L(a, b), M.mLegs, (g, e) => { const sh = mesh(g, rbox(0.2, 0.13, 0.27, 0.06, 4), M.mShoe || M.mLegs, e + 0.04); sh.position.z = 0.04; });
+    const parts = { head, torso, arms: [arm(3, 5), arm(4, 6)], legs: [leg(7, 9), leg(8, 10)], own };
     scene.add(grp); this.g.visible = false;
     this.rag = { pts, links, grp, parts, t: 0, acc: 0 };
   }
   ragPelvis() { return this.rag ? this.rag.pts[2] : null; }
   endRagdoll() {
     if (!this.rag) return; const R = this.rag, p = R.pts[2]; scene.remove(R.grp);
-    for (const m of [R.parts.torso, ...R.parts.arms, ...R.parts.legs]) m.geometry.dispose();   // only what the ragdoll made (the head clone shares the real head's)
+    for (const g of R.parts.own) g.dispose();   // only the limb capsules the ragdoll made (head, chest, hands and shoes share cached geometry)
     this.rag = null; this.g.visible = true; this.g.position.x = p.x; this.g.position.z = p.z; this.squash = 1;
   }
   tickRagdoll(dt, x, y, f) {
@@ -5141,4 +5147,4 @@ function zAudit(root = scene) {
   }
   return out;
 }
-window.__ct = { S, send, openModal, closeModal, mining, MP, fpGun, fpHand, BSM, camera, scene, crack, zAudit, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts
+window.__ct = { S, send, openModal, closeModal, mining, MP, fpGun, fpHand, BSM, camera, scene, crack, zAudit, startMyRagdoll, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts
