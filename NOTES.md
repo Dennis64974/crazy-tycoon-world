@@ -29,6 +29,12 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-13 @claude: first-person arms (user: "looks like a certain salute", "like a call of duty hand", reference/hands.webp)
+- buildHand builds the right arm (bare wrist, sleeve with ribbed cuff or bare forearm, glove cuff, wrist group wr, hand
+  group hg, jointed fingers + thumb, full-finger tactical glove unless a hand cosmetic is worn); fpHandL is a mirrored
+  clone (scale.x negative). updateHand: P0 pose, left arm mirrored, half a step out of phase, no poke.
+- Never point the arm straight ahead palm-down (the user read it as a salute). Deployed 2026-11-13.
+
 ### 2026-11-13 @claude: face accessories + ragdoll joints (user: "press on"; "the knees and elbow are not actually on the player")
 - makeFace rewritten for the squircle head: faceShell(key, puff, w) = skull copy pushed out where w(x, y, z) > 0 (beard,
   mask, ninja, visor, cyber/gas mask); lenses/rings sit on the eyes (EYE_Y/EYE_Z/eyeX), straps are tori round the head,
