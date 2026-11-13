@@ -29,6 +29,14 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-13 @claude: face accessories + ragdoll joints (user: "press on"; "the knees and elbow are not actually on the player")
+- makeFace rewritten for the squircle head: faceShell(key, puff, w) = skull copy pushed out where w(x, y, z) > 0 (beard,
+  mask, ninja, visor, cyber/gas mask); lenses/rings sit on the eyes (EYE_Y/EYE_Z/eyeX), straps are tori round the head,
+  warpaint/blush follow headX. Hats: cap brim, bandana, pirate, tricorn, samurai rounded.
+- Ragdoll: RAG_PTS 11-14 = elbows/knees, limbs are two capsules each (upper/fore, thigh/shin). Verified IN THE WORLD
+  (the user: the Style preview is not a valid reference).
+- npm run check passes. NOT deployed yet.
+
 ### 2026-11-13 @claude: Capital decor + ragdoll fix (user: "move on"; "when i ragdoll i see the old blocky model")
 - buildCapitalDecor(H, grp, PR) (capital only, all InstancedMesh, no collision): planters with trees/flowers and benches on
   the plaza rim (skip() keeps monuments, Sky Climb, spawn, market and board angles clear), 3 market stalls at H.market, a
