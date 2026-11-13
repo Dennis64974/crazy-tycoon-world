@@ -1299,6 +1299,12 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-13h', date: 'Nov 13, 2026', title: '🎨 Big graphics update', items: [
+      '🧑 New cartoon characters: real 3D eyes that blink, eyebrows, a nose and a smile, hair with a proper hairline, a shaped chest and rounder hands and shoes.',
+      '☀️ New lighting: warmer sunshine, a soft bright rim around characters and machines, a deeper blue sky and puffier clouds.',
+      '💡 Tower floors are brighter, with a lit ceiling panel above every floor.',
+      '🏭 Machines got detail: Droppers have a turning gear, hazard stripes, rivets and an exhaust pipe; Upgraders have glowing coils; Export Docks have a $ badge.',
+    ] },
     { id: '2026-11-13g', date: 'Nov 13, 2026', title: '🧍 Rounder characters, machines and trees', items: [
       '🧍 Characters are no longer boxes: a rounded head with the face wrapped onto it, hair that fits, rounded arms, legs, hands and shoes.',
       '🏭 Droppers, Ore Upgraders and Export Docks have round posts and legs and softer bodies.',

@@ -29,6 +29,21 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-13 @claude: 🎨 cartoon graphics overhaul (user: "all of it, big overhaul", Fortnite-style cartoon as the style reference)
+- Characters (client.js near HEAD): squircle() head (HEAD_GEO, analytic normals), real eyes (EYE_GEO + EYE_TEX sphere UVs,
+  blink = squash scale.y), capsule brows in the hair colour, nose, MOUTH_GEO torus smile; hairGeo(front, side, back, puff)
+  = bigger skull copy with a soft hairline (below it tucks inside). TORSO_GEO lathe, HIPS_GEO, shoulder balls, ball() palm +
+  capsule fingers, rounded sneakers with a toe cap. First-person hand: capsule forearm/fingers. The painted face sheet is gone.
+- Lighting: THREE.ShaderChunk.lights_fragment_end gets a sky-coloured rim + soft fill for EVERY lit material (uses
+  hemisphereLights[0], skips up-facing surfaces). Warmer sun, greener ground bounce, deeper sky, puffier clouds, grade with
+  split toning (cool shadows, warm highlights), sat 1.24, exposure 1.12.
+- Tower: CEIL_MAT/CEIL_GEO ceiling with light panels under every floor (shell part `ceil`, top: true -> hidden one floor
+  earlier in the map cut-away); FLOOR_TEX much brighter (it was ~0.1 albedo -> near black indoors), envMapIntensity 0.45.
+- Machines: GEAR_GEO (extruded, anim 'gear' = spin about the part's own Z, applied after part.m), HAZARD_MAT, rivets,
+  exhaust elbow, coils on the Upgrader, DOLLAR_MAT badge on the Export Dock. News entry 2026-11-13h.
+- Not done yet: Capital buildings/props, belts, line consoles, hats/face cosmetics (still boxy), grass/ground.
+- npm run check passes. NOT deployed yet: the user runs npm run deploy.
+
 ### 2026-11-13 @claude: 📜 Goals menu (user: move objectives into their own menu, the HUD panel overlapped)
 - The #quest HUD panel is gone (it sat at a fixed top: 262px and the growing stats panel ran into it). New toolbar button
   📜 Goals (J, KEY_MODAL j) opens modal "goals": current objective + reward, the next two, and the daily quests
