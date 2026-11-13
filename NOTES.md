@@ -42,7 +42,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 - Machines: GEAR_GEO (extruded, anim 'gear' = spin about the part's own Z, applied after part.m), HAZARD_MAT, rivets,
   exhaust elbow, coils on the Upgrader, DOLLAR_MAT badge on the Export Dock. News entry 2026-11-13h.
 - Not done yet: Capital buildings/props, belts, line consoles, hats/face cosmetics (still boxy), grass/ground.
-- npm run check passes. NOT deployed yet: the user runs npm run deploy.
+- npm run check passes. Deployed 2026-11-13 (user asked: "deploy and move on").
 
 ### 2026-11-13 @claude: 📜 Goals menu (user: move objectives into their own menu, the HUD panel overlapped)
 - The #quest HUD panel is gone (it sat at a fixed top: 262px and the growing stats panel ran into it). New toolbar button
