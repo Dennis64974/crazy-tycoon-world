@@ -2090,7 +2090,7 @@ function updateHand(dt, t) {
   const air = S.air ? Math.max(-0.05, Math.min(0.06, -(S.jvz || 0) * 0.008)) : 0;
   const pump = Math.sin(hand.ph) * 0.05 * run;   /* sprinting: the arm pumps */
   /* the arm rises from the bottom-right corner toward the middle, out to the side like reference/hands.webp */
-  const P0 = { x: 0.32, y: -0.19, z: -0.52, rx: 0.62, ry: 0.42, rz: 0.35 }, lift = -(1 - up) * 0.35 + Math.sin(t * 1.7) * 0.004 + air + hand.ly + hand.swY;
+  const P0 = { x: 0.4, y: -0.26, z: -0.52, rx: 0.62, ry: 0.42, rz: 0.35 }, lift = -(1 - up) * 0.35 + Math.sin(t * 1.7) * 0.004 + air + hand.ly + hand.swY;
   fpHand.position.set(P0.x + bx + hand.swX - flick * 0.03, P0.y + by + lift, P0.z - pk * 0.14 + pump);
   fpHand.rotation.set(P0.rx - run * 0.15 + pk * 0.25 + hand.jump * 0.15 + pump * 1.6 - (1 - up) * 0.5, P0.ry + hand.swX * 1.5 + flick * 0.35, P0.rz + bx * 2.5 + flick * 0.4, 'YXZ');
 }
