@@ -534,18 +534,19 @@ function popScale(pp, now) {
   return 0.05 + 0.95 * e;
 }
 const _modelCache = new Map();
-const BELT_KICK = std('#1f2430', { metal: 0.4, rough: 0.6 }), BELT_ROLLER = keep(cyl(0.05, 0.05, 0.8, 12)), BELT_ROLLER_MAT = std('#9ca3af', { metal: 0.85, rough: 0.25 }), BELT_BOLT = keep(cyl(0.022, 0.022, 0.03, 8)), BOLT_MAT = std('#e5e7eb', { metal: 0.9, rough: 0.2 });
+const BELT_TOPRAIL = keep(cyl(0.045, 0.045, 1, 14)), BELT_KICK = std('#1f2430', { metal: 0.4, rough: 0.6 }), BELT_ROLLER = keep(cyl(0.05, 0.05, 0.8, 12)), BELT_ROLLER_MAT = std('#9ca3af', { metal: 0.85, rough: 0.25 }), BELT_BOLT = keep(cyl(0.022, 0.022, 0.03, 8)), BOLT_MAT = std('#e5e7eb', { metal: 0.9, rough: 0.2 });
 function modelFor(k, lv) {
   const key = k + '|' + lv; if (_modelCache.has(key)) return _modelCache.get(key);
   let parts;
   if (k === 'belt') {
     const t = Math.min(lv, BELT_MATS.length - 1), rail = BELT_RAIL[t];
     // belt surface, side rails with a darker kick plate, two rollers peeking out at the tile seams, bolts on the rails
-    parts = [P(box(1, 0.1, 0.86), BELT_MATS[t], M4(0, 0.05, 0)), P(box(1, 0.16, 0.07), rail, M4(0, 0.08, 0.46)), P(box(1, 0.16, 0.07), rail, M4(0, 0.08, -0.46)),
+    parts = [P(box(1, 0.1, 0.86), BELT_MATS[t], M4(0, 0.05, 0)), P(box(1, 0.12, 0.07), rail, M4(0, 0.06, 0.46)), P(box(1, 0.12, 0.07), rail, M4(0, 0.06, -0.46)),
+      P(BELT_TOPRAIL, rail, M4(0, 0.135, 0.46, 0, 0, Math.PI / 2)), P(BELT_TOPRAIL, rail, M4(0, 0.135, -0.46, 0, 0, Math.PI / 2)),
       P(box(1, 0.05, 0.03), BELT_KICK, M4(0, 0.025, 0.505)), P(box(1, 0.05, 0.03), BELT_KICK, M4(0, 0.025, -0.505)),
       P(BELT_ROLLER, BELT_ROLLER_MAT, M4(0.47, 0.065, 0, Math.PI / 2)), P(BELT_ROLLER, BELT_ROLLER_MAT, M4(-0.03, 0.065, 0, Math.PI / 2)),
-      ...[0.3, -0.3].flatMap((x) => [P(BELT_BOLT, BOLT_MAT, M4(x, 0.17, 0.495, Math.PI / 2)), P(BELT_BOLT, BOLT_MAT, M4(x, 0.17, -0.495, Math.PI / 2))])];
-    if (t >= 2) parts.push(P(box(0.12, 0.04, 0.08), glow(G.BELT_TIERS[t].color, 3), M4(0, 0.17, 0.46)), P(box(0.12, 0.04, 0.08), glow(G.BELT_TIERS[t].color, 3), M4(0, 0.17, -0.46)));
+      ...[0.3, -0.3].flatMap((x) => [P(BELT_BOLT, BOLT_MAT, M4(x, 0.08, 0.495, Math.PI / 2)), P(BELT_BOLT, BOLT_MAT, M4(x, 0.08, -0.495, Math.PI / 2))])];
+    if (t >= 2) parts.push(P(new THREE.SphereGeometry(0.055, 10, 8), glow(G.BELT_TIERS[t].color, 3), M4(0, 0.17, 0.46)), P(new THREE.SphereGeometry(0.055, 10, 8), glow(G.BELT_TIERS[t].color, 3), M4(0, 0.17, -0.46)));
   } else {
     parts = [...(MODELS[k] || [])];
     if (lv > 0) {
@@ -3587,12 +3588,12 @@ function makeConsole({ x, z, y, header, buttons, big, face = 0, headerColor = '#
   const n = buttons.length, gap = big ? 0.95 : 0.62, w = consoleWidth(n, big), deskH = big ? 1.0 : 0.8;
   const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = face; btnRoot.add(g); BTN.consoles.push(g);
   // a plinth, the desk with glowing front edges and a lit strip, and a tilted panel with a dark bezel around the buttons
-  const plinth = new THREE.Mesh(box(w + 0.14, 0.07, 0.58), plinthMat); plinth.position.set(0, 0.035, -0.05); plinth.receiveShadow = true;
-  const desk = new THREE.Mesh(box(w, deskH - 0.07, 0.42), deskMat); desk.position.set(0, 0.07 + (deskH - 0.07) / 2, -0.05); desk.castShadow = desk.receiveShadow = true;
-  const strip = new THREE.Mesh(box(w * 0.86, 0.05, 0.02), stripMat); strip.position.set(0, deskH * 0.55, 0.17);
-  const edges = [-1, 1].map((sx) => { const e = new THREE.Mesh(box(0.035, deskH - 0.14, 0.035), edgeMat); e.position.set(sx * (w / 2 - 0.01), 0.07 + (deskH - 0.14) / 2, 0.165); return e; });
+  const plinth = new THREE.Mesh(rbox(w + 0.14, 0.07, 0.58, 0.03, 2), plinthMat); plinth.position.set(0, 0.035, -0.05); plinth.receiveShadow = true;
+  const desk = new THREE.Mesh(rbox(w, deskH - 0.07, 0.42, 0.08, 3), deskMat); desk.position.set(0, 0.07 + (deskH - 0.07) / 2, -0.05); desk.castShadow = desk.receiveShadow = true;
+  const strip = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, w * 0.8, 4, 10), stripMat); strip.rotation.z = Math.PI / 2; strip.position.set(0, deskH * 0.55, 0.168);
+  const edges = [-1, 1].map((sx) => { const e = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, deskH - 0.2, 4, 8), edgeMat); e.position.set(sx * (w / 2 - 0.05), 0.07 + (deskH - 0.14) / 2, 0.16); return e; });
   const panel = new THREE.Group(); panel.position.set(0, deskH + 0.03, 0); panel.rotation.x = 0.5;   // tilted toward the player
-  panel.add(new THREE.Mesh(box(w + 0.06, 0.05, 0.54), bezelMat)); { const face = new THREE.Mesh(box(w - 0.06, 0.06, 0.42), panelMat); face.position.y = 0.012; panel.add(face); }
+  panel.add(new THREE.Mesh(rbox(w + 0.06, 0.05, 0.54, 0.024, 2), bezelMat)); { const face = new THREE.Mesh(rbox(w - 0.06, 0.06, 0.42, 0.028, 2), panelMat); face.position.y = 0.012; panel.add(face); }
   g.add(plinth, desk, strip, ...edges, panel);
   if (header) { const hs = cachedSprite(header, { color: headerColor, size: 40, scale: big ? 0.55 : 0.36 }); hs.position.set(0, deskH + (big ? 1.0 : 0.74), -0.05); g.add(hs); }
   buttons.forEach((b, i) => {
