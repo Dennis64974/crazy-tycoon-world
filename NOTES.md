@@ -35,7 +35,12 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 - server.js Basement bolts: swept test along each tick's path (`G.bsmRayBox`, exported from shared) instead of only the end
   point, so fast bolts can't skip a pillar / thin wall; a player behind cover can't be hit; a big enemy (Warden r 1.4) pressed
   against a pillar no longer spawns bolts on its far side. Client stops drawing a bolt where it meets cover.
-- "crates come to the player too often": unclear what's meant, asked the user. npm run check passes. NOT deployed yet.
+- npm run check passes. Deployed 2026-11-13 (user: "deploy then fix").
+
+### 2026-11-13 @claude: Miner's keys came in masses (user: "the crates are coming from the mining mode they come in mass")
+- Block key rolls (Lucky Block 8%, Buried Treasure 25%, Keysmith) ran per block, and Meteor/Quake/Beam/TNT break hundreds
+  at once. server.js `mineKeyOk(s)`: at most one block key per 20 s per player (MINE_KEY_GAP); Lucky Blocks pay Shards instead.
+  Level/rank/prestige/daily keys unchanged. npm run check passes. NOT deployed yet.
 
 ### 2026-11-13 @claude: first-person arms (user: "looks like a certain salute", "like a call of duty hand", reference/hands.webp)
 - buildHand builds the right arm (bare wrist, sleeve with ribbed cuff or bare forearm, glove cuff, wrist group wr, hand

@@ -850,9 +850,14 @@ function exposed(b, x, y, z) {
 const bpCount = (M) => Object.values(M.bp).reduce((a, b) => a + b, 0);
 const bpCap = G.bpCap;
 function mineValue(p, id, n) { return G.BLOCKS[id].value * n * G.mineSellMult(p.mine.rank, p.mine.prestige, G.skillLevel(p.mine.xp)) * (event && event.type === 'goldvein' ? 2 : 1) * (event && event.type === 'shards' ? 1.5 : 1) * bm(p, 'shards'); }
+/* Miner's keys from blocks (Lucky Blocks, Buried Treasure, Keysmith) roll per block, and Meteor/Quake/Beam/TNT break hundreds
+   at once: keys came in masses (user, 2026-11-13). At most one block key per MINE_KEY_GAP per player; rolls in between pay Shards. */
+const MINE_KEY_GAP = 20000;
+function mineKeyOk(s) { const now = Date.now(); if (now - (s.mineKeyAt || 0) < MINE_KEY_GAP) return false; s.mineKeyAt = now; return true; }
 function luckyBlock(s) {
-  const p = s.p, r = Math.random(), scale = 1 + p.mine.rank * 0.5 + p.mine.prestige * 5;
+  const p = s.p, scale = 1 + p.mine.rank * 0.5 + p.mine.prestige * 5; let r = Math.random();
   p.stats.lucky++;
+  if (r < 0.08 && !mineKeyOk(s)) r = 0.08 + Math.random() * 0.92;
   if (r < 0.005) { giveKey(p, 'mine', 3); sysChat(`🍀 ${p.name} found 3 Miner's keys in a Lucky Block!`, 'rare'); return "⛏️ 3 Miner's Keys!"; }
   if (r < 0.08) { giveKey(p, 'mine'); return "⛏️ Miner's Key!"; }
   if (r < 0.55) { const c = Math.round(150 * scale); p.mine.shards += c; return `+${G.fmt(c)} 💠 Shards`; }
@@ -965,7 +970,7 @@ function breakBlocks(s, b, broken, cm = 1) {
     bump(p, 'blocksMined'); bump(p, 'mined_' + bid); if (by === 0) bump(p, 'bedrockReached'); pledgePoints(p, MODE_PTS.block * (1 + (p.mine.prestige || 0) * 0.05), 'mine');
     if (B.tnt) { out.tnt.push([bx, by, bz]); bump(p, 'tntBlown'); if (out.tnt.length < 12) sphereBlocks(b, bx, by, bz, 2.2, broken); continue; }
     if (B.crystal) { const v = Math.round(G.rankCost(M.rank, M.prestige) * (0.02 + Math.random() * 0.02) * cm * (1 + 0.25 * G.prisonLv(p, 'crystal'))); M.shards += v; bump(p, 'shardsEarned', v); out.crystal += v; continue; }
-    if (B.treasure) { const v = Math.round(G.rankCost(M.rank, M.prestige) * (0.05 + Math.random() * 0.05) * (1 + 0.25 * G.prisonLv(p, 'crystal'))); M.shards += v; bump(p, 'shardsEarned', v); bump(p, 'treasures'); out.treasure += v; if (Math.random() < 0.25) { giveKey(p, 'mine'); out.key++; } continue; }
+    if (B.treasure) { const v = Math.round(G.rankCost(M.rank, M.prestige) * (0.05 + Math.random() * 0.05) * (1 + 0.25 * G.prisonLv(p, 'crystal'))); M.shards += v; bump(p, 'shardsEarned', v); bump(p, 'treasures'); out.treasure += v; if (Math.random() < 0.25 && mineKeyOk(s)) { giveKey(p, 'mine'); out.key++; } continue; }
     if (B.lucky || (event && event.type === 'lucky' && Math.random() < 0.04) || (bm(p, 'lucky') > 1 && Math.random() < 0.025)) lucky = luckyBlock(s);
     else if (G.prisonLv(p, 'autosell')) earned += sellBlock(s, bid, n);
     else M.bp[bid] = (M.bp[bid] || 0) + n;
@@ -1030,7 +1035,7 @@ const mineHandlers = {
     else if (roll('quake')) { fx.proc = 'quake'; const qr = 4 + 0.3 * (M.ench.quake || 0); for (let zz = 0; zz < MD_; zz++) for (let xx = 0; xx < MW_; xx++) if ((xx !== x || zz !== z) && (xx - x) ** 2 + (zz - z) ** 2 <= qr * qr && b[MI(xx, y, zz)]) broken.push([xx, y, zz]); }
     else if (roll('beam')) { fx.proc = 'beam'; for (let i = 0; i < MW_; i++) if (i !== x && b[MI(i, y, z)]) broken.push([i, y, z]); for (let i = 0; i < MD_; i++) if (i !== z && b[MI(x, y, i)]) broken.push([x, y, i]); }
     if (roll('pouch')) { const v = Math.round(G.rankCost(M.rank, M.prestige) * (0.03 + Math.random() * 0.05) * (1 + 0.25 * G.prisonLv(p, 'crystal'))); M.shards += v; bump(p, 'shardsEarned', v); bump(p, 'pouches'); fx.pouch = v; }
-    if (roll('keysmith')) { giveKey(p, 'mine'); bump(p, 'keysmithKeys'); fx.key = 1; }
+    if (roll('keysmith') && mineKeyOk(s)) { giveKey(p, 'mine'); bump(p, 'keysmithKeys'); fx.key = 1; }
     if (fx.proc) bump(p, 'proc_' + fx.proc);
     // combo: quick successive breaks multiply block drops
     s.combo = now - (s.comboAt || 0) < G.COMBO.window(lv('frenzy')) * 1000 ? (s.combo || 0) + (event && event.type === 'frenzy' ? 2 : 1) : 1; s.comboAt = now; bumpMax(p, 'bestCombo', s.combo);
