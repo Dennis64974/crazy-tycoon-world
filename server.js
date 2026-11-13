@@ -969,8 +969,8 @@ function breakBlocks(s, b, broken, cm = 1) {
     mineSkillXP(s, bm(p, 'mxp') * (1 + 0.05 * G.prisonLv(p, 'scholar')) * G.MINE_XP_RATE * B.xp * (1 + 0.5 * (G.MINE.H - 1 - by) / (G.MINE.H - 1)));   // deeper blocks teach more
     bump(p, 'blocksMined'); bump(p, 'mined_' + bid); if (by === 0) bump(p, 'bedrockReached'); pledgePoints(p, MODE_PTS.block * (1 + (p.mine.prestige || 0) * 0.05), 'mine');
     if (B.tnt) { out.tnt.push([bx, by, bz]); bump(p, 'tntBlown'); if (out.tnt.length < 12) sphereBlocks(b, bx, by, bz, 2.2, broken); continue; }
-    if (B.crystal) { const v = Math.round(G.rankCost(M.rank, M.prestige) * (0.02 + Math.random() * 0.02) * cm * (1 + 0.25 * G.prisonLv(p, 'crystal'))); M.shards += v; bump(p, 'shardsEarned', v); out.crystal += v; continue; }
-    if (B.treasure) { const v = Math.round(G.rankCost(M.rank, M.prestige) * (0.05 + Math.random() * 0.05) * (1 + 0.25 * G.prisonLv(p, 'crystal'))); M.shards += v; bump(p, 'shardsEarned', v); bump(p, 'treasures'); out.treasure += v; if (Math.random() < 0.25 && mineKeyOk(s)) { giveKey(p, 'mine'); out.key++; } continue; }
+    if (B.crystal) { const v = Math.round(G.rankCost(M.rank, M.prestige) / G.MINE_PACE * (0.02 + Math.random() * 0.02) * cm * (1 + 0.25 * G.prisonLv(p, 'crystal'))); M.shards += v; bump(p, 'shardsEarned', v); out.crystal += v; continue; }
+    if (B.treasure) { const v = Math.round(G.rankCost(M.rank, M.prestige) / G.MINE_PACE * (0.05 + Math.random() * 0.05) * (1 + 0.25 * G.prisonLv(p, 'crystal'))); M.shards += v; bump(p, 'shardsEarned', v); bump(p, 'treasures'); out.treasure += v; if (Math.random() < 0.25 && mineKeyOk(s)) { giveKey(p, 'mine'); out.key++; } continue; }
     if (B.lucky || (event && event.type === 'lucky' && Math.random() < 0.04) || (bm(p, 'lucky') > 1 && Math.random() < 0.025)) lucky = luckyBlock(s);
     else if (G.prisonLv(p, 'autosell')) earned += sellBlock(s, bid, n);
     else M.bp[bid] = (M.bp[bid] || 0) + n;
@@ -982,7 +982,7 @@ function newContract(M, skip) { const ks = G.MINE_CONTRACTS.map((c) => c.k).filt
 function ensureContracts(M) { if (!M.ctr || !Array.isArray(M.ctr.list)) M.ctr = { list: [], done: 0 }; while (M.ctr.list.length < 3) M.ctr.list.push(newContract(M, M.ctr.list.map((c) => c.k))); }
 function finishContract(s, i) {
   const p = s.p, M = p.mine, c = M.ctr.list[i]; if (!c) return null;
-  const f = 1 + 0.1 * ((M.ench && M.ench.foreman) || 0), sh = Math.round(G.rankCost(M.rank, M.prestige) * (0.6 + Math.random() * 0.6) * f * G.pmShards(p));
+  const f = 1 + 0.1 * ((M.ench && M.ench.foreman) || 0), sh = Math.round(G.rankCost(M.rank, M.prestige) / G.MINE_PACE * (0.6 + Math.random() * 0.6) * f * G.pmShards(p));
   M.shards += sh; bump(p, 'shardsEarned', sh); M.ctr.done = (M.ctr.done || 0) + 1; bump(p, 'mineContracts');
   mineSkillXP(s, G.SKILL_XP[Math.min(99, G.skillLevel(M.xp || 0) + 1)] * 0.02 * f);
   let extra = ''; if (Math.random() < 0.15) { M.ptok = (M.ptok || 0) + 1; extra += ' + 🔶 Prison Token'; } if (M.ctr.done % 5 === 0) { giveKey(p, 'mine'); extra += " + ⛏️ Miner's key"; }
@@ -1034,7 +1034,7 @@ const mineHandlers = {
     if (roll('meteor')) { fx.proc = 'meteor'; sphereBlocks(b, x, y, z, 4.5, broken); }
     else if (roll('quake')) { fx.proc = 'quake'; const qr = 4 + 0.3 * (M.ench.quake || 0); for (let zz = 0; zz < MD_; zz++) for (let xx = 0; xx < MW_; xx++) if ((xx !== x || zz !== z) && (xx - x) ** 2 + (zz - z) ** 2 <= qr * qr && b[MI(xx, y, zz)]) broken.push([xx, y, zz]); }
     else if (roll('beam')) { fx.proc = 'beam'; for (let i = 0; i < MW_; i++) if (i !== x && b[MI(i, y, z)]) broken.push([i, y, z]); for (let i = 0; i < MD_; i++) if (i !== z && b[MI(x, y, i)]) broken.push([x, y, i]); }
-    if (roll('pouch')) { const v = Math.round(G.rankCost(M.rank, M.prestige) * (0.03 + Math.random() * 0.05) * (1 + 0.25 * G.prisonLv(p, 'crystal'))); M.shards += v; bump(p, 'shardsEarned', v); bump(p, 'pouches'); fx.pouch = v; }
+    if (roll('pouch')) { const v = Math.round(G.rankCost(M.rank, M.prestige) / G.MINE_PACE * (0.03 + Math.random() * 0.05) * (1 + 0.25 * G.prisonLv(p, 'crystal'))); M.shards += v; bump(p, 'shardsEarned', v); bump(p, 'pouches'); fx.pouch = v; }
     if (roll('keysmith') && mineKeyOk(s)) { giveKey(p, 'mine'); bump(p, 'keysmithKeys'); fx.key = 1; }
     if (fx.proc) bump(p, 'proc_' + fx.proc);
     // combo: quick successive breaks multiply block drops

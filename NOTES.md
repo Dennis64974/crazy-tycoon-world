@@ -29,6 +29,12 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-13 @claude: mine pace slowed (user: "mining progression needs to be slowed down some")
+- shared `MINE_PACE = 1.6` multiplies rankCost + prestigeCost (so pickaxe prices from prestigeCost too); MINE_XP_RATE 0.4 → 0.3.
+- Shard sources sized as a share of the next rank (crystal, Buried Treasure, pouch, contracts) divide by MINE_PACE so they
+  slow too; crate Shard rewards stay a share of the next rank. News entry '2026-11-13m' covers this + key cap + sounds + bolts.
+- npm run check passes. NOT deployed yet (together with the Miner's key cap below).
+
 ### 2026-11-13 @claude: sound cap + Basement bolts vs cover (user: "limit the number of sound effects", "boss on floor 30's bullets go thru the pillars")
 - sfx.js `admit()`: at most 12 sounds ringing at once and 3 copies of one sound; BIG stingers and UI sounds always play;
   faint far-away sounds are dropped first when it's busy (LEN = rough ring time per sound).

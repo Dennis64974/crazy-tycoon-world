@@ -317,13 +317,15 @@
   // Each prestige makes blocks worth more (+50%), and costs grow a little faster than that (x1.025 per prestige), so
   // prestiges keep coming for hundreds of levels: P100 is ~12x the effort of P1, P500 a lifetime goal.
   const prestigeScale = (pr) => (1 + 0.5 * (pr || 0)) * Math.pow(1.04, pr || 0);
-  const rankCost = (r, pr) => Math.round(250 * Math.pow(1.5, r) * prestigeScale(pr));
-  const prestigeCost = (pr) => Math.round(250 * Math.pow(1.5, 25) * prestigeScale(pr) * 4);
+  /* MINE_PACE: every rank-up and prestige costs this many times the original price (user 2026-11-13: "mining progression needs to be slowed down some") */
+  const MINE_PACE = 1.6;
+  const rankCost = (r, pr) => Math.round(250 * MINE_PACE * Math.pow(1.5, r) * prestigeScale(pr));
+  const prestigeCost = (pr) => Math.round(250 * MINE_PACE * Math.pow(1.5, 25) * prestigeScale(pr) * 4);
   // Prestige tiers: 10 prestiges each, then Eternal forever
   const PRESTIGE_TIERS = ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Master', 'Grandmaster', 'Champion', 'Legend', 'Mythic', 'Eternal'];
   const prestigeTier = (pr) => { if (!pr) return 'Unranked'; const i = Math.min(PRESTIGE_TIERS.length - 1, Math.floor((pr - 1) / 10)); return i === PRESTIGE_TIERS.length - 1 ? `Eternal ${pr - 100}` : `${PRESTIGE_TIERS[i]} ${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][(pr - 1) % 10]}`; };
   // ---- Mining skill (RuneScape's XP curve: level 99 = 13,034,431 XP) ----
-  const MINING_MAX = 99, MINE_XP_RATE = 0.4;   // block XP x0.4: 99 Mining is a 100h+ grind, like the real thing
+  const MINING_MAX = 99, MINE_XP_RATE = 0.3;   // block XP x0.3 (was 0.4 until 2026-11-13): 99 Mining is a long grind, like the real thing
   const SKILL_XP = [0, 0]; { let pts = 0; for (let L = 1; L < 120; L++) { pts += Math.floor(L + 300 * Math.pow(2, L / 7)); SKILL_XP[L + 1] = Math.floor(pts / 4); } }
   const skillLevel = (xp) => { let L = 1; while (L < MINING_MAX && (xp || 0) >= SKILL_XP[L + 1]) L++; return L; };
   const mineSellMult = (rank, prestige, level) => (1 + 0.12 * rank) * (1 + 0.5 * prestige) * (1 + 0.01 * ((level || 1) - 1));
@@ -1299,6 +1301,12 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-13m', date: 'Nov 13, 2026', title: '⛏️ Mine balance', items: [
+      '⛏️ Mine rank-ups and prestiges now cost 60% more 💠 Shards, and Mining XP comes a bit slower. The mine was being cleared too fast.',
+      "🗝️ Miner's keys from blocks (Lucky Blocks, Buried Treasure, Keysmith): at most one every 20 seconds. Big explosions were raining keys.",
+      '🔊 Fewer sounds can play at the same time, so busy moments stay clear.',
+      '🧱 Basement: enemy bolts now stop at pillars and walls, and bosses can no longer shoot through them.',
+    ] },
     { id: '2026-11-13h', date: 'Nov 13, 2026', title: '🎨 Big graphics update', items: [
       '🧑 New cartoon characters: real 3D eyes that blink, eyebrows, a nose and a smile, hair with a proper hairline, a shaped chest and rounder hands and shoes.',
       '☀️ New lighting: warmer sunshine, a soft bright rim around characters and machines, a deeper blue sky and puffier clouds.',
@@ -1424,7 +1432,7 @@
     absF, topFloorLines, topFloorReady, floorReqLv, floorReqUpg, floorReqExp, floorReqText, linePos, lineValueMult, floorOreMult, orePriceAt, beltTierFor, ORE_BASE, ERA_SETS, ORE_STEP, oreOfFloor, floorsInSet, maxFloorsFor, ascSellMult, oreValue, MACHINES, MACHINE_ORDER, machineCost, GILD_MULT, BELT_TIERS, TIER_COLORS, UPGRADER_MAX_PASSES, upgraderMult, exportBonus,
     canUpgrade, maxLevel, tierName, tierStat, upgradeCost, levelOf, upgradesSpent, countOf, claimCost,
     sideMult,
-    PRISON_SHOP, OLD_TOWER_PERKS, BSM_SHOP, bsmLv, prisonLv, pmShards, pmDrops, pmSpeed, enchMax, COMBO, comboMult, MINE_CONTRACTS, contractTarget, RUSH, pickCost, MINE, BLOCKS, RANKS, rankCost, prestigeCost, prestigeTier, MINING_MAX, MINE_XP_RATE, SKILL_XP, skillLevel, mineSellMult, mineMastery, masteryMult, mineComposition, ENCHANTS, BACKPACK, bpCap, mineSize, mineExpandCost, breakTime,
+    PRISON_SHOP, OLD_TOWER_PERKS, BSM_SHOP, bsmLv, prisonLv, pmShards, pmDrops, pmSpeed, enchMax, COMBO, comboMult, MINE_CONTRACTS, contractTarget, RUSH, pickCost, MINE, BLOCKS, RANKS, rankCost, prestigeCost, MINE_PACE, prestigeTier, MINING_MAX, MINE_XP_RATE, SKILL_XP, skillLevel, mineSellMult, mineMastery, masteryMult, mineComposition, ENCHANTS, BACKPACK, bpCap, mineSize, mineExpandCost, breakTime,
     QUESTS, walkSpeed, SPRINT, CORE, STAR_FLOOR_EVERY, ascendStars, PRESTIGE_SHOP, shopLv, offlineRate, floorPrice,
     MEDALS, MEDAL_BONUS, lineProgress, floorProgress, medalOfProgress, medalCount, mineTheme, blockColor, sc, xpForLevel, FLOOR_XP, levelReward, PICKAXES, BOOSTS, BOOST_DESC, boostText, boostMult, pickBoost, CRATE_POOLS, poolOf, poolW, rollPool, poolOdds, CRATES, LEVEL_UNLOCKS, ACH_TRACKS, achReward, ACH_TIERS, achPoints, DAILY_POOL, sumProduced, GUILD, BOSS, bossHitDamage, DAY_MS,
     fmt, bossComboMult,
