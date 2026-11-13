@@ -29,6 +29,12 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+
+### 2026-11-13 @claude: 📜 Goals menu (user: move objectives into their own menu, the HUD panel overlapped)
+- The #quest HUD panel is gone (it sat at a fixed top: 262px and the growing stats panel ran into it). New toolbar button
+  📜 Goals (J, KEY_MODAL j) opens modal "goals": current objective + reward, the next two, and the daily quests
+  (dailyGrid(me), shared with the Profile daily tab). #goalDot shows while store ct3_goalSeen !== me.quest. check.js opens it.
+- Deployed by the user 2026-11-13.
 ### 2026-11-12 @claude: models past rectangles (user: players, machines/tower parts, world props)
 - client.js helpers next to box(): rbox(w, h, d, r, seg) (cached RoundedBoxGeometry), sbox (avatar parts), mbox (machines,
   seg 1 chamfer), capsule(r, len) (limbs). Avatars: rounded-cube head (HEAD = sizes) + PLANE_FACE bent onto it, ears are
@@ -36,7 +42,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 - Machines (MODELS): round posts/legs/feet, chamfered bodies; belts unchanged (they tile). Trees: TREE_GEO2 broad-leaf
   (3 leaf blobs, ~300 tris) mixed with the pines per chunk (2 instanced meshes). Capital board: round legs, rounded frame.
 - Cost measured in headless Chrome (one tower, nearby chunks): 211k -> 328k triangles, 375 -> 444 draw calls. npm run check passes.
-- NOT deployed yet: the user runs npm run deploy.
+- Deployed by the user 2026-11-13.
 
 ### 2026-11-12 @claude: 🧗 Sky Climb v2: real collision + a harder course (user: fix parkour collision, make it more complicated)
 - shared/game.js: G.PARKOUR rebuilt by a generator (48 platforms, 6 sections: Steps, Beams, Sliders, Ghost Tiles,
@@ -51,7 +57,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
   pkTop takes { ms } and keeps p.pkBest (best time, only for runs without a checkpoint jump, >= 20 s); pz clamp 60.
 - scripts/test-parkour.js (npm run test:parkour): every jump reachable, Long Jumps need sprint, headroom, no shortcuts.
   Headless Chrome test: stand, edge, side block, jumps, slider, ghost tile, lift all OK. npm run check passes.
-- NOT deployed yet: the user runs npm run deploy.
+- Deployed by the user 2026-11-12 19:45 UTC.
 
 ### 2026-11-12 @claude: the old modes' tower bonus removed too (user: remove Sky Isles and Reactor Rush entirely, and their bonuses)
 - G.sideMult no longer adds p.legacyBonus. sideScrapV1 now only converts keys and deletes data; new sideScrapV2 deletes
