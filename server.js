@@ -937,7 +937,7 @@ function rollCrate(p, kind, s, noCos = false) {
   }
   return cash(1);
 }
-// Mining skill: RuneScape-style levels 1-99
+// Mining skill: RuneScape-style levels 1-99, then flat steps up to G.MINING_MAX (500)
 function mineSkillXP(s, xp) {
   const M = s.p.mine, before = G.skillLevel(M.xp || 0); M.xp = (M.xp || 0) + xp; const after = G.skillLevel(M.xp);
   if (after > before) {
@@ -984,7 +984,7 @@ function finishContract(s, i) {
   const p = s.p, M = p.mine, c = M.ctr.list[i]; if (!c) return null;
   const f = 1 + 0.1 * ((M.ench && M.ench.foreman) || 0), sh = Math.round(G.rankCost(M.rank, M.prestige) / G.MINE_PACE * (0.6 + Math.random() * 0.6) * f * G.pmShards(p));
   M.shards += sh; bump(p, 'shardsEarned', sh); M.ctr.done = (M.ctr.done || 0) + 1; bump(p, 'mineContracts');
-  mineSkillXP(s, G.SKILL_XP[Math.min(99, G.skillLevel(M.xp || 0) + 1)] * 0.02 * f);
+  mineSkillXP(s, G.SKILL_XP[Math.min(G.MINING_MAX, G.skillLevel(M.xp || 0) + 1)] * 0.02 * f);
   let extra = ''; if (Math.random() < 0.15) { M.ptok = (M.ptok || 0) + 1; extra += ' + 🔶 Prison Token'; } if (M.ctr.done % 5 === 0) { giveKey(p, 'mine'); extra += " + ⛏️ Miner's key"; }
   const text = `${G.MINE_CONTRACTS.find((x) => x.k === c.k).text(c.n)}: 💠 ${G.fmt(sh)}${extra}`;
   M.ctr.list.splice(i, 1, newContract(M, M.ctr.list.map((x) => x.k))); toast(s, `📜 Contract done! ${text}`, 'good'); sfxTo(s, 'achievement');
@@ -1883,7 +1883,7 @@ function ensureDaily(p) {
   const pool = G.DAILY_POOL.slice().sort(() => rnd() - 0.5).slice(0, 3);
   p.daily = { day: d, quests: pool.map((q, i) => ({ id: q.id, target: q.target(p.level, p), base: q.stat(p), done: false, key: i === 2 ? 'rare' : 'common' })), bonus: false };
 }
-const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'];
 function checkProgress(s) {
   const p = s.p;
   ensureDaily(p);

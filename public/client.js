@@ -4253,7 +4253,7 @@ function renderModal() {
     if (profileTab === 'daily') {
       body.append(dailyGrid(me), el('div', { class: 'small muted', style: 'margin-top:8px' }, 'New quests every day (UTC). Daily login streaks pay up to 7x.'));
     } else if (profileTab === 'ach') {
-      const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'], st = me.achStat || {};
+      const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'], st = me.achStat || {};
       let got = 0; for (const t of G.ACH_TRACKS) got += Math.min(t.tiers.length, me.ach[t.id] || 0);
       body.append(el('div', { class: 'achsum' }, el('b', {}, `🏆 ${got} / ${G.ACH_TIERS} tiers`), el('span', {}, ` · ${fmt(G.achPoints(me.ach))} achievement points`),
         el('div', { class: 'bar' }, el('div', { style: `width:${(got / G.ACH_TIERS) * 100}%;background:linear-gradient(90deg,#f5b301,#f472b6)` }))));

@@ -29,6 +29,12 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-13 @claude: Mining level cap 99 → 500 (user: "raise mining level cap to 500")
+- shared: MINING_MAX 500, COMBAT_MAX 99 (Basement combat level keeps its cap; `skillLevel(xp, max)` is a binary search now).
+  SKILL_XP 1-99 unchanged; each level after 99 costs the 98→99 step (1,228,825 XP), level 500 = 505.8M XP (~38x of 99).
+- Sell bonus stays +1% per level (level 500 = x5.99 block value); a key every 5 levels continues. Miner achievement gets
+  tiers 150 / 250 / 500 (ROMAN extended to XV in server + client). npm run check passes. NOT deployed yet.
+
 ### 2026-11-13 @claude: mine pace slowed (user: "mining progression needs to be slowed down some")
 - shared `MINE_PACE = 1.6` multiplies rankCost + prestigeCost (so pickaxe prices from prestigeCost too); MINE_XP_RATE 0.4 → 0.3.
 - Shard sources sized as a share of the next rank (crystal, Buried Treasure, pouch, contracts) divide by MINE_PACE so they

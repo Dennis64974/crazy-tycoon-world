@@ -324,10 +324,14 @@
   // Prestige tiers: 10 prestiges each, then Eternal forever
   const PRESTIGE_TIERS = ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Master', 'Grandmaster', 'Champion', 'Legend', 'Mythic', 'Eternal'];
   const prestigeTier = (pr) => { if (!pr) return 'Unranked'; const i = Math.min(PRESTIGE_TIERS.length - 1, Math.floor((pr - 1) / 10)); return i === PRESTIGE_TIERS.length - 1 ? `Eternal ${pr - 100}` : `${PRESTIGE_TIERS[i]} ${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][(pr - 1) % 10]}`; };
-  // ---- Mining skill (RuneScape's XP curve: level 99 = 13,034,431 XP) ----
-  const MINING_MAX = 99, MINE_XP_RATE = 0.3;   // block XP x0.3 (was 0.4 until 2026-11-13): 99 Mining is a long grind, like the real thing
-  const SKILL_XP = [0, 0]; { let pts = 0; for (let L = 1; L < 120; L++) { pts += Math.floor(L + 300 * Math.pow(2, L / 7)); SKILL_XP[L + 1] = Math.floor(pts / 4); } }
-  const skillLevel = (xp) => { let L = 1; while (L < MINING_MAX && (xp || 0) >= SKILL_XP[L + 1]) L++; return L; };
+  // ---- Mining skill (RuneScape's XP curve up to 99: level 99 = 13,034,431 XP) ----
+  // Cap raised to 500 (user 2026-11-13). Past 99 the RuneScape curve doubles every 7 levels (level 500 would need ~1e21 XP),
+  // so every level after 99 costs the same as 98 -> 99 (~1.23M XP): level 500 is ~38x the XP of 99.
+  // Combat (Basement) uses the same table but keeps its cap of 99 (COMBAT_MAX).
+  const MINING_MAX = 500, COMBAT_MAX = 99, MINE_XP_RATE = 0.3;   // block XP x0.3 (was 0.4 until 2026-11-13)
+  const SKILL_XP = [0, 0]; { let pts = 0; for (let L = 1; L < 99; L++) { pts += Math.floor(L + 300 * Math.pow(2, L / 7)); SKILL_XP[L + 1] = Math.floor(pts / 4); }
+    const step = SKILL_XP[99] - SKILL_XP[98]; for (let L = 100; L <= MINING_MAX + 1; L++) SKILL_XP[L] = SKILL_XP[L - 1] + step; }
+  const skillLevel = (xp, max = MINING_MAX) => { let lo = 1, hi = max; xp = xp || 0; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (xp >= SKILL_XP[m]) lo = m; else hi = m - 1; } return lo; };
   const mineSellMult = (rank, prestige, level) => (1 + 0.12 * rank) * (1 + 0.5 * prestige) * (1 + 0.01 * ((level || 1) - 1));
   // Mine Mastery = every rank you have ever climbed (a prestige is worth 26 ranks). It only ever goes UP:
   // +2% tower sales per rank up to Z (+50%), then diminishing returns: P1 +60%, P10 x3, P100 x9, P1000 x33.
@@ -743,7 +747,7 @@
     { id: 'mastery',  cat: 'Mine',    icon: '🏅', name: 'Mine Master',        desc: (n) => `Reach Mine Mastery ${n}`,                  stat: (p) => mineMastery(p.mine),           tiers: [5, 10, 15, 20, 25, 51, 77, 129, 259, 519] },
     { id: 'prestige', cat: 'Mine',    icon: '🌀', name: 'Born Again',         desc: (n) => `Prestige your mine ${n} time${n > 1 ? 's' : ''}`, stat: (p) => p.mine.prestige || 0,      tiers: [1, 3, 5, 10, 25, 50, 100, 200, 350, 500, 750, 1000] },
     { id: 'overdrive', cat: 'Tower', icon: '⚡', name: 'Overclocker',       desc: (n) => `Pull the Overdrive lever ${n} time${n > 1 ? 's' : ''}`, stat: (p) => p.stats.overdrives || 0, tiers: [1, 10, 50, 200, 1000, 3000] },
-    { id: 'mlevel',   cat: 'Mine',    icon: '⛏️', name: 'Miner',              desc: (n) => `Reach Mining level ${n}`,                  stat: (p) => skillLevel(p.mine.xp || 0),     tiers: [10, 20, 30, 40, 50, 60, 70, 80, 90, 99] },
+    { id: 'mlevel',   cat: 'Mine',    icon: '⛏️', name: 'Miner',              desc: (n) => `Reach Mining level ${n}`,                  stat: (p) => skillLevel(p.mine.xp || 0),     tiers: [10, 20, 30, 40, 50, 60, 70, 80, 90, 99, 150, 250, 500] },
     { id: 'lucky',    cat: 'Mine',    icon: '🍀', name: 'Lucky Strike',       desc: (n) => n > 1 ? `Break ${n} Lucky Blocks` : 'Break a Lucky Block',                  stat: (p) => p.stats.lucky || 0,            tiers: [1, 10, 50, 250, 1000, 5000] },
     { id: 'level',    cat: 'Player',  icon: '🎖️', name: 'Veteran',            desc: (n) => `Reach level ${n}`,                         stat: (p) => p.level || 1,                  tiers: [5, 10, 25, 50, 75, 100, 150, 200, 300] },
     { id: 'crates',   cat: 'Player',  icon: '🎁', name: 'Unboxer',            desc: (n) => n > 1 ? `Open ${n} crates` : 'Open a crate',                         stat: (p) => p.stats.crates || 0,           tiers: [1, 10, 50, 250, 1000, 5000] },
@@ -1011,7 +1015,7 @@
   const bsmSpeed = (b) => BSM.speed * (1 + 0.03 * ((b && b.perks && b.perks.swift) || 0)) * (1 + 0.03 * bsmLv(b, 'boots'));
   const bsmDodgeCd = (b) => BOSS.dodgeCd * (1 - 0.06 * ((b && b.perks && b.perks.quick) || 0));
   const bsmJumps = (b) => 2 + ((b && b.perks && b.perks.springs) || 0);
-  const combatLevel = (xp) => skillLevel(xp);
+  const combatLevel = (xp) => skillLevel(xp, COMBAT_MAX);
   const bsmMaxHp = (b) => Math.round((BSM.baseHp + 20 * ((b.perks && b.perks.vitality) || 0) + 5 * (combatLevel(b.xp) - 1)) * (1 + 0.1 * bsmLv(b, 'armor')));
   const bsmDmgBonus = (b) => (1 + 0.02 * (combatLevel(b.xp) - 1)) * (1 + 0.06 * bsmLv(b, 'fire'));
   // Bestiary: kill milestones per enemy type: each tier +5% damage against it and +5% Scrap from it
@@ -1432,7 +1436,7 @@
     absF, topFloorLines, topFloorReady, floorReqLv, floorReqUpg, floorReqExp, floorReqText, linePos, lineValueMult, floorOreMult, orePriceAt, beltTierFor, ORE_BASE, ERA_SETS, ORE_STEP, oreOfFloor, floorsInSet, maxFloorsFor, ascSellMult, oreValue, MACHINES, MACHINE_ORDER, machineCost, GILD_MULT, BELT_TIERS, TIER_COLORS, UPGRADER_MAX_PASSES, upgraderMult, exportBonus,
     canUpgrade, maxLevel, tierName, tierStat, upgradeCost, levelOf, upgradesSpent, countOf, claimCost,
     sideMult,
-    PRISON_SHOP, OLD_TOWER_PERKS, BSM_SHOP, bsmLv, prisonLv, pmShards, pmDrops, pmSpeed, enchMax, COMBO, comboMult, MINE_CONTRACTS, contractTarget, RUSH, pickCost, MINE, BLOCKS, RANKS, rankCost, prestigeCost, MINE_PACE, prestigeTier, MINING_MAX, MINE_XP_RATE, SKILL_XP, skillLevel, mineSellMult, mineMastery, masteryMult, mineComposition, ENCHANTS, BACKPACK, bpCap, mineSize, mineExpandCost, breakTime,
+    PRISON_SHOP, OLD_TOWER_PERKS, BSM_SHOP, bsmLv, prisonLv, pmShards, pmDrops, pmSpeed, enchMax, COMBO, comboMult, MINE_CONTRACTS, contractTarget, RUSH, pickCost, MINE, BLOCKS, RANKS, rankCost, prestigeCost, MINE_PACE, prestigeTier, MINING_MAX, COMBAT_MAX, MINE_XP_RATE, SKILL_XP, skillLevel, mineSellMult, mineMastery, masteryMult, mineComposition, ENCHANTS, BACKPACK, bpCap, mineSize, mineExpandCost, breakTime,
     QUESTS, walkSpeed, SPRINT, CORE, STAR_FLOOR_EVERY, ascendStars, PRESTIGE_SHOP, shopLv, offlineRate, floorPrice,
     MEDALS, MEDAL_BONUS, lineProgress, floorProgress, medalOfProgress, medalCount, mineTheme, blockColor, sc, xpForLevel, FLOOR_XP, levelReward, PICKAXES, BOOSTS, BOOST_DESC, boostText, boostMult, pickBoost, CRATE_POOLS, poolOf, poolW, rollPool, poolOdds, CRATES, LEVEL_UNLOCKS, ACH_TRACKS, achReward, ACH_TIERS, achPoints, DAILY_POOL, sumProduced, GUILD, BOSS, bossHitDamage, DAY_MS,
     fmt, bossComboMult,
