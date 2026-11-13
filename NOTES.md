@@ -29,12 +29,12 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
-
 ### 2026-11-13 @claude: 📜 Goals menu (user: move objectives into their own menu, the HUD panel overlapped)
 - The #quest HUD panel is gone (it sat at a fixed top: 262px and the growing stats panel ran into it). New toolbar button
   📜 Goals (J, KEY_MODAL j) opens modal "goals": current objective + reward, the next two, and the daily quests
   (dailyGrid(me), shared with the Profile daily tab). #goalDot shows while store ct3_goalSeen !== me.quest. check.js opens it.
 - Deployed by the user 2026-11-13.
+
 ### 2026-11-12 @claude: models past rectangles (user: players, machines/tower parts, world props)
 - client.js helpers next to box(): rbox(w, h, d, r, seg) (cached RoundedBoxGeometry), sbox (avatar parts), mbox (machines,
   seg 1 chamfer), capsule(r, len) (limbs). Avatars: rounded-cube head (HEAD = sizes) + PLANE_FACE bent onto it, ears are
