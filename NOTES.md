@@ -29,6 +29,14 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-13 @claude: sound cap + Basement bolts vs cover (user: "limit the number of sound effects", "boss on floor 30's bullets go thru the pillars")
+- sfx.js `admit()`: at most 12 sounds ringing at once and 3 copies of one sound; BIG stingers and UI sounds always play;
+  faint far-away sounds are dropped first when it's busy (LEN = rough ring time per sound).
+- server.js Basement bolts: swept test along each tick's path (`G.bsmRayBox`, exported from shared) instead of only the end
+  point, so fast bolts can't skip a pillar / thin wall; a player behind cover can't be hit; a big enemy (Warden r 1.4) pressed
+  against a pillar no longer spawns bolts on its far side. Client stops drawing a bolt where it meets cover.
+- "crates come to the player too often": unclear what's meant, asked the user. npm run check passes. NOT deployed yet.
+
 ### 2026-11-13 @claude: first-person arms (user: "looks like a certain salute", "like a call of duty hand", reference/hands.webp)
 - buildHand builds the right arm (bare wrist, sleeve with ribbed cuff or bare forearm, glove cuff, wrist group wr, hand
   group hg, jointed fingers + thumb, full-finger tactical glove unless a hand cosmetic is worn); fpHandL is a mirrored
