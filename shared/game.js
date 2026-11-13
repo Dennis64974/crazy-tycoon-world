@@ -288,8 +288,12 @@
   const claimCost = (owned) => Math.round(2500 * Math.pow(2.6, owned - 1)); // cost of the next chunk when you own `owned`
 
   // ---------------- Prison mine ----------------
-  const MINE = { W: 20, D: 20, H: 32, resetAt: 0.7, expandMax: 6, expandStep: 2 };
-  const mineSize = (M) => MINE.W + MINE.expandStep * Math.min(MINE.expandMax, (M && M.size) || 0);   /* 20, 22 ... 32 blocks wide and deep */
+  /* Prison-server style (user 2026-11-13): the mine starts small (W = 12 x 12) and grows +2 every 3 ranks (28 x 28 at rank Z),
+     +2 per prestige (up to 4), and +2 per bought Mine Expansion, capped at maxSize. A prestige drops you back to rank A, so the
+     mine shrinks again, a bit bigger than last time. Depth H stays 32. */
+  const MINE = { W: 12, D: 12, H: 32, maxSize: 40, resetAt: 0.7, expandMax: 6, expandStep: 2, rankStep: 3, presMax: 4 };
+  const mineSize = (M) => Math.min(MINE.maxSize, MINE.W + 2 * Math.floor(((M && M.rank) || 0) / MINE.rankStep) + 2 * Math.min(MINE.presMax, (M && M.prestige) || 0)
+    + MINE.expandStep * Math.min(MINE.expandMax, (M && M.size) || 0));
   const mineExpandCost = (l, pr) => Math.round(rankCost(8 + 3 * l, pr || 0) * 2);   /* Shards; scales with your prestige */   // 20 x 20 x 32: twice the old mine   // 32 layers: the deeper you dig, the richer the blocks
   const BLOCKS = [
     null,
@@ -1305,6 +1309,11 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-13n', date: 'Nov 13, 2026', title: '⛏️ Your mine grows with you', items: [
+      '⛏️ Like a prison server: your mine starts small (12 × 12) and grows 2 blocks wider every 3 ranks, up to 28 × 28 at rank Z.',
+      '🌟 Every prestige (up to 4) makes it 2 blocks bigger for good, and Mine Expansions from the Workshop still add on top (up to 40 × 40).',
+      '🔁 It grows right where you stand: no more reloading the page when your mine changes size.',
+    ] },
     { id: '2026-11-13m', date: 'Nov 13, 2026', title: '⛏️ Mine balance', items: [
       '🏔️ The Mining level cap is now 500 (was 99)! Every level past 99 takes the same XP as 98 to 99, and each one still adds +1% block value and a ⛏️ Miner key every 5 levels.',
       '⛏️ Mine rank-ups and prestiges now cost 60% more 💠 Shards, and Mining XP comes a bit slower. The mine was being cleared too fast.',

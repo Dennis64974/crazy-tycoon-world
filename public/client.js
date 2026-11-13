@@ -1797,12 +1797,12 @@ meteorMesh.count = 0; meteorMesh.frustumCulled = false; worldRoot.add(meteorMesh
 // =====================================================================
 const MINE_ORIGIN = new THREE.Vector3(-4000, 0, -4000);
 const mineRoot = new THREE.Group(); mineRoot.position.copy(MINE_ORIGIN); mineRoot.visible = false; scene.add(mineRoot);
-const MINE_SZ = (() => { const v = +store.get('ct3_mineSize'); return v >= G.MINE.W && v <= G.MINE.W + G.MINE.expandMax * G.MINE.expandStep ? v : G.MINE.W; })();   /* ⛏️ Mine Expansion */
-const MW = MINE_SZ, MD = MINE_SZ, MH = G.MINE.H;
+const MINE_SZ = (() => { const v = +store.get('ct3_mineSize'); return v >= 4 && v <= G.MINE.maxSize ? v : G.MINE.W; })();   /* last known size: saves a rebuild on login */
+let MW = MINE_SZ, MD = MINE_SZ; const MH = G.MINE.H, MINE_CAP = G.MINE.maxSize * G.MINE.maxSize * G.MINE.H;   /* the mine grows with rank: resizeMine() */
 const mineIdx = (x, y, z) => (y * MD + z) * MW + x;
 // Mine blocks: one shader draws a pixel grain, bevelled edges, and for ore blocks stone with veins of the ore
 // (gems glow and pulse). aKind is the block id per instance.
-const mineKind = new THREE.InstancedBufferAttribute(new Float32Array(MW * MD * MH), 1);
+const mineKind = new THREE.InstancedBufferAttribute(new Float32Array(MINE_CAP), 1);
 const mineVoxelMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.05 });
 mineVoxelMat.onBeforeCompile = (sh) => {
   sh.uniforms.uTime = SHADER_TIME;
@@ -1834,10 +1834,10 @@ mineVoxelMat.onBeforeCompile = (sh) => {
       totalEmissiveRadiance += diffuseColor.rgb * oreGlow * (0.55 + 0.35 * sin(uTime * 2.2 + vWorld.x * 1.3 + vWorld.y * 0.7));`);
 };
 mineVoxelMat.customProgramCacheKey = () => 'mineVoxel';
-const mineBlockMesh = new THREE.InstancedMesh(boxRaw(0.98, 0.98, 0.98), mineVoxelMat, MW * MD * MH);   // plain cubes: the voxel shader draws the bevels
+const mineBlockMesh = new THREE.InstancedMesh(boxRaw(0.98, 0.98, 0.98), mineVoxelMat, MINE_CAP);   // plain cubes: the voxel shader draws the bevels
 mineBlockMesh.geometry = mineBlockMesh.geometry.clone(); mineBlockMesh.geometry.setAttribute('aKind', mineKind);
 mineBlockMesh.castShadow = mineBlockMesh.receiveShadow = true; mineBlockMesh.setColorAt(0, new THREE.Color()); mineRoot.add(mineBlockMesh);
-const mineGlowMesh = new THREE.InstancedMesh(boxRaw(1.0, 1.0, 1.0), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false }), MW * MD * MH);
+const mineGlowMesh = new THREE.InstancedMesh(boxRaw(1.0, 1.0, 1.0), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false }), MINE_CAP);
 mineRoot.add(mineGlowMesh);
 let mineBlocks = null, mineInstToIdx = [];
 // ---------- Prison 2.0 effects: proc enchants, bombs, combo, Mine Bot drones, rock-tinted cave ----------
@@ -1888,12 +1888,13 @@ function throwBomb(mega) {
   if (!kind) return toast("No bombs! Buy some in the 🛠️ Workshop (mine panel) or find them in Miner's Crates.", 'bad');
   const [x, y, z] = mining.aim; send({ t: 'bomb', kind, x, y, z }); sfx('jump');
 }
-{ // the cavern around the pit (Mine 3.0): rock walls and a ceiling with stalactites, glowing crystals, timber supports,
+const caveGrp = new THREE.Group(); mineRoot.add(caveGrp);   /* everything built around the pit: rebuilt when the mine changes size */
+function buildCave() { // the cavern around the pit (Mine 3.0): rock walls and a ceiling with stalactites, glowing crystals, timber supports,
   // a mine-cart track, a lava pool, a waterfall, props and the Workshop anvil. The rock takes each rank's colour (tickProcFx).
   const wallMat = new THREE.MeshStandardMaterial({ map: TEX.rock, roughness: 1 }); TEX.rock.repeat.set(6, 3); MINE_FX.wallMat = wallMat;
   const caveTex = TEX.rock.clone(); caveTex.repeat.set(14, 5); caveTex.needsUpdate = true; caveTex.userData.keep = true;
   const caveMat = new THREE.MeshStandardMaterial({ map: caveTex, roughness: 1, side: THREE.BackSide, color: 0x8a8090 }); MINE_FX.caveMat = caveMat;
-  const cx = MW / 2, cz = MD / 2, add = (o) => { mineRoot.add(o); return o; }, rnd = (() => { let s = 1234; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+  const cx = MW / 2, cz = MD / 2, add = (o) => { caveGrp.add(o); return o; }, rnd = (() => { let s = 1234; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
   const lump = (g, amt) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + (Math.sin(x * 0.31 + y * 0.17) * Math.cos(z * 0.27 - y * 0.11) + Math.sin(x * 0.9 + z * 0.7) * 0.4) * amt; p.setXYZ(i, x * k, y, z * k); } g.computeVertexNormals(); return g; };
   // the pit: walls and a floor below the blocks
   const pitWalls = [[cx, MH / 2, -0.5, MW + 2, MH, 1], [cx, MH / 2, MD + 0.5, MW + 2, MH, 1], [-0.5, MH / 2, cz, 1, MH, MD], [MW + 0.5, MH / 2, cz, 1, MH, MD], [cx, -0.5, cz, MW + 2, 1, MD + 2]];
@@ -1980,12 +1981,26 @@ function mergeStatic(root, skip) {
   for (const g of groups.values()) { const merged = mergeGeometries(g.list); for (const x of g.list) x.dispose(); if (!merged) continue; const m = new THREE.Mesh(merged, g.mat); m.castShadow = g.cast; m.receiveShadow = g.recv; root.add(m); made.push(m); }
   return { meshes: drop.length, merged: groups.size, made };
 }
-{ const isFlame = (o) => o.geometry && o.geometry.type === 'SphereGeometry' && o.geometry.parameters.radius === 0.22;
-  const r = mergeStatic(mineRoot, (o) => o === mineBlockMesh || o === mineGlowMesh || o === MINE_FX.anvilSpark || isFlame(o) || (o.geometry && o.geometry.userData.keep && o.geometry === signGeo(2)));
-  console.log(`mine cavern: ${r.meshes} meshes merged into ${r.merged}`); }
-mineRoot.traverse((o) => { if (o === mineRoot || o === MINE_FX.anvilSpark || (o.isMesh && o.geometry && o.geometry.type === 'SphereGeometry' && o.geometry.parameters.radius === 0.22)) return; o.updateMatrix(); o.matrixAutoUpdate = false; });   /* static cave: no per-frame matrix work */
+const mineFlames = [];
+function finishCave(trav) {   /* merge the cave's static meshes, freeze their matrices, collect the torch flames */
+  const isFlame = (o) => o.isMesh && o.geometry && o.geometry.type === 'SphereGeometry' && o.geometry.parameters.radius === 0.22;
+  const r = mergeStatic(caveGrp, (o) => o === MINE_FX.anvilSpark || isFlame(o) || (o.geometry && o.geometry.userData.keep && o.geometry === signGeo(2)));
+  console.log(`mine cavern ${MW}x${MD}: ${r.meshes} meshes merged into ${r.merged}`);
+  trav.traverse((o) => { if (o === mineRoot || o === caveGrp || o === MINE_FX.anvilSpark || isFlame(o)) return; o.updateMatrix(); o.matrixAutoUpdate = false; });   /* static cave: no per-frame matrix work */
+  mineFlames.length = 0; caveGrp.traverse((o) => { if (isFlame(o)) mineFlames.push(o); });
+}
+buildCave(); finishCave(mineRoot);
+// a new mine size: rebuild the cave around the pit; the blocks come with the next mineState
+function resizeMine(sz) {
+  sz = Math.max(4, Math.min(G.MINE.maxSize, sz | 0)); if (sz === MW) return false;
+  MW = MD = sz; store.set('ct3_mineSize', String(sz));
+  caveGrp.traverse((o) => { if (o.geometry && !o.isSprite && !o.geometry.userData.keep) o.geometry.dispose(); }); caveGrp.clear();
+  buildCave(); finishCave(caveGrp); MINE_FX.themeRank = -1;
+  if (mineBlocks && mineBlocks.length !== MW * MD * MH) { mineBlocks = null; mineBlockMesh.count = 0; mineGlowMesh.count = 0; }
+  if (S.inMine) MINE_SPAWN();
+  return true;
+}
 // Block you're aiming at: thin dark edges, plus Minecraft-style crack stages drawn on a canvas as you mine it
-const mineFlames = []; mineRoot.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.type === 'SphereGeometry' && o.geometry.parameters.radius === 0.22) mineFlames.push(o); });
 const dust = (() => {
   const n = 260, pos = new Float32Array(n * 3), seed = [];
   for (let i = 0; i < n; i++) { seed.push([Math.random() * 16 - 8, Math.random() * 8 - 3, Math.random() * 16 - 8, Math.random() * 6.28]); }
@@ -2913,7 +2928,7 @@ function handle(m) {
     }
     case 'me': {
       if (S.inCas && (m.inMine || m.inBsm)) enterCasView(false);
-      if (m.mine) { const sz = G.mineSize(m.mine); if (sz !== MW) { store.set('ct3_mineSize', String(sz)); try { if (S.inMine || m.inMine) sessionStorage.setItem('ct3_reMine', '1'); } catch {} toast('⛏️ Expanding your mine…', 'good'); setTimeout(() => location.reload(), 600); } else if (!S.reMineDone) { S.reMineDone = true; let re = null; try { re = sessionStorage.getItem('ct3_reMine'); sessionStorage.removeItem('ct3_reMine'); } catch {} if (re && !m.inMine) setTimeout(() => send({ t: 'enterMine' }), 800); } }
+      if (m.mine) { const sz = G.mineSize(m.mine); if (S.mineSzShown && sz > S.mineSzShown) toast(`⛏️ Your mine grew to ${sz} × ${sz} blocks!`, 'good'); S.mineSzShown = sz; if (sz !== MW) resizeMine(sz); if (!S.reMineDone) { S.reMineDone = true; let re = null; try { re = sessionStorage.getItem('ct3_reMine'); sessionStorage.removeItem('ct3_reMine'); } catch {} if (re && !m.inMine) setTimeout(() => send({ t: 'enterMine' }), 800); } }
       if (!S.newsChecked) { S.newsChecked = true; setTimeout(() => { if (!modalKind && S.me && (S.me.level || 1) >= 3 && store.get('ct3_news') !== G.CHANGELOG[0].id) openModal('news'); }, 2500); }   /* 📰 once per update */
       const prev = S.me; S.me = m;
       if (!prev || prev.inMine !== m.inMine) enterMineView(m.inMine);
@@ -3001,7 +3016,7 @@ function handle(m) {
     case 'tp': { const df = (m.f ?? S.f) !== S.f; if (m.z !== undefined || df || Math.hypot(m.x - S.x, m.y - S.y) > 3) { S.jz = +m.z || 0; S.air = false; S.jvz = 0; S.pkOn = -1; if (S.vel) S.vel.x = S.vel.y = 0; if (m.z !== undefined) { S.pkRun = null; sfx('quest'); } } S.x = m.x; S.y = m.y; S.f = m.f ?? S.f; if (df || Math.hypot(S.cam.tx - S.x, S.cam.ty - S.y) > 8) { S.cam.tx = S.x; S.cam.ty = S.y; } if (S.f > 0) S.towerChunk = G.ck(...G.chunkOf(S.x, S.y)); if (df) sfx('elevator'); if (m.ding) sfx('quest'); break; }
     case 'fx': if (m.kind === 'collect') { sfx('collect'); addFloat(m.x, 3, m.y, m.text, '#fde047'); burstWorld(m.x, m.y, '#ffd23f', 50, 2); burstWorld(m.x, m.y, '#fde68a', 25, 3); } else if (m.kind === 'pickup') addFloat(m.x, 1.5, m.y, m.text, '#fff27a'); break;
     case 'mapInfo': if (m.plot) { plotData = m; if (modalKind === 'plot') drawPlotMap(); break; } mapData = m; if (modalKind === 'base') drawLandMap(); break;
-    case 'mineState': { const nb = new Uint8Array(Uint8Array.from(atob(m.blocks), (c) => c.charCodeAt(0))); if (nb.length !== MW * MD * MH) break; mineBlocks = nb; } rebuildMine(); mining.target = null; mining.pending = false; mining.opt = []; mining.inst = -1; break;
+    case 'mineState': { const nb = new Uint8Array(Uint8Array.from(atob(m.blocks), (c) => c.charCodeAt(0))); if (nb.length !== MW * MD * MH) resizeMine(Math.round(Math.sqrt(nb.length / MH))); if (nb.length !== MW * MD * MH) break; mineBlocks = nb; } rebuildMine(); mining.target = null; mining.pending = false; mining.opt = []; mining.inst = -1; break;
     case 'mineHit': {
       let changed = false;
       for (const [x, y, z] of m.broken) { const i = mineIdx(x, y, z), id = mineBlocks[i]; mining.opt = mining.opt.filter((o) => o.idx !== i); if (id) { burst(x, y, z, G.blockColor(id, S.me ? S.me.mine.rank : 0), 8); mineBlocks[i] = 0; changed = true; } }

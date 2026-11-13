@@ -29,6 +29,15 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-13 @claude: ⛏️ the mine grows with progression, prison-server style (user: "make the mine start smaller and get bigger with progression")
+- shared `mineSize(M)`: 12 + 2 per 3 ranks (28 at Z) + 2 per prestige (max 4) + 2 per Mine Expansion, capped at MINE.maxSize 40.
+  A prestige (rank → A) shrinks it again. Depth H stays 32. Existing players' mines refill at their new size on next load.
+- client: MW/MD are `let`; block meshes sized for 40x40x32 (MINE_CAP); the cavern block is `buildCave()` into `caveGrp`,
+  `finishCave()` merges it; `resizeMine(sz)` rebuilds the cave live (no more page reload); `mineState` resizes from the
+  buffer length (it arrives before `me`). server: quake/beam bounds used G.MINE.D instead of MD_ (fixed).
+- Tested in-world (scratchpad mgrow.js): rank A = 12x12, rankupMax inside the mine → 26x26 rebuilt in place, no errors.
+  News '2026-11-13n'. npm run check passes. NOT deployed yet.
+
 ### 2026-11-13 @claude: Mining level cap 99 → 500 (user: "raise mining level cap to 500")
 - shared: MINING_MAX 500, COMBAT_MAX 99 (Basement combat level keeps its cap; `skillLevel(xp, max)` is a binary search now).
   SKILL_XP 1-99 unchanged; each level after 99 costs the 98→99 step (1,228,825 XP), level 500 = 505.8M XP (~38x of 99).

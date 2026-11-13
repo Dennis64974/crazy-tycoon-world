@@ -1024,7 +1024,7 @@ const mineHandlers = {
     const sh0 = M.shards;
     if (!G.prisonLv(p, 'autosell') && bpCount(M) >= bpCap(M)) return err(s, '🎒 Backpack full! Sell at the chest or buy a bigger backpack.');
     const broken = [[x, y, z]], fx = {};
-    const lv = (k) => M.ench[k] || 0, roll = (k) => lv(k) && Math.random() < G.ENCHANTS[k].proc * lv(k) * (1 + 0.05 * G.prisonLv(p, 'strikes')), inb = (a, c) => a >= 0 && c >= 0 && a < MW_ && c < G.MINE.D;
+    const lv = (k) => M.ench[k] || 0, roll = (k) => lv(k) && Math.random() < G.ENCHANTS[k].proc * lv(k) * (1 + 0.05 * G.prisonLv(p, 'strikes')), inb = (a, c) => a >= 0 && c >= 0 && a < MW_ && c < MD_;
     if (M.ench.explosive && Math.random() < 0.04 * M.ench.explosive) {
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
         const nx = x + dx, nz = z + dz; if ((dx || dz) && inb(nx, nz) && b[MI(nx, y, nz)]) broken.push([nx, y, nz]);
