@@ -1306,6 +1306,7 @@
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
     { id: '2026-11-13m', date: 'Nov 13, 2026', title: '⛏️ Mine balance', items: [
+      '🏔️ The Mining level cap is now 500 (was 99)! Every level past 99 takes the same XP as 98 to 99, and each one still adds +1% block value and a ⛏️ Miner key every 5 levels.',
       '⛏️ Mine rank-ups and prestiges now cost 60% more 💠 Shards, and Mining XP comes a bit slower. The mine was being cleared too fast.',
       "🗝️ Miner's keys from blocks (Lucky Blocks, Buried Treasure, Keysmith): at most one every 20 seconds. Big explosions were raining keys.",
       '🔊 Fewer sounds can play at the same time, so busy moments stay clear.',
