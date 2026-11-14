@@ -34,7 +34,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
   pond, trees), critterMesh (10 low-poly shapes by species.shape, egg colour + rarity accents, glow ring rare+, shiny sparkles, size by stars),
   syncRanchCritters (resting critters only; new hatches pop out at the incubator via RAN.hatchU), updateRanch (walk, gate, solids, wandering),
   ranchClick -> ranchUI().openTab(k), #ranchHud. Key 4 / action('ranch') toggles enterRanchView. Same hooks as the Casino (S.inRanch).
-- Also fixed: me state now carries  (S.me.name was undefined: the leaderboard 'you' highlight and Top Delvers never matched).
+- Also fixed: me state now carries name (S.me.name was undefined: the leaderboard 'you' highlight and Top Delvers never matched).
 - News '2026-11-13t'. RP2 on the task board is done. NOT deployed yet.
 
 ### 2026-11-13 @claude: 🐾 Critter Ranch built and OPENED (user: "fix up ranch add it and deploy that too")
