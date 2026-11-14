@@ -1329,6 +1329,15 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-14d', date: 'Nov 14, 2026', title: '🌾 The Ranch is a Farm now', items: [
+      '🌾 Press 4 for your farm: plant seeds in your plots (pick the seed top right), water them for double speed and harvest when they glow. 7 crops from Wheat to Golden Melons.',
+      '🐔 Build coops and buy chickens, ducks, goats, cows and sheep: they fill up with eggs, milk and wool. Everything goes into your barn.',
+      '🏪 Sell at your roadside stand for half price, or load your vehicle at the dock and HAUL it to the 🎪 Capital market for full price. No fast travel with a load!',
+      '🎪 Market prices are shared by the whole server: the more everyone sells of one thing, the lower it goes. Check the board in the Capital and the Market tab.',
+      '🛻 Buy a wheelbarrow, hand cart, farm quad, truck or tractor rig: more cargo and faster hauling. Everyone sees you drive into town with your load.',
+      '👷 Your critters are farmhands now: field hands plant/water/harvest, coop hands collect, stand hands sell, even while you are away. Treats are now 🪙 Farm Coins.',
+      '💠 Waiting on crops? Go mining: trade Shards for Farm Coins in the Market tab. The Ranchers board is now 🌾 Farmers.',
+    ] },
     { id: '2026-11-14c', date: 'Nov 14, 2026', title: '🏭 Detailed lines, consoles and streets', items: [
       '🏭 Every conveyor in a line has its own look now: a guarded feed, drive motors with spinning fans, bolted upgrader mounts, a red scanner arch and a green light curtain at the dock.',
       '🔘 Each button has its own shape and a little 3D icon (hopper, upgrader ring, plus, crate, conveyor, tower, arrow), and every console type has its own pedestal: line desks with a status lamp, a sale kiosk with a beacon, Build Floor pylons and a glowing Upgrade Station.',

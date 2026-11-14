@@ -525,7 +525,7 @@ function syncBelts(p) {
 // two Ore Upgraders -> Export Dock, so its ore per second and the value of each ore are known exactly. This costs a few
 // operations per line per tick, so EVERY tower runs all the time (75 full towers = ~37k lines, still under a millisecond).
 // Clients animate the ore on the belts themselves from the same numbers (public/client.js: line visuals).
-const ranch = makeRanch({ G, send, toast, err, meState, sfxTo, bump, sessions, sims, pledgePoints: (...a) => pledgePoints(...a) });
+const ranch = makeRanch({ G, send, toast, err, meState, sfxTo, bump, sessions, sims, pledgePoints: (...a) => pledgePoints(...a), world: W, goHome: (s) => { const { x, y } = homeSpawn(s.p); tpTo(s, x, y, 0); }, sysChat: (t) => sysChat(t), tp: (s, x, y) => tpTo(s, x, y, 0) });
 class BaseSim {
   constructor(p) { this.p = p; this.frac = {}; this.rebuild(); }
   rebuild() {
@@ -644,7 +644,7 @@ function meState(s) {
     stunLeft: Math.max(0, s.stunUntil - now),
     counts: Object.fromEntries(G.MACHINE_ORDER.map((k) => [k, G.countOf(p.machines, k)])),
     topLines: G.topFloorLines(p),
-    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm, inBsm: !!s.inBsm, bsm: bsmView(s), ranch: p.ranch, ranchOpen: ranch.isOpen(), ranchMastery: p.ranchMastery || 0, floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0,
+    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm, inBsm: !!s.inBsm, bsm: bsmView(s), ranch: p.ranch, ranchOpen: ranch.isOpen(), ranchMastery: p.ranchMastery || 0, farmMkt: W.farmMkt, inRanchSrv: !!s.inRanch, floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0,
     level: p.level, xp: p.xp, xpNext: G.xpForLevel(p.level), pick: p.pick, keys: p.keys, cos: p.cos, tcos: p.tcos, ach: p.ach, daily: p.daily,
     boostInv: p.boostInv,
     boosts: Object.fromEntries(Object.entries(p.boosts).map(([k, v]) => [k, Math.max(0, v - now)]).filter(([, v]) => v > 0)),
@@ -719,10 +719,10 @@ function leaderboard() {
   const kills = (p) => Object.values((p.bsm && p.bsm.kills) || {}).reduce((a, n) => a + n, 0);
   const delvers = all.filter((p) => p.bsm && p.bsm.best > 0).sort((a, b) => b.bsm.best - a.bsm.best || kills(b) - kills(a)).slice(0, 100)
     .map((p) => ({ ...row(p), v: p.bsm.best, k: kills(p), cl: G.combatLevel(p.bsm.xp || 0), x: G.bsmTowerMult(p) }));
-  /* 🐾 ranchers: most Index entries (species x stars owned), then most critters */
-  const idxN = (p) => Object.keys((p.ranch && p.ranch.idx) || {}).length;
-  const ranchers = all.filter((p) => p.ranch && p.ranch.crits && p.ranch.crits.length > 0).sort((a, b) => idxN(b) - idxN(a) || b.ranch.crits.length - a.ranch.crits.length).slice(0, 100)
-    .map((p) => { const cr = p.ranch.crits; return { ...row(p), v: idxN(p), x: p.ranchMastery || 0, cr: cr.length, w: cr.filter((c) => c.job).length, b: cr.reduce((m, c) => Math.max(m, c.star || 1), 0), sh: cr.filter((c) => c.sh).length, h: p.ranch.hatched || 0 }; });
+  /* 🌾 farmers: most Farm Coins earned (stand + town sales) */
+  const idxN = (p) => Object.keys((p.ranch && p.ranch.idx) || {}).length, fmOf = (p) => (p.ranch && p.ranch.farm) || null;
+  const ranchers = all.filter((p) => fmOf(p) && (fmOf(p).earned > 0 || (p.ranch.crits && p.ranch.crits.length))).sort((a, b) => (fmOf(b).earned || 0) - (fmOf(a).earned || 0) || fmOf(b).lv - fmOf(a).lv).slice(0, 100)
+    .map((p) => { const fm = fmOf(p); return { ...row(p), v: Math.floor(fm.earned || 0), fl: fm.lv, pl: fm.plots.length, co: fm.slots.filter((x) => x.a).length, vh: fm.veh, ha: fm.hauled || 0, cr: p.ranch.crits.length, w: p.ranch.crits.filter((c) => c.job).length }; });
   /* 📋 full player info for the Tab screen, by name: [level, floors, ascensions, cash, total earned, mine rank, mining lv,
      basement best, combat lv, playtime s, where (online) or '', last seen, guild tag, ranch Index entries, critters] */
   const where = (ss) => (ss ? (ss.inBsm ? '🔫 Basement' : ss.inMine ? '⛏️ Mine' : ss.f > 0 || ss.towerId ? '🏙️ Tower' : '🌍 World') : '');
@@ -832,6 +832,7 @@ function attach(ws, p, token) {
     offline: away > 120 && offlineGain > 0 ? { seconds: Math.floor(away), amount: offlineGain } : null, daily, isNew: !p.machines.length && p.lifetime === 0, bossOn: !!boss, pickPlot: !p.plotPicked });
   setPos(s, sp.x, sp.y);
   if (p.movedNotice) { delete p.movedNotice; setTimeout(() => toast(s, '🏛️ The Capital grew into a huge plaza, so your tower moved to a new plot (everything came with it). Press H to go home.', 'good'), 2500); }
+  if (p.farmMoved) { const n = p.farmMoved; delete p.farmMoved; setTimeout(() => toast(s, `🌾 The Ranch is a farm now! Your ${n} working critter${n > 1 ? 's' : ''} left the tower lines: give them farm jobs (Ranch → Workers). Treats are Farm Coins.`, 'good'), 3500); }
   if (p.roadMoved) { delete p.roadMoved; setTimeout(() => toast(s, '🛣️ The city got streets! Your tower stood where a street now runs, so it moved to the closest free plot (everything came with it). Menu → Account → Move my tower to pick another spot.', 'good'), 3500); }
   send(s, meState(s)); send(s, worksState()); send(s, leaderboard());
   if (p.bsm && p.bsm.gunRefund4) { const v = p.bsm.gunRefund4 - 1; delete p.bsm.gunRefund4; setTimeout(() => toast(s, `🔫 Guns 4.0: new Rivet Carbine, Steam Spinner and Boom Tube grenade launcher, with their own upgrades${v > 0 ? `. Your gun upgrades were reset: 🔩 ${G.fmt(v)} Scrap back` : ''}. Check the Armory!`, 'good'), 6500); }
@@ -1169,6 +1170,9 @@ function wallBlocked(s, ax, ay, bx, by) {
   const p = ownerOfTile(Math.floor(bx), Math.floor(by)) || ownerOfTile(Math.floor(ax), Math.floor(ay));
   return !!p && G.wallBlocks(G.footOf(p.home), 0, ax, ay, bx, by);
 }
+/* 🚚 hauling farm cargo on the ground: your best vehicle carries you (speed x) */
+function haulVeh(s) { const fm = s.p.ranch && s.p.ranch.farm; return fm && !s.inMine && !s.inRanch && !s.f && fm.veh > 0 && ranch.F.countOf(fm.cargo) > 0 ? fm.veh : 0; }
+const haulSpeed = (s) => { const k = haulVeh(s); return k ? ranch.F.VEHICLES[k].speed : 1; };
 function tpTo(s, x, y, f = 0, extra) { s.f = f; if (!f) s.towerId = null; send(s, { t: 'tp', x, y, f, ...extra }); setPos(s, x, y); }
 // Upgrades and new lines are bought at the in-world consoles: you must stand in your tower on that floor,
 // unless you own the 📋 Lines Menu perk (Prestige Shop).
@@ -1524,7 +1528,7 @@ const handlers = {
     if (s.pz > 0) { const n = G.pkCpAt(x, y, s.pz); if (n > (s.pkCp || 0)) s.pkCp = n; const S0 = G.PARKOUR.start; if (Math.abs(s.pz - S0.h) < 0.3 && dist(x, y, S0.x, S0.y) < 2) s.pkAssist = false; }   /* 🚩 checkpoints reached this session; back on the start pad = a fresh timed run */
     { const a = +m.a, l = +m.l; if (isFinite(a)) s.lookA = Math.atan2(Math.sin(a), Math.cos(a)); if (isFinite(l)) s.lookL = Math.max(-1.5, Math.min(1.5, l)); }   /* where they look (cosmetic) */
     const now = Date.now(), dt = Math.min(1, (now - s.lastMove) / 1000); s.lastMove = now;
-    const sp = G.walkSpeed * G.SPRINT;
+    const sp = G.walkSpeed * G.SPRINT * haulSpeed(s);
     if (s.stunUntil > now || dist(x, y, s.x, s.y) > sp * Math.max(dt, 0.1) * 1.6 + 0.6 + (s.dashUntil > now ? G.BOSS.dodgeDist : 0) || (solidAt(x, y, s, s.f) && !solidAt(s.x, s.y, s, s.f)) || wallBlocked(s, s.x, s.y, x, y))
       return send(s, { t: 'tp', x: s.x, y: s.y, f: s.f });
     bump(s.p, 'distance', dist(x, y, s.x, s.y));
@@ -1765,6 +1769,7 @@ const handlers = {
   },
   travel(s, m) {
     if (s.inMine) return;
+    if (s.p.ranch && s.p.ranch.farm && ranch.F.countOf(s.p.ranch.farm.cargo) > 0) return err(s, '🚚 You can\'t fast travel with a load. Drive it to the 🎪 Capital market (or unload it at your farm).');
     let x, y;
     if (m.to === 'home') ({ x, y } = homeSpawn(s.p));
     else { if ((m.to | 0) !== 0) return; ({ x, y } = G.hubSites(0, 0).spawn); }   /* the Capital is the only hub now */
@@ -2164,7 +2169,7 @@ setInterval(() => {
       const g = o.p.guild && W.guilds[o.p.guild];
       return { id: o.p.id, n: o.p.name, c: o.p.color, x: +o.x.toFixed(2), y: +o.y.toFixed(2), sn: o.stunUntil > now ? 1 : 0,
         lv: o.p.level, lq: o.p.cos.v || 1, tr: o.p.cos.eq.trail || null, tg: g ? g.tag : null, pk: o.p.pick, f: o.f, jn: o.jumpN || 0, ...(o.pz > 0 ? { pz: +o.pz.toFixed(2) } : {}), ...(o.lookA !== undefined ? { a: +o.lookA.toFixed(2), l: +(o.lookL || 0).toFixed(2) } : {}),
-        ...(now - (o.ragAt || 0) < 3000 ? { rg: o.ragSeed, rv: o.ragV } : {}) };
+        ...(now - (o.ragAt || 0) < 3000 ? { rg: o.ragSeed, rv: o.ragV } : {}), ...(haulVeh(o) ? { vh: haulVeh(o), cg: Math.min(1, ranch.F.countOf(o.p.ranch.farm.cargo) / ranch.F.vehicleOf(o.p.ranch.farm).cap) } : {}) };
     }),
       meteors: s.chunk && G.parseCk(s.chunk).every((v) => Math.abs(v - 3.5) < 6) ? meteors.map((m) => ({ id: m.id, x: m.x, y: m.y, age: now - m.born })) : [], shields: {} });
   }

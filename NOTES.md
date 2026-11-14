@@ -444,4 +444,25 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 - models.js createPropBatch(parent): instanced props (one InstancedMesh per model part per batch). streetProps (road chunks,
   streetSpots(cv), deleted in ChunkView.dispose) and floorProps (only the floor you stand on: floorSpots(F, f), keyed
   towerChunk|f) in client.js; updatePropBatches() each frame. Off on Low quality. 11 more CC0 models (6.9 MB models total).
-- News '2026-11-14c'. Not deployed yet. Not screenshot-checked: the Upgrade Station style (needs the Prestige perk).
+- News '2026-11-14c'. Deployed 2026-11-14. Not screenshot-checked: the Upgrade Station style (needs the Prestige perk).
+
+### 2026-11-14 @claude: 🌾 The Ranch is a FARM (user pasted a farm design: micro manual farming + hauling, meso mining, macro vehicles/automation)
+User choices: reuse what fits from the Critter Ranch (critters = hired farmhands, Treats = Farm Coins), town runs go to the REAL
+Capital market (shared world), separate farm currency.
+- shared/farm.js (global FARM): crops (7), animals (5), goods + base prices, vehicles (cap + haul speed), plot/coop/barn costs, farm
+  level/XP, plant/water/harvest/collect/sellStand, critter worker sim (settle in 10 s steps, up to 6 h away; F.apm from R.power),
+  server-wide market demand (sellTown lowers it, demandTick brings it back), Shards trade rate.
+- ranch-server.js: p.ranch.farm (newFarm, defaults in ensure), migration farmV1 (critters leave tower lines; p.farmMoved toast).
+  Handlers: ranchEnter (puts your world body at your plot) / ranchLeave (with cargo: you're home and told to haul), farmPlant /
+  farmWater / farmHarvest / farmCollect (need s.inRanch), farmBuy (plot/slot/barn/veh/animal), farmAuto, farmStand, farmLoad
+  (and back), farmSellTown (within 9 m of G.hubSites(0,0).market, not in ranch/mine/tower), farmTrade. ranchAssign now takes
+  { u, job: 'field'|'coop'|'stand'|null }. lineBoost is neutral (critters no longer boost lines). world.farmMkt is saved.
+- shared/ranch.js: no Treat foraging (FORAGE=false), Forage upgrade = Fertiliser (crops grow 8%/level faster), permits = farmhands.
+- server.js: travel refused while carrying cargo; move speed check x vehicle speed while hauling (haulVeh); snapshot vh/cg so
+  others see your vehicle; me state has farmMkt; Ranchers leaderboard = Farmers (farm.earned).
+- client.js: buildFarmScene/syncFarm/animateFarm/farmAct (plots grid left, coops right, stand + loading dock outside the gate,
+  pond and fire pit moved outside), cropMesh/animalMesh (merged per material), vehicleMesh + PlayerView.setVehicle (seat height),
+  myHaul/haulMult (local speed + first-person seat), haul chip, Farmers Market price board at the Capital market, F to sell there.
+- public/ranch.js: tabs Farm / Market / Workers / Eggs / Critters / Upgrades / Index (Jobs tab removed).
+- Tests: test-ranch-server RS2 rewritten for farm jobs, new RF1-RF4 (64/64). News '2026-11-14d'. Not deployed yet.
+- Live save (daily 2026-11-14): 12 players, 3 critters, 0 tower workers, so the migration takes income from nobody.

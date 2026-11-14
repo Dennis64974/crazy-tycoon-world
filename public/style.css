@@ -727,3 +727,8 @@ body.touch #casHud { width: 220px; font-size: 12px; }
 #ranchHud .lh-e { font-size: 22px; font-weight: 800; margin: 4px 0; }
 #ranchHud .lh-btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; } #ranchHud .lh-btns .btn { flex: 1 1 auto; font-size: 12px; padding: 6px 8px; }
 body.touch #ranchHud { width: 220px; font-size: 12px; }
+
+/* 🌾 farm HUD: seed picker, hauling chip */
+.ran-seeds { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 6px; }
+.ran-seeds .btn { padding: 2px 7px; font-size: 12px; }
+#haulChip { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); padding: 6px 14px; font-weight: 700; z-index: 30; pointer-events: none; color: #fde68a; }

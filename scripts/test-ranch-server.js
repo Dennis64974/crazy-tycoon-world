@@ -58,22 +58,16 @@ const finish = (code) => { try { srv.kill(); } catch {} setTimeout(() => { try {
     await dev({ treats: 1e6, crits: Array(8).fill({ s: 'meadow_0' }) });
     check(errs(await act({ t: 'ranchHatch', egg: 'meadow' })) === 1 && crits().length === 8, 'a full pen (8) refuses new eggs');
   }
-  if (group('RS2')) { console.log('RS2 jobs');
+  if (group('RS2')) { console.log('RS2 farm jobs');
     await dev({ crits: Array(5).fill({ s: 'meadow_0' }), treats: 0 }); const [a, b, c, d] = crits().map((x) => x.u);
-    const ips = (l) => (lines.find((x) => x[0] === l.f && x[1] === l.slot) || [])[2] || 0;
-    await act({ t: 'lineIncome' }, 500); const before = ips(L[1]);
-    await act({ t: 'ranchAssign', u: a, f: L[0].f, slot: L[0].slot });
-    check(crits().find((x) => x.u === a).job && crits().find((x) => x.u === a).job.slot === L[0].slot, 'a critter takes a job on a line');
-    await act({ t: 'ranchAssign', u: b, f: L[0].f, slot: L[0].slot });
-    check(crits().find((x) => x.u === b).job && !crits().find((x) => x.u === a).job, 'a second critter on the same line swaps the first one off');
-    await act({ t: 'ranchAssign', u: a, f: L[1].f, slot: L[1].slot }); await act({ t: 'ranchAssign', u: c, f: L[2].f, slot: L[2].slot });
-    check(errs(await act({ t: 'ranchAssign', u: d, f: L[3].f, slot: L[3].slot })) === 1 && !crits().find((x) => x.u === d).job, 'only 3 workers without Work Permits');
-    check(errs(await act({ t: 'ranchAssign', u: d, f: 0, slot: 9 })) + errs(await act({ t: 'ranchAssign', u: d, f: 99, slot: 0 })) + errs(await act({ t: 'ranchAssign', u: d, f: 0, slot: 'x' })) === 3, 'lines that do not exist are refused');
-    check(errs(await act({ t: 'ranchAssign', u: 9999, f: L[3].f, slot: L[3].slot })) === 1, 'a critter you do not own is refused');
-    await act({ t: 'ranchAssign', u: b, f: null });
-    check(!crits().find((x) => x.u === b).job, 'f: null takes a critter off its job');
-    await act({ t: 'lineIncome' }, 500); const withC = ips(L[1]), without = before;
-    check(withC > 0 && without > 0 && Math.abs(withC / without - 1.05) < 0.02, 'a worker raises its line income (+5% for a common Meadow critter)', `${withC} vs ${without}`);
+    await act({ t: 'ranchAssign', u: a, job: 'field' });
+    check(crits().find((x) => x.u === a).job && crits().find((x) => x.u === a).job.farm === 'field', 'a critter takes a farm job');
+    await act({ t: 'ranchAssign', u: b, job: 'coop' }); await act({ t: 'ranchAssign', u: c, job: 'stand' });
+    check(errs(await act({ t: 'ranchAssign', u: d, job: 'field' })) === 1 && !crits().find((x) => x.u === d).job, 'only 3 workers without Work Permits');
+    check(errs(await act({ t: 'ranchAssign', u: a, job: 'tower' })) + errs(await act({ t: 'ranchAssign', u: a, job: '__proto__' })) + errs(await act({ t: 'ranchAssign', u: a, f: 0, slot: 0 })) === 3, 'unknown jobs (and old tower-line jobs) are refused');
+    check(errs(await act({ t: 'ranchAssign', u: 9999, job: 'field' })) === 1, 'a critter you do not own is refused');
+    await act({ t: 'ranchAssign', u: b, job: null });
+    check(!crits().find((x) => x.u === b).job, 'job: null takes a critter off its job');
   }
   if (group('RS3')) { console.log('RS3 merge');
     await dev({ crits: [{ s: 'meadow_0' }, { s: 'meadow_0' }, { s: 'meadow_1' }] }); const u0 = crits()[0].u;
@@ -107,10 +101,66 @@ const finish = (code) => { try { srv.kill(); } catch {} setTimeout(() => { try {
     check(crits().find((x) => x.u === a).lk === true, 'lock');
     check(errs(await act({ t: 'ranchRelease', u: a })) === 1 && crits().length === 3, 'a locked critter cannot be released');
     await act({ t: 'ranchLock', u: a }); check(crits().find((x) => x.u === a).lk === false, 'unlock');
-    await act({ t: 'ranchAssign', u: b, f: L[0].f, slot: L[0].slot });
+    await act({ t: 'ranchAssign', u: b, job: 'field' });
     check(errs(await act({ t: 'ranchRelease', u: b })) === 1, 'a working critter cannot be released');
     await act({ t: 'ranchRelease', u: a });
     check(crits().length === 2 && Math.abs(R().treats - 10) < 0.5, 'release pays 25% of its egg (10 Treats for Meadow)', 'treats ' + R().treats);
+  }
+
+  const FM = () => me.ranch.farm, sum = (o) => Object.values(o || {}).reduce((x, n) => x + n, 0);
+  if (group('RF1')) { console.log('RF1 crops');
+    await dev({ crits: [], treats: 0 });
+    check(FM() && FM().plots.length === 4 && FM().slots.length === 2 && FM().lv === 1, 'a new farm has 4 plots, 2 coop slots, level 1');
+    check(errs(await act({ t: 'farmPlant', i: 0, crop: 'wheat' })) === 1 && !FM().plots[0].c, 'you have to be at the farm to plant');
+    await act({ t: 'ranchEnter' });
+    check(errs(await act({ t: 'farmPlant', i: 0, crop: 'wheat' })) === 1 && !FM().plots[0].c, 'no coins, no seeds');
+    await dev({ treats: 100 }); await act({ t: 'farmPlant', i: 0, crop: 'wheat' });
+    check(FM().plots[0].c === 'wheat' && Math.abs(R().treats - 99) < 0.01, 'planting wheat costs 1 coin');
+    check(errs(await act({ t: 'farmPlant', i: 0, crop: 'wheat' })) === 1, 'a planted plot refuses a second seed');
+    check(errs(await act({ t: 'farmPlant', i: 1, crop: 'melon' })) === 1 && !FM().plots[1].c, 'locked seeds are refused (melon: level 22)');
+    check(errs(await act({ t: 'farmPlant', i: 99, crop: 'wheat' })) + errs(await act({ t: 'farmPlant', i: -1, crop: 'wheat' })) + errs(await act({ t: 'farmPlant', i: 1.5, crop: 'wheat' })) + errs(await act({ t: 'farmPlant', i: 1, crop: 'nope' })) === 4, 'bad plots and seeds are refused');
+    await act({ t: 'farmWater', i: 0 }); check(FM().plots[0].w === true, 'watering');
+    check(errs(await act({ t: 'farmHarvest', i: 0 })) === 1 && FM().plots[0].c === 'wheat', 'unripe crops cannot be harvested');
+    await dev({ farm: { ripe: true } }); await act({ t: 'farmHarvest', i: 0 });
+    check(!FM().plots[0].c && FM().store.wheat === 3 && FM().xp > 0, 'a ripe harvest puts 3 wheat in the barn and gives farm XP', JSON.stringify(FM().store));
+  }
+  if (group('RF2')) { console.log('RF2 coops and buying');
+    await act({ t: 'ranchEnter' }); await dev({ treats: 1000 });
+    await act({ t: 'farmBuy', what: 'animal', i: 0, id: 'chicken' });
+    check(FM().slots[0].a === 'chicken' && Math.abs(R().treats - 940) < 0.01, 'chickens cost 60 coins');
+    check(errs(await act({ t: 'farmBuy', what: 'animal', i: 0, id: 'chicken' })) === 1, 'a full coop refuses more animals');
+    check(errs(await act({ t: 'farmBuy', what: 'animal', i: 1, id: 'duck' })) === 1 && !FM().slots[1].a, 'ducks are locked until farm level 5');
+    check(errs(await act({ t: 'farmCollect', i: 0 })) === 1, 'nothing to collect from a brand-new coop');
+    const n0 = FM().plots.length; await act({ t: 'farmBuy', what: 'plot' });
+    check(FM().plots.length === n0 + 1 && Math.abs(R().treats - 910) < 0.01, 'a 5th plot costs 30 coins', 'coins ' + R().treats);
+    await act({ t: 'farmBuy', what: 'veh', id: 1 });
+    check(FM().veh === 1 && Math.abs(R().treats - 790) < 0.01, 'a wheelbarrow costs 120');
+    check(errs(await act({ t: 'farmBuy', what: 'veh', id: 4 })) === 1 && FM().veh === 1, 'the truck is locked at farm level 1');
+    check(errs(await act({ t: 'farmBuy', what: 'bogus' })) + errs(await act({ t: 'farmBuy', what: 'veh', id: 1 })) + errs(await act({ t: 'farmBuy', what: 'veh', id: 'x' })) === 3, 'bogus / same / bad vehicle refused');
+    await dev({ treats: 0 }); check(errs(await act({ t: 'farmBuy', what: 'barn' })) === 1 && !FM().barn, 'no coins, no barn upgrade');
+  }
+  if (group('RF3')) { console.log('RF3 stand, haul and town');
+    await act({ t: 'ranchEnter' }); await dev({ treats: 0, farm: { store: { wheat: 4, pumpkin: 40, egg: 0 } } });
+    await act({ t: 'farmStand', good: 'wheat' });
+    check(!FM().store.wheat && Math.abs(R().treats - 4) < 0.01, 'the stand pays half price (4 wheat = 4 coins)', 'coins ' + R().treats);
+    await act({ t: 'farmLoad' }); const cap = [10, 25, 60, 150, 400, 1200][FM().veh];
+    check(sum(FM().cargo) === Math.min(40, cap) && (FM().store.pumpkin || 0) === 40 - Math.min(40, cap), 'loading fills your vehicle from the barn', JSON.stringify(FM().cargo));
+    check(errs(await act({ t: 'farmSellTown' })) === 1, 'no selling cargo while you are at the farm');
+    const tl = await act({ t: 'ranchLeave' }, 500);
+    check(tl.some((x) => /Haul/.test(x.text)), 'leaving the farm with cargo starts the haul from home');
+    check(errs(await act({ t: 'travel', to: 0 })) === 1, 'no fast travel with a load');
+    check(errs(await act({ t: 'farmSellTown' })) === 1, 'you can only sell cargo at the Capital market');
+    await dev({ tpMarket: true }); const c0 = R().treats, n = sum(FM().cargo); await act({ t: 'farmSellTown' }, 500);
+    check(sum(FM().cargo) === 0 && R().treats - c0 > n * 220 * 0.95, 'the Capital market pays full price for the load', `+${R().treats - c0} for ${n}`);
+    check(me.farmMkt && me.farmMkt.pumpkin < 1, 'selling lowers that good\'s server-wide demand', JSON.stringify(me.farmMkt));
+    check(errs(await act({ t: 'farmTrade', n: 1e9 })) + errs(await act({ t: 'farmTrade', n: -3 })) === 2, 'the mine exchange checks your Shards');
+  }
+  if (group('RF4')) { console.log('RF4 critter farmhands');
+    await act({ t: 'ranchEnter' }); await dev({ crits: [{ s: 'meadow_0' }], treats: 50, farm: { store: {} } });
+    for (let i = 0; i < 4; i++) if (!FM().plots[i].c) await act({ t: 'farmPlant', i, crop: 'wheat' });
+    await dev({ farm: { ripe: true } }); await act({ t: 'ranchAssign', u: crits()[0].u, job: 'field' });
+    await wait(21000); await act({ t: 'ranchEnter' }, 600);
+    check(sum(FM().store) >= 3, 'a field hand harvests ripe crops into the barn by itself', JSON.stringify(FM().store));
   }
 
   ws.close();

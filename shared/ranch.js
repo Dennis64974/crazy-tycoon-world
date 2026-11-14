@@ -70,8 +70,8 @@
   // ---------------- the ranch: upgrades bought with Treats ----------------
   const UPGRADES = {
     pen:       { name: 'Bigger Pen',   icon: '🏡', max: 10, cost: (l) => Math.round(100 * Math.pow(3, l)),   desc: (l) => `Room for ${penCap({ up: { pen: l } })} critters` },
-    permits:   { name: 'Work Permits', icon: '📋', max: 12, cost: (l) => Math.round(150 * Math.pow(2.6, l)), desc: (l) => `${workerCap({ up: { permits: l } })} critters can work in your tower` },
-    forage:    { name: 'Forage',       icon: '🧺', max: 20, cost: (l) => Math.round(80 * Math.pow(2.2, l)),  desc: (l) => `+${l * 20}% Treats from resting critters` },
+    permits:   { name: 'Work Permits', icon: '📋', max: 12, cost: (l) => Math.round(150 * Math.pow(2.6, l)), desc: (l) => `${workerCap({ up: { permits: l } })} critters can work your farm` },
+    forage:    { name: 'Fertiliser',   icon: '🌱', max: 20, cost: (l) => Math.round(80 * Math.pow(2.2, l)),  desc: (l) => `Crops grow ${l * 8}% faster` },   /* id kept for saves (was Forage) */
     incubator: { name: 'Incubator',    icon: '🥚', max: 10, cost: (l) => Math.round(300 * Math.pow(3.2, l)), desc: (l) => `Rare and better hatch +${l * 10}% more often` },
   };
   const upLv = (ranch, id) => (ranch && ranch.up && ranch.up[id]) || 0;
@@ -97,10 +97,10 @@
   const workerGild = (c) => (c && c.tr === 'lucky' ? (power(c) / 100) * 0.25 : 0);
 
   // ---------------- Treats (foraging) and XP over time ----------------
-  const OFFLINE_RATE = 0.25, MAX_SETTLE_SECS = 24 * 3600;
+  const OFFLINE_RATE = 0.25, MAX_SETTLE_SECS = 24 * 3600, FORAGE = false;   /* 🌾 farmV1: critters no longer forage Treats; the farm earns Farm Coins */
   // Treats per second from one RESTING critter (a critter with a job forages nothing)
   function treatRate(c, ranch) {
-    const sp = SPECIES[c && c.s]; if (!sp || c.job) return 0;
+    const sp = SPECIES[c && c.s]; if (!sp || c.job || !FORAGE) return 0;
     return (2 / 60) * (1 + sp.eggIndex) * RAR[sp.r].mult * STAR_MULT[Math.max(1, c.star || 1)] * (c.tr === 'forager' ? 2 : 1) * (1 + 0.2 * upLv(ranch, 'forage'));
   }
   const totalTreatRate = (ranch) => ((ranch && ranch.crits) || []).reduce((a, c) => a + treatRate(c, ranch), 0);
