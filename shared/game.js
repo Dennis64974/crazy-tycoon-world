@@ -1323,6 +1323,7 @@
       '🛣️ Every third row and column of plots is now a street with sidewalks, so towers stand in blocks of 4 with wide avenues between them.',
       '🏗️ Move your tower any time: Menu → Account → Move my tower. Every floor, line and upgrade comes along (free, once every 10 minutes).',
       '🏡 Towers that stood where a street now runs moved to the closest free plot, with everything in them.',
+      '🗺️ The minimap shows the streets too, and zooming it out no longer blanks the ground.',
     ] },
     { id: '2026-11-13n', date: 'Nov 13, 2026', title: '⛏️ Your mine grows with you', items: [
       '⛏️ Like a prison server: your mine starts small (12 × 12) and grows 2 blocks wider every 3 ranks, up to 28 × 28 at rank Z.',

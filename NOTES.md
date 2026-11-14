@@ -29,6 +29,10 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-13 @claude: 🗺️ minimap shows streets (user: "update the minimap to show these changes")
+- `mmThumb` paints road / centre dash / sidewalks via `G.roadAt`. Also fixed: zoomed out (range > 60) the minimap ground went blank
+  (pre-existing; drawImage downscale with imageSmoothingQuality 'high' drew nothing) → 'low'. Checked in-world at both zooms. NOT deployed yet.
+
 ### 2026-11-13 @claude: 🛣️ streets between plots + move your tower (user: "players need a way to move plots, there should be some sort of spacing in the plots")
 - shared: `isRoadChunk(cx,cy)` = every 3rd chunk column/row (global, cx%3==2 or cy%3==2, not the Capital) is a street; `roadAt` paints a
   12-tile road + 2-tile sidewalks in its middle. Towers now stand in 2x2 blocks with ~40-tile avenues between blocks.

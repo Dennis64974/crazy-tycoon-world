@@ -5100,12 +5100,19 @@ function mmThumb(cv) {
   const key = cv.k + '|' + (cv.owner ? cv.owner.id + cv.owner.color : '') + '|' + (cv.floors || 0); let t = MM.thumbs.get(cv.k);
   if (t && t.key === key) return t.c;
   const R = 2, N = CH * R, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), img = g.createImageData(N, N), D = img.data, hub = G.isHubChunk(cv.cx, cv.cy);
+  const road = G.isRoadChunk(cv.cx, cv.cy), m3 = (v) => ((v % 3) + 3) % 3, vert = road && m3(cv.cx) === 2, hor = road && m3(cv.cy) === 2, mid = N / 2;
   for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
     const lx = px >> 1, ly = py >> 1, i = ly * CH + lx, o = (py * N + px) * 4, n = (G.hash2(cv.ox * R + px, cv.oy * R + py, 5) - 0.5) * 16;
     let rgb;
     if (hub && !cv.owner) { const grid = (cv.ox + lx) % 4 === 0 || (cv.oy + ly) % 4 === 0; rgb = grid ? [176, 164, 134] : [204, 192, 160]; }   // paved plaza
     else if (cv.owner) rgb = [138, 145, 158];
     else rgb = BIOME_RGB[cv.tiles.biome[i]];
+    /* 🛣️ streets: dark road with a yellow centre dash, light sidewalks */
+    const rd = road ? G.roadAt(cv.cx, cv.cy, lx, ly) : 0;
+    if (rd === 2) {
+      const inV = vert && G.roadAt(cv.cx, cv.cy, lx, 0) === 2, inH = hor && G.roadAt(cv.cx, cv.cy, 0, ly) === 2;
+      rgb = (inV !== inH) && ((inV && (px === mid || px === mid - 1) && (py >> 3) & 1) || (inH && (py === mid || py === mid - 1) && (px >> 3) & 1)) ? [236, 196, 60] : [58, 62, 72];
+    } else if (rd === 1) rgb = [190, 192, 196];
     const dep = cv.tiles.dep[i]; if (dep && !cv.owner) { const k = DEP_RGB[dep - 1]; rgb = [rgb[0] * 0.45 + k[0] * 0.55, rgb[1] * 0.45 + k[1] * 0.55, rgb[2] * 0.45 + k[2] * 0.55]; }
     // soft shading toward the bottom-right of every tile: the map reads as ground, not flat paint
     const sh = (px & 1) + (py & 1) === 2 ? -6 : 0;
@@ -5126,7 +5133,7 @@ function drawMinimap(now) {
   g.save(); g.beginPath(); g.arc(cxp, cyp, Rr, 0, Math.PI * 2); g.clip();
   g.fillStyle = '#132030'; g.fillRect(0, 0, W, W);
   // the world, turned so the way you're looking points up
-  g.save(); g.translate(cxp, cyp); g.rotate(yaw); g.scale(sc, sc); g.translate(-S.x, -S.y); g.imageSmoothingEnabled = range > 60; g.imageSmoothingQuality = 'high';
+  g.save(); g.translate(cxp, cyp); g.rotate(yaw); g.scale(sc, sc); g.translate(-S.x, -S.y); g.imageSmoothingEnabled = range > 60; g.imageSmoothingQuality = 'low';
   const [pcx, pcy] = G.chunkOf(S.x, S.y), rc = Math.ceil(range / CH) + 1;
   for (let dy = -rc; dy <= rc; dy++) for (let dx = -rc; dx <= rc; dx++) { const cv = S.chunks.get(G.ck(pcx + dx, pcy + dy)); if (cv && cv.tiles) g.drawImage(mmThumb(cv), cv.ox, cv.oy, CH, CH); }
   // towers to scale: a soft shadow, the owner's colour, a glow that grows with height; yours pulses gold
