@@ -8,7 +8,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const G = require('./shared/game.js');
-const makeRanch = require('./ranch-server.js');   // 🐾 Critter Ranch (all of it lives in ranch-server.js)
+const makeRanch = require('./ranch-server.js');
+const makePrison = require('./prison-server.js');   // ⛓️ Prison 3.0: Momentum, Mana + Nuke, Tokens, Runes, polls   // 🐾 Critter Ranch (all of it lives in ranch-server.js)
 
 const PORT = Number(process.env.PORT) || 3001;
 const DATA_DIR = path.join(__dirname, 'data');
@@ -261,7 +262,7 @@ function ensurePlayer(p) {
     if (p.workSrc) delete p.workSrc.lab;
     const c = p.stats && p.stats.c; if (c) for (const k of Object.keys(c)) if (/^(rush|isle|lab)[A-Z]/.test(k) || k === 'keys_lab' || k === 'keys_isle') delete c[k];
   }
-  ranch.ensure(p);
+  ranch.ensure(p); prison.ensure(p);
   p.bsm ??= {}; { const b = p.bsm;
     if (b.scrap !== undefined && !b.v2) {
       let back = 0; for (let i = 0; i < (b.rank || 0); i++) back += Math.round(250 * Math.pow(1.55, i));
@@ -526,6 +527,7 @@ function syncBelts(p) {
 // operations per line per tick, so EVERY tower runs all the time (75 full towers = ~37k lines, still under a millisecond).
 // Clients animate the ore on the belts themselves from the same numbers (public/client.js: line visuals).
 const ranch = makeRanch({ G, send, toast, err, meState, sfxTo, bump, sessions, sims, pledgePoints: (...a) => pledgePoints(...a), world: W, goHome: (s) => { const { x, y } = homeSpawn(s.p); tpTo(s, x, y, 0); }, sysChat: (t) => sysChat(t), tp: (s, x, y) => tpTo(s, x, y, 0) });
+const prison = makePrison({ G, send, toast, err, meState, sfxTo, bump, sessions, world: W, sysChat: (t, k) => sysChat(t, k), geo: () => ({ MW: MW_, MD: MD_, MI, exposed, H: G.MINE.H }) });
 class BaseSim {
   constructor(p) { this.p = p; this.frac = {}; this.rebuild(); }
   rebuild() {
@@ -652,7 +654,7 @@ function meState(s) {
     stats: { crates: p.stats.crates, bossDmg: p.stats.bossDmg, bossKills: p.stats.bossKills, lucky: p.stats.lucky || 0, sold: p.stats.sold || 0, boosted: Math.floor(p.stats.boosted || 0), produced: G.sumProduced(p), playtime: p.playtime || 0, created: p.created || 0, c: p.stats.c || {} },
     achStat: Object.fromEntries(G.ACH_TRACKS.map((t) => [t.id, t.stat(p)])),
     qstat: Object.fromEntries(G.DAILY_POOL.map((d) => [d.id, d.stat(p)])),
-    mine: { rank: M.rank, prestige: M.prestige, size: M.size || 0, shards: Math.floor(M.shards || 0), ench: M.ench, ptok: M.ptok || 0, pshop: M.pshop || {}, ctr: M.ctr, rush: s.rushUntil && s.rushUntil > Date.now() ? s.rushUntil - Date.now() : 0, bp: M.bp, bpLvl: M.bpLvl, mined: M.mined, xp: Math.floor(M.xp || 0) },
+    mine: { rank: M.rank, prestige: M.prestige, size: M.size || 0, shards: Math.floor(M.shards || 0), ench: M.ench, ptok: M.ptok || 0, pshop: M.pshop || {}, ctr: M.ctr, rush: s.rushUntil && s.rushUntil > Date.now() ? s.rushUntil - Date.now() : 0, bp: M.bp, bpLvl: M.bpLvl, mined: M.mined, xp: Math.floor(M.xp || 0), ...prison.view(s) }, polls: prison.pollsView(p), runeRule: W.runeRule,
   };
 }
 function worksState() {
@@ -969,6 +971,7 @@ function rollCrate(p, kind, s, noCos = false) {
 }
 // Mining skill: RuneScape-style levels 1-99, then flat steps up to G.MINING_MAX (500)
 function mineSkillXP(s, xp) {
+  xp *= prison.xpMult(s.p); prison.onXp(s.p, xp);
   const M = s.p.mine, before = G.skillLevel(M.xp || 0); M.xp = (M.xp || 0) + xp; const after = G.skillLevel(M.xp);
   if (after > before) {
     const keys = Math.floor(after / 5) - Math.floor(before / 5); if (keys > 0) { giveKey(s.p, 'mine', keys); toast(s, `🎁 +${keys} ⛏️ Miner's key${keys > 1 ? 's' : ''} for Mining level ${after}`, 'good'); }
@@ -977,7 +980,7 @@ function mineSkillXP(s, xp) {
   }
 }
 function sellBlock(s, id, n) {
-  const p = s.p, v = mineValue(p, id, n) * (1 + 0.25 * (p.mine.ench.greed || 0)) * G.pmShards(p); p.mine.shards += v; bump(p, 'shardsEarned', v); return v;
+  const p = s.p, v = mineValue(p, id, n) * (1 + 0.25 * (p.mine.ench.greed || 0)) * G.pmShards(p) * prison.shardMult(p); p.mine.shards += v; bump(p, 'shardsEarned', v); return v;
 }
 // every block in a sphere (bombs, meteors) that isn't already in the list
 function sphereBlocks(b, x, y, z, r, out) {
@@ -993,8 +996,8 @@ function breakBlocks(s, b, broken, cm = 1) {
   const p = s.p, M = p.mine; let earned = 0, lucky = null; const out = { tnt: [], crystal: 0, treasure: 0, key: 0 };
   for (let i = 0; i < broken.length; i++) {   // (TNT adds blocks to the list as we go: chain reactions)
     const [bx, by, bz] = broken[i], bid = b[MI(bx, by, bz)]; if (!bid) continue; b[MI(bx, by, bz)] = 0; const B = G.BLOCKS[bid];
-    const n = Math.floor((1 + 0.25 * (M.ench.fortune || 0)) * G.pmDrops(p) * cm + Math.random());
-    M.mined += 1; if (B.value >= 14) out.rich = (out.rich || 0) + 1;
+    const n = Math.floor((1 + 0.25 * (M.ench.fortune || 0)) * G.pmDrops(p) * cm * prison.dropMult(p) + Math.random());
+    M.mined += 1; prison.blockGain(p, B); if (B.value >= 14) out.rich = (out.rich || 0) + 1;
     gainXP(p, 0.6 + B.hard * 0.6, s);
     mineSkillXP(s, bm(p, 'mxp') * (1 + 0.05 * G.prisonLv(p, 'scholar')) * G.MINE_XP_RATE * B.xp * (1 + 0.5 * (G.MINE.H - 1 - by) / (G.MINE.H - 1)));   // deeper blocks teach more
     bump(p, 'blocksMined'); bump(p, 'mined_' + bid); if (by === 0) bump(p, 'bedrockReached'); pledgePoints(p, MODE_PTS.block * (1 + (p.mine.prestige || 0) * 0.05), 'mine');
@@ -1037,7 +1040,8 @@ const mineHandlers = {
   enterMine(s) {
     s.inMine = true; s.view = null; leaveWorldGrid(s); s.chunk = null; ensureContracts(s.p.mine);
     { const now = Date.now(), [a, b] = G.RUSH.gap(s.p.mine); if (!s.rushNext || s.rushNext < now) s.rushNext = now + (a * 0.5 + Math.random() * (b - a) * 0.5) * 1000; if (s.p.mine.rushTok > 0) { s.p.mine.rushTok--; setTimeout(() => s.inMine && startRush(s, Date.now()), 1500); } }
-    mineBlocks(s.p); send(s, { t: 'mineState', blocks: s.p.mine.blocks, enter: true }); send(s, meState(s));
+    { const b0 = mineBlocks(s.p); s.mo = 0; prison.nextTarget(s, b0, MW_ >> 1, G.MINE.H - 1, MD_ >> 1); }
+    send(s, { t: 'mineState', blocks: s.p.mine.blocks, enter: true }); send(s, meState(s));
   },
   leaveMine(s) {
     if (!s.inMine) return;
@@ -1050,10 +1054,10 @@ const mineHandlers = {
     if (x < 0 || y < 0 || z < 0 || x >= MW_ || y >= G.MINE.H || z >= MD_) return;
     const id = b[MI(x, y, z)]; if (!id || !exposed(b, x, y, z)) return;
     const rush = s.rushUntil > now; if (!rush && s.rushNext && now >= s.rushNext) startRush(s, now);
-    if (now - (s.mineLast || 0) < G.breakTime(id, M.ench.efficiency, p.pick, G.pmSpeed(p) * (s.rushUntil > now ? G.RUSH.speed : 1)) * 1000 * 0.7) return;
+    if (now - (s.mineLast || 0) < G.breakTime(id, M.ench.efficiency, p.pick, G.pmSpeed(p) * prison.speedMult(s) * (s.rushUntil > now ? G.RUSH.speed : 1)) * 1000 * 0.7) return;
     const sh0 = M.shards;
     if (!G.prisonLv(p, 'autosell') && bpCount(M) >= bpCap(M)) return err(s, '🎒 Backpack full! Sell at the chest or buy a bigger backpack.');
-    const broken = [[x, y, z]], fx = {};
+    const broken = [[x, y, z]], fx = {}, mo = prison.momentum(s, b, x, y, z, now);   /* 🎯 was it the target? */
     const lv = (k) => M.ench[k] || 0, roll = (k) => lv(k) && Math.random() < G.ENCHANTS[k].proc * lv(k) * (1 + 0.05 * G.prisonLv(p, 'strikes')), inb = (a, c) => a >= 0 && c >= 0 && a < MW_ && c < MD_;
     if (M.ench.explosive && Math.random() < 0.04 * M.ench.explosive) {
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
@@ -1065,18 +1069,33 @@ const mineHandlers = {
     else if (roll('quake')) { fx.proc = 'quake'; const qr = 4 + 0.3 * (M.ench.quake || 0); for (let zz = 0; zz < MD_; zz++) for (let xx = 0; xx < MW_; xx++) if ((xx !== x || zz !== z) && (xx - x) ** 2 + (zz - z) ** 2 <= qr * qr && b[MI(xx, y, zz)]) broken.push([xx, y, zz]); }
     else if (roll('beam')) { fx.proc = 'beam'; for (let i = 0; i < MW_; i++) if (i !== x && b[MI(i, y, z)]) broken.push([i, y, z]); for (let i = 0; i < MD_; i++) if (i !== z && b[MI(x, y, i)]) broken.push([x, y, i]); }
     if (roll('pouch')) { const v = Math.round(G.rankCost(M.rank, M.prestige) / G.MINE_PACE * (0.03 + Math.random() * 0.05) * (1 + 0.25 * G.prisonLv(p, 'crystal'))); M.shards += v; bump(p, 'shardsEarned', v); bump(p, 'pouches'); fx.pouch = v; }
-    if (roll('keysmith') && mineKeyOk(s)) { giveKey(p, 'mine'); bump(p, 'keysmithKeys'); fx.key = 1; }
+    if (lv('keysmith') && Math.random() < G.ENCHANTS.keysmith.proc * lv('keysmith') * (1 + 0.05 * G.prisonLv(p, 'strikes')) * prison.keyMult(p) && mineKeyOk(s)) { giveKey(p, 'mine'); bump(p, 'keysmithKeys'); fx.key = 1; }
     if (fx.proc) bump(p, 'proc_' + fx.proc);
     // combo: quick successive breaks multiply block drops
     s.combo = now - (s.comboAt || 0) < G.COMBO.window(lv('frenzy')) * 1000 ? (s.combo || 0) + (event && event.type === 'frenzy' ? 2 : 1) : 1; s.comboAt = now; bumpMax(p, 'bestCombo', s.combo);
     const cm = G.comboMult(s.combo, lv('frenzy') + 0.5 * G.prisonLv(p, 'combo'));
-    const r = breakBlocks(s, b, broken, cm * (s.rushUntil > now ? G.RUSH.drops : 1));
-    s.mineLast = now;
+    const r = breakBlocks(s, b, broken, cm * mo.mult * (s.rushUntil > now ? G.RUSH.drops : 1));
+    s.mineLast = now; prison.nextTarget(s, b, x, y, z);
     { const rich = broken.filter(([bx, by, bz]) => true).length; contractProg(s, 'blocks', rich); if (s.rushUntil > now) contractProg(s, 'rush', rich); contractProg(s, 'combo', s.combo, true); if (fx.proc || fx.pouch || fx.key) contractProg(s, 'procs', 1); if (r.lucky) contractProg(s, 'lucky', 1);
       contractProg(s, 'deep', broken.filter(([, by]) => by < 8).length); contractProg(s, 'rich', r.rich || 0); if (M.shards > sh0) contractProg(s, 'shards', M.shards - sh0); }
-    send(s, { t: 'mineHit', broken, earned: r.earned, boom: broken.length > 1, lucky: r.lucky, combo: s.combo, cm, ...fx, tnt: r.tnt.length ? r.tnt : undefined, crystal: r.crystal || undefined, treasure: r.treasure || undefined, tkey: r.key || undefined });
+    send(s, { t: 'mineHit', broken, earned: r.earned, boom: broken.length > 1, lucky: r.lucky, combo: s.combo, cm, ...fx, tnt: r.tnt.length ? r.tnt : undefined, crystal: r.crystal || undefined, treasure: r.treasure || undefined, tkey: r.key || undefined, mo: s.mo || 0, moT: s.moT, mohit: mo.hit || undefined, mana: Math.floor(prison.manaOf(p, now)) });
     autoRank(s);
     let left = 0; for (const v of b) if (v) left++;
+    if (left / b.length < 1 - G.MINE.resetAt) { storeMine(p); setTimeout(() => { if (s.inMine && !s.cleaned) { resetMine(s); toast(s, '⛏️ Mine reset!', 'good'); } }, 1500); }
+  },
+  /* ☢️ Nuke (Token enchant): spend Mana to blow up a sphere around the block you aim at. m = { x, y, z } */
+  nuke(s, m) {
+    if (!s.inMine || !m) return; const p = s.p, M = p.mine, PR = prison.P; if (!PR.tLv(M, 'nuke')) return err(s, '☢️ Unlock the Nuke enchant first (Workshop → 🎟️ Tokens).');
+    const now = Date.now(), mana = prison.manaOf(p, now); if (mana < PR.NUKE_COST) return err(s, `🔮 Not enough Mana (${Math.floor(mana)}/${PR.NUKE_COST}). It refills over time and with every 🎯 target you hit.`);
+    const b = mineBlocks(p), x = m.x | 0, y = m.y | 0, z = m.z | 0; if (x < 0 || y < 0 || z < 0 || x >= MW_ || y >= G.MINE.H || z >= MD_ || !b[MI(x, y, z)]) return err(s, 'Aim at a block, then press N.');
+    if (!G.prisonLv(p, 'autosell') && bpCount(M) >= bpCap(M)) return err(s, '🎒 Backpack full! Sell at the chest first.');
+    prison.setMana(p, mana - PR.NUKE_COST, now);
+    const broken = sphereBlocks(b, x, y, z, PR.nukeRadius(M), [[x, y, z]]), sh0 = M.shards, r = breakBlocks(s, b, broken, 1); bump(p, 'nukes');
+    contractProg(s, 'blocks', broken.length); contractProg(s, 'procs', 1); if (M.shards > sh0) contractProg(s, 'shards', M.shards - sh0);
+    if (s.moT && !b[MI(...s.moT)]) prison.nextTarget(s, b, x, y, z);
+    send(s, { t: 'mineHit', broken, at: [x, y, z], earned: r.earned, boom: true, proc: 'nuke', lucky: r.lucky, tnt: r.tnt.length ? r.tnt : undefined, crystal: r.crystal || undefined, treasure: r.treasure || undefined, mo: s.mo || 0, moT: s.moT, mana: Math.floor(prison.manaOf(p, now)) });
+    autoRank(s);
+    let left = 0; for (const q of b) if (q) left++;
     if (left / b.length < 1 - G.MINE.resetAt) { storeMine(p); setTimeout(() => { if (s.inMine && !s.cleaned) { resetMine(s); toast(s, '⛏️ Mine reset!', 'good'); } }, 1500); }
   },
   mineSell(s) {
@@ -1477,6 +1496,7 @@ const handlers = {
   ...mineHandlers,
   ...bsmHandlers,
   ...ranch.handlers,
+  ...prison.handlers,
   // New players choose where their tower stands: { cx, cy } moves the starter plot there, { keep: true } keeps it.
   // Allowed once, before you build anything on your plot (so nothing can be lost by moving).
   pickPlot(s, m) {
@@ -2136,7 +2156,7 @@ setInterval(() => {
   }
   bossTick(now);
   bsmTick(now);
-  ranch.tick(dt);
+  ranch.tick(dt); prison.tick(dt);
   bossAcc += dt;
   if (boss && bossAcc >= 0.1) { bossAcc = 0; bossCast({ t: 'boss', boss: { hp: boss.hp, max: boss.max, x: +boss.x.toFixed(2), y: +boss.y.toFixed(2), left: boss.ends - now, fighters: boss.dmg.size, rage: boss.rage ? 1 : 0, daze: boss.daze > now ? 1 : 0, chg: boss.atk && boss.atk.k === 'charge' ? 1 : 0, fx: +boss.fdx.toFixed(2), fy: +boss.fdy.toFixed(2), st: Math.round(boss.stag), sc: boss.scraps.map((c) => [c.id, +c.x.toFixed(1), +c.y.toFixed(1)]) } }); }
   // per-player world logic

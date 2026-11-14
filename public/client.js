@@ -2005,6 +2005,8 @@ function tickProcFx(dt, t) {
   if (MINE_FX.lavaMat) { MINE_FX.lavaMat.emissiveIntensity = 1.4 + Math.sin(t * 1.3) * 0.35; MINE_FX.lavaLight.intensity = 36 + Math.sin(t * 1.3) * 8; }
   if (MINE_FX.fallTex) MINE_FX.fallTex.offset.y = (t * 0.6) % 1;
   if (MINE_FX.anvilSpark) { MINE_FX.anvilSpark.visible = Math.sin(t * 7) > 0.6; MINE_FX.anvilSpark.rotation.y = t * 9; }
+  if (MINE_FX.infOrb) { MINE_FX.infOrb.position.y = MH + 1.35 + Math.sin(t * 2) * 0.12; MINE_FX.infOrb.rotation.y = t; MINE_FX.infRing.rotation.set(t * 0.9, t * 1.3, 0); }
+  momentumTarget(t); momentumHud(performance.now());
   // combo HUD
   const cb = MINE_FX.combo, win = G.COMBO.window(S.me ? S.me.mine.ench.frenzy || 0 : 0) * 1000, left = win - (performance.now() - cb.at), el2 = $('comboHud');
   if (el2) { const show = S.inMine && cb.n >= 3 && left > 0; el2.classList.toggle('hidden', !show); if (show) { el2.querySelector('.cn').textContent = cb.n; el2.querySelector('.cm').textContent = '×' + cb.cm.toFixed(2); el2.querySelector('.cbar').style.width = Math.max(0, (left / win) * 100) + '%'; el2.classList.toggle('hot', cb.cm >= 1.3); } }
@@ -2090,6 +2092,14 @@ function buildCave() { // the cavern around the pit (Mine 3.0): rock walls and a
     const horn = add(new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 4), std('#71717a', { metal: 0.85, rough: 0.25 }))); horn.rotation.z = Math.PI / 2; horn.position.set(ax + 0.85, MH + 0.8, cz);
     const sparks = add(new THREE.Mesh(new THREE.OctahedronGeometry(0.1), glow('#fde047', 3))); sparks.position.set(ax, MH + 1.1, cz); MINE_FX.anvilSpark = sparks;
     const lbl = textSprite('🛠️ Workshop (F)', { color: '#a5f3fc', size: 48, scale: 0.8 }); lbl.position.set(ax, MH + 1.9, cz); lbl.rotation.y = Math.PI / 2; add(lbl); MINE_FX.anvil = [ax, cz]; }
+  /* 🔮 the Infuser: a rune cauldron (Mystery Tomes, runes, the rune poll) */
+  { const ix = -5.2, iz = Math.min(MD + 4, cz + 5.5);
+    const pot = add(new THREE.Mesh(cyl(0.75, 0.55, 0.8, 20), std('#312e81', { metal: 0.6, rough: 0.35 }))); pot.position.set(ix, MH + 0.4, iz); pot.castShadow = true;
+    const rim = add(new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.07, 8, 28), std('#a78bfa', { metal: 0.8, rough: 0.25 }))); rim.rotation.x = Math.PI / 2; rim.position.set(ix, MH + 0.8, iz);
+    const brew = add(new THREE.Mesh(new THREE.CircleGeometry(0.68, 24), glow('#c084fc', 1.6))); brew.rotation.x = -Math.PI / 2; brew.position.set(ix, MH + 0.74, iz);
+    const orb = add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 1), glow('#f0abfc', 2.4))); orb.position.set(ix, MH + 1.35, iz); MINE_FX.infOrb = orb;
+    const ring = add(new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.025, 6, 32), glow('#e879f9', 2))); ring.position.set(ix, MH + 1.35, iz); MINE_FX.infRing = ring;
+    const l2 = textSprite('🔮 Infuser · runes (F)', { color: '#f0abfc', size: 48, scale: 0.8 }); l2.position.set(ix, MH + 2.2, iz); add(l2); MINE_FX.infuser = [ix, iz]; }
   /* 📦 real props (public/models): barrels of TNT, crates, a lantern and a sledgehammer by the Workshop */
   for (const [x, z, k] of [[MW + 7.5, cz - 2, 'tnt'], [MW + 7.5, cz + 2.2, 'tnt'], [-7.5, cz + 2.5, 'tnt'], [MW + 8.3, cz - 0.1, 'crate2']]) prop(caveGrp, k, x, MH, z, { ry: rnd() * 6.28 });
   for (const [x, z, k, h] of [[MW + 7, cz - 4, 'crate', 0.9], [-7, cz - 3, 'crate2', 1.0], [-8.2, cz - 1.8, 'crate', 0.7]]) prop(caveGrp, k, x, MH, z, { ry: rnd() * 6.28, h });
@@ -3361,6 +3371,58 @@ function updateHaulUi(now) {
     const M = G.hubSites(0, 0).market; _mktSign = cachedSprite(txt, { color: '#fde68a', size: 40, scale: 0.6, bg: 'rgba(10,14,24,.75)' }); _mktSign.position.set(M.x, 6.2, M.y - 3); scene.add(_mktSign); }
   if (_mktSign) _mktSign.visible = !S.inRanch && !S.inMine && !S.inCas;
 }
+// =====================================================================
+// ⛓️ PRISON 3.0 client (rules: shared/prison.js = window.PRISON): 🎯 Momentum target, 🔮 Mana + ☢️ Nuke (N), 🎟️ Tokens HUD
+// =====================================================================
+const MOMO = { tgt: null, key: '', box: null, glowB: null, hud: null, at: 0, hitAt: 0 };
+function momentumTarget(t) {
+  if (!MOMO.box) {
+    MOMO.box = new THREE.LineSegments(new THREE.EdgesGeometry(boxRaw(1.06, 1.06, 1.06)), new THREE.LineBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.95, depthTest: false }));
+    MOMO.box.renderOrder = 5; MOMO.glowB = new THREE.Mesh(boxRaw(1.04, 1.04, 1.04), new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending }));
+    mineRoot.add(MOMO.box, MOMO.glowB);
+  }
+  const T = S.me && S.me.mine && S.me.mine.moT, on = !!(S.inMine && !S.inBsm && T && mineBlocks && mineBlocks[mineIdx(T[0], T[1], T[2])]);
+  MOMO.box.visible = MOMO.glowB.visible = on; if (!on) return;
+  const k = 1 + Math.sin(t * 8) * 0.05; for (const o of [MOMO.box, MOMO.glowB]) { o.position.set(T[0] + 0.5, T[1] + 0.5, T[2] + 0.5); o.scale.setScalar(k); }
+  MOMO.box.material.color.setHSL(0.14 - Math.min(0.14, (S.me.mine.mo || 0) * 0.004), 1, 0.6);
+  if (Math.random() < 0.25) burst(T[0], T[1], T[2], '#fde047', 1);   /* target particles */
+}
+function momentumHud(now) {
+  if (!MOMO.hud) { MOMO.hud = el('div', { id: 'moHud', class: 'hidden' }, el('div', { class: 'mo-row' }, el('span', { class: 'mo-n' }), el('span', { class: 'mo-m' })), el('div', { class: 'mo-mana' }, el('div', { class: 'mo-mbar' }), el('span', { class: 'mo-mt' })), el('div', { class: 'mo-tok' })); document.body.append(MOMO.hud); }
+  if (now - MOMO.at < 120) return; MOMO.at = now;
+  const M = S.me && S.me.mine, P0 = window.PRISON, show = !!(S.inMine && !S.inBsm && M && P0); MOMO.hud.classList.toggle('hidden', !show); if (!show) return;
+  const mult = P0.momentumMult(M.mo || 0, M, P0.runeBonus(M, 'surge'));
+  MOMO.hud.querySelector('.mo-n').textContent = `🎯 MOMENTUM ${M.mo || 0}`; MOMO.hud.querySelector('.mo-m').textContent = `×${mult.toFixed(2)} drops · ×${P0.momentumSpeed(mult).toFixed(2)} speed`;
+  MOMO.hud.classList.toggle('hot', now - MOMO.hitAt < 250);
+  const cap = M.manaCap || 100, mana = Math.min(cap, M.mana || 0), nk = P0.tLv(M, 'nuke');
+  MOMO.hud.querySelector('.mo-mbar').style.width = (mana / cap) * 100 + '%';
+  MOMO.hud.querySelector('.mo-mt').textContent = `🔮 ${Math.floor(mana)}/${cap}${nk ? (mana >= P0.NUKE_COST ? ' · N: ☢️ NUKE ready!' : ` · ☢️ at ${P0.NUKE_COST}`) : ''}`;
+  MOMO.hud.querySelector('.mo-tok').textContent = `🎟️ ${fmt(M.tok || 0)} Tokens · ✳️ ${fmt(M.ixp || 0)} Infuser XP`;
+}
+function throwNuke() {
+  const M = S.me && S.me.mine, P0 = window.PRISON; if (!S.inMine || S.inBsm || !M) return;
+  if (!P0.tLv(M, 'nuke')) return toast('☢️ Unlock the Nuke enchant first: Workshop → 🎟️ Tokens.', 'bad');
+  if (!mining.aim) return toast('Aim at a block, then press N.', 'bad');
+  const [x, y, z] = mining.aim; send({ t: 'nuke', x, y, z });
+}
+// 📜 a rune reveal when a tome opens, and the result of applying one
+function runeCard(r, big) { const P0 = window.PRISON, R = P0.RUNES[r.id]; return el('div', { class: 'rune-card' + (big ? ' big' : ''), style: `--rl:${['#94a3b8', '#94a3b8', '#22c55e', '#3b82f6', '#a855f7', '#f59e0b'][r.lv]}` },
+  el('div', { class: 'rune-i' }, R.icon), el('div', { class: 't' }, `${R.name} ${P0.ROMAN[r.lv]}`), el('div', { class: 'small' }, R.desc(r.lv * R.per)),
+  r.s !== undefined ? el('div', { class: 'rune-odds' }, el('span', { class: 'ok' }, `✅ ${r.s}%`), el('span', { class: 'meh' }, `💨 ${100 - r.s - r.cf}%`), el('span', { class: 'bad' }, `💥 ${r.cf}%`)) : null); }
+function runePop(title, r, cls) {
+  const old = document.querySelector('.hatch-pop'); if (old) old.remove();
+  const pop = el('div', { class: 'hatch-pop ' + (cls || ''), onclick: () => pop.remove() }, el('div', { class: 'hatch-name' }, title), runeCard(r, true), el('div', { class: 'small muted' }, 'click to close'));
+  document.body.append(pop); setTimeout(() => pop.remove(), 3200);
+}
+// 🗳️ polls (News and the Infuser show them)
+function pollCards(me) {
+  return (me.polls || []).map((q) => { const tot = q.opts.reduce((a, o) => a + o.n, 0) || 1;
+    return el('div', { class: 'card poll', style: 'margin-top:8px' }, el('div', { class: 't' }, `🗳️ ${q.q}`),
+      el('div', { class: 'small muted' }, q.closed ? `Closed · winner: ${q.opts[q.win] ? q.opts[q.win].t : '?'}` : `Players decide! Closes in ${Math.max(1, Math.ceil((q.ends - Date.now()) / 3.6e6))} h · you can change your vote until then`),
+      ...q.opts.map((o, i) => el('div', { class: 'poll-opt' + (q.mine === i ? ' mine' : '') },
+        el('div', { class: 'poll-bar', style: `width:${(o.n / tot) * 100}%` }), el('span', {}, `${q.mine === i ? '✅ ' : ''}${o.t}`), el('b', {}, `${o.n}`),
+        q.closed ? null : el('button', { class: 'btn' + (q.mine === i ? ' primary' : ''), style: 'padding:2px 10px', onclick: () => send({ t: 'pollVote', id: q.id, i }) }, q.mine === i ? 'Voted' : 'Vote')))); });
+}
 function casPlay(game, extra = {}) {
   if (CAS.anim) return toast('🎰 Wait for this round to finish.');
   if (game === 'free') return send({ t: 'casino', g: 'free' });
@@ -3519,6 +3581,7 @@ function handle(m) {
       if (m.mine) { const sz = G.mineSize(m.mine); if (S.mineSzShown && sz > S.mineSzShown) toast(`⛏️ Your mine grew to ${sz} × ${sz} blocks!`, 'good'); S.mineSzShown = sz; if (sz !== MW) resizeMine(sz); if (!S.reMineDone) { S.reMineDone = true; let re = null; try { re = sessionStorage.getItem('ct3_reMine'); sessionStorage.removeItem('ct3_reMine'); } catch {} if (re && !m.inMine) setTimeout(() => send({ t: 'enterMine' }), 800); } }
       if (!S.newsChecked) { S.newsChecked = true; setTimeout(() => { if (!modalKind && S.me && (S.me.level || 1) >= 3 && store.get('ct3_news') !== G.CHANGELOG[0].id) openModal('news'); }, 2500); }   /* 📰 once per update */
       const prev = S.me; S.me = m;
+      if (!S.pollNudged && m.polls && m.polls.some((q) => !q.closed && q.mine === null) && (m.level || 1) >= 3) { S.pollNudged = true; setTimeout(() => toast('🗳️ There is a player poll open! Vote in 📰 News (or at the 🔮 Infuser in your mine).', 'good'), 6000); }
       if (!prev || prev.inMine !== m.inMine) enterMineView(m.inMine);
       if (!prev || !!prev.inBsm !== !!m.inBsm) enterBsmView(!!m.inBsm);
       updateHUD();
@@ -3611,9 +3674,13 @@ function handle(m) {
       if (changed) { rebuildMine(); mining.inst = -1; }
       if (m.earned) addFloat(MINE_ORIGIN.x + MW / 2, MH + 2, MINE_ORIGIN.z + MD / 2, `+$${fmt(m.earned)}`, '#4ade80');
       if (m.combo) { MINE_FX.combo.n = m.combo; MINE_FX.combo.cm = m.cm || 1; MINE_FX.combo.at = performance.now(); }
+      if (S.me && S.me.mine && m.mo !== undefined) { const M0 = S.me.mine, lost = (M0.mo || 0) >= 5 && !m.mo; M0.mo = m.mo; M0.moT = m.moT; if (m.mana !== undefined) M0.mana = m.mana;
+        if (m.mohit) { MOMO.hitAt = performance.now(); if (m.mo % 10 === 0) { addFloat(MINE_ORIGIN.x + m.broken[0][0], m.broken[0][1] + 2, MINE_ORIGIN.z + m.broken[0][2], `🎯 MOMENTUM ${m.mo}!`, '#fde047'); sfx('gem'); } }
+        else if (lost) { addFloat(MINE_ORIGIN.x + m.broken[0][0], m.broken[0][1] + 1.6, MINE_ORIGIN.z + m.broken[0][2], '💨 streak lost', '#94a3b8'); } }
       const [hx0, hy0, hz0] = m.at || m.broken[0] || [0, 0, 0], W0 = (v) => v;   // where it happened (mine space)
       if (m.proc === 'quake') { fxRing(MW / 2, hy0 + 0.6, MD / 2, 0xfb923c, 9, 0.8); fxRing(MW / 2, hy0 + 0.6, MD / 2, 0xfde047, 6, 0.6); addFloat(MINE_ORIGIN.x + hx0, hy0 + 2, MINE_ORIGIN.z + hz0, '🌋 QUAKE!', '#fb923c'); sfx('stomp'); mining.kick = Math.max(mining.kick, 0.9); }
       else if (m.proc === 'beam') { fxBeam(0, hy0, hz0, MW - 1, hz0, 0x67e8f9); fxBeam(hx0, hy0, 0, hx0, MD - 1, 0x67e8f9); addFloat(MINE_ORIGIN.x + hx0, hy0 + 2, MINE_ORIGIN.z + hz0, '🔆 ORE BEAM!', '#67e8f9'); sfx('overdrive'); }
+      else if (m.proc === 'nuke') { fxFlash(hx0 + 0.5, hy0 + 0.5, hz0 + 0.5, 0xa3e635, 7, 0.9); fxRing(hx0 + 0.5, hy0 + 0.6, hz0 + 0.5, 0xbef264, 12, 1.1); fxRing(hx0 + 0.5, hy0 + 0.6, hz0 + 0.5, 0xfde047, 7, 0.7); addFloat(MINE_ORIGIN.x + hx0, hy0 + 3, MINE_ORIGIN.z + hz0, `☢️ NUKE! ${m.broken.length} blocks`, '#bef264'); sfx('stomp'); sfx('overdrive'); mining.kick = Math.max(mining.kick, 1.2); }
       else if (m.proc === 'meteor') { fxFlash(hx0 + 0.5, hy0 + 0.5, hz0 + 0.5, 0xfb7185, 5.5, 0.7); fxRing(hx0 + 0.5, hy0 + 0.6, hz0 + 0.5, 0xfb7185, 8, 0.9); addFloat(MINE_ORIGIN.x + hx0, hy0 + 2.5, MINE_ORIGIN.z + hz0, '☄️ METEOR!', '#fb7185'); sfx('stomp'); sfx('achievement'); mining.kick = Math.max(mining.kick, 1.2); }
       else if (m.proc === 'bomb') { const r = 2.5; fxFlash(hx0 + 0.5, hy0 + 0.5, hz0 + 0.5, 0xfdba74, r + 0.5, 0.55); fxRing(hx0 + 0.5, hy0 + 0.6, hz0 + 0.5, 0xfdba74, r * 2, 0.6); sfx('stomp'); mining.kick = Math.max(mining.kick, m.bomb === 'mega' ? 1 : 0.6); }
       else if (m.boom) addFloat(MINE_ORIGIN.x + m.broken[0][0], MH + 1, MINE_ORIGIN.z + m.broken[0][2], '💥 EXPLOSIVE!', '#fb923c');
@@ -3632,6 +3699,8 @@ function handle(m) {
       { const lu = $('levelUp'); lu.classList.add('hidden'); void lu.offsetWidth; lu.classList.remove('hidden'); clearTimeout(lu._t); lu._t = setTimeout(() => lu.classList.add('hidden'), 2600); }
       if (myView) burstWorld(S.x, S.y, '#c4b5fd', 30);
       break;
+    case 'runeGot': runePop(`${m.r.lv >= 4 ? '🌟 ' : ''}A rune!`, m.r, m.r.lv >= 4 ? 'rare' : ''); break;
+    case 'runeRes': if (m.out === 'success') runePop('✨ Socketed!', m.r, 'rare'); break;
     case 'crate': crateResult(m); break;
     case 'crateAll': crateAllResult(m.sum); break;
     case 'guilds': guildData = m; if (modalKind === 'guild') renderModal(); break;
@@ -4848,8 +4917,8 @@ function renderModal() {
     // 🛠️ Mine Workshop: enchants (core + procs + late), contracts, pickaxes & gear
     if (workshopTab === 'bots' || workshopTab === 'bombs') workshopTab = 'ctr';
     const M = me.mine, sh = M.shards || 0;
-    body.append(el('div', { class: 'lbtabs' }, ...[['ench', '✨ Enchants'], ['ctr', '📜 Contracts'], ['gear', '⛏️ Pickaxes & gear']].map(([k, label]) => el('button', { class: 'lbtab' + (workshopTab === k ? ' on' : ''), onclick: () => { workshopTab = k; renderModal(); } }, label))));
-    body.append(el('h2', {}, '🛠️ Mine Workshop'), el('div', {}, '💠 Shards: ', el('b', {}, fmt(sh)), el('span', { class: 'small muted' }, ` · block value ×${fmt(G.mineSellMult(M.rank, M.prestige, G.skillLevel(M.xp || 0)))}`)));
+    body.append(el('div', { class: 'lbtabs' }, ...[['ench', '✨ Enchants'], ['tok', '🎟️ Tokens'], ['runes', '🔮 Infuser'], ['ctr', '📜 Contracts'], ['gear', '⛏️ Pickaxes & gear']].map(([k, label]) => el('button', { class: 'lbtab' + (workshopTab === k ? ' on' : ''), onclick: () => { workshopTab = k; renderModal(); } }, label))));
+    body.append(el('h2', {}, '🛠️ Mine Workshop'), el('div', {}, '💠 Shards: ', el('b', {}, fmt(sh)), ` · 🎟️ ${fmt(M.tok || 0)} · ✳️ ${fmt(M.ixp || 0)}`, el('span', { class: 'small muted' }, ` · block value ×${fmt(G.mineSellMult(M.rank, M.prestige, G.skillLevel(M.xp || 0)))}`)));
     if (workshopTab === 'ench') {
       const card = (k, e) => { const emax = G.enchMax(me, k), l = M.ench[k] || 0, maxed = l >= emax, cost = maxed ? 0 : e.cost(l), chance = e.proc ? ` · now ${(e.proc * l * 100).toFixed(2)}% per block` : '';
         return el('div', { class: 'card' + (maxed ? ' done' : '') }, el('div', { class: 't' }, `${e.icon} ${e.name} ${l}/${emax}`), el('div', { class: 'small muted' }, e.desc + chance),
@@ -4858,6 +4927,31 @@ function renderModal() {
       body.append(el('h3', {}, '⛏️ Core'), el('div', { class: 'grid' }, ...all.filter(([, e]) => !e.proc && e.name !== 'Frenzy').map(([k, e]) => card(k, e))),
         el('h3', {}, '⚡ Procs & combo'), el('div', { class: 'grid' }, ...all.filter(([, e]) => e.proc || e.name === 'Frenzy').map(([k, e]) => card(k, e))),
         el('div', { class: 'small muted', style: 'margin-top:6px' }, `🔥 Combo: mine blocks quickly (within ${G.COMBO.window(M.ench.frenzy).toFixed(2)} s of each other) for up to +${Math.round(G.COMBO.cap(M.ench.frenzy) * 100)}% block drops. More mine perks: Perks (K) → Mine.`));
+    } else if (workshopTab === 'tok') {
+      const P0 = window.PRISON, tok = M.tok || 0;
+      body.append(el('div', { class: 'notice' }, `🎟️ Tokens drop from every block you mine (richer blocks drop more). 🎯 Momentum: a block glows yellow in your mine; mine THAT one to build a streak (more drops, faster swings, and +${P0.MANA_PER_HIT} 🔮 Mana each). Mine another block or wait too long and the streak resets. ☢️ Nuke: press N to spend ${P0.NUKE_COST} Mana and blow a big hole.`),
+        el('div', {}, '🎟️ Tokens: ', el('b', {}, fmt(tok)), el('span', { class: 'small muted' }, ` · 🔮 Mana ${M.mana || 0}/${M.manaCap || 100} · best streak ${fmt((me.stats && me.stats.bestMomentum) || 0)}`)),
+        el('div', { class: 'grid' }, ...Object.entries(P0.TOKEN_ENCH).map(([k, E]) => { const l = P0.tLv(M, k), maxed = l >= E.max, c = maxed ? 0 : E.cost(l);
+          const now2 = k === 'momentum' ? `up to ×${(1 + P0.MOMENTUM.cap(l)).toFixed(2)} · ${P0.MOMENTUM.wait(l).toFixed(1)} s to hit the next one` : k === 'nuke' ? (l ? `radius ${P0.nukeRadius(M).toFixed(1)}` : 'locked') : k === 'well' ? `${M.manaCap || 100} max · +${P0.manaRegen(M).toFixed(1)}/s` : `+${l * 10}% Tokens`;
+          return el('div', { class: 'card' + (maxed ? ' done' : '') }, el('div', { class: 't' }, `${E.icon} ${E.name} ${l}/${E.max}`), el('div', { class: 'small muted' }, E.desc), el('div', { class: 'small' }, now2),
+            el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: maxed || tok < c, onclick: () => send({ t: 'tokenEnchant', key: k }) }, maxed ? 'MAX' : `🎟️ ${fmt(c)}`))); }),
+          el('div', { class: 'card' }, el('div', { class: 't' }, `🛡️ Protection Charms ${M.charms || 0}/${P0.CHARM_MAX}`), el('div', { class: 'small muted' }, 'Turns a rune CRITICAL FAIL into a plain fail (used up).'),
+            el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: (M.charms || 0) >= P0.CHARM_MAX || tok < P0.CHARM_COST, onclick: () => send({ t: 'charmBuy' }) }, `🎟️ ${P0.CHARM_COST}`)))));
+    } else if (workshopTab === 'runes') {
+      const P0 = window.PRISON, ixp = M.ixp || 0, ns = P0.sockets(M), rule = P0.RULES[me.runeRule] || P0.RULES.soft;
+      body.append(el('div', { class: 'notice' }, `🔮 The Infuser turns ✳️ Infuser XP (you earn it alongside all your Mining XP; your level never drops) into Mystery Tomes. Each tome holds a random rune with rolled odds: ✅ success puts it in your pickaxe, 💨 fail just loses the rune, 💥 critical fail: ${rule.desc.replace('Critical fail: ', '')} (rule: ${rule.name}, voted by players). A 🛡️ Protection Charm saves you once.`),
+        el('div', {}, '✳️ Infuser XP: ', el('b', {}, fmt(ixp)), el('span', { class: 'small muted' }, ` · 🛡️ ${M.charms || 0} charm${(M.charms || 0) === 1 ? '' : 's'} · sockets ${ns} (more at Prestige 1, 5 and 15)`)),
+        ...pollCards(me).slice(0, 1));
+      body.append(el('h3', {}, '⛏️ Your pickaxe'), el('div', { class: 'rune-sockets' }, ...Array.from({ length: ns }, (_, i) => { const r = (M.rs || [])[i]; return r ? el('div', { class: 'rune-sock' }, el('div', { class: 'small muted' }, `Socket ${i + 1}`), runeCard(r)) : el('div', { class: 'rune-sock empty' }, el('div', { class: 'small muted' }, `Socket ${i + 1}`), el('div', { class: 'rune-i' }, '◯'), el('div', { class: 'small muted' }, 'empty')); })));
+      body.append(el('h3', {}, '📚 Mystery Tomes'), el('div', { class: 'grid' }, ...P0.TOMES.map((T) => el('div', { class: 'card' }, el('div', { class: 't' }, `${T.icon} ${T.name}`), el('div', { class: 'small muted' }, `a level ${P0.ROMAN[T.lo]}–${P0.ROMAN[T.hi]} rune · ${T.succ[0]}–${T.succ[1]}% success`),
+        el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: ixp < T.cost || (M.runes || []).length >= P0.RUNE_BAG, onclick: () => send({ t: 'tomeBuy', id: T.id }) }, `✳️ ${fmt(T.cost)}`))))));
+      const bag = M.runes || [];
+      body.append(el('h3', {}, `📜 Rune bag ${bag.length}/${P0.RUNE_BAG}`));
+      if (!bag.length) body.append(el('div', { class: 'small muted' }, 'No runes yet: open a tome.'));
+      else body.append(el('div', { class: 'grid' }, ...bag.map((r, i) => { const same = (M.rs || []).findIndex((x) => x && x.id === r.id);
+        const ok = (sl) => (same < 0 || same === sl) && !((M.rs || [])[sl] && M.rs[sl].id === r.id && M.rs[sl].lv >= r.lv);
+        return el('div', { class: 'card' }, runeCard(r), el('div', { class: 'btnrow', style: 'flex-wrap:wrap;gap:4px' }, ...Array.from({ length: ns }, (_, sl) => el('button', { class: 'btn' + (ok(sl) ? ' primary' : ''), style: 'padding:3px 8px', disabled: !ok(sl), title: (M.rs || [])[sl] ? `replaces ${P0.RUNES[M.rs[sl].id].name} ${P0.ROMAN[M.rs[sl].lv]}` : 'empty socket', onclick: () => send({ t: 'runeApply', i, slot: sl }) }, `⚒️ Socket ${sl + 1}`)),
+          el('button', { class: 'btn', style: 'padding:3px 8px', title: 'Scrap for a little Infuser XP', onclick: () => send({ t: 'runeScrap', i }) }, '♻️'))); })));
     } else if (workshopTab === 'ctr') {
       const C = (M.ctr && M.ctr.list) || [];
       body.append(el('div', { class: 'notice' }, `📜 Three contracts are always open. Finish one for 💠 Shards (a slice of your next rank), Mining XP and sometimes a 🔶 token; every 5th pays a ⛏️ Miner's key. A new one replaces it right away. Done so far: ${(M.ctr && M.ctr.done) || 0}.`),
@@ -5047,7 +5141,7 @@ function renderModal() {
       el('button', { class: 'btn', onclick: () => openModal('base') }, '🏰 Account, land & logout')));
   } else if (K === 'news') {
     store.set('ct3_news', G.CHANGELOG[0].id);
-    body.append(el('h2', {}, "📰 What's new"), el('div', { class: 'small muted' }, 'The latest updates, newest first. Ideas or bugs? The 💌 Feedback button sends them straight to us.'));
+    body.append(el('h2', {}, "📰 What's new"), el('div', { class: 'small muted' }, 'The latest updates, newest first. Ideas or bugs? The 💌 Feedback button sends them straight to us.'), ...pollCards(me));
     for (const e of G.CHANGELOG) body.append(el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, `${e.title}`, el('span', { class: 'small muted', style: 'margin-left:8px' }, e.date)), el('ul', { class: 'news-list' }, ...e.items.map((x) => el('li', {}, x)))));
   } else if (K === 'feedback') {
     body.append(el('h2', {}, '💌 Send feedback'), el('div', { class: 'small muted' }, 'Found a bug, have an idea, or think something is too slow or too fast? Tell us! Every message is read.'));
@@ -5123,6 +5217,7 @@ addEventListener('keydown', (e) => {
   S.keys[k] = true; if (k === ' ') { e.preventDefault(); if (!e.repeat) { if (S.inBsm) bsmJump(); else worldJump(); } }
   if (S.inBsm && k === 'c') { if (!e.repeat) bsmSlide(); return; }   /* C slides down here (Crates are in the toolbar) */
   if (k === 'f' && S.interact) { S.interact.act(); handPoke(); }
+  else if (k === 'n' && S.inMine && !S.inBsm && !e.repeat && !modalKind) throwNuke();
   else if (k === 'r' && S.inMine) { MINE_SPAWN(); toast('Back at the top of your mine.'); }
   else if (k === 'r' && !e.repeat) dodgeRoll();
   else if (S.inBsm && (k === 'q' || k === 'e')) { if (!e.repeat) bsmCycleGun(k === 'e' ? 1 : -1); }
@@ -5720,7 +5815,8 @@ function updateMine(dt, now, t) {
   flushInst(particles, n);
   // the sell chest on the rim
   const dc = Math.hypot(MP.x - (MW + 5.5), MP.z - MD / 2), da = MINE_FX.anvil ? Math.hypot(MP.x - MINE_FX.anvil[0], MP.z - MINE_FX.anvil[1]) : 99;
-  S.interact = !modalKind && da < 2.2 && MP.y >= MH - 0.1 ? { d: da, text: '🛠️ Open the Mine Workshop', act: () => openModal('enchants') } : !modalKind && dc < 2.2 && MP.y >= MH - 0.1 ? { d: dc, text: '💠 Sell your backpack for Shards', act: () => send({ t: 'mineSell' }) } : null;
+  const di = MINE_FX.infuser ? Math.hypot(MP.x - MINE_FX.infuser[0], MP.z - MINE_FX.infuser[1]) : 99;
+  S.interact = !modalKind && di < 2.2 && MP.y >= MH - 0.1 ? { d: di, text: '🔮 Open the Infuser (runes)', act: () => { workshopTab = 'runes'; openModal('enchants'); } } : !modalKind && da < 2.2 && MP.y >= MH - 0.1 ? { d: da, text: '🛠️ Open the Mine Workshop', act: () => openModal('enchants') } : !modalKind && dc < 2.2 && MP.y >= MH - 0.1 ? { d: dc, text: '💠 Sell your backpack for Shards', act: () => send({ t: 'mineSell' }) } : null;
   { const th = G.mineTheme(S.me.mine.rank); setText('where', `${th.name} Mine (rank ${G.RANKS[S.me.mine.rank]})${MP.y < MH - 0.5 ? ` · depth ${Math.ceil(MH - MP.y)}` : ''}`); }
 }
 function cashChip(amount, gain) {

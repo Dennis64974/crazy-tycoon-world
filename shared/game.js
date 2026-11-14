@@ -1329,6 +1329,13 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-14e', date: 'Nov 14, 2026', title: '⛓️ Prison 3.0: Momentum, Nuke and Runes', items: [
+      '🎯 Momentum: one block in your mine glows yellow. Mine THAT block to build a streak: more drops, faster swings and Mana. Mine a different one or wait too long and the streak resets.',
+      '🎟️ Tokens drop from every block. Spend them in Workshop → Tokens on Momentum, Mana Well, Token Finder and the ☢️ Nuke (press N to spend 100 Mana and blow a huge hole).',
+      '🔮 The Infuser (a cauldron next to the Workshop): spend ✳️ Infuser XP (you earn it with all your Mining XP, your level never drops) on Mystery Tomes. Each rune rolls its own success, fail and CRITICAL FAIL odds.',
+      '⛏️ Socket runes into your pickaxe: Swift, Bounty, Shard Soul, Tokenizer, Surge, Wellspring, Scholar, Keyfinder. More sockets at Prestige 1, 5 and 15. 🛡️ Protection Charms save you from a critical fail.',
+      '🗳️ YOU decide: how harsh should a critical fail be? Vote in News or at the Infuser. The winning rule switches on when the poll closes.',
+    ] },
     { id: '2026-11-14d', date: 'Nov 14, 2026', title: '🌾 The Ranch is a Farm now', items: [
       '🌾 Press 4 for your farm: plant seeds in your plots (pick the seed top right), water them for double speed and harvest when they glow. 7 crops from Wheat to Golden Melons.',
       '🐔 Build coops and buy chickens, ducks, goats, cows and sheep: they fill up with eggs, milk and wool. Everything goes into your barn.',

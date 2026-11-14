@@ -11,6 +11,7 @@
     "deploy": "node scripts/deploy.js",
     "test:ranch": "node scripts/test-ranch.js",
     "test:ranch-server": "node scripts/test-ranch-server.js",
+    "test:prison-server": "node scripts/test-prison-server.js",
     "test:parkour": "node scripts/test-parkour.js"
   },
   "dependencies": {

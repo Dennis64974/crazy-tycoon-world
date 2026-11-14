@@ -464,5 +464,22 @@ Capital market (shared world), separate farm currency.
   pond and fire pit moved outside), cropMesh/animalMesh (merged per material), vehicleMesh + PlayerView.setVehicle (seat height),
   myHaul/haulMult (local speed + first-person seat), haul chip, Farmers Market price board at the Capital market, F to sell there.
 - public/ranch.js: tabs Farm / Market / Workers / Eggs / Critters / Upgrades / Index (Jobs tab removed).
-- Tests: test-ranch-server RS2 rewritten for farm jobs, new RF1-RF4 (64/64). News '2026-11-14d'. Not deployed yet.
+- Tests: test-ranch-server RS2 rewritten for farm jobs, new RF1-RF4 (64/64). News '2026-11-14d'. Deployed 2026-11-14.
 - Live save (daily 2026-11-14): 12 players, 3 critters, 0 tower workers, so the migration takes income from nobody.
+
+### 2026-11-14 @claude: ⛓️ Prison 3.0 from prison-design.md (user picked: Runes & Infuser, Momentum + Mana Nuke; Shards stay, Tokens added; a player poll decides rune harshness)
+- shared/prison.js (global PRISON): TOKEN_ENCH (momentum, nuke, well, finder), MOMENTUM (per/cap/wait), mana (cap/regen/manaNow),
+  NUKE_COST 100, nukeRadius, RUNES (8 types, lv I-V), TOMES (3, cost in Infuser XP), rollRune, sockets (1/2/3/4 at P0/P1/P5/P15),
+  runeBonus, charms, RULES soft/hard, applyRune. TOKEN_RATE 4 x BLOCKS[].tokens per broken block.
+- prison-server.js (makePrison): ensure (M.tok, ixp, tench, runes, rs, charms, mana), nextTarget / momentum (a target that was
+  blown up is no miss), speed/drop/shard/key/xp multipliers from runes, blockGain (Tokens), onXp (Infuser XP = every Mining XP point),
+  view() into me.mine, polls (world.polls, first one 'runeRule' for 3 days; tick closes polls and applies world.runeRule),
+  handlers tokenEnchant / charmBuy / tomeBuy / runeApply / runeScrap / pollVote (+ prisonDev with PRISON_TEST=1).
+- server.js: mine handler uses prison.momentum/speedMult/nextTarget, breakBlocks drops x dropMult + Tokens, sellBlock x shardMult,
+  keysmith x keyMult, mineSkillXP x xpMult + Infuser XP; new 'nuke' handler; enterMine picks the first target. me.polls, me.runeRule.
+- deploy.js uploads prison-server.js (and restarts on it / shared/prison.js). index.html loads /shared/prison.js.
+- client.js: momentumTarget (glowing box + particles on S.me.mine.moT), #moHud (streak, mana bar, tokens), N = nuke, nuke fx,
+  Workshop tabs 🎟️ Tokens and 🔮 Infuser (sockets, tomes, rune bag, apply per socket, scrap, the poll), Infuser cauldron in the cave
+  (F), pollCards in News, a vote nudge once per session, rune reveal popup.
+- Tests: npm run test:prison-server (28/28). News '2026-11-14e'. Not deployed yet.
+- Not built yet (user undecided): Skull Island (maybe inside the Basement), a seasonal mine for late-game miners, gangs/AH/envoys.
