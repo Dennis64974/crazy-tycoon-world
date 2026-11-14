@@ -500,3 +500,15 @@ Capital market (shared world), separate farm currency.
   the files). server.js streams data/downloads/*.exe (next to the save; deploys never touch it). Put the exes there with
   `npm run deploy -- upload-exe` (uploads desktop/dist/CrazyTycoonWorld-Portable.exe + -Setup.exe). Rebuild + re-upload only
   when desktop/main.js changes.
+
+### 2026-11-14 @claude: 🔑 login + ⚡ performance (user: "get rid of the sites auto log in, put the changelog on that page, let the browser save your info, make the game run better")
+- Login token moved from localStorage to sessionStorage (`sess` in client.js): a reload/update keeps you in, a new visit shows the
+  login. The login is a real <form id="authForm"> (submit buttons; signup = submitter #signupBtn) and saveLogin() calls
+  navigator.credentials.store(PasswordCredential) after a typed login, so browsers offer to save/autofill it.
+- Login page: #loginNews shows the 4 newest G.CHANGELOG entries (+ "Show older updates").
+- Perf (measured with a headless probe: renderer.info + CPU profile):
+  * renderer.debug.checkShaderErrors only on localhost: getProgramInfoLog forced synchronous shader compiles (~40% of CPU while loading).
+  * street props: no shadows, only on road chunks within 1 chunk of you (2 on Extreme; ChunkView.streetSpots + updateStreetProps);
+    manhole models (5.7k tris each) replaced by covers painted into the road texture (HOLES in paintGround);
+    bushes cast shadows only on Ultra+. Same scene: 1.84M -> 0.60M triangles per frame, 739 -> 698 draw calls.
+- News '2026-11-14f'. Not deployed yet; after deploying run `npm run deploy -- upload-exe` once for the Download button.

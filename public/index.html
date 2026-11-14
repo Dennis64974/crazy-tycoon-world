@@ -136,18 +136,19 @@
     <div class="login-box">
       <div class="logo">CRAZY TYCOON<span>WORLD</span></div>
       <p class="tag">A free multiplayer tycoon game: play right in your browser (or as a Windows app). No payments, no email needed.</p>
-      <div class="auth">
-        <input id="userInput" maxlength="16" placeholder="Username" autocomplete="username">
-        <input id="passInput" type="password" maxlength="64" placeholder="Password (6+ characters)" autocomplete="current-password">
+      <form class="auth" id="authForm" method="post" action="/" autocomplete="on">
+        <input id="userInput" name="username" maxlength="16" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+        <input id="passInput" name="password" type="password" maxlength="64" placeholder="Password (6+ characters)" autocomplete="current-password" required>
         <div class="auth-btns">
-          <button id="loginBtn">LOG IN</button>
-          <button id="signupBtn" class="alt">CREATE ACCOUNT</button>
+          <button id="loginBtn" type="submit">LOG IN</button>
+          <button id="signupBtn" type="submit" class="alt">CREATE ACCOUNT</button>
         </div>
         <div id="loginStatus" class="small"></div>
         <div id="dlWin" class="dl-win hidden"><a id="dlWinA" class="dl-btn" href="/download/CrazyTycoonWorld-Portable.exe">🖥️ Download for Windows</a>
           <div class="small muted">Same game, same account, its own window. <a id="dlWinSetup" href="/download/CrazyTycoonWorld-Setup.exe">Installer version</a> · if Windows warns: <b>More info → Run anyway</b></div></div>
         <p class="safe-note">🔒 This is only an account for this game: pick a <b>new</b> password you don't use anywhere else. We never ask for your email, real name or payment details.</p>
-      </div>
+      </form>
+      <div class="login-news"><div class="ln-h">📰 What's new</div><div id="loginNews"></div></div>
       <div class="feat">
         <div><b>🏙️ Tower tycoon</b>Fill floor after floor with conveyor lines, upgrade every machine and climb through 51 floor sets. Your tower keeps earning while you're away.</div>
         <div><b>⛏️ Prison mine</b>Your own private mine: rank up A to Z, prestige, enchant your pickaxe, run contracts and chase Ore Rushes.</div>

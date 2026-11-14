@@ -1329,6 +1329,12 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-14f', date: 'Nov 14, 2026', title: '⚡ Faster game, saved logins, Windows app', items: [
+      '⚡ Much smoother: shaders now compile in the background (no more freezes while loading in), and the world draws about a third of the triangles it used to (street props only near you, painted manholes, lighter shadows).',
+      '🔑 No more automatic log-in when you open the site: your browser can now save your username and password and fill them in for you.',
+      '🖥️ Download the game for Windows from the login screen: same game, same account, its own window.',
+      '📰 The latest updates are on the login page too.',
+    ] },
     { id: '2026-11-14e', date: 'Nov 14, 2026', title: '⛓️ Prison 3.0: Momentum, Nuke and Runes', items: [
       '🎯 Momentum: one block in your mine glows yellow. Mine THAT block to build a streak: more drops, faster swings and Mana. Mine a different one or wait too long and the streak resets.',
       '🎟️ Tokens drop from every block. Spend them in Workshop → Tokens on Momentum, Mana Well, Token Finder and the ☢️ Nuke (press N to spend 100 Mana and blow a huge hole).',

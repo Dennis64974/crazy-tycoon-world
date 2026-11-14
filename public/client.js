@@ -23,6 +23,10 @@ const _domMemo = new WeakMap();
 function setText(e, v) { if (typeof e === 'string') e = $(e); if (!e) return; const m = _domMemo.get(e) || {}; if (m.t !== v) { m.t = v; m.h = undefined; e.textContent = v; _domMemo.set(e, m); } }
 function setHTML(e, v) { if (typeof e === 'string') e = $(e); if (!e) return; const m = _domMemo.get(e) || {}; if (m.h !== v) { m.h = v; m.t = undefined; e.innerHTML = v; _domMemo.set(e, m); } }
 const escHTML = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+/* the login token lives in THIS TAB only (sessionStorage): a reload (game update, crash) keeps you in, a new visit asks you to
+   log in (user 2026-11-14: no auto log-in; the browser's password manager fills the form instead) */
+const sess = { get(k) { try { return sessionStorage.getItem(k); } catch { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch {} }, del(k) { try { sessionStorage.removeItem(k); } catch {} } };
+try { localStorage.removeItem('ct3_token'); } catch {}   /* old builds kept it forever */
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} }, del(k) { try { localStorage.removeItem(k); } catch {} } };
 const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
 
@@ -32,6 +36,9 @@ const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
 // Anti-aliasing happens inside the post-processing (4x MSAA render target), so the canvas itself doesn't need it
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+/* ⚡ asking the GPU for every shader's compile log (getProgramInfoLog) makes the browser WAIT for each shader to finish compiling:
+   that was ~40% of the CPU time while loading in. Only test servers (localhost) check; the live game compiles in the background. */
+renderer.debug.checkShaderErrors = /^(localhost|127.0.0.1)$/.test(location.hostname);
 const MAX_ANISO = Math.min(16, renderer.capabilities.getMaxAnisotropy());   // sharp floors and ground at grazing angles
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;   // crisper and cheaper than the soft filter
@@ -709,7 +716,16 @@ const S = {
 };
 const worldRoot = new THREE.Group(); scene.add(worldRoot);
 /* 📦 instanced real props: street furniture for every road chunk in view, and the props on the tower floor you stand on */
-const streetProps = createPropBatch(worldRoot), floorProps = createPropBatch(worldRoot);
+/* ⚡ street props cast no shadows and are drawn only on the road chunks next to you (STREET_R), not on every loaded street:
+   they were ~600k triangles a frame (twice, with the shadow pass) */
+const streetProps = createPropBatch(worldRoot, { shadow: false }), floorProps = createPropBatch(worldRoot);
+let streetAt = 0;
+function updateStreetProps(now) {
+  if (now - streetAt < 600) return; streetAt = now;
+  const R = qualityLevel >= 4 ? 2 : 1, pcx = Math.floor(S.x / CH), pcy = Math.floor(S.y / CH), away = S.inMine || S.inBsm || S.inRanch || S.inCas || S.map;
+  for (const cv of S.chunks.values()) { const near = !away && cv.streetSpots && Math.max(Math.abs(cv.cx - pcx), Math.abs(cv.cy - pcy)) <= R;
+    if (near && !streetProps.has(cv.k)) streetProps.set(cv.k, cv.streetSpots); else if (!near && streetProps.has(cv.k)) streetProps.delete(cv.k); }
+}
 // Street furniture for a road chunk (world coords). Streets: road band 10..22, sidewalks 8..10 and 22..24 inside the chunk.
 function streetSpots(cv) {
   const m3 = (v) => ((v % 3) + 3) % 3, vert = m3(cv.cx) === 2, hor = m3(cv.cy) === 2, out = [], ox = cv.ox, oz = cv.oy;
@@ -724,11 +740,10 @@ function streetSpots(cv) {
       else if (r < 0.46) { const [x2, z2] = at(u, sd < 0 ? 7.6 : 24.4); out.push({ key: r < 0.37 ? 'utility' : 'utility2', x: x2, y: 0, z: z2, ry }); }
       else if (r < 0.62) out.push({ key: 'bench', x, y: 0, z, ry });
     }));
-    for (const u of cross ? [5] : [6, 24]) { const [x, z] = at(u, h(u, 9) < 0.5 ? 13 : 19); out.push({ key: 'manhole', x, y: -0.045, z, ry: h(u, 3) * 6 }); }
+
   };
   if (vert) street(false);
   if (hor) street(true);
-  if (vert && hor) out.push({ key: 'manhole', x: ox + 16, y: -0.045, z: oz + 16, ry: 0.4 });
   return out;
 }
 // Props on one tower floor (world coords): shelves on the side walls, crates, gas tanks, a hand truck, jerrycans, a power box,
@@ -751,7 +766,7 @@ let floorPropsKey = '';
 function updatePropBatches() {
   const t = S.towerChunk && !S.inMine && !S.inBsm && !S.inRanch && !S.inCas && qualityLevel > 0 ? S.towerChunk : null, key = t ? t + '|' + S.f : '';
   if (key !== floorPropsKey) { floorPropsKey = key; if (!key) floorProps.delete('f'); else floorProps.set('f', floorSpots(G.footOf(G.parseCk(t)), S.f)); }
-  streetProps.update(); floorProps.update();
+  updateStreetProps(performance.now()); streetProps.update(); floorProps.update();
 }
 for (const p of Object.values(itemPools)) worldRoot.attach(p);
 
@@ -786,6 +801,11 @@ function paintGround(cv, d) {
   const PX = 8, N = CH * PX, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), img = g.createImageData(N, N), D = img.data;
   const ox = cv.ox, oy = cv.oy, owned = !!d.owner, hub = G.isHubChunk(cv.cx, cv.cy), m3 = (v) => ((v % 3) + 3) % 3;
   const road = G.isRoadChunk(cv.cx, cv.cy) ? (m3(cv.cx) === 2 ? 1 : 0) | (m3(cv.cy) === 2 ? 2 : 0) : 0;
+  /* manhole covers painted on the road (tile coords of their centres, radius 0.36 tiles) */
+  const HOLES = []; { const hh = (a, b) => G.hash2(cv.cx * 7 + a, cv.cy * 13 + b, 31);
+    if (road & 1) for (const u of road & 2 ? [5] : [6, 24]) HOLES.push([hh(u, 9) < 0.5 ? 13 : 19, u]);
+    if (road & 2) for (const u of road & 1 ? [5] : [6, 24]) HOLES.push([u, hh(u, 9) < 0.5 ? 13 : 19]);
+    if ((road & 3) === 3) HOLES.push([16, 16]); }
   const bio = (lx, ly) => (lx >= 0 && ly >= 0 && lx < CH && ly < CH) ? cv.tiles.biome[ly * CH + lx] : G.tileInfo(ox + lx, oy + ly).biome;
   const B = []; for (let ly = -1; ly <= CH; ly++) { const row = []; for (let lx = -1; lx <= CH; lx++) row.push(BIOME_RGB[bio(lx, ly)]); B.push(row); }
   for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
@@ -794,6 +814,8 @@ function paintGround(cv, d) {
     const rd = road ? G.roadAt(cv.cx, cv.cy, lx, ly) : 0;
     if (rd === 2) {   /* 🛣️ asphalt with a dashed yellow centre line */
       const v = 66 + (n - 0.5) * 12 + (G.hash2(ox + lx, oy + ly, 77) - 0.5) * 6; r = v; gg = v + 2; b = v + 6;
+      let mh = 9; for (const [mx, my] of HOLES) { const dd = Math.hypot((px + 0.5) / PX - mx, (py + 0.5) / PX - my); if (dd < mh) mh = dd; }
+      if (mh < 0.4) { const ring = mh > 0.33, grid = ((px >> 1) + (py >> 1)) & 1; const w = ring ? 112 : 46 + grid * 14; r = w; gg = w + 1; b = w + 4; }
       const vert = road & 1, hor = road & 2, cxp = CH * PX / 2, both = vert && hor && G.roadAt(cv.cx, cv.cy, lx, 0) === 2 && G.roadAt(cv.cx, cv.cy, 0, ly) === 2;
       if (!both && ((vert && Math.abs(px + 0.5 - cxp) < 2.5 && ((py >> 4) & 1)) || (hor && Math.abs(py + 0.5 - cxp) < 2.5 && ((px >> 4) & 1)))) { r = 236; gg = 196; b = 60; }
     } else if (rd === 1) {   /* sidewalk slabs with a kerb line */
@@ -836,7 +858,7 @@ function groundCover(cv) {
   }
   const out = [];
   const make = (geo, mat, list, fn) => { if (!list.length) return; const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((p, i) => fn(m, i, ...p)); m.receiveShadow = true; out.push(m); };
-  make(bushGeo, bushMat, bush, (m, i, x, z, r) => { const s = 0.7 + r * 4; m.setMatrixAt(i, M4(x, 0.22 * s, z, r * 3, r * 9, 0, s)); _c.set(TREE_GREENS[i % TREE_GREENS.length]).offsetHSL(0, 0, 0.04); m.setColorAt(i, _c); m.castShadow = true; });
+  make(bushGeo, bushMat, bush, (m, i, x, z, r) => { const s = 0.7 + r * 4; m.setMatrixAt(i, M4(x, 0.22 * s, z, r * 3, r * 9, 0, s)); _c.set(TREE_GREENS[i % TREE_GREENS.length]).offsetHSL(0, 0, 0.04); m.setColorAt(i, _c); m.castShadow = qualityLevel >= 3; });
   make(tuftGeo, tuftMat, tuft, (m, i, x, z, r) => { m.setMatrixAt(i, M4(x, 0.15, z, (r - 0.5) * 0.4, r * 20, (r - 0.4) * 0.3, 0.8 + r * 0.6)); _c.set('#4f8f3a').offsetHSL((r - 0.5) * 0.04, 0, (r - 0.5) * 0.12); m.setColorAt(i, _c); });
   make(flowerGeo, flowerMat, flower, (m, i, x, z, r) => { m.setMatrixAt(i, M4(x, 0.2, z, 0, 0, 0, 1)); _c.set(FLOWER_COLS[Math.floor(r * 97) % FLOWER_COLS.length]); m.setColorAt(i, _c); });
   return out;
@@ -932,7 +954,7 @@ class ChunkView {
     }
     // ground cover on wild land: bushes, grass tufts and a few flowers (cheap: no shadows; skipped on Low)
     if (!d.owner && !d.lite && !G.isHubChunk(this.cx, this.cy) && qualityLevel > 0) { const gc = groundCover(this); if (gc.length) this.dyn.add(...gc); }
-    if (!d.lite && qualityLevel > 0 && G.isRoadChunk(this.cx, this.cy)) streetProps.set(this.k, streetSpots(this)); else streetProps.delete(this.k);
+    this.streetSpots = !d.lite && qualityLevel > 0 && G.isRoadChunk(this.cx, this.cy) ? streetSpots(this) : null; streetProps.delete(this.k); streetAt = 0;
     // ownership border + label
     if (d.owner) {
       const edge = glow(d.owner.color, 1.6), strips = [];   // one merged mesh (it used to be four)
@@ -3515,7 +3537,7 @@ function connect(first) {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
   ws.onopen = () => {
     if (authPending) { send(authPending); authPending = null; }
-    else if (store.get('ct3_token')) send({ t: 'resume', token: store.get('ct3_token') });
+    else if (sess.get('ct3_token')) send({ t: 'resume', token: sess.get('ct3_token') });
   };
   ws.onmessage = (e) => { try { handle(JSON.parse(e.data)); } catch (er) { console.error(er); } };
   ws.onclose = (e) => {
@@ -3548,29 +3570,39 @@ function auth(kind) {
   const msg = { t: kind, user, pass };
   if (ws && ws.readyState === 1) send(msg); else { authPending = msg; connect(); }
 }
-$('loginBtn').onclick = () => auth('login');
-$('signupBtn').onclick = () => auth('signup');
+/* a real <form>: Enter or LOG IN submits it, so browsers offer to save the login and autofill it next time */
+let authKind = 'login', typedLogin = null;
+$('authForm').addEventListener('submit', (e) => { e.preventDefault(); const k = e.submitter && e.submitter.id === 'signupBtn' ? 'signup' : 'login'; typedLogin = { user: $('userInput').value.trim(), pass: $('passInput').value }; auth(k); });
+$('signupBtn').onclick = () => { authKind = 'signup'; };
+/* after a successful typed login: ask the browser to store it (Chrome/Edge show their "Save password?" bubble) */
+function saveLogin() {
+  const L = typedLogin; typedLogin = null; if (!L || !L.user || !L.pass) return;
+  try { if (window.PasswordCredential && navigator.credentials) navigator.credentials.store(new PasswordCredential({ id: L.user, password: L.pass, name: L.user })).catch(() => {}); } catch {}
+}
+/* 📰 the latest updates on the login page */
+{ const box = $('loginNews'); if (box && G.CHANGELOG) { const N = 4; const draw = (n) => { box.innerHTML = '';
+    for (const e of G.CHANGELOG.slice(0, n)) box.append(el('div', { class: 'ln-item' }, el('div', { class: 'ln-t' }, e.title, el('span', { class: 'ln-d' }, e.date)), el('ul', {}, ...e.items.slice(0, 3).map((t) => el('li', {}, t)), e.items.length > 3 ? el('li', { class: 'muted' }, `+${e.items.length - 3} more`) : null)));
+    if (n < G.CHANGELOG.length) box.append(el('button', { class: 'ln-more', type: 'button', onclick: () => draw(n + 8) }, 'Show older updates')); }; draw(N); } }
 /* 🖥️ "Download for Windows": only on Windows PCs, not inside the desktop app itself, and only when the server has the files */
 if (/Windows/.test(navigator.userAgent) && !/Electron/.test(navigator.userAgent) && !matchMedia('(pointer: coarse)').matches) fetch('/download/info').then((r) => r.json()).then((d) => {
   const f = (n) => (d.files || []).find((x) => x.name === n); const p = f('CrazyTycoonWorld-Portable.exe'), su = f('CrazyTycoonWorld-Setup.exe'); if (!p && !su) return;
   if (!p) $('dlWinA').href = '/download/CrazyTycoonWorld-Setup.exe'; else $('dlWinA').textContent = `🖥️ Download for Windows (${Math.round(p.size / 1048576)} MB)`;
   if (!p || !su) $('dlWinSetup').remove(); $('dlWin').classList.remove('hidden');
 }).catch(() => {});
-$('passInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') auth('login'); });
 $('userInput').value = store.get('ct3_user') || '';
 connect(true);
 
 function handle(m) {
   if (m.t && m.t.startsWith('ranch')) { if (m.t === 'ranchHatched' && m.c) RAN.hatchU = m.c.u; ranchUI().onMsg(m); return; }   /* 🐾 public/ranch.js */
   switch (m.t) {
-    case 'authErr': reconnecting = false; netNotice(null); if (!m.silent) $('loginStatus').textContent = m.text; else store.del('ct3_token'); $('login').classList.remove('hidden'); break;
+    case 'authErr': reconnecting = false; netNotice(null); if (!m.silent) $('loginStatus').textContent = m.text; else sess.del('ct3_token'); $('login').classList.remove('hidden'); break;
     case 'welcome': {
       if (clientVer && m.ver && m.ver !== clientVer) { netNotice('✨ Loading the new version…'); location.reload(); return; }   // reconnected to an updated server
       clientVer = m.ver || clientVer;
       send({ t: 'farView', r: VIEW_TIERS[qualityLevel].far });   // how far this graphics setting wants to see
       if (reconnecting) { reconnecting = false; serverRestarting = false; netNotice(null); resetWorldView(); toast('Back online!', 'good'); }
       S.connected = true; S.myId = m.id; S.x = m.x; S.y = m.y; S.f = 0; S.towerChunk = null; S.cam.tx = S.x; S.cam.ty = S.y; S.districts = m.districts;
-      store.set('ct3_token', m.token); store.set('ct3_user', m.name);
+      sess.set('ct3_token', m.token); store.set('ct3_user', m.name); saveLogin();
       $('login').classList.add('hidden'); $('hud').classList.remove('hidden'); $('loginStatus').textContent = '';
       $('chatLog').innerHTML = ''; for (const c of m.chat) addChat(c);
       setEvent(m.event);
@@ -4832,7 +4864,7 @@ function renderModal() {
     body.append(el('h3', {}, 'Land'), el('div', { class: 'small muted', id: 'landInfo' }));
     const cv = el('canvas', { class: 'landmap', width: 500, height: 500 }); body.append(cv);
     body.append(el('div', { class: 'small muted' }, 'Map of the area around you. White outline = your tower. Sand = the Capital. Grey = streets.'));
-    body.append(el('div', { class: 'btnrow' }, el('button', { class: 'btn danger', onclick: () => { send({ t: 'logout', token: store.get('ct3_token') }); store.del('ct3_token'); location.reload(); } }, '⎋ Log out')));
+    body.append(el('div', { class: 'btnrow' }, el('button', { class: 'btn danger', onclick: () => { send({ t: 'logout', token: sess.get('ct3_token') }); sess.del('ct3_token'); location.reload(); } }, '⎋ Log out')));
     refreshBaseText(); drawLandMap();
   } else if (K === 'travel') {
     body.append(el('h2', {}, '🗺️ Fast Travel'), el('div', { class: 'small muted' }, 'Go anywhere in one click. The number keys do the same from anywhere.'));
