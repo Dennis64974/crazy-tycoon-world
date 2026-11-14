@@ -3564,6 +3564,7 @@ const LB_TABS = {
   miners:   { icon: '⛏️', title: 'Miners',   by: 'Mine Mastery (tower bonus)',      val: (r) => `+${fmt(Math.round((r.x - 1) * 100))}%`,     cols: [['Rank', (r) => r.r], ['Mining', (r) => 'Lv ' + (r.ml || 1)], ['Blocks', (r) => fmt(r.m || 0)]] },
   builders: { icon: '🏛️', title: 'Builders', by: 'Great Works points',              val: (r) => fmt(r.v),                                       cols: [['Title', (r) => r.r || '—'], ['🏙️', (r) => fmt((r.ws && r.ws.tower) || 0)], ['⛏️', (r) => fmt((r.ws && r.ws.mine) || 0)], ['🔫', (r) => fmt((r.ws && r.ws.bsm) || 0)]] },
   delvers:  { icon: '🔫', title: 'Delvers',  by: 'deepest Basement floor',          val: (r) => 'B' + r.v,                                      cols: [['Combat', (r) => 'Lv ' + (r.cl || 1)], ['Kills', (r) => fmt(r.k || 0)]] },
+  ranchers: { icon: '🐾', title: 'Ranchers', by: 'Index entries (species × stars owned)', val: (r) => r.v + ' 📖',                                  cols: [['Bonus', (r) => '+' + (Math.round((r.x || 0) * 1000) / 10) + '%'], ['Critters', (r) => fmt(r.cr || 0) + (r.w ? ' · ' + r.w + ' 🏭' : '')], ['Best', (r) => '⭐'.repeat(Math.max(1, r.b || 1))], ['Shiny', (r) => fmt(r.sh || 0)], ['Hatched', (r) => fmt(r.h || 0)]] },
 };
 const lbList = (lb, k) => (k === 'top' ? lb.top : lb[k]) || [];
 const lbInfo = (n) => (S.lb && S.lb.info && S.lb.info[n]) || null;
@@ -3571,7 +3572,7 @@ const ago = (t) => { if (!t) return '—'; const m = Math.floor((Date.now() - t)
 const playedFor = (s) => (s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' m' : Math.floor(s / 60) + ' m');
 /* every stat we know about a player, for the Tab screen (👥 board columns and the details under a clicked row) */
 const LB_INFO_COLS = [['Level', (I) => 'Lv ' + I[0]], ['🏙️ Floors', (I) => fmt(I[1]) + (I[2] ? ` · 🔱${I[2]}` : '')], ['💵 Cash', (I) => '$' + fmt(I[3])], ['💰 Earned', (I) => '$' + fmt(I[4])],
-  ['⛏️ Mine', (I) => `${I[5]} · Lv ${I[6]}`], ['🔫 Basement', (I) => (I[7] ? 'B' + I[7] : 'none') + ` · ⚔️ Lv ${I[8]}`], ['⏱️ Played', (I) => playedFor(I[9])], ['📍 Seen', (I) => I[10] || ago(I[11])]];
+  ['⛏️ Mine', (I) => `${I[5]} · Lv ${I[6]}`], ['🔫 Basement', (I) => (I[7] ? 'B' + I[7] : 'none') + ` · ⚔️ Lv ${I[8]}`], ['🐾 Ranch', (I) => (I[14] ? fmt(I[14]) + ' critters · ' + (I[13] || 0) + ' 📖' : 'none')], ['⏱️ Played', (I) => playedFor(I[9])], ['📍 Seen', (I) => I[10] || ago(I[11])]];
 let lbOpen = null;   /* the player whose details are open on the Tab screen */
 const lbPos = (i) => (i < 3 ? ['🥇', '🥈', '🥉'][i] : String(i + 1));
 const lbWho = (r) => el('span', { class: 'lbname' }, el('span', { class: 'dot' + (r.on ? ' on' : '') }), el('b', { style: `color:${r.c}` }, r.n), r.tg ? el('span', { class: 'lbtag' }, r.tg) : null);

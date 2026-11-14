@@ -1329,6 +1329,10 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-14a', date: 'Nov 14, 2026', title: '🐾 Ranchers leaderboard', items: [
+      '🐾 New Ranchers board on the leaderboard: ranked by Critter Index entries (every species at every star you have owned).',
+      '📋 It shows each player’s tower bonus, critters (and how many work in the tower), best stars, shinies and eggs hatched. The Tab screen player details now list their Ranch too.',
+    ] },
     { id: '2026-11-13t', date: 'Nov 13, 2026', title: '🐾 Walk into your Ranch', items: [
       '🐾 Press 4 to walk into your own Critter Ranch: a fenced meadow with a barn, a pond and your resting critters wandering around.',
       '🥚 Click the Incubator to hatch, the 🍖 Feed trough for your critters, the 🏭 Job board for jobs, the 🏡 Barn for upgrades and the 📖 lectern for the Index. Click a critter to see it.',

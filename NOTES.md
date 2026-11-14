@@ -35,7 +35,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
   syncRanchCritters (resting critters only; new hatches pop out at the incubator via RAN.hatchU), updateRanch (walk, gate, solids, wandering),
   ranchClick -> ranchUI().openTab(k), #ranchHud. Key 4 / action('ranch') toggles enterRanchView. Same hooks as the Casino (S.inRanch).
 - Also fixed: me state now carries name (S.me.name was undefined: the leaderboard 'you' highlight and Top Delvers never matched).
-- News '2026-11-13t'. RP2 on the task board is done. NOT deployed yet.
+- News '2026-11-13t'. RP2 on the task board is done. deployed 2026-11-14.
 
 ### 2026-11-13 @claude: 🐾 Critter Ranch built and OPENED (user: "fix up ranch add it and deploy that too")
 - ranch-server.js: all 7 handlers (hatch, assign/swap, merge, feed, upgrades, lock, release), validated per the 4 rules; hatch gives Great Works
@@ -413,3 +413,9 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 - Local note: ports 3991-3999 refuse to bind for node on this PC right now (old test servers from earlier sessions are still running:
   `node server.js` PIDs from 2026-11-10/11, one on 3992); manual tests used port 4555.
 
+
+### 2026-11-14 @claude: 🐾 Ranchers leaderboard (user: add ranch to the leaderboard)
+- server.js leaderboard(): new `ranchers` list (top 100, players with critters) ranked by Index entries, then critter count:
+  v idx entries, x ranchMastery, cr critters, w working, b best stars, sh shinies, h hatched. `info` rows gained [13] idx, [14] critters.
+- client.js: LB_TABS.ranchers (🐾, HUD + Tab screen) and a 🐾 Ranch column in LB_INFO_COLS (Players board + click-for-details).
+- News '2026-11-14a'. Not deployed yet.
