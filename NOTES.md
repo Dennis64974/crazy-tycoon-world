@@ -29,6 +29,13 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-13 @claude: 🧹 menu pass (user: "go through every game menu and get everything up to our new standard")
+- Screenshotted all 22 menus + every tab (~40 screens, player "test" from a save copy via an injected token). Fixed: tab bar under the ✕
+  (`#modalBody > .lbtabs:first-child` margin), Fast Travel now lists Mine/Basement/Ranch/Casino/Home/Capital with keys (uses `action()`),
+  How to play: Ranch, Casino, plot/streets cards, Mine/Basement cards updated (growing mine, 5 guns), Works text no longer mentions Lab Meltdowns,
+  Workshop hint "Perks → Mine" (was Prison), Guild table "Total earned", Base land map: streets only on open land + legend, empty crate reel hint,
+  Menu render-scale value no longer overflows. News '2026-11-13r'. NOT deployed yet.
+
 ### 2026-11-13 @claude: 🏆 leaderboard top 10 + full player info (user: "top 10 in the top right", "tycoon tab should show level tower floor and current money", "full tab screen should have full player info")
 - server `leaderboard()` adds `info` (by name, 300 most recently seen): level, floors, asc, cash, lifetime, mine rank, mining lv, bsm best, combat lv, playtime, where, lastSeen, guild.
 - client: HUD shows 10 rows (Players 12); Tycoons rows get a 2nd line (`LB_TABS.top.sub`); Tab screen: 👥 Players uses `LB_INFO_COLS`, any row click opens a details grid (`lbOpen`).

@@ -692,3 +692,10 @@ body.touch #casHud { width: 220px; font-size: 12px; }
 .lbtable tr.open td { background: rgba(56,189,248,.1); }
 .lbinfogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px 14px; padding: 6px 4px 10px; }
 .lbinfogrid > div { display: flex; flex-direction: column; }
+
+/* menu pass: the tab bar stops short of the ✕ button; the crate reel says what to do before the first spin; long values stay inside */
+.modal-box #modalBody > .lbtabs:first-child { margin-right: 46px; }
+.reel:not(:has(.reel-item))::after { content: '🎁 Pick a crate below and press Open'; position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 14px; }
+.set-row { grid-template-columns: 150px 1fr auto; }
+.set-val { min-width: 60px; white-space: nowrap; font-size: 13px; }
+.reel:not(:has(.reel-item)) .reel-mark { display: none; }

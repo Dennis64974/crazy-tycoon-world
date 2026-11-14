@@ -1329,6 +1329,11 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-13r', date: 'Nov 13, 2026', title: '🧹 Menu tidy-up', items: [
+      '🗺️ Fast Travel lists every place now (Mine, Basement, Ranch, Casino, Home, Capital) with its number key.',
+      '❔ How to play covers the Ranch, the Casino, the new guns, your growing mine and moving your tower.',
+      '✨ Smaller fixes: tabs no longer slide under the ✕, the crate reel tells you what to do, streets only show on open land in Your Base, old names are gone.',
+    ] },
     { id: '2026-11-13q', date: 'Nov 13, 2026', title: '🏆 Bigger leaderboard', items: [
       '🏆 The leaderboard in the top right shows the top 10 now.',
       '💰 Tycoons shows the level, tower floors and cash of each player under their name.',

@@ -3507,7 +3507,7 @@ function drawLandMap() {
   g.clearRect(0, 0, c.width, c.height);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const x = mapData.cx - r + i, y = mapData.cy - r + j, k = G.ck(x, y), o = owners.get(k), [dx, dy] = G.districtOfChunk(x, y), open = districtOpenC(dx, dy);
-    g.fillStyle = G.isHubChunk(x, y) && open ? '#cbbd9c' : o ? o[2] : G.isRoadChunk(x, y) ? '#3b3f48' : open ? '#2f5f2c' : '#1a2230';
+    g.fillStyle = G.isHubChunk(x, y) && open ? '#cbbd9c' : o ? o[2] : open && G.isRoadChunk(x, y) ? '#3b3f48' : open ? '#2f5f2c' : '#1a2230';
     g.globalAlpha = o && !mine.has(k) ? 0.65 : 1; g.fillRect(i * cell + 1, j * cell + 1, cell - 2, cell - 2); g.globalAlpha = 1;
     if (mine.has(k)) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(i * cell + 2, j * cell + 2, cell - 4, cell - 4); }
     if (canClaim(x, y)) { g.fillStyle = 'rgba(255,210,63,.35)'; g.fillRect(i * cell + 3, j * cell + 3, cell - 6, cell - 6); g.fillStyle = '#ffd23f'; g.font = `${Math.floor(cell * 0.6)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('+', i * cell + cell / 2, j * cell + cell / 2); }
@@ -4080,8 +4080,11 @@ function renderModal() {
         card('🏙️ Your tower', `Every floor holds 10 conveyor lines (Dropper → conveyors → Export Dock). Buy and upgrade them at the consoles or in Lines (B). Finish a floor to build the next: each one drops ore ${G.ORE_STEP}x richer. Top out the set and Ascend for ⭐ Stars.`),
         card('🌟 Perks & medals', 'Spend ⭐ Stars on permanent perks (K). Fully upgraded floors earn medals (V → Medals): each one is +0.5% ore value forever.'),
         card('⚡ Tower Core', 'The reactor on your ground floor stores what you earn offline (F to collect). Its Overdrive lever doubles your tower for 2 minutes.'),
-        card('⛏️ Mine (2)', 'Mine blocks for 💠 Shards, rank A → Z, prestige for 🔶 tokens and perks. Mine Mastery raises your tower\'s sales forever.'),
-        card('🔫 Basement (3)', 'A shooter under your tower. Clear floors for 🔩 Scrap and better guns; your deepest floor boosts your tower.'),
+        card('⛏️ Mine (2)', 'Mine blocks for 💠 Shards, rank A → Z, prestige for 🔶 tokens and perks. Your mine starts 12 × 12 and grows as you rank up and prestige. Mine Mastery raises what your tower sells, forever.'),
+        card('🔫 Basement (3)', 'A shooter under your tower. Clear floors for 🔩 Scrap to unlock and upgrade 5 guns: Revolver, SMG, Shotgun, Launcher and the 🌩️ Storm Coil (built from Warden parts). Your deepest floor boosts your tower.'),
+        card('🐾 Ranch (4)', 'Hatch critters from eggs, feed them Treats and give them jobs on your lines for extra speed and value.'),
+        card('🎰 Casino (6)', 'Slots, the wheel, roulette and Crash. Just for fun: bet cash you can spare.'),
+        card('🏡 Your plot', 'Towers stand in blocks of 4 between streets. Move yours any time (free, every 10 minutes): Menu → Account → Move my tower.'),
         card('👑 Capital (5)', 'Great Works (L) the whole server builds for permanent buffs, and the Scrap Titan World Boss every 10–16 minutes (F hits, R dodges).'),
         card('🎁 Rewards', 'Levels, daily quests and achievements (P) pay crate keys. Open them in Crates (C); boosts wait in its Boosts tab.')),
       TOUCH ? el('div', { class: 'notice', style: 'margin-top:10px' }, '📱 On a phone or tablet: the left stick walks (push to the edge to sprint), drag anywhere to look, tap a console button to press it, ☰ opens the menus, 💬 the chat. The buttons on the right jump, use, fire / mine and more.') : '',
@@ -4145,20 +4148,25 @@ function renderModal() {
     else body.append(el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => openModal('plot') }, '🏗️ Move my tower')));
     body.append(el('h3', {}, 'Land'), el('div', { class: 'small muted', id: 'landInfo' }));
     const cv = el('canvas', { class: 'landmap', width: 500, height: 500 }); body.append(cv);
-    body.append(el('div', { class: 'small muted' }, 'Map of the area around you. White outline = your tower. Sand = the Capital.'));
+    body.append(el('div', { class: 'small muted' }, 'Map of the area around you. White outline = your tower. Sand = the Capital. Grey = streets.'));
     body.append(el('div', { class: 'btnrow' }, el('button', { class: 'btn danger', onclick: () => { send({ t: 'logout', token: store.get('ct3_token') }); store.del('ct3_token'); location.reload(); } }, '⎋ Log out')));
     refreshBaseText(); drawLandMap();
   } else if (K === 'travel') {
-    body.append(el('h2', {}, '🗺️ Fast Travel'), el('div', { class: 'small muted' }, 'Teleport home or to the Capital (Great Works, the World Boss, everyone else).'));
-    const grid = el('div', { class: 'grid' });
-    grid.append(el('div', { class: 'card' }, el('div', { class: 't' }, '🏠 Home'), el('div', { class: 'small muted' }, 'Your tower'), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { send({ t: 'travel', to: 'home' }); closeModal(); } }, 'Go'))),
-      el('div', { class: 'card' }, el('div', { class: 't' }, `👑 ${G.districtName(0)}`), el('div', { class: 'small muted' }, 'The Capital · Great Works · World Boss'), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { send({ t: 'travel', to: 0 }); closeModal(); } }, 'Travel'))));
+    body.append(el('h2', {}, '🗺️ Fast Travel'), el('div', { class: 'small muted' }, 'Go anywhere in one click. The number keys do the same from anywhere.'));
+    const grid = el('div', { class: 'grid' }), place = (key, t, txt, a, btn = 'Go') => el('div', { class: 'card' }, el('div', { class: 't' }, `${t} `, el('kbd', {}, key)), el('div', { class: 'small muted' }, txt),
+      el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { closeModal(); action(a); } }, btn)));
+    grid.append(place('2', '⛏️ Mine', `Your private mine: ${G.RANKS[me.mine.rank]} rank, ${G.mineSize ? G.mineSize(me.mine) + ' × ' + G.mineSize(me.mine) : ''} blocks`, 'mine'),
+      place('3', '🔫 Basement', `The shooter under your tower: floor B${(me.bsm && me.bsm.cur) || 1}, best B${(me.bsm && me.bsm.best) || 0}`, 'basement'),
+      place('4', '🐾 Ranch', me.ranchOpen ? 'Hatch critters and put them to work on your lines' : '🚧 Still being built', 'ranch', me.ranchOpen ? 'Open' : 'Soon'),
+      place('6', '🎰 Casino', 'Slots, the wheel, roulette and Crash', 'casino'));
+    grid.prepend(el('div', { class: 'card' }, el('div', { class: 't' }, '🏠 Home ', el('kbd', {}, '1')), el('div', { class: 'small muted' }, 'Your tower'), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { send({ t: 'travel', to: 'home' }); closeModal(); } }, 'Go'))),
+      el('div', { class: 'card' }, el('div', { class: 't' }, `👑 ${G.districtName(0)} `, el('kbd', {}, '5')), el('div', { class: 'small muted' }, 'Great Works, the World Boss and everyone else'), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { send({ t: 'travel', to: 0 }); closeModal(); } }, 'Travel'))));
     body.append(grid);
   } else if (K === 'works') {
     const Wk = S.works; if (!Wk) return;
     const mine = me.pledge;
     body.append(el('h2', {}, '🏛️ Great Works of the Capital'),
-      el('div', { class: 'small muted' }, `The whole server builds these together (${G.WORK_STAGES} stages each). Pick one and set how much of your profit it gets: every stage boosts everyone forever and pays every helper a crate key. Playing any mode helps too: mined blocks, Basement kills and Lab Meltdowns add points to your Work.`),
+      el('div', { class: 'small muted' }, `The whole server builds these together (${G.WORK_STAGES} stages each). Pick one and set how much of your profit it gets: every stage boosts everyone forever and pays every helper a crate key. Playing any mode helps too: mined blocks and Basement kills add points to your Work.`),
       worksShareSlider(me));
     const eff = Wk.effects, RK = G.CONTRIB_RANKS, r = me.contribRank, nr = RK[r + 1];
     body.append(el('div', { class: 'small' }, `World buffs now: +${Math.round(eff.sell * 100)}% ore value · +${Math.round(eff.drill * 100)}% dropper speed · +${Math.round(eff.gild * 100)}% gilded-ore chance`),
@@ -4241,7 +4249,7 @@ function renderModal() {
       const all = Object.entries(G.ENCHANTS);
       body.append(el('h3', {}, '⛏️ Core'), el('div', { class: 'grid' }, ...all.filter(([, e]) => !e.proc && e.name !== 'Frenzy').map(([k, e]) => card(k, e))),
         el('h3', {}, '⚡ Procs & combo'), el('div', { class: 'grid' }, ...all.filter(([, e]) => e.proc || e.name === 'Frenzy').map(([k, e]) => card(k, e))),
-        el('div', { class: 'small muted', style: 'margin-top:6px' }, `🔥 Combo: mine blocks quickly (within ${G.COMBO.window(M.ench.frenzy).toFixed(2)} s of each other) for up to +${Math.round(G.COMBO.cap(M.ench.frenzy) * 100)}% block drops. More mine perks: Perks (K) → Prison.`));
+        el('div', { class: 'small muted', style: 'margin-top:6px' }, `🔥 Combo: mine blocks quickly (within ${G.COMBO.window(M.ench.frenzy).toFixed(2)} s of each other) for up to +${Math.round(G.COMBO.cap(M.ench.frenzy) * 100)}% block drops. More mine perks: Perks (K) → Mine.`));
     } else if (workshopTab === 'ctr') {
       const C = (M.ctr && M.ctr.list) || [];
       body.append(el('div', { class: 'notice' }, `📜 Three contracts are always open. Finish one for 💠 Shards (a slice of your next rank), Mining XP and sometimes a 🔶 token; every 5th pays a ⛏️ Miner's key. A new one replaces it right away. Done so far: ${(M.ctr && M.ctr.done) || 0}.`),
@@ -4387,7 +4395,7 @@ function renderModal() {
       body.append(el('h3', {}, 'Found a guild'), el('div', { class: 'btnrow' }, n, tg, el('button', { class: 'btn primary', onclick: () => send({ t: 'guildCreate', name: n.value, tag: tg.value }) }, `Create ($${fmt(G.GUILD.cost)})`)));
     }
     body.append(el('h3', {}, 'Top guilds'));
-    const tb = el('table', { class: 'mk' }); tb.append(el('tr', {}, ...['Guild', 'Members', 'Online', 'Net worth', ''].map((h) => el('th', {}, h))));
+    const tb = el('table', { class: 'mk' }); tb.append(el('tr', {}, ...['Guild', 'Members', 'Online', 'Total earned', ''].map((h) => el('th', {}, h))));
     for (const g of (guildData && guildData.list) || []) tb.append(el('tr', {}, el('td', {}, el('b', {}, `[${g.tag}] `), g.name), el('td', {}, `${g.members}/${G.GUILD.max}`), el('td', {}, String(g.online)), el('td', {}, '$' + fmt(g.net)),
       el('td', {}, me.guild ? '' : el('button', { class: 'btn', disabled: g.members >= G.GUILD.max, onclick: () => send({ t: 'guildJoin', id: g.id }) }, 'Join'))));
     if (!guildData || !guildData.list.length) tb.append(el('tr', {}, el('td', { colspan: 5, class: 'muted' }, 'No guilds yet. Found the first one!')));
