@@ -773,3 +773,5 @@ body.touch #ranchHud { width: 220px; font-size: 12px; }
   .login-news .ln-h { text-align: left; }
   #loginNews { max-height: none; flex: 1; min-height: 0; }
 }
+
+.set-sub { margin: 10px 0 4px; font-size: 12px; font-weight: 700; color: #93c5fd; }

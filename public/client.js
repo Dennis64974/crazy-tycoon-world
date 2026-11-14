@@ -191,10 +191,12 @@ function syncSize() { renderer.setSize(innerWidth, innerHeight); composer.setPix
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); syncSize(); });
 
 // ---------- settings & adaptive graphics quality ----------
-const SETTINGS = Object.assign({ quality: 'auto', scale: 'auto', volume: 0.5, music: 0.35, amb: 0.6, sens: 1, fps: false, tpad: false }, (() => { try { return JSON.parse(localStorage.getItem('ct3_settings') || '{}'); } catch { return {}; } })());
+const SETTINGS = Object.assign({ adv: {}, quality: 'auto', scale: 'auto', volume: 0.5, music: 0.35, amb: 0.6, sens: 1, fps: false, tpad: false }, (() => { try { return JSON.parse(localStorage.getItem('ct3_settings') || '{}'); } catch { return {}; } })());
 const saveSettings = () => { try { localStorage.setItem('ct3_settings', JSON.stringify(SETTINGS)); } catch {} };
 const QUALITY_IDS = { extreme: 4, ultra: 3, high: 2, medium: 1, low: 0 };
 let qualityLevel = SETTINGS.quality === 'auto' ? 2 : QUALITY_IDS[SETTINGS.quality] ?? 2;
+/* 🎛️ Advanced graphics (Menu → Settings): each one overrides the quality preset; 'auto' = what the preset picks */
+const ADV = () => (SETTINGS.adv ||= {});
 // How far things are drawn, per quality level (low, medium, high, ultra, extreme): machines + ore, full tower detail,
 // fog, and how many chunks the server streams around you (lite ring radius).
 const VIEW_TIERS = [
@@ -202,24 +204,30 @@ const VIEW_TIERS = [
   { machine: 42, shell: 95, line: 42, fogNear: 125, fogFar: 340, far: 6 },
   { machine: 48, shell: 110, line: 48, fogNear: 140, fogFar: 380, far: 6 },
   { machine: 70, shell: 180, line: 60, fogNear: 180, fogFar: 480, far: 8 },
-  { machine: 120, shell: 320, line: 90, fogNear: 240, fogFar: 620, far: 10 },
+  { machine: 90, shell: 240, line: 70, fogNear: 210, fogFar: 540, far: 8 },   /* was 120/320/90/240/620/10: twice the draw calls of Ultra for a little more horizon */
 ];
+const VIEW_NOW = { far: 6 };
 function applyQuality(q) {
   qualityLevel = q;
   // Render scale: Extreme supersamples (renders at 1.5x the screen, e.g. 4K for a 1440p monitor, and scales down: the
   // crispest image); Ultra renders at native res. Menu -> Render scale overrides it.
-  const dpr = devicePixelRatio || 1, auto = q === 4 ? Math.min(dpr * 1.5, 3) : q === 3 ? Math.min(dpr, 2) : q === 2 ? Math.min(dpr, 1.5) : q === 1 ? 1 : 0.75;   // >1.5 costs a lot of fill rate on normal PCs
+  const dpr = devicePixelRatio || 1, auto = q === 4 ? Math.min(dpr, 2) : q === 3 ? Math.min(dpr, 2) : q === 2 ? Math.min(dpr, 1.5) : q === 1 ? 1 : 0.75;   // >1.5 costs a lot of fill rate on normal PCs
   renderer.setPixelRatio(SETTINGS.scale === 'auto' ? auto : Math.min(3, dpr * Number(SETTINGS.scale)));
   gradePass.uniforms.sharp.value = q >= 3 ? 0.55 : q === 2 ? 0.35 : 0;
   renderer.shadowMap.enabled = q > 0; renderer.shadowMap.type = q >= 2 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-  sun.castShadow = q > 0; gtaoPass.enabled = q >= 3;
-  if (q === 4) { gtaoPass.updateGtaoMaterial({ radius: 0.9, samples: 24 }); gtaoPass.updatePdMaterial({ samples: 16, rings: 3 }); }
-  else if (q === 3) { gtaoPass.updateGtaoMaterial({ radius: 0.6, samples: 12 }); gtaoPass.updatePdMaterial({ samples: 12, rings: 2 }); }
+  const A = ADV(), sh0 = A.shadow === undefined || A.shadow === 'auto' ? null : +A.shadow;
+  sun.castShadow = sh0 === null ? q > 0 : sh0 > 0; renderer.shadowMap.enabled = sun.castShadow;
+  const ao = A.ao && A.ao !== 'auto' ? A.ao : q === 4 ? 'high' : q === 3 ? 'low' : 'off';
+  gtaoPass.enabled = ao !== 'off';
+  if (ao === 'high') { gtaoPass.updateGtaoMaterial({ radius: 0.8, samples: 16 }); gtaoPass.updatePdMaterial({ samples: 8, rings: 2 }); }   /* Extreme was 24 / 16 */
+  else if (ao === 'low') { gtaoPass.updateGtaoMaterial({ radius: 0.6, samples: 8 }); gtaoPass.updatePdMaterial({ samples: 6, rings: 2 }); }
+  bloomPass.enabled = A.bloom !== 'off'; bloomPass.strength = A.bloom === 'soft' ? 0.25 : 0.42;
   { const ext = q === 4 ? 90 : 45; Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext }); sun.shadow.camera.updateProjectionMatrix(); }
   // 8x MSAA on Extreme at native res; a supersampled frame is already smooth, so it keeps 4x
-  for (const rt of [composer.renderTarget1, composer.renderTarget2]) { const want = q === 4 && renderer.getPixelRatio() < 1.4 * (devicePixelRatio || 1) ? 8 : 4; if (rt.samples !== want) { rt.samples = want; rt.dispose(); } }
-  { const v = VIEW_TIERS[q]; MACHINE_LOD = v.machine; SHELL_LOD = v.shell; LINE_VIS_DIST = v.line; FOG_NEAR = v.fogNear; FOG_FAR = v.fogFar; if (!S.map) { FOG_WORLD.near = FOG_NEAR; FOG_WORLD.far = FOG_FAR; } if (typeof send === 'function' && S.connected) send({ t: 'farView', r: v.far }); }
-  const size = q === 4 ? 8192 : q === 3 ? 4096 : q === 2 ? 2048 : 1024;
+  for (const rt of [composer.renderTarget1, composer.renderTarget2]) { const want = A.msaa && A.msaa !== 'auto' ? +A.msaa : q === 4 && renderer.getPixelRatio() < 1.4 * (devicePixelRatio || 1) ? 8 : 4; if (rt.samples !== want) { rt.samples = want; rt.dispose(); } }
+  { const k = A.view && A.view !== 'auto' ? +A.view : 1, v0 = VIEW_TIERS[q], v = { machine: v0.machine * k, shell: v0.shell * k, line: v0.line * k, fogNear: v0.fogNear * k, fogFar: v0.fogFar * k, far: Math.max(3, Math.min(10, Math.round(v0.far * k))) };
+    VIEW_NOW.far = v.far; MACHINE_LOD = v.machine; SHELL_LOD = v.shell; LINE_VIS_DIST = v.line; FOG_NEAR = v.fogNear; FOG_FAR = v.fogFar; if (!S.map) { FOG_WORLD.near = FOG_NEAR; FOG_WORLD.far = FOG_FAR; } if (typeof send === 'function' && S.connected) send({ t: 'farView', r: v.far }); }
+  const size = sh0 ? sh0 : q === 4 ? 4096 : q === 3 ? 4096 : q === 2 ? 2048 : 1024;   /* Extreme was 8192 */
   if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
   aoScale = Math.min(1, (devicePixelRatio || 1) / renderer.getPixelRatio());
   syncSize();
@@ -3599,7 +3607,7 @@ function handle(m) {
     case 'welcome': {
       if (clientVer && m.ver && m.ver !== clientVer) { netNotice('✨ Loading the new version…'); location.reload(); return; }   // reconnected to an updated server
       clientVer = m.ver || clientVer;
-      send({ t: 'farView', r: VIEW_TIERS[qualityLevel].far });   // how far this graphics setting wants to see
+      send({ t: 'farView', r: VIEW_NOW.far });   // how far this graphics setting wants to see
       if (reconnecting) { reconnecting = false; serverRestarting = false; netNotice(null); resetWorldView(); toast('Back online!', 'good'); }
       S.connected = true; S.myId = m.id; S.x = m.x; S.y = m.y; S.f = 0; S.towerChunk = null; S.cam.tx = S.x; S.cam.ty = S.y; S.districts = m.districts;
       sess.set('ct3_token', m.token); store.set('ct3_user', m.name); saveLogin();
@@ -5151,7 +5159,7 @@ function renderModal() {
     const pct = (x) => `${Math.round(x * 100)}%`;
     const q = el('select', { class: 'txt set-select' }); for (const [v, l] of [['auto', 'Auto'], ['extreme', 'Extreme (high-end GPUs: max detail + view distance)'], ['ultra', 'Ultra (ambient occlusion, sharp shadows: strong PCs)'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low (fastest)']]) { const o = el('option', { value: v }, l); if (SETTINGS.quality === v) o.selected = true; q.append(o); }
     q.onchange = () => { SETTINGS.quality = q.value; saveSettings(); applyQuality(q.value === 'auto' ? 2 : QUALITY_IDS[q.value]); };
-    const rs = el('select', { class: 'txt set-select' }); for (const [v, l] of [['auto', 'Auto (Extreme: 150%)'], ['2', '200% (supersampled)'], ['1.5', '150% (supersampled)'], ['1.25', '125%'], ['1', '100% (native)'], ['0.75', '75% (faster)']]) { const o = el('option', { value: v }, l); if (String(SETTINGS.scale) === v) o.selected = true; rs.append(o); }
+    const rs = el('select', { class: 'txt set-select' }); for (const [v, l] of [['auto', 'Auto (native)'], ['2', '200% (supersampled)'], ['1.5', '150% (supersampled)'], ['1.25', '125%'], ['1', '100% (native)'], ['0.75', '75% (faster)']]) { const o = el('option', { value: v }, l); if (String(SETTINGS.scale) === v) o.selected = true; rs.append(o); }
     rs.onchange = () => { SETTINGS.scale = rs.value; saveSettings(); applyQuality(qualityLevel); };
     const fpsCb = el('input', { type: 'checkbox' }); fpsCb.checked = SETTINGS.fps; fpsCb.onchange = () => { SETTINGS.fps = fpsCb.checked; saveSettings(); };
     const tpCb = el('input', { type: 'checkbox' }); tpCb.checked = !!SETTINGS.tpad; tpCb.onchange = () => { SETTINGS.tpad = tpCb.checked; SETTINGS.tpadAsked = true; saveSettings(); setAutoFire(false); S.mouse.ads = false; renderModal(); };
@@ -5160,7 +5168,17 @@ function renderModal() {
       section('🖥️ Graphics',
         el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, 'Quality'), q, el('span', { class: 'set-val muted' }, `${Math.round(perf.fps)} FPS`)),
         el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, 'Render scale'), rs, el('span', { class: 'set-val muted' }, `${Math.round(innerWidth * renderer.getPixelRatio())}×${Math.round(innerHeight * renderer.getPixelRatio())}`)),
-        el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, 'FPS counter'), el('label', { class: 'toggle' }, fpsCb, 'Show'), el('span'))),
+        el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, 'FPS counter'), el('label', { class: 'toggle' }, fpsCb, 'Show'), el('span')),
+        el('div', { class: 'set-sub' }, '🎛️ Advanced (overrides the quality preset; Auto = what the preset picks)'),
+        ...[['msaa', 'Anti-aliasing (MSAA)', [['auto', 'Auto'], ['0', 'Off'], ['2', '2×'], ['4', '4×'], ['8', '8×']]],
+          ['ao', 'Ambient occlusion', [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low (8 samples)'], ['high', 'High (16 samples)']]],
+          ['shadow', 'Shadow resolution', [['auto', 'Auto'], ['0', 'Off'], ['1024', '1024'], ['2048', '2048'], ['4096', '4096'], ['8192', '8192 (very heavy)']]],
+          ['view', 'View distance', [['auto', 'Auto'], ['0.6', '60%'], ['0.8', '80%'], ['1', '100%'], ['1.25', '125%'], ['1.5', '150% (heavy)']]],
+          ['bloom', 'Bloom glow', [['auto', 'Normal'], ['soft', 'Soft'], ['off', 'Off']]]].map(([k, label, opts]) => {
+          const sel = el('select', { class: 'txt set-select' }); for (const [v, l] of opts) { const o = el('option', { value: v }, l); if ((ADV()[k] || 'auto') === v) o.selected = true; sel.append(o); }
+          sel.onchange = () => { ADV()[k] = sel.value; saveSettings(); applyQuality(qualityLevel); };
+          return el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, label), sel, el('span')); }),
+        el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, ''), el('button', { class: 'btn', onclick: () => { SETTINGS.adv = {}; saveSettings(); applyQuality(qualityLevel); renderModal(); } }, '↺ Reset advanced'), el('span'))),
       section('🔊 Audio',
         slider('Sound effects', 0, 1, 0.05, SETTINGS.volume, pct, (x) => { SETTINGS.volume = x; saveSettings(); sfx('click'); }),
         slider('Music', 0, 1, 0.05, SETTINGS.music, pct, (x) => { SETTINGS.music = x; saveSettings(); }),
@@ -5781,7 +5799,7 @@ function updateWorld(dt, now, t) {
   const [dx, dy] = G.districtOfChunk(...G.chunkOf(S.x, S.y)), c = chunkAtTile(Math.floor(S.x), Math.floor(S.y));
   const tcH = S.towerChunk && S.chunks.get(S.towerChunk);   // (floor number in the HUD)
   setText('where', `${districtOpenC(dx, dy) ? G.districtName(districtIdx(dx, dy)) : 'Wilderness'}${c && c.owner ? ' · ' + (c.owner.id === S.myId ? 'your land' : c.owner.name) : ''}${tcH && tcH.floors ? ` · ⇅ Floor ${S.f + 1}/${tcH.floors}` : ''}`);
-  drawMinimap(now);   // every frame: smooth turning, gliding players, eased zoom
+  if (now - (MM.drawn || 0) >= 33) { MM.drawn = now; drawMinimap(now); }   // ~30 fps: smooth turning, gliding players, eased zoom
 }
 function updateMine(dt, now, t) {
   tickMineFx(dt, t); tickProcFx(dt, t);

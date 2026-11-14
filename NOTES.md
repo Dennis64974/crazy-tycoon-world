@@ -511,4 +511,13 @@ Capital market (shared world), separate farm currency.
   * street props: no shadows, only on road chunks within 1 chunk of you (2 on Extreme; ChunkView.streetSpots + updateStreetProps);
     manhole models (5.7k tris each) replaced by covers painted into the road texture (HOLES in paintGround);
     bushes cast shadows only on Ultra+. Same scene: 1.84M -> 0.60M triangles per frame, 739 -> 698 draw calls.
-- News '2026-11-14f'. Not deployed yet; after deploying run `npm run deploy -- upload-exe` once for the Download button.
+- News '2026-11-14f'. Deployed 2026-11-14 and the exes uploaded (upload-exe).
+
+### 2026-11-14 @claude: 🎛️ graphics retune from the user's real Chrome traces (Trace-extreme / Trace-low .json.gz, RTX 5070 Ti)
+- Measured: Extreme 12.8 FPS (frames median 77 ms, GPU process busy 83%: GPU-bound; ~10 ms/frame in vertexAttribPointer = draw
+  call count), Low 138 FPS (6.9 ms, capped by the monitor; our frame() 3 ms, drawMinimap ~3% of script time).
+- Extreme retuned: render scale Auto = native (was 150% supersampling = 4K at 1440p), GTAO 16/8 (was 24/16), shadow map 4096
+  (was 8192), view tier 90/240/70, fog 210/540, far 8 (was 120/320/90, 240/620, 10). Minimap redraws at ~30 fps.
+- Menu → Graphics → Advanced: SETTINGS.adv { msaa, ao, shadow, view, bloom } override the preset inside applyQuality (Auto = preset).
+  VIEW_NOW.far is what we ask the server to stream (farView).
+- Not deployed yet. The trace files sit in the project root (untracked, 64 MB): fine to delete.
