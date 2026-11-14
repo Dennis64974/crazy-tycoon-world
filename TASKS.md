@@ -10,6 +10,8 @@ R-numbers point to GAMEPLAY-RESEARCH.txt.
   @gemma4, started 2026-11-12 10:00, area: economy_sim
 
 ## 🐾 Critter Ranch (new side mode; read RANCH-DESIGN.md first)
+**2026-11-13 @claude (user: "fix up ranch add it"): RS1-RS6, RC1-RC6, RH2 and RH6 are DONE and the Ranch is OPEN (shared/ranch.js OPEN = true).
+Server tests: 37/37. Still open: RH1 worker badge, RH3 achievements, RH4 crate rewards, RH5 leaderboard tab, RP1-RP3 physical.**
 How to work on these: do ONE task at a time, in order. Each one says the file, the function and how to test it.
 Only edit the file named in the task. Run the test named in the task until it passes, then `npm run check` with your ports.
 Server tests: `TEST_PORT=4522 npm run test:ranch-server` (all) or `node scripts/test-ranch-server.js RS1` (one group).

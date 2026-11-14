@@ -3031,7 +3031,7 @@ function handle(m) {
     case 'districts': S.districts = m.n; break;
     case 'chat': addChat(m); break;
     case 'look': looks.set(m.id, { v: m.v, look: m.look }); break;
-    case 'lineIncome': S.lineIncome = { at: performance.now(), lines: m.lines }; if (modalKind === 'profile' || modalKind === 'lines') renderModal(); break;
+    case 'lineIncome': S.lineIncome = { at: performance.now(), lines: m.lines }; if (modalKind === 'profile' || modalKind === 'lines' || modalKind === 'ranch') renderModal(); break;
     case 'restarting': serverRestarting = true; netNotice('🔄 Updating the game… you\'ll be right back'); break;
     case 'reload': {   // new game files were published: reload (your login is remembered, nothing is lost)
       if (m.ver === clientVer) break;

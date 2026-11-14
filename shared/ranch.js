@@ -7,7 +7,7 @@
   else root.RANCH = R;
 })(typeof self !== 'undefined' ? self : this, function () {
   // The mode is hidden from players until this is true (or the server runs with RANCH_OPEN=1).
-  const OPEN = false;
+  const OPEN = true;   /* 🐾 opened 2026-11-13 (user: "fix up ranch add it") */
 
   // ---------------- rarities ----------------
   const RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];

@@ -525,7 +525,7 @@ function syncBelts(p) {
 // two Ore Upgraders -> Export Dock, so its ore per second and the value of each ore are known exactly. This costs a few
 // operations per line per tick, so EVERY tower runs all the time (75 full towers = ~37k lines, still under a millisecond).
 // Clients animate the ore on the belts themselves from the same numbers (public/client.js: line visuals).
-const ranch = makeRanch({ G, send, toast, err, meState, sfxTo, bump, sessions, sims });
+const ranch = makeRanch({ G, send, toast, err, meState, sfxTo, bump, sessions, sims, pledgePoints: (...a) => pledgePoints(...a) });
 class BaseSim {
   constructor(p) { this.p = p; this.frac = {}; this.rebuild(); }
   rebuild() {

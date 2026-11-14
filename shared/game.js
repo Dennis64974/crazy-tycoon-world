@@ -1329,6 +1329,13 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-13s', date: 'Nov 13, 2026', title: '🐾 The Critter Ranch is open!', items: [
+      '🐾 Press 4 (or the Ranch button): hatch critters from eggs. Your first 3 Meadow Eggs are free.',
+      '🍖 Resting critters gather Treats. Spend them on more eggs, on feeding critters XP, and on ranch upgrades.',
+      '🏭 Put critters to work on your tower lines: each one raises its line value by its power. ⚡ Auto-assign puts the best ones on your richest lines.',
+      '⭐ Merge 3 of the same critter for +1 star. Every species and star you find fills the 📖 Index: +0.25% tower sales each, forever.',
+      '🔥 Better eggs (Ember, Frost, Bog, Storm, Void) unlock as your tower climbs.',
+    ] },
     { id: '2026-11-13r', date: 'Nov 13, 2026', title: '🧹 Menu tidy-up', items: [
       '🗺️ Fast Travel lists every place now (Mine, Basement, Ranch, Casino, Home, Capital) with its number key.',
       '❔ How to play covers the Ranch, the Casino, the new guns, your growing mine and moving your tower.',

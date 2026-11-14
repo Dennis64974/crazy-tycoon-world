@@ -12,7 +12,7 @@
 const R = require('./shared/ranch.js');
 
 module.exports = function makeRanch(ctx) {
-  const { G, send, toast, err, meState, sfxTo, bump, sessions, sims } = ctx;
+  const { G, send, toast, err, meState, sfxTo, bump, sessions, sims, pledgePoints } = ctx;
   const CLOSED = '🚧 The Critter Ranch is still being built.';
   const isOpen = () => R.OPEN || process.env.RANCH_OPEN === '1';
 
@@ -50,19 +50,67 @@ module.exports = function makeRanch(ctx) {
 
   // ---- client messages ----
   const handlers = {
-    // TASK RS1 (TASKS.md): hatch an egg. m = { egg: 'meadow' }
-    ranchHatch(s, m) { if (!isOpen()) return err(s, CLOSED); return err(s, '🚧 Hatching is not built yet (task RS1).'); },
-    // TASK RS2: give a critter a job on a tower line, or take it off. m = { u, f, slot } or { u, f: null }
-    ranchAssign(s, m) { if (!isOpen()) return err(s, CLOSED); return err(s, '🚧 Jobs are not built yet (task RS2).'); },
-    // TASK RS3: merge 3 of the same species + stars into one with +1 star. m = { u }
-    ranchMerge(s, m) { if (!isOpen()) return err(s, CLOSED); return err(s, '🚧 Merging is not built yet (task RS3).'); },
-    // TASK RS4: feed Treats to a critter for XP. m = { u, n }
-    ranchFeed(s, m) { if (!isOpen()) return err(s, CLOSED); return err(s, '🚧 Feeding is not built yet (task RS4).'); },
-    // TASK RS5: buy a ranch upgrade. m = { id: 'pen' | 'permits' | 'forage' | 'incubator' }
-    ranchUp(s, m) { if (!isOpen()) return err(s, CLOSED); return err(s, '🚧 Upgrades are not built yet (task RS5).'); },
-    // TASK RS6: lock / unlock (m = { u }) and release a critter for Treats (m = { u })
-    ranchLock(s, m) { if (!isOpen()) return err(s, CLOSED); return err(s, '🚧 Locking is not built yet (task RS6).'); },
-    ranchRelease(s, m) { if (!isOpen()) return err(s, CLOSED); return err(s, '🚧 Releasing is not built yet (task RS6).'); },
+    /* hatch an egg. m = { egg: 'meadow' } */
+    ranchHatch(s, m) {
+      if (!isOpen()) return err(s, CLOSED); const p = s.p, r = p.ranch; settleNow(p);
+      const E = R.eggById(m && typeof m.egg === 'string' ? m.egg : null); if (!E) return err(s, 'Pick an egg.');
+      if (!R.eggUnlocked(E.id, G.climbOf(p))) return err(s, `${E.icon} ${E.name} unlocks when your tower has climbed ${E.climb} floors.`);
+      if (r.crits.length >= R.penCap(r)) return err(s, '🏡 Your pen is full. Merge, release or buy a Bigger Pen.');
+      if (r.free > 0 && E.id === 'meadow') r.free--;
+      else if (r.treats < E.cost) return err(s, `${E.icon} ${E.name} costs 🍖 ${G.fmt(E.cost)} Treats.`);
+      else r.treats -= E.cost;
+      const h = R.rollHatch(E.id, R.hatchLuck(r), Math.random);
+      const c = { u: r.nu++, s: h.s, star: 1, lv: 1, xp: 0, tr: h.tr, sh: h.sh, job: null, lk: false };
+      r.crits.push(c); r.idx[R.idxKey(c)] = 1; r.hatched = (r.hatched || 0) + 1; bump(p, 'ranchHatch');
+      if (pledgePoints) pledgePoints(p, 500 * (1 + R.SPECIES[c.s].eggIndex), 'ranch');
+      send(s, { t: 'ranchHatched', c }); done(s, false);
+    },
+    /* give a critter a job on a tower line, or take it off. m = { u, f, slot } or { u, f: null } */
+    ranchAssign(s, m) {
+      if (!isOpen()) return err(s, CLOSED); const p = s.p, r = p.ranch; settleNow(p);
+      const c = critOf(p, m && m.u); if (!c) return err(s, 'That critter is not yours.');
+      if (m.f === null) { c.job = null; return done(s, true); }
+      const fl = m.f, slot = m.slot; if (!Number.isInteger(fl) || !Number.isInteger(slot)) return err(s, 'Pick a line.');
+      const sim = sims.get(p.id); if (!sim || !sim.lines.some((L) => L.f === fl && L.slot === slot)) return err(s, 'That line does not exist.');
+      if (c.job && c.job.f === fl && c.job.slot === slot) return done(s, false);
+      const other = workerOn(p, fl, slot);
+      if (!c.job && !other && r.crits.filter((x) => x.job).length >= R.workerCap(r)) return err(s, `📋 Only ${R.workerCap(r)} critters can work at once. Buy Work Permits (Upgrades) or take one off.`);
+      if (other) other.job = c.job ? { ...c.job } : null;   /* swap: the old worker takes this critter's old job (or rests) */
+      c.job = { f: fl, slot }; done(s, true);
+    },
+    /* merge 3 of the same species + stars into one with +1 star. m = { u } */
+    ranchMerge(s, m) {
+      if (!isOpen()) return err(s, CLOSED); const p = s.p, r = p.ranch; settleNow(p);
+      const g = R.mergeGroup(r, m && m.u); if (!g) return err(s, `Merging needs ${R.MERGE_N} of the same critter with the same stars, resting and unlocked.`);
+      const [k, ...rest] = g; k.star = (k.star || 1) + 1; k.lv = Math.max(...g.map((x) => x.lv || 1)); k.xp = 0;
+      r.crits = r.crits.filter((x) => !rest.includes(x)); r.idx[R.idxKey(k)] = 1; bump(p, 'ranchMerge');
+      toast(s, `⭐ ${R.SPECIES[k.s].name} is now ${'★'.repeat(k.star)}!`, 'good'); sfxTo(s, 'upgrade'); done(s, false);
+    },
+    /* feed Treats to a critter for XP. m = { u, n } */
+    ranchFeed(s, m) {
+      if (!isOpen()) return err(s, CLOSED); const p = s.p, r = p.ranch; settleNow(p);
+      const c = critOf(p, m && m.u); if (!c) return err(s, 'That critter is not yours.');
+      const n = m.n; if (!Number.isInteger(n) || n < 1 || n > r.treats) return err(s, 'Not enough Treats.');
+      if ((c.lv || 1) >= R.maxLevel(c.star)) return err(s, `Max level for ${c.star || 1}★. Merge to raise the cap.`);
+      r.treats -= n; const up = R.addXp(c, n * R.FEED_XP); if (up) sfxTo(s, 'upgrade'); done(s, false);
+    },
+    /* buy a ranch upgrade. m = { id: 'pen' | 'permits' | 'forage' | 'incubator' } */
+    ranchUp(s, m) {
+      if (!isOpen()) return err(s, CLOSED); const p = s.p, r = p.ranch; settleNow(p);
+      const id = m && m.id; if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(R.UPGRADES, id)) return err(s, 'Unknown upgrade.');
+      const U = R.UPGRADES[id], lv = R.upLv(r, id); if (lv >= U.max) return err(s, 'Maxed out.');
+      const cost = R.upCost(id, lv); if (r.treats < cost) return err(s, `${U.name} costs 🍖 ${G.fmt(cost)} Treats.`);
+      r.treats -= cost; r.up[id] = lv + 1; sfxTo(s, 'upgrade'); done(s, id === 'permits');
+    },
+    /* lock / unlock (m = { u }) and release a critter for Treats (m = { u }) */
+    ranchLock(s, m) { if (!isOpen()) return err(s, CLOSED); settleNow(s.p); const c = critOf(s.p, m && m.u); if (!c) return err(s, 'That critter is not yours.'); c.lk = !c.lk; done(s, false); },
+    ranchRelease(s, m) {
+      if (!isOpen()) return err(s, CLOSED); const p = s.p, r = p.ranch; settleNow(p);
+      const c = critOf(p, m && m.u); if (!c) return err(s, 'That critter is not yours.');
+      if (c.lk) return err(s, '🔒 Unlock it first.'); if (c.job) return err(s, 'Take it off its job first.');
+      const back = R.EGGS[R.SPECIES[c.s].eggIndex].cost * 0.25; r.crits = r.crits.filter((x) => x !== c); r.treats += back;
+      toast(s, `👋 ${R.SPECIES[c.s].name} went back to the wild (+🍖 ${G.fmt(back)})`); done(s, false);
+    },
   };
   // test-only cheat (scripts/test-ranch-server.js starts the server with RANCH_TEST=1): set treats / critters directly
   if (process.env.RANCH_TEST === '1') handlers.ranchDev = (s, m) => {

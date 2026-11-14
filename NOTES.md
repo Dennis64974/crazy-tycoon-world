@@ -29,12 +29,20 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-13 @claude: 🐾 Critter Ranch built and OPENED (user: "fix up ranch add it and deploy that too")
+- ranch-server.js: all 7 handlers (hatch, assign/swap, merge, feed, upgrades, lock, release), validated per the 4 rules; hatch gives Great Works
+  points (RH2, `pledgePoints` passed into makeRanch). `npm run test:ranch-server` 37/37, `npm run test:ranch` 20/20.
+- public/ranch.js rewritten: stat tiles, Pen (sort, feed 10/100/max, merge, lock, release with a 3 s confirm), Eggs (cost/free, unlock, odds
+  incl. Incubator luck), Jobs (lines by income, worker, "Put best idle", ⚡ Auto-assign, Everyone rest), Upgrades, Index (species x stars),
+  hatch reveal pop-up (.hatch-pop). Faces are emoji per body shape until the 3D critters (RP1). CSS at the end of style.css.
+- Design note: working critters gather no Treats (shared rule); the UI says so in Jobs / on cards. News '2026-11-13s'.
+
 ### 2026-11-13 @claude: 🧹 menu pass (user: "go through every game menu and get everything up to our new standard")
 - Screenshotted all 22 menus + every tab (~40 screens, player "test" from a save copy via an injected token). Fixed: tab bar under the ✕
   (`#modalBody > .lbtabs:first-child` margin), Fast Travel now lists Mine/Basement/Ranch/Casino/Home/Capital with keys (uses `action()`),
   How to play: Ranch, Casino, plot/streets cards, Mine/Basement cards updated (growing mine, 5 guns), Works text no longer mentions Lab Meltdowns,
   Workshop hint "Perks → Mine" (was Prison), Guild table "Total earned", Base land map: streets only on open land + legend, empty crate reel hint,
-  Menu render-scale value no longer overflows. News '2026-11-13r'. NOT deployed yet.
+  Menu render-scale value no longer overflows. News '2026-11-13r'. Deployed 2026-11-13.
 
 ### 2026-11-13 @claude: 🏆 leaderboard top 10 + full player info (user: "top 10 in the top right", "tycoon tab should show level tower floor and current money", "full tab screen should have full player info")
 - server `leaderboard()` adds `info` (by name, 300 most recently seen): level, floors, asc, cash, lifetime, mine rank, mining lv, bsm best, combat lv, playtime, where, lastSeen, guild.

@@ -699,3 +699,24 @@ body.touch #casHud { width: 220px; font-size: 12px; }
 .set-row { grid-template-columns: 150px 1fr auto; }
 .set-val { min-width: 60px; white-space: nowrap; font-size: 13px; }
 .reel:not(:has(.reel-item)) .reel-mark { display: none; }
+
+/* 🐾 Critter Ranch */
+.ranch-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 6px 0 10px; }
+.ranch-stat { display: flex; flex-direction: column; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid var(--border); }
+.ranch-stat b { font-size: 18px; }
+.ranch-crit { border-width: 2px; }
+.ranch-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.ranch-face { font-size: 30px; line-height: 1; }
+.ranch-lock { margin-left: auto; }
+.ranch-odds { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; margin: 6px 0; }
+.ranch-index { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.ranch-idx { text-align: center; padding: 8px 6px; border-radius: 12px; border: 2px solid var(--border); background: rgba(255,255,255,.03); }
+.ranch-idx.unseen { opacity: .5; }
+.hatch-pop { position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 9999; min-width: 260px; padding: 22px 28px; text-align: center; border-radius: 22px;
+  background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--rc) 35%, #0f172a), #0b1020); border: 3px solid var(--rc); box-shadow: 0 0 40px var(--rc); cursor: pointer; animation: hatchIn .45s cubic-bezier(.2,1.6,.4,1); }
+.hatch-pop.rare { box-shadow: 0 0 70px var(--rc), 0 0 140px var(--rc); }
+.hatch-face { font-size: 72px; line-height: 1.1; animation: hatchBob 1.2s ease-in-out infinite; }
+.hatch-name { font-family: var(--display); font-size: 26px; font-weight: 700; color: #fff; }
+.hatch-rar { font-weight: 700; color: var(--rc); margin: 2px 0 6px; }
+@keyframes hatchIn { from { transform: translate(-50%, -50%) scale(.3); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
+@keyframes hatchBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
