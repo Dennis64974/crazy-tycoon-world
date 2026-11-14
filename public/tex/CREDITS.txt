@@ -3,3 +3,6 @@ Textures in this folder are CC0 (public domain) from Poly Haven (https://polyhav
 - concrete_*: "Concrete Floor Worn 001" by Dimitrios Savva, Rico Cilliers
 - metal_*: "Metal Plate 02" by Rob Tuytel
 1k JPG, diffuse + OpenGL normal maps. Used as luminance detail + normals in public/client.js (DETAIL_SETS).
+- rock_*: "Rock Wall 08" by Amal Kumar (mine walls and rocks, triplanar)
+- wood_*: "Wood Planks" by Amal Kumar (Ranch fence and barn, market stalls)
+- asphalt_*: "Asphalt 02" by Rob Tuytel (streets; sidewalks use concrete_*)

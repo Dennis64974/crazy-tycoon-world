@@ -1,0 +1,10 @@
+3D models in this folder are CC0 (public domain) from Poly Haven (https://polyhaven.com), textures shrunk to 512 px for the web:
+- painted_wooden_bench: "Painted Wooden Bench" by Kirill Sannikov
+- wooden_crate_01, wooden_bucket_01, planter_box_01, wooden_lantern_01: by James Ray Cock
+- wooden_crate_02: "Wooden Crate 02" by James Ray Cock, Jurita Burger
+- Barrel_01: "Barrel 01" by Jorge Camacho
+- shrub_sorrel_01: "Shrub Sorrel 01" by Rico Cilliers
+- fern_02: "Fern 02" by Rob Tuytel, Rico Cilliers
+- stone_fire_pit: "Stone Fire Pit" by Sebastian Platen
+- sledgehammer_01: "Sledgehammer 01" by Dylan Guzman
+Loaded by public/models.js (PROPS).

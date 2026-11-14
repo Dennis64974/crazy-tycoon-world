@@ -1329,6 +1329,12 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-14b', date: 'Nov 14, 2026', title: '📦 Real textures and 3D props', items: [
+      '🛣️ Streets are real asphalt now, with concrete sidewalks.',
+      '⛏️ The mine walls and rocks are real rock, and the cavern has real crates, TNT barrels, lanterns and a sledgehammer by the Workshop.',
+      '🐾 Your Ranch got wooden planks on the fence and barn, a camp fire with benches, crates, buckets, planters, lanterns, bushes and ferns.',
+      '🎪 The Capital market stalls have real crates. All models and textures are free CC0 art from Poly Haven.',
+    ] },
     { id: '2026-11-14a', date: 'Nov 14, 2026', title: '🐾 Ranchers leaderboard', items: [
       '🐾 New Ranchers board on the leaderboard: ranked by Critter Index entries (every species at every star you have owned).',
       '📋 It shows each player’s tower bonus, critters (and how many work in the tower), best stars, shinies and eggs hatched. The Tab screen player details now list their Ranch too.',

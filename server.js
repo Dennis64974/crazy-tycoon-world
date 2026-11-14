@@ -61,7 +61,7 @@ for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, shutdown);
 process.on('message', (m) => { if (m && m.cmd === 'shutdown') shutdown(); });
 
 // ===================== Static files =====================
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.txt': 'text/plain; charset=utf-8' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream', '.txt': 'text/plain; charset=utf-8' };
 const ROUTES = [['/shared/', path.join(__dirname, 'shared')], ['/vendor/three/', path.join(__dirname, 'node_modules', 'three')], ['/', path.join(__dirname, 'public')]];
 const server = http.createServer((req, res) => {
   let url;
@@ -73,7 +73,7 @@ const server = http.createServer((req, res) => {
   fs.readFile(fp, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
     // textures never change in place (new texture = new file name), so browsers may keep them for a week
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(fp)] || 'application/octet-stream', 'Cache-Control': url.startsWith('/tex/') ? 'public, max-age=604800' : 'no-cache' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(fp)] || 'application/octet-stream', 'Cache-Control': url.startsWith('/tex/') || url.startsWith('/models/') ? 'public, max-age=604800' : 'no-cache' });
     res.end(data);
   });
 });

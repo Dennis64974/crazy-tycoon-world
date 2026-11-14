@@ -13,6 +13,7 @@ import { createSfx } from './sfx.js';
 import { createRanchUI } from './ranch.js';   // 🐾 Critter Ranch menu (public/ranch.js)
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { prop } from './models.js';   // 📦 real 3D props (CC0 glTF models in public/models)
 
 const G = window.G, fmt = G.fmt, CH = G.CHUNK;
 const $ = (id) => document.getElementById(id);
@@ -385,36 +386,70 @@ const DETAIL_SETS = {
   grass:    { map: { value: fileTex('tex/grass_diff.jpg', true) },    nor: { value: fileTex('tex/grass_nor.jpg') },    avg: 0.3,  scale: 1 / 5, col: 0.9,  bump: 0.8 },
   concrete: { map: { value: fileTex('tex/concrete_diff.jpg', true) }, nor: { value: fileTex('tex/concrete_nor.jpg') }, avg: 0.42, scale: 1 / 3, col: 1.0,  bump: 0.9 },
   metal:    { map: { value: fileTex('tex/metal_diff.jpg', true) },    nor: { value: fileTex('tex/metal_nor.jpg') },    avg: 0.2,  scale: 1 / 4, col: 0.45, bump: 0.8 },
+  rock:     { map: { value: fileTex('tex/rock_diff.jpg', true) },     nor: { value: fileTex('tex/rock_nor.jpg') },     avg: 0.3,  scale: 1 / 4, col: 0.9,  bump: 1.0 },
+  wood:     { map: { value: fileTex('tex/wood_diff.jpg', true) },     nor: { value: fileTex('tex/wood_nor.jpg') },     avg: 0.3,  scale: 1 / 2, col: 0.8,  bump: 0.7 },
+  asphalt:  { map: { value: fileTex('tex/asphalt_diff.jpg', true) },  nor: { value: fileTex('tex/asphalt_nor.jpg') },  avg: 0.25, scale: 1 / 4, col: 0.9,  bump: 0.7 },
 };
-function texDetail(m, setName) {
-  const D = DETAIL_SETS[setName], prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey && m.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? m.customProgramCacheKey() : '';
+/* o.tri: also on walls and slopes (each face samples the texture along its own plane: triplanar by dominant axis).
+   o.road: 1 = a north-south street runs through this chunk, 2 = east-west, 3 = both: the street gets asphalt, the
+   sidewalks concrete (same bands as G.roadAt: road 10..22, walk 8..24 tiles inside the 32-tile chunk). */
+function texDetail(m, setName, o = {}) {
+  const D = DETAIL_SETS[setName], A = DETAIL_SETS.asphalt, C = DETAIL_SETS.concrete, road = o.road | 0, tri = !!o.tri;
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey && m.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? m.customProgramCacheKey() : '';
+  const f4 = (v) => v.toFixed(4);
   m.onBeforeCompile = (sh, r) => {
     if (prev) prev.call(m, sh, r);
     Object.assign(sh.uniforms, { uDMap: D.map, uDNor: D.nor, uDStr: DETAIL_STR });
+    if (road) Object.assign(sh.uniforms, { uAMap: A.map, uANor: A.nor, uCMap: C.map, uCNor: C.nor });
     sh.vertexShader = 'varying vec3 vDW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       #ifdef USE_INSTANCING
         vDW = (modelMatrix * instanceMatrix * vec4(transformed, 1.)).xyz;
       #else
         vDW = (modelMatrix * vec4(transformed, 1.)).xyz;
       #endif`);
-    sh.fragmentShader = 'varying vec3 vDW;\nuniform sampler2D uDMap;\nuniform sampler2D uDNor;\nuniform float uDStr;\n' + sh.fragmentShader
+    const head = 'varying vec3 vDW;\nuniform sampler2D uDMap;\nuniform sampler2D uDNor;\nuniform float uDStr;\n' + (road ? 'uniform sampler2D uAMap;\nuniform sampler2D uANor;\nuniform sampler2D uCMap;\nuniform sampler2D uCNor;\n' : '');
+    /* which plane this pixel samples: floors use world XZ; with tri, walls use ZY or XY (dominant axis of the surface normal) */
+    const plane = tri ? `vec3 dWN = abs((vec4(normalize(vNormal), 0.) * viewMatrix).xyz);
+        int dAx = dWN.y > 0.6 ? 1 : (dWN.x > dWN.z ? 0 : 2);
+        vec2 dP = dAx == 1 ? vDW.xz : (dAx == 0 ? vDW.zy : vDW.xy);` : 'int dAx = 1; vec2 dP = vDW.xz;';
+    /* street bands (rd: 0 verge, 1 sidewalk, 2 asphalt) */
+    const bands = road ? `vec2 dLc = mod(vDW.xz, 32.);
+        float dRd = 0.;
+        ${road & 1 ? 'dRd = max(dRd, (dLc.x >= 10. && dLc.x < 22.) ? 2. : (dLc.x >= 8. && dLc.x < 24.) ? 1. : 0.);' : ''}
+        ${road & 2 ? 'dRd = max(dRd, (dLc.y >= 10. && dLc.y < 22.) ? 2. : (dLc.y >= 8. && dLc.y < 24.) ? 1. : 0.);' : ''}` : 'float dRd = 0.;';
+    const pick = (map, Dset, uv) => `texture2D(${map}, ${uv} * ${f4(Dset.scale)})`;
+    sh.fragmentShader = head + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         float dFade = uDStr * (1. - smoothstep(25., 140., distance(vDW, cameraPosition)));
-        vec2 dUv = vDW.xz * ${D.scale.toFixed(4)};
-        vec3 dTex = texture2D(uDMap, dUv).rgb;
-        float dLum = dot(dTex, vec3(0.2126, 0.7152, 0.0722)) / ${D.avg.toFixed(3)};
-        diffuseColor.rgb *= mix(1., clamp(dLum, 0.35, 1.9), ${D.col.toFixed(2)} * dFade);`)
+        ${plane}
+        ${bands}
+        vec3 dTex; float dAvg, dCol;
+        if (dRd > 1.5) { dTex = ${road ? pick('uAMap', A, 'dP') + '.rgb' : 'vec3(0.)'}; dAvg = ${A.avg.toFixed(3)}; dCol = ${A.col.toFixed(2)}; }
+        else if (dRd > 0.5) { dTex = ${road ? pick('uCMap', C, 'dP') + '.rgb' : 'vec3(0.)'}; dAvg = ${C.avg.toFixed(3)}; dCol = ${C.col.toFixed(2)}; }
+        else { dTex = ${pick('uDMap', D, 'dP')}.rgb; dAvg = ${D.avg.toFixed(3)}; dCol = ${D.col.toFixed(2)}; }
+        float dLum = dot(dTex, vec3(0.2126, 0.7152, 0.0722)) / dAvg;
+        diffuseColor.rgb *= mix(1., clamp(dLum, 0.35, 1.9), dCol * dFade);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           vec3 wN = (vec4(normal, 0.) * viewMatrix).xyz;   // view -> world (rotation only)
-          if (wN.y > 0.85 && dFade > 0.) {
-            vec3 tn = texture2D(uDNor, vDW.xz * ${D.scale.toFixed(4)}).xyz * 2. - 1.;
-            vec3 dn = normalize(vec3(tn.x * ${D.bump.toFixed(2)}, tn.z, tn.y * ${D.bump.toFixed(2)}));   // tangent +X, bitangent +Z, normal +Y
-            normal = normalize(normal + ((viewMatrix * vec4(dn, 0.)).xyz - (viewMatrix * vec4(0., 1., 0., 0.)).xyz) * dFade);   // adds to the existing normal map
+          bool dOn = dAx == 1 ? wN.y > 0.85 : ${tri ? 'true' : 'false'};
+          if (dOn && dFade > 0.) {
+            vec3 tn; float bump;
+            if (dRd > 1.5) { tn = ${road ? pick('uANor', A, 'dP') + '.xyz' : 'vec3(.5,.5,1.)'}; bump = ${A.bump.toFixed(2)}; }
+            else if (dRd > 0.5) { tn = ${road ? pick('uCNor', C, 'dP') + '.xyz' : 'vec3(.5,.5,1.)'}; bump = ${C.bump.toFixed(2)}; }
+            else { tn = ${pick('uDNor', D, 'dP')}.xyz; bump = ${D.bump.toFixed(2)}; }
+            tn = tn * 2. - 1.;
+            /* tangent frame of the sampled plane: U, V along the texture, N out of the surface (sign from the real normal) */
+            vec3 U, V, N;
+            if (dAx == 1) { U = vec3(1., 0., 0.); V = vec3(0., 0., 1.); N = vec3(0., sign(wN.y), 0.); }
+            else if (dAx == 0) { U = vec3(0., 0., 1.); V = vec3(0., 1., 0.); N = vec3(sign(wN.x), 0., 0.); }
+            else { U = vec3(1., 0., 0.); V = vec3(0., 1., 0.); N = vec3(0., 0., sign(wN.z)); }
+            vec3 dn = normalize(U * tn.x * bump + V * tn.y * bump + N * tn.z);
+            normal = normalize(normal + ((viewMatrix * vec4(dn, 0.)).xyz - (viewMatrix * vec4(N, 0.)).xyz) * dFade);   // adds to the existing normal map
           }
         }`);
   };
-  m.customProgramCacheKey = () => prevKey + '|tex-' + setName;
+  m.customProgramCacheKey = () => prevKey + '|tex-' + setName + (tri ? '-tri' : '') + (road ? '-road' + road : '');
   m.needsUpdate = true;
   return m;
 }
@@ -787,7 +822,7 @@ class ChunkView {
     // terrain texture
     const c = paintGround(this, d);
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = MAX_ANISO;
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(CH, CH), texDetail(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }), d.owner || G.isHubChunk(this.cx, this.cy) ? 'concrete' : 'grass'));
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(CH, CH), texDetail(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }), d.owner || G.isHubChunk(this.cx, this.cy) ? 'concrete' : 'grass', { road: G.isRoadChunk(this.cx, this.cy) ? (((this.cx % 3) + 3) % 3 === 2 ? 1 : 0) | (((this.cy % 3) + 3) % 3 === 2 ? 2 : 0) : 0 }));
     plane.rotation.x = -Math.PI / 2; plane.position.set(CH / 2, 0, CH / 2); plane.receiveShadow = true; this.dyn.add(plane);
     this.texture = tex;
     // deposits as rock clusters
@@ -1133,14 +1168,16 @@ function buildCapitalDecor(H, grp, PR) {
   const awn = (() => { const t = TEX.awning.clone(); t.repeat.set(3, 1); t.needsUpdate = true; return new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, side: THREE.DoubleSide }); })();
   const stalls = [[-8, 0], [0, -2], [8, 0]].map(([dx, dz]) => [H.market.x + dx, H.market.y + dz, Math.atan2(cx - (H.market.x + dx), cz - (H.market.y + dz))]);
   const S_ = (fn) => stalls.map(([x, z, ry]) => fn(x, z, ry)), goodsCols = ['#f97316', '#facc15', '#ef4444', '#84cc16', '#a855f7'];
-  many(rbox(3.2, 1.0, 1.2, 0.08, 2), std('#9a6b3f', { rough: 0.8 }), S_((x, z, ry) => at(x, z, ry, 0, 0.5, 0.6)), { shadow: true });
+  many(rbox(3.2, 1.0, 1.2, 0.08, 2), texDetail(new THREE.MeshStandardMaterial({ color: '#9a6b3f', roughness: 0.8 }), 'wood', { tri: true }), S_((x, z, ry) => at(x, z, ry, 0, 0.5, 0.6)), { shadow: true });
   many(rbox(3.4, 0.08, 1.35, 0.03, 2), std('#e7c9a0', { rough: 0.7 }), S_((x, z, ry) => at(x, z, ry, 0, 1.04, 0.6)));
   for (const lx of [-1.6, 1.6]) for (const lz of [-0.1, 1.2]) many(cyl(0.06, 0.06, 2.9, 8), std('#7c4a1e', { rough: 0.8 }), S_((x, z, ry) => at(x, z, ry, lx, 1.45, lz)), { shadow: true });
   many(new THREE.PlaneGeometry(3.6, 1.7), awn, S_((x, z, ry) => at(x, z, ry, 0, 3.0, 0.55, -Math.PI / 2 + 0.32)), { shadow: true });
   const goods = []; for (const [x, z, ry] of stalls) for (let k = 0; k < 6; k++) goods.push(at(x, z, ry, -1.2 + k * 0.48, 1.2, 0.5 + (k % 2) * 0.25, 0, rnd()));
   many(new THREE.IcosahedronGeometry(0.17, 0), std('#ffffff', { rough: 0.5 }), goods, { col: () => goodsCols[Math.floor(rnd() * goodsCols.length)], shadow: true });
   const crates = []; for (const [x, z, ry] of stalls) for (const [lx, lz] of [[-1.9, 1.6], [1.9, 1.5], [2.2, 0.6]]) { const sy = 0.75 + rnd() * 0.5; crates.push(at(x, z, ry + rnd() * 0.5, lx, 0.3 * sy, lz, 0, 0, 1, sy, 1)); }   /* every crate a different height: no shared tops */
-  many(rbox(0.6, 0.6, 0.6, 0.05, 2), std('#c08a4b', { rough: 0.85 }), crates, { shadow: true });
+  /* 📦 real crates and barrels (public/models) around the stalls */
+  { const v = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), e = new THREE.Euler();
+    crates.forEach((m, i) => { m.decompose(v, q, sc); e.setFromQuaternion(q); prop(grp, i % 3 === 2 ? 'crate2' : 'crate', v.x, 0, v.z, { ry: e.y, h: (i % 3 === 2 ? 0.7 : 0.6) * sc.y }); }); }
   /* 📌 a notice board by the contract spot: a roofed wooden board with pinned notes */
   { const bx = H.board.x, bz = H.board.y, ry = Math.atan2(cx - bx, cz - bz), wood = std('#8b5a2b', { rough: 0.8 });
     many(rbox(4.2, 2.4, 0.18, 0.06, 2), wood, [at(bx, bz, ry, 0, 2.1, 0)], { shadow: true });
@@ -1900,9 +1937,9 @@ function throwBomb(mega) {
 const caveGrp = new THREE.Group(); mineRoot.add(caveGrp);   /* everything built around the pit: rebuilt when the mine changes size */
 function buildCave() { // the cavern around the pit (Mine 3.0): rock walls and a ceiling with stalactites, glowing crystals, timber supports,
   // a mine-cart track, a lava pool, a waterfall, props and the Workshop anvil. The rock takes each rank's colour (tickProcFx).
-  const wallMat = new THREE.MeshStandardMaterial({ map: TEX.rock, roughness: 1 }); TEX.rock.repeat.set(6, 3); MINE_FX.wallMat = wallMat;
+  const wallMat = texDetail(new THREE.MeshStandardMaterial({ map: TEX.rock, roughness: 1 }), 'rock', { tri: true }); TEX.rock.repeat.set(6, 3); MINE_FX.wallMat = wallMat;
   const caveTex = TEX.rock.clone(); caveTex.repeat.set(14, 5); caveTex.needsUpdate = true; caveTex.userData.keep = true;
-  const caveMat = new THREE.MeshStandardMaterial({ map: caveTex, roughness: 1, side: THREE.BackSide, color: 0x8a8090 }); MINE_FX.caveMat = caveMat;
+  const caveMat = texDetail(new THREE.MeshStandardMaterial({ map: caveTex, roughness: 1, side: THREE.BackSide, color: 0x8a8090 }), 'rock', { tri: true }); MINE_FX.caveMat = caveMat;
   const cx = MW / 2, cz = MD / 2, add = (o) => { caveGrp.add(o); return o; }, rnd = (() => { let s = 1234; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
   const lump = (g, amt) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + (Math.sin(x * 0.31 + y * 0.17) * Math.cos(z * 0.27 - y * 0.11) + Math.sin(x * 0.9 + z * 0.7) * 0.4) * amt; p.setXYZ(i, x * k, y, z * k); } g.computeVertexNormals(); return g; };
   // the pit: walls and a floor below the blocks
@@ -1913,7 +1950,7 @@ function buildCave() { // the cavern around the pit (Mine 3.0): rock walls and a
   // walls + ceiling (seen from inside), lumpy so they read as rock
   const R = 36, wall = add(new THREE.Mesh(lump(new THREE.CylinderGeometry(R, R, 26, 48, 10, true), 0.08), caveMat)); wall.position.set(cx, MH + 12.5, cz);
   const ceil = add(new THREE.Mesh(lump(new THREE.SphereGeometry(R, 48, 14, 0, Math.PI * 2, 0, Math.PI / 2), 0.06), caveMat)); ceil.scale.y = 0.42; ceil.position.set(cx, MH + 25, cz);
-  const rockMat = std('#4b4553', { rough: 0.95 });
+  const rockMat = texDetail(new THREE.MeshStandardMaterial({ color: '#4b4553', roughness: 0.95 }), 'rock', { tri: true });
   for (let i = 0; i < 46; i++) {   // stalactites hanging from the ceiling
     const a = rnd() * Math.PI * 2, r = 6 + rnd() * 26, len = 1.5 + rnd() * 5, c = add(new THREE.Mesh(new THREE.ConeGeometry(0.3 + rnd() * 0.7, len, 6), rockMat));
     c.rotation.x = Math.PI; c.position.set(cx + Math.cos(a) * r, MH + 25 + 13 * Math.sqrt(Math.max(0, 1 - (r / R) ** 2)) - len / 2 - 0.5, cz + Math.sin(a) * r);
@@ -1971,8 +2008,13 @@ function buildCave() { // the cavern around the pit (Mine 3.0): rock walls and a
     const horn = add(new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 4), std('#71717a', { metal: 0.85, rough: 0.25 }))); horn.rotation.z = Math.PI / 2; horn.position.set(ax + 0.85, MH + 0.8, cz);
     const sparks = add(new THREE.Mesh(new THREE.OctahedronGeometry(0.1), glow('#fde047', 3))); sparks.position.set(ax, MH + 1.1, cz); MINE_FX.anvilSpark = sparks;
     const lbl = textSprite('🛠️ Workshop (F)', { color: '#a5f3fc', size: 48, scale: 0.8 }); lbl.position.set(ax, MH + 1.9, cz); lbl.rotation.y = Math.PI / 2; add(lbl); MINE_FX.anvil = [ax, cz]; }
-  for (const [x, z] of [[MW + 7.5, cz - 2], [MW + 7.5, cz + 2.2], [-7.5, cz + 2.5]]) { const b = add(new THREE.Mesh(cyl(0.42, 0.42, 1.0, 14), std('#7c4a1e', { rough: 0.8 }))); b.position.set(x, MH + 0.5, z); b.castShadow = true; }
-  for (const [x, z, s] of [[MW + 7, cz - 4, 0.9], [-7, cz - 3, 1.1], [-8.2, cz - 2, 0.7]]) { const c = add(new THREE.Mesh(box(s, s, s), std('#92400e', { rough: 0.85 }))); c.position.set(x, MH + s / 2, z); c.rotation.y = rnd(); c.castShadow = true; }
+  /* 📦 real props (public/models): barrels of TNT, crates, a lantern and a sledgehammer by the Workshop */
+  for (const [x, z, k] of [[MW + 7.5, cz - 2, 'tnt'], [MW + 7.5, cz + 2.2, 'tnt'], [-7.5, cz + 2.5, 'tnt'], [MW + 8.3, cz - 0.1, 'crate2']]) prop(caveGrp, k, x, MH, z, { ry: rnd() * 6.28 });
+  for (const [x, z, k, h] of [[MW + 7, cz - 4, 'crate', 0.9], [-7, cz - 3, 'crate2', 1.0], [-8.2, cz - 1.8, 'crate', 0.7]]) prop(caveGrp, k, x, MH, z, { ry: rnd() * 6.28, h });
+  prop(caveGrp, 'crate', -7, MH + 1.0, cz - 3, { ry: 0.6, h: 0.6 });   /* stacked on the big crate */
+  prop(caveGrp, 'lantern', -7.2, MH + 1.6, cz - 3.1, { ry: 0.3 });
+  prop(caveGrp, 'hammer', -5.6, MH + 0.95, cz + 0.55, { ry: 1.2, h: 0.85 });
+  prop(caveGrp, 'lantern', MW + 5.5, MH + 1.02, cz + 0.4, { h: 0.45 });
 }
 // The cavern is ~500 static meshes: merge them into one mesh per material (and vertex layout) so it costs a handful of draw
 // calls instead of hundreds (each was drawn again for shadows and ambient occlusion: the mine on Ultra was draw-call bound).
@@ -1993,7 +2035,7 @@ function mergeStatic(root, skip) {
 const mineFlames = [];
 function finishCave(trav) {   /* merge the cave's static meshes, freeze their matrices, collect the torch flames */
   const isFlame = (o) => o.isMesh && o.geometry && o.geometry.type === 'SphereGeometry' && o.geometry.parameters.radius === 0.22;
-  const r = mergeStatic(caveGrp, (o) => o === MINE_FX.anvilSpark || isFlame(o) || (o.geometry && o.geometry.userData.keep && o.geometry === signGeo(2)));
+  const r = mergeStatic(caveGrp, (o) => o.userData.prop || o === MINE_FX.anvilSpark || isFlame(o) || (o.geometry && o.geometry.userData.keep && o.geometry === signGeo(2)));
   console.log(`mine cavern ${MW}x${MD}: ${r.meshes} meshes merged into ${r.merged}`);
   trav.traverse((o) => { if (o === mineRoot || o === caveGrp || o === MINE_FX.anvilSpark || isFlame(o)) return; o.updateMatrix(); o.matrixAutoUpdate = false; });   /* static cave: no per-frame matrix work */
   mineFlames.length = 0; caveGrp.traverse((o) => { if (isFlame(o)) mineFlames.push(o); });
@@ -2816,11 +2858,11 @@ function buildRanch() {
   const at = (o, x, y, z, ry = 0) => { o.position.set(x, y, z); o.rotation.y = ry; return o; };
   const label = (txt, x, y, z, col = '#fde68a') => { const sp = cachedSprite(txt, { color: col, size: 44, scale: 0.85 }); sp.position.set(x, y, z); ranRoot.add(sp); return sp; };
   /* ground: wide meadow, the paddock a touch greener, a dirt path from the gate to the barn */
-  const ground = add(new THREE.Mesh(new THREE.PlaneGeometry(140, 140), std('#5a9a45', { rough: 0.95 }))); ground.rotation.x = -Math.PI / 2;
+  const ground = add(new THREE.Mesh(new THREE.PlaneGeometry(140, 140), texDetail(new THREE.MeshStandardMaterial({ color: '#5a9a45', roughness: 0.95 }), 'grass'))); ground.rotation.x = -Math.PI / 2;
   const pad = add(new THREE.Mesh(new THREE.PlaneGeometry(W, D), decalOf(std('#6cb552', { rough: 0.95 })))); pad.rotation.x = -Math.PI / 2; pad.position.y = 0.02;
   const path = add(new THREE.Mesh(new THREE.PlaneGeometry(3, D + 6), decalOf(std('#a47a4c', { rough: 1 })))); path.rotation.x = -Math.PI / 2; path.position.set(0, 0.04, 2);
   /* fence: posts all round (a gap for the gate at the front), two rails between them */
-  const wood = std('#8b5a2b', { rough: 0.8 }), woodL = std('#b07a43', { rough: 0.8 }), posts = [];
+  const wood = texDetail(new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: 0.8 }), 'wood', { tri: true }), woodL = texDetail(new THREE.MeshStandardMaterial({ color: '#b07a43', roughness: 0.8 }), 'wood', { tri: true }), posts = [];
   for (let x = -W / 2; x <= W / 2 + 0.01; x += 2) { posts.push([x, -D / 2]); if (Math.abs(x) > 2) posts.push([x, D / 2]); }
   for (let z = -D / 2 + 2; z < D / 2 - 0.01; z += 2) { posts.push([-W / 2, z]); posts.push([W / 2, z]); }
   const pm = new THREE.InstancedMesh(box(0.22, 1.3, 0.22), wood, posts.length); posts.forEach(([x, z], i) => pm.setMatrixAt(i, M4(x, 0.65, z))); ranRoot.add(pm);
@@ -2834,7 +2876,7 @@ function buildRanch() {
   add(at(new THREE.Mesh(box(4.8, 0.7, 0.3), woodL), 0, 3.5, D / 2));
   RAN.sign = label('🐾 Critter Ranch', 0, 4.3, D / 2, '#fef3c7');
   /* 🏡 the barn (Upgrades) */
-  { const bx = 0, bz = -D / 2 - 2.6, red = std('#b91c1c', { rough: 0.7 }), white = std('#f8fafc', { rough: 0.6 }), roofM = std('#3f3f46', { rough: 0.7 });
+  { const bx = 0, bz = -D / 2 - 2.6, red = texDetail(new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.7 }), 'wood', { tri: true }), white = std('#f8fafc', { rough: 0.6 }), roofM = std('#3f3f46', { rough: 0.7 });
     add(at(new THREE.Mesh(box(9, 4.2, 6), red), bx, 2.1, bz), 'ups');
     { const tri = new THREE.Shape(); tri.moveTo(-4.5, 0); tri.lineTo(4.5, 0); tri.lineTo(0, 2.6); tri.closePath(); const gg = new THREE.ExtrudeGeometry(tri, { depth: 6, bevelEnabled: false }); gg.translate(0, 0, -3); add(at(new THREE.Mesh(gg, red), bx, 4.2, bz), 'ups'); }
     for (const s of [-1, 1]) { const r = add(at(new THREE.Mesh(box(5.5, 0.22, 6.6), roofM), bx + s * 2.2, 5.6, bz)); r.rotation.z = -s * Math.atan2(2.6, 4.5); }
@@ -2866,6 +2908,17 @@ function buildRanch() {
     const top = add(at(new THREE.Mesh(box(1.3, 0.1, 0.9), wood), lx, 1.15, lz), 'index'); top.rotation.x = -0.35;
     for (const s of [-1, 1]) { const pg = add(at(new THREE.Mesh(box(0.58, 0.05, 0.78), std('#fef9c3', { emissive: '#fde68a', ei: 0.7 })), lx + s * 0.3, 1.23, lz), 'index'); pg.rotation.set(-0.35, 0, s * 0.12); }
     label('📖 Critter Index (click)', lx, 2.2, lz); RAN.solid.push([lx, lz, 0.8]); }
+  /* 📦 real props (public/models): barrels and crates by the barn, a camp fire with benches, planters at the gate, bushes and ferns */
+  { const P = (k, x, z, o = {}, r = 0) => { prop(ranRoot, k, x, o.y || 0, z, o); if (r) RAN.solid.push([x, z, r]); };
+    P('crate2', -5.6, -12, { ry: 0.4 }, 0.6); P('crate', -6.7, -12.3, { ry: 2, h: 0.55 }, 0.6); P('bucket', -4.7, -11.5, { ry: 1 });
+    P('crate', 5.6, -12.2, { ry: 0.2 }, 0.7); P('crate', 5.6, -12.2, { y: 0.62, ry: 0.7, h: 0.5 }); P('crate2', 6.8, -11.9, { ry: -0.3 }, 0.6);
+    P('bucket', 11.9, 5.1, { ry: 2 }, 0.35);
+    P('firepit', -9, -5.5, {}, 1.3); P('bench', -9, -8.9, { ry: 0 }, 0.9); P('bench', -12.4, -5.5, { ry: Math.PI / 2 }, 0.9); P('bench', -5.6, -5.5, { ry: -Math.PI / 2 }, 0.9);
+    P('planter', -3.6, D / 2 + 1.3, { ry: 0 }); P('planter', 3.6, D / 2 + 1.3, { ry: 0 });
+    P('lantern', -2.6, D / 2 + 0.2, { h: 0.5 }); P('lantern', 2.6, D / 2 + 0.2, { h: 0.5 });
+    for (const [x, z, k, h] of [[-15.6, -11.6, 'shrub', 0.9], [15.4, -11.2, 'shrub', 0.8], [-15.8, 1.5, 'fern', 0.8], [15.8, 1, 'fern', 0.9], [-15.5, 8, 'shrub', 0.7], [15.6, -3, 'fern', 0.7],
+      [-6.5, D / 2 + 1.6, 'fern', 0.8], [6.5, D / 2 + 1.8, 'shrub', 0.8], [-9, D / 2 + 1.4, 'shrub', 0.7], [9.5, D / 2 + 1.5, 'fern', 0.8], [8.4, -8.6, 'fern', 0.6], [14.2, -6.5, 'shrub', 0.6]])
+      P(k, x, z, { h, ry: G.hash2(x, z, 5) * 6.28 }); }
   /* a pond, rocks, flowers, trees outside the fence */
   { const pond = add(new THREE.Mesh(new THREE.CircleGeometry(3.2, 40), decalOf(std('#38bdf8', { rough: 0.15, metal: 0.2, emissive: '#0c4a6e', ei: 0.3 })))); pond.rotation.x = -Math.PI / 2; pond.position.set(11, 0.05, -5); pond.scale.set(1.3, 1, 1);
     RAN.solid.push([11, -5, 3.6]);

@@ -418,4 +418,19 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 - server.js leaderboard(): new `ranchers` list (top 100, players with critters) ranked by Index entries, then critter count:
   v idx entries, x ranchMastery, cr critters, w working, b best stars, sh shinies, h hatched. `info` rows gained [13] idx, [14] critters.
 - client.js: LB_TABS.ranchers (🐾, HUD + Tab screen) and a 🐾 Ranch column in LB_INFO_COLS (Players board + click-for-details).
-- News '2026-11-14a'. Not deployed yet.
+- News '2026-11-14a'. Deployed 2026-11-14.
+
+### 2026-11-14 @claude: 📦 Real textures + 3D props (user: "can we add models and textures")
+- Assets: CC0 from Poly Haven only (stay-free rule). Textures in public/tex (rock_, wood_, asphalt_ 1k jpg), models in
+  public/models/<name>/ (glTF + bin, textures shrunk to 512 px, arm 256; 3.4 MB total). Credits: public/tex/CREDITS.txt,
+  public/models/CREDITS.txt. Poly Haven trees/plants are scanned (millions of tris): only use models under ~12k tris.
+- public/models.js: PROPS table (key -> folder, default height), prop(parent, key, x, y, z, { ry, h, s }) adds a holder
+  group right away and fills it with a shared clone when the file loads (geometry/materials userData.keep; clones tagged
+  userData.prop so mergeStatic skips them). Lazy: a model downloads the first time a place uses it.
+- client.js texDetail(m, set, { tri, road }): tri = triplanar by dominant axis (walls get texture + normal detail too);
+  road = street flags for grass chunks (asphalt on the road band, concrete on sidewalks, same bands as G.roadAt).
+  New DETAIL_SETS rock / wood / asphalt. Used on: chunk ground (streets), mine wall/cave/rocks, Ranch ground/fence/barn, market stalls.
+- Props placed: mine (TNT barrels, crates, lanterns, sledgehammer), Ranch (crates, buckets, fire pit + 3 benches,
+  planters + lanterns at the gate, shrubs/ferns), Capital market (crates replace the box crates).
+- server.js: MIME for .gltf/.bin, /models/ cached a week like /tex/. News '2026-11-14b'. Not deployed yet.
+- Tools (scratchpad, not in repo): Poly Haven API download + headless-Chrome canvas resize.
