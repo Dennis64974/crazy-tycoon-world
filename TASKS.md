@@ -60,7 +60,7 @@ Hooks (after RS* and RC* are done; small edits in other files: claim them first)
 
 Physical (later, bigger; plan with the user/Claude first)
 - [RP1] Workers visible next to their line in the tower (low-poly critter by `shape`, bobbing). · L
-- [RP2] Walk-in ranch room like the Casino (`CAS_ORIGIN` pattern): pen with wandering resting critters, incubator console. · L
+- [RP2] ✅ DONE 2026-11-13 @claude. Walk-in ranch room like the Casino (`CAS_ORIGIN` pattern): pen with wandering resting critters, incubator console. · L
 - [RP3] One companion critter that follows you in the world (Style menu toggle). · M
 
 ## Open — measure first (do these before balance changes)

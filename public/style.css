@@ -720,3 +720,10 @@ body.touch #casHud { width: 220px; font-size: 12px; }
 .hatch-rar { font-weight: 700; color: var(--rc); margin: 2px 0 6px; }
 @keyframes hatchIn { from { transform: translate(-50%, -50%) scale(.3); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
 @keyframes hatchBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+
+/* 🐾 the walk-in ranch HUD (same look as the Casino's) */
+#ranchHud { position: fixed; top: 14px; right: 14px; width: 300px; z-index: 4; padding: 12px 14px; border-radius: 16px; background: radial-gradient(400px 160px at 0% 0%, rgba(134,239,172,.16), transparent 60%), var(--panel); }
+#ranchHud .lh-t { font-weight: 800; letter-spacing: .12em; font-size: 12px; color: #86efac; }
+#ranchHud .lh-e { font-size: 22px; font-weight: 800; margin: 4px 0; }
+#ranchHud .lh-btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; } #ranchHud .lh-btns .btn { flex: 1 1 auto; font-size: 12px; padding: 6px 8px; }
+body.touch #ranchHud { width: 220px; font-size: 12px; }

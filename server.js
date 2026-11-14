@@ -638,7 +638,7 @@ function medalStr(p) { return runMedals(p).map((t) => Math.min(5, t)).join(''); 
 function meState(s) {
   const p = s.p, now = Date.now(), M = p.mine;
   return {
-    t: 'me', cash: p.cash, income: incomeRate(s), prod: prodRate(p), prodOre: Object.entries(p.rates.exp || {}).reduce((a, [k, r]) => a + r * G.workPoints(k), 0), net: netWorth(p), stars: p.stars, shop: p.shop, workToday: p.workDay && p.workDay.d === today() ? Math.floor(p.workDay.pts) : 0, vault: Math.floor(p.vault || 0), coreIn: Math.max(0, (p.coreReady || 0) - now), pledge: p.pledge || pledgeDefault(), inCapital: inCapital(s),
+    t: 'me', name: p.name, cash: p.cash, income: incomeRate(s), prod: prodRate(p), prodOre: Object.entries(p.rates.exp || {}).reduce((a, [k, r]) => a + r * G.workPoints(k), 0), net: netWorth(p), stars: p.stars, shop: p.shop, workToday: p.workDay && p.workDay.d === today() ? Math.floor(p.workDay.pts) : 0, vault: Math.floor(p.vault || 0), coreIn: Math.max(0, (p.coreReady || 0) - now), pledge: p.pledge || pledgeDefault(), inCapital: inCapital(s),
     contrib: Math.round(p.contrib || 0), contribRank: p.contribRank ?? -1, workShare: p.workShare ?? G.WORK_SHARE_DEFAULT, myWorks: Object.fromEntries(G.WORK_IDS.map((id) => [id, Math.round(W.workBy[id][p.id] || 0)])),
     claims: p.claims, home: p.home, quest: p.quest, medals: runMedals(p), medalN: p.medalN || 0,
     stunLeft: Math.max(0, s.stunUntil - now),

@@ -167,5 +167,8 @@ export function createRanchUI(ctx) {
     document.body.append(pop); setTimeout(() => pop.remove(), rare ? 4200 : 2600);
   }
 
-  return { renderModal, onMsg };
+  /* open the Ranch menu on one tab (the stations in the walk-in ranch use this) */
+  function openTab(k, u) { tab = k; armed = null; if (u !== undefined) sortBy = 'power'; ctx.openModal('ranch'); }
+
+  return { renderModal, onMsg, openTab };
 }

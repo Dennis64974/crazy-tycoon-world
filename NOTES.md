@@ -29,6 +29,14 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-13 @claude: 🐾 the Ranch is a place you walk into (user: "make the ranch a place the player goes to")
+- client.js block before casPlay: RAN_ORIGIN (-8000,0,8000), buildRanch (meadow, fence + gate, barn, incubator, feed trough, job board, Index lectern,
+  pond, trees), critterMesh (10 low-poly shapes by species.shape, egg colour + rarity accents, glow ring rare+, shiny sparkles, size by stars),
+  syncRanchCritters (resting critters only; new hatches pop out at the incubator via RAN.hatchU), updateRanch (walk, gate, solids, wandering),
+  ranchClick -> ranchUI().openTab(k), #ranchHud. Key 4 / action('ranch') toggles enterRanchView. Same hooks as the Casino (S.inRanch).
+- Also fixed: me state now carries  (S.me.name was undefined: the leaderboard 'you' highlight and Top Delvers never matched).
+- News '2026-11-13t'. RP2 on the task board is done. NOT deployed yet.
+
 ### 2026-11-13 @claude: 🐾 Critter Ranch built and OPENED (user: "fix up ranch add it and deploy that too")
 - ranch-server.js: all 7 handlers (hatch, assign/swap, merge, feed, upgrades, lock, release), validated per the 4 rules; hatch gives Great Works
   points (RH2, `pledgePoints` passed into makeRanch). `npm run test:ranch-server` 37/37, `npm run test:ranch` 20/20.

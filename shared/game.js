@@ -1329,6 +1329,11 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-13t', date: 'Nov 13, 2026', title: '🐾 Walk into your Ranch', items: [
+      '🐾 Press 4 to walk into your own Critter Ranch: a fenced meadow with a barn, a pond and your resting critters wandering around.',
+      '🥚 Click the Incubator to hatch, the 🍖 Feed trough for your critters, the 🏭 Job board for jobs, the 🏡 Barn for upgrades and the 📖 lectern for the Index. Click a critter to see it.',
+      '🐣 New hatches pop out of the incubator. Press 4 again (or 🚪 Leave) to go back.',
+    ] },
     { id: '2026-11-13s', date: 'Nov 13, 2026', title: '🐾 The Critter Ranch is open!', items: [
       '🐾 Press 4 (or the Ranch button): hatch critters from eggs. Your first 3 Meadow Eggs are free.',
       '🍖 Resting critters gather Treats. Spend them on more eggs, on feeding critters XP, and on ranch upgrades.',
