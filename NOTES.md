@@ -481,5 +481,18 @@ Capital market (shared world), separate farm currency.
 - client.js: momentumTarget (glowing box + particles on S.me.mine.moT), #moHud (streak, mana bar, tokens), N = nuke, nuke fx,
   Workshop tabs 🎟️ Tokens and 🔮 Infuser (sockets, tomes, rune bag, apply per socket, scrap, the poll), Infuser cauldron in the cave
   (F), pollCards in News, a vote nudge once per session, rune reveal popup.
-- Tests: npm run test:prison-server (28/28). News '2026-11-14e'. Not deployed yet.
+- Tests: npm run test:prison-server (28/28). News '2026-11-14e'. Deployed 2026-11-14 (rune poll opened then, closes 3 days later).
 - Not built yet (user undecided): Skull Island (maybe inside the Basement), a seasonal mine for late-game miners, gangs/AH/envoys.
+
+### 2026-11-14 @claude: 🖥️ Desktop exe (user: "make an exe for the game that connects to the same game server")
+- desktop/: an Electron 33 wrapper (main.js) that opens https://crazy-tycoon.duckdns.org in its own window (maximized, no menu
+  bar, F11 full screen, Ctrl+R reload, Ctrl+Shift+I dev tools, Ctrl +/- zoom, a retry page when offline, one instance only,
+  outside links open in the browser). `--server=http://localhost:3001` (or CT_SERVER) points it at another server.
+  Game updates need no new exe: it loads the live client like the browser does.
+- Build: `cd desktop && npm install && npm run dist` -> desktop/dist/CrazyTycoonWorld-Portable.exe (single file, ~74 MB) and
+  CrazyTycoonWorld-Setup.exe (one-click installer + desktop shortcut). Unsigned: Windows SmartScreen shows "More info -> Run anyway".
+- Windows build snags (2026-11-14): npm 11 blocks electron's postinstall (`npm install-scripts approve electron`; if dist/ only has
+  `locales`, unzip %LOCALAPPDATA%\electron\Cache\...\electron-v33.2.1-win32-x64.zip into node_modules/electron/dist and write
+  path.txt = electron.exe). electron-builder's winCodeSign 7z has mac symlinks that need admin: unpack it with
+  `7za x <file>.7z -o%LOCALAPPDATA%\electron-builder\Cache\winCodeSign\winCodeSign-2.6.0 -xr!darwin`.
+- desktop/ is NOT part of `npm run deploy` (the server never needs it).

@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:256px;height:256px;background:transparent;overflow:hidden}
+.i{width:256px;height:256px;border-radius:56px;background:radial-gradient(circle at 30% 25%,#38bdf8,#1e3a8a 70%);position:relative;overflow:hidden}
+.t{position:absolute;bottom:0;background:linear-gradient(#fde68a,#f59e0b);border:4px solid #0b1220;border-bottom:0}
+.w{position:absolute;width:12px;height:12px;background:#0b1220;opacity:.55;border-radius:2px}
+.c{position:absolute;left:0;right:0;bottom:0;height:46px;background:#16a34a}
+.s{position:absolute;right:26px;top:26px;width:52px;height:52px;border-radius:50%;background:#fde047;box-shadow:0 0 30px #fde047}
+</style></head><body><div class="i"><div class="s"></div><div class="c"></div>
+<div class="t" style="left:40px;width:56px;height:120px;border-radius:6px 6px 0 0"></div>
+<div class="t" style="left:100px;width:68px;height:180px;border-radius:8px 8px 0 0;background:linear-gradient(#a7f3d0,#22c55e)"></div>
+<div class="t" style="left:172px;width:46px;height:96px;border-radius:6px 6px 0 0;background:linear-gradient(#fbcfe8,#e879f9)"></div>
+<script>for(const [x0,w,h] of [[40,56,120],[100,68,180],[172,46,96]]) for(let y=256-h+18;y<240;y+=24) for(let x=x0+12;x<x0+w-14;x+=20){const d=document.createElement('div');d.className='w';d.style.left=x+'px';d.style.top=y+'px';document.querySelector('.i').append(d);}</script>
+</div></body></html>

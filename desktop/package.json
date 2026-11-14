@@ -1,0 +1,47 @@
+{
+  "name": "crazy-tycoon-world-desktop",
+  "productName": "Crazy Tycoon World",
+  "version": "1.0.0",
+  "description": "Crazy Tycoon World desktop client (plays on the live server)",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable nsis"
+  },
+  "build": {
+    "appId": "world.crazytycoon.desktop",
+    "productName": "Crazy Tycoon World",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        "portable",
+        "nsis"
+      ]
+    },
+    "portable": {
+      "artifactName": "CrazyTycoonWorld-Portable.exe"
+    },
+    "nsis": {
+      "artifactName": "CrazyTycoonWorld-Setup.exe",
+      "oneClick": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Crazy Tycoon World"
+    }
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "allowScripts": {
+    "electron@33.2.1": true
+  }
+}
