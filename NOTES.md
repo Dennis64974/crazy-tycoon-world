@@ -29,6 +29,11 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-13 @claude: 🏆 leaderboard top 10 + full player info (user: "top 10 in the top right", "tycoon tab should show level tower floor and current money", "full tab screen should have full player info")
+- server `leaderboard()` adds `info` (by name, 300 most recently seen): level, floors, asc, cash, lifetime, mine rank, mining lv, bsm best, combat lv, playtime, where, lastSeen, guild.
+- client: HUD shows 10 rows (Players 12); Tycoons rows get a 2nd line (`LB_TABS.top.sub`); Tab screen: 👥 Players uses `LB_INFO_COLS`, any row click opens a details grid (`lbOpen`).
+  CSS at the end of style.css. Tycoons is labelled "total earned" (it always was lifetime). News '2026-11-13q'. NOT deployed yet.
+
 ### 2026-11-13 @claude: 🔫 Guns 5.0 (user: revolver slow/strong, SMG fast/weak, shotgun short/wide, grenade launcher AOE, wonder weapon with a special unlock, similar maxed DPS)
 - Same ids (saves + upgrade levels kept): pistol = Iron Hand Revolver (pierce 2, +10% crit, c track +1% crit), smg = Buzz SMG (12/s, no spin-up any more,
   c track = Grip: tighter spray), shotgun = Scattergun (10 pellets, spread 0.2, range 10), rifle = Thumper Launcher (same grenade sim),
@@ -36,7 +41,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 - Wonder unlock: `WONDER_PARTS` from the B10/B20/B30 Wardens (derived from `b.coreAt`, toast on the first kill), then 🔩 90k in the Armory. Old Plasma owners keep it.
 - Balance: `gunDps()`; maxed single-target DPS / 1.12^50: Revolver 174, SMG 169, Shotgun 170 (all pellets), Launcher 144 (+AOE), Storm Coil 160 (+8 jumps).
 - New first-person models for the Revolver (cylinder turns per shot) and SMG; Storm Coil = recoloured Lance. Sounds: Revolver boom, Coil crackle.
-- Tested: models in the Basement, chain on the server (34 → 26 → 19 → 14). News '2026-11-13p'. NOT deployed yet.
+- Tested: models in the Basement, chain on the server (34 → 26 → 19 → 14). News '2026-11-13p'. Deployed 2026-11-13.
 
 ### 2026-11-13 @claude: 🗺️ minimap shows streets (user: "update the minimap to show these changes")
 - `mmThumb` paints road / centre dash / sidewalks via `G.roadAt`. Also fixed: zoomed out (range > 60) the minimap ground went blank

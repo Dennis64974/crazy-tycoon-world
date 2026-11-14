@@ -719,7 +719,13 @@ function leaderboard() {
   const kills = (p) => Object.values((p.bsm && p.bsm.kills) || {}).reduce((a, n) => a + n, 0);
   const delvers = all.filter((p) => p.bsm && p.bsm.best > 0).sort((a, b) => b.bsm.best - a.bsm.best || kills(b) - kills(a)).slice(0, 100)
     .map((p) => ({ ...row(p), v: p.bsm.best, k: kills(p), cl: G.combatLevel(p.bsm.xp || 0), x: G.bsmTowerMult(p) }));
-  return { t: 'lb', online: sessions.size, total: all.length, districts: W.districts, miners, builders, delvers,
+  /* 📋 full player info for the Tab screen, by name: [level, floors, ascensions, cash, total earned, mine rank, mining lv,
+     basement best, combat lv, playtime s, where (online) or '', last seen, guild tag] */
+  const where = (ss) => (ss ? (ss.inBsm ? '🔫 Basement' : ss.inMine ? '⛏️ Mine' : ss.f > 0 || ss.towerId ? '🏙️ Tower' : '🌍 World') : '');
+  const info = Object.fromEntries(all.slice().sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0)).slice(0, 300).map((p) => [p.name, [p.level || 1, p.floors || 1, p.asc || 0, Math.floor(p.cash || 0), Math.floor(p.lifetime || 0),
+    G.RANKS[p.mine.rank] + (p.mine.prestige ? ' P' + p.mine.prestige : ''), G.skillLevel(p.mine.xp || 0), (p.bsm && p.bsm.best) || 0, G.combatLevel((p.bsm && p.bsm.xp) || 0), p.playtime || 0, where(sessions.get(p.id)), p.lastSeen || 0,
+    p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : '']]));
+  return { t: 'lb', online: sessions.size, total: all.length, districts: W.districts, miners, builders, delvers, info,
     top: all.map((p) => ({ n: p.name, c: p.color, v: netWorth(p), lv: p.level || 1, tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null, m: G.RANKS[p.mine.rank] + (p.mine.prestige ? `·P${p.mine.prestige}` : '') + ` ⛏${G.skillLevel(p.mine.xp)}`, on: sessions.has(p.id) })).sort((a, b) => b.v - a.v).slice(0, 300),
     players: all.map((p) => { const ss = sessions.get(p.id); return { n: p.name, c: p.color, lv: p.level || 1, on: !!ss, tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null, w: ss ? (ss.inBsm ? '🔫 Basement' : ss.inMine ? '⛏️ Mine' : ss.f > 0 || ss.towerId ? '🏙️ Tower' : '🌍 World') : '', seen: p.lastSeen || 0 }; })
       .sort((a, b) => b.on - a.on || b.lv - a.lv).slice(0, 300) };   /* 👥 everyone: online first */

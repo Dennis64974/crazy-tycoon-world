@@ -681,3 +681,14 @@ body.touch #casHud { width: 220px; font-size: 12px; }
 #casHud .cas-sec { margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(148,163,184,.18); }
 #casHud #rouNum { padding: 4px 6px; }
 
+
+/* 🏆 leaderboard: two-line tycoon rows on the HUD, full player info on the Tab screen */
+.lbr.sub { padding: 3px 8px; }
+.lbwho2 { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.lbsub { font-size: 10.5px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lbscroll { overflow-x: auto; }
+.lbtable tr.click { cursor: pointer; }
+.lbtable tr.click:hover td { background: rgba(255,255,255,.06); }
+.lbtable tr.open td { background: rgba(56,189,248,.1); }
+.lbinfogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px 14px; padding: 6px 4px 10px; }
+.lbinfogrid > div { display: flex; flex-direction: column; }

@@ -1329,6 +1329,11 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-13q', date: 'Nov 13, 2026', title: '🏆 Bigger leaderboard', items: [
+      '🏆 The leaderboard in the top right shows the top 10 now.',
+      '💰 Tycoons shows the level, tower floors and cash of each player under their name.',
+      '📋 Tab: 👥 Players shows everything about everyone (cash, earned, floors, mine, Basement, playtime, last seen). Click any player on any board for their full info.',
+    ] },
     { id: '2026-11-13p', date: 'Nov 13, 2026', title: '🔫 New Basement guns', items: [
       '🔫 Iron Hand Revolver (your starter): big slow shots, dead accurate, goes through 2 enemies. 💨 Buzz SMG: 12 weak shots a second.',
       '💥 Scrap Scattergun: 10 pellets in a wide cone, only 10 m of reach. 💣 Thumper Launcher: grenades with area damage.',

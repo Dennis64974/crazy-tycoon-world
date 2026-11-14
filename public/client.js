@@ -3364,13 +3364,21 @@ for (const id of ['mpSell', 'mpRankup', 'mpLeave', 'mpEnchant', 'mpMax']) $(id).
 
 let lbTab = 'top', prestigeTab = 'tower';
 const LB_TABS = {
-  players:  { icon: '👥', title: 'Players',  by: 'online now, then level',          val: (r) => (r.on ? '🟢 online' : 'offline'),             cols: [['Level', (r) => 'Lv ' + (r.lv || 1)], ['Where', (r) => r.w || '—']] },
-  top:      { icon: '💰', title: 'Tycoons',  by: 'net worth',                       val: (r) => '$' + fmt(r.v),                                 cols: [['Level', (r) => 'Lv ' + (r.lv || 1)], ['Mine', (r) => r.m || '—']] },
+  players:  { icon: '👥', title: 'Players',  by: 'online now, then level',          val: (r) => (r.on ? '🟢 online' : 'offline'),             cols: [['Level', (r) => 'Lv ' + (r.lv || 1)], ['Where', (r) => r.w || '—']], full: true },
+  top:      { icon: '💰', title: 'Tycoons',  by: 'total earned',                    val: (r) => '$' + fmt(r.v),                                 cols: [['Level', (r) => 'Lv ' + (r.lv || 1)], ['🏙️ Floors', (r) => lbInfo(r.n) ? fmt(lbInfo(r.n)[1]) : '—'], ['💵 Cash', (r) => lbInfo(r.n) ? '$' + fmt(lbInfo(r.n)[3]) : '—'], ['Mine', (r) => r.m || '—']],
+              sub: (r) => { const I = lbInfo(r.n); return `Lv ${r.lv || 1} · 🏙️ ${I ? I[1] : '?'}F · 💵 $${I ? fmt(I[3]) : '?'}`; } },
   miners:   { icon: '⛏️', title: 'Miners',   by: 'Mine Mastery (tower bonus)',      val: (r) => `+${fmt(Math.round((r.x - 1) * 100))}%`,     cols: [['Rank', (r) => r.r], ['Mining', (r) => 'Lv ' + (r.ml || 1)], ['Blocks', (r) => fmt(r.m || 0)]] },
   builders: { icon: '🏛️', title: 'Builders', by: 'Great Works points',              val: (r) => fmt(r.v),                                       cols: [['Title', (r) => r.r || '—'], ['🏙️', (r) => fmt((r.ws && r.ws.tower) || 0)], ['⛏️', (r) => fmt((r.ws && r.ws.mine) || 0)], ['🔫', (r) => fmt((r.ws && r.ws.bsm) || 0)]] },
   delvers:  { icon: '🔫', title: 'Delvers',  by: 'deepest Basement floor',          val: (r) => 'B' + r.v,                                      cols: [['Combat', (r) => 'Lv ' + (r.cl || 1)], ['Kills', (r) => fmt(r.k || 0)]] },
 };
 const lbList = (lb, k) => (k === 'top' ? lb.top : lb[k]) || [];
+const lbInfo = (n) => (S.lb && S.lb.info && S.lb.info[n]) || null;
+const ago = (t) => { if (!t) return '—'; const m = Math.floor((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.floor(m / 60) + ' h ago' : Math.floor(m / 1440) + ' d ago'; };
+const playedFor = (s) => (s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' m' : Math.floor(s / 60) + ' m');
+/* every stat we know about a player, for the Tab screen (👥 board columns and the details under a clicked row) */
+const LB_INFO_COLS = [['Level', (I) => 'Lv ' + I[0]], ['🏙️ Floors', (I) => fmt(I[1]) + (I[2] ? ` · 🔱${I[2]}` : '')], ['💵 Cash', (I) => '$' + fmt(I[3])], ['💰 Earned', (I) => '$' + fmt(I[4])],
+  ['⛏️ Mine', (I) => `${I[5]} · Lv ${I[6]}`], ['🔫 Basement', (I) => (I[7] ? 'B' + I[7] : 'none') + ` · ⚔️ Lv ${I[8]}`], ['⏱️ Played', (I) => playedFor(I[9])], ['📍 Seen', (I) => I[10] || ago(I[11])]];
+let lbOpen = null;   /* the player whose details are open on the Tab screen */
 const lbPos = (i) => (i < 3 ? ['🥇', '🥈', '🥉'][i] : String(i + 1));
 const lbWho = (r) => el('span', { class: 'lbname' }, el('span', { class: 'dot' + (r.on ? ' on' : '') }), el('b', { style: `color:${r.c}` }, r.n), r.tg ? el('span', { class: 'lbtag' }, r.tg) : null);
 // HUD: the top 5 of one board (plus you, if you're further down), one clean line each. Tab opens the full board.
@@ -3380,9 +3388,11 @@ function renderLB() {
   const tabs = $('lbTabs'); tabs.innerHTML = '';
   for (const [k, T] of Object.entries(LB_TABS)) tabs.append(el('button', { class: 'lbtab' + (lbTab === k ? ' on' : ''), title: `Top ${T.title}: ${T.by}`, onclick: () => { lbTab = k; uiRemember(); renderLB(); sfx('click'); } }, lbTab === k ? `${T.icon} ${T.title}` : T.icon));
   const T = LB_TABS[lbTab], list = lbTab === 'players' ? lbList(lb, 'players').filter((r) => r.on) : lbList(lb, lbTab), myName = S.me && S.me.name, mi = list.findIndex((r) => r.n === myName);   /* 👥 on the HUD: everyone online */
-  const row = (r, i) => el('li', { class: 'lbr' + (r.n === myName ? ' me' : '') + (i < 3 ? ' top' + (i + 1) : '') }, el('span', { class: 'lbpos' }, lbPos(i)), lbWho(r), el('b', { class: 'lbval' }, T.val(r)));
-  list.slice(0, lbTab === 'players' ? 12 : 5).forEach((r, i) => ol.append(row(r, i)));
-  if (mi >= (lbTab === 'players' ? 12 : 5)) ol.append(el('li', { class: 'lbgap' }, '⋯'), row(list[mi], mi));
+  const row = (r, i) => el('li', { class: 'lbr' + (r.n === myName ? ' me' : '') + (i < 3 ? ' top' + (i + 1) : '') + (T.sub ? ' sub' : '') }, el('span', { class: 'lbpos' }, lbPos(i)),
+    T.sub ? el('span', { class: 'lbwho2' }, lbWho(r), el('span', { class: 'lbsub' }, T.sub(r))) : lbWho(r), el('b', { class: 'lbval' }, T.val(r)));
+  const N = lbTab === 'players' ? 12 : 10;   /* 🏆 top 10 on the HUD */
+  list.slice(0, N).forEach((r, i) => ol.append(row(r, i)));
+  if (mi >= N) ol.append(el('li', { class: 'lbgap' }, '⋯'), row(list[mi], mi));
   if (!list.length) ol.append(el('li', { class: 'lbempty' }, 'Nobody yet. Be the first!'));
   $('online').textContent = `${T.by} · 🟢 ${lb.online} online · Tab: full board`;
   if (modalKind === 'ranks') renderModal();
@@ -3395,10 +3405,16 @@ function renderRanks(body) {
   body.append(el('div', { class: 'lbtabs' }, ...Object.entries(LB_TABS).map(([k, X]) => el('button', { class: 'lbtab' + (cur === k ? ' on' : ''), onclick: () => { ranksTab = k; sfx('click'); renderModal(); } }, `${X.icon} ${X.title}`))),
     el('h2', {}, `${T.icon} Top ${T.title}`), el('div', { class: 'small muted' }, `Ranked by ${T.by} · 🟢 ${lb.online} online · ${lb.total} players`));
   if (!list.length) { body.append(el('div', { class: 'notice' }, 'Nobody on this board yet. Be the first!')); return; }
-  const tb = el('table', { class: 'lbtable' });
-  tb.append(el('tr', {}, el('th', {}, '#'), el('th', {}, 'Player'), ...T.cols.map(([h]) => el('th', {}, h)), el('th', { class: 'num' }, T.by.split(' (')[0])));
-  list.forEach((r, i) => tb.append(el('tr', { class: (r.n === myName ? 'me ' : '') + (i < 3 ? 'top' + (i + 1) : '') }, el('td', { class: 'pos' }, lbPos(i)), el('td', {}, lbWho(r)), ...T.cols.map(([, f]) => el('td', { class: 'muted' }, String(f(r)))), el('td', { class: 'num' }, el('b', {}, T.val(r))))));
-  body.append(tb);
+  const tb = el('table', { class: 'lbtable' }), cols = T.full ? LB_INFO_COLS.map(([h, f]) => [h, (r) => (lbInfo(r.n) ? f(lbInfo(r.n)) : '—')]) : T.cols;
+  tb.append(el('tr', {}, el('th', {}, '#'), el('th', {}, 'Player'), ...cols.map(([h]) => el('th', {}, h)), el('th', { class: 'num' }, T.by.split(' (')[0])));
+  list.forEach((r, i) => {
+    const open = lbOpen === r.n, I = lbInfo(r.n);
+    tb.append(el('tr', { class: (r.n === myName ? 'me ' : '') + (i < 3 ? 'top' + (i + 1) : '') + ' click' + (open ? ' open' : ''), title: 'Click for full player info', onclick: () => { lbOpen = open ? null : r.n; sfx('click'); renderModal(); } },
+      el('td', { class: 'pos' }, lbPos(i)), el('td', {}, lbWho(r)), ...cols.map(([, f]) => el('td', { class: 'muted' }, String(f(r)))), el('td', { class: 'num' }, el('b', {}, T.val(r)))));
+    if (open && I) tb.append(el('tr', { class: 'lbinfo' }, el('td', { colspan: String(cols.length + 3) }, el('div', { class: 'lbinfogrid' },
+      ...LB_INFO_COLS.map(([h, f]) => el('div', {}, el('span', { class: 'small muted' }, h), el('b', {}, f(I)))), I[12] ? el('div', {}, el('span', { class: 'small muted' }, '🛡️ Guild'), el('b', {}, I[12])) : null))));
+  });
+  body.append(el('div', { class: 'lbscroll' }, tb), el('div', { class: 'small muted', style: 'margin-top:6px' }, 'Click a player for their full info. 👥 Players shows everything for everyone.'));
   if (myName && !list.some((r) => r.n === myName)) body.append(el('div', { class: 'small muted', style: 'margin-top:8px;text-align:center' }, `You're not in the top ${list.length} yet. Keep going!`));
 }
 function addChat(c) {
