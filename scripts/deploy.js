@@ -66,7 +66,7 @@ async function deploy() {
   // running server notices and reloads every open game) or stop → swap → start (server change).
   const out = ssh(`set -e
 D='${cfg.dir}'; ST=/tmp/ct-stage; rm -rf "$ST"; mkdir -p "$ST"; tar -xzf /tmp/ct-deploy.tgz -C "$ST"; rm -f /tmp/ct-deploy.tgz
-sig() { cat "$1/server.js" "$1/ranch-server.js" "$1/shared/game.js" "$1/shared/ranch.js" 2>/dev/null | sha1sum; }
+sig() { cat "$1/server.js" "$1/ranch-server.js" "$1/shared/game.js" "$1/shared/ranch.js" "$1/shared/farm.js" 2>/dev/null | sha1sum; }
 lock() { sha1sum < "$1/package-lock.json" 2>/dev/null || true; }
 if [ "$(sig "$D")" != "$(sig "$ST")" ] || ! systemctl is-active --quiet crazy-tycoon; then MODE=server; else MODE=client; fi
 NEEDNPM=no; if [ ! -d "$D/node_modules" ] || [ "$(lock "$D")" != "$(lock "$ST")" ]; then NEEDNPM=yes; MODE=server; fi
