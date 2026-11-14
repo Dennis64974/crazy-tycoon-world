@@ -1358,7 +1358,9 @@ function bsmKill(s, e) {
   b.scrap += scrap; b.earned += scrap; b.xp += E.xp * (1 + r.depth * 0.06) * bm(p, 'cxp');
   bump(p, 'bsmKills'); bump(p, 'bsmScrap', scrap); bountyProg(s, 'kill', e.k); bountyProg(s, 'scrap', null, scrap);
   if (E.boss) { bump(p, 'bsmWardens'); bountyProg(s, 'warden'); giveKey(p, 'bsm'); const core = r.depth > (b.coreAt || 0); if (core) { b.coreAt = r.depth; b.cores = (b.cores || 0) + 1; }
-    toast(s, `${E.icon} ${E.name} down on B${r.depth}! +1 🔩 Scrap Crate key${core ? ' and +1 🔥 Boss Core (Perks, K → Basement)' : ''}`, 'good'); }
+    toast(s, `${E.icon} ${E.name} down on B${r.depth}! +1 🔩 Scrap Crate key${core ? ' and +1 🔥 Boss Core (Perks, K → Basement)' : ''}`, 'good');
+    const wp = core && G.WONDER_PARTS.find((w) => w.d === r.depth);
+    if (wp) { const have = G.wonderParts(b).length, all = have >= G.WONDER_PARTS.length; setTimeout(() => toast(s, `${wp.icon} Wonder part found: ${wp.name} (${have}/${G.WONDER_PARTS.length})${all ? '! Build the 🌩️ Storm Coil in the Armory.' : '. Keep going for the rest of the Storm Coil.'}`, 'good'), 1800); } }
   if (after > before) { const pay = G.bestReward(after); b.scrap += pay; b.earned += pay; toast(s, `📖 Bestiary: ${E.name} tier ${after}! +5% damage and Scrap against them, +🔩 ${G.fmt(pay)}`, 'good'); }
   return scrap;
 }
@@ -1413,6 +1415,13 @@ const bsmHandlers = {
         const fm = 1;
         const c = Math.random() < crit; deal(e, base * (c ? critX : 1) * (Gn.rail ? 1 + 0.3 * k : 1) * G.gunRangeMult(Gn, t) * fm, c, Gn.rail ? undefined : ox, Gn.rail ? undefined : oy);
         if (Gn.splash) { const ix = ox + ray.dx * t, iy = oy + ray.dy * t; const SR = G.gunSplash(id, b.guns[id]); for (const o of r.ents) if (o !== e && Math.hypot(o.x - ix, o.y - iy) < SR) deal(o, base * 0.5, false); }
+        if (Gn.chain) {   /* 🌩️ Storm Coil: the bolt jumps to the closest enemy it hasn't hit yet, weaker each time */
+          const done = new Set([e]); let from = e, dmg = base;
+          for (let j = 0; j < G.gunChain(id, b.guns[id]); j++) {
+            let nx = null, nd = Gn.chain.r; for (const o of r.ents) { if (o.hp <= 0 || done.has(o)) continue; const dd = Math.hypot(o.x - from.x, o.y - from.y); if (dd < nd) { nd = dd; nx = o; } }
+            if (!nx) break; done.add(nx); dmg *= Gn.chain.fall; const cc = Math.random() < crit; deal(nx, dmg * (cc ? critX : 1), cc, from.x, from.y); from = nx;
+          }
+        }
       });
     }
     const ser = r.serial; for (const e of booms) { bsmBoom(s, e, now, hits); if (r.serial !== ser) return; }
@@ -1432,6 +1441,7 @@ const bsmHandlers = {
   bsmGun(s, m) { const b = s.p.bsm; if (!G.GUNS[m.id] || b.guns[m.id] === undefined) return; b.gun = m.id; send(s, meState(s)); },
   bsmBuyGun(s, m) {
     const b = s.p.bsm, Gn = G.GUNS[m.id]; if (!Gn || b.guns[m.id] !== undefined) return;
+    if (Gn.wonder && G.wonderParts(b).length < G.WONDER_PARTS.length) return err(s, `${Gn.name} needs all ${G.WONDER_PARTS.length} parts: beat the Wardens on B10, B20 and B30.`);
     if (b.best < Gn.depth) return err(s, `Reach floor B${Gn.depth} first.`); if (b.scrap < Gn.unlock) return err(s, 'Not enough Scrap.');
     b.scrap -= Gn.unlock; b.guns[m.id] = { d: 0, r: 0, c: 0 }; b.gun = m.id; bump(s.p, 'bsmGuns'); toast(s, `${Gn.icon} ${Gn.name} unlocked and equipped! (Q / E switch guns)`, 'good'); send(s, meState(s));
   },

@@ -139,16 +139,19 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
     },
     gun: (t, out, k, o) => {
       const g = o.kind || 'pistol';
-      if (g === 'plasma') { tone({ t, out, f: R(880, 0.05), to: 220, type: 'sawtooth', att: 0.003, dec: 0.14, vol: 0.07 * k, lp: 3000 }); burst({ t, out, d: 0.08, vol: 0.08 * k, f: 2500, q: 2 }); return; }
+      if (g === 'plasma') {   /* Storm Coil: a sharp electric crack and a crackling tail */
+        tone({ t, out, f: R(1400, 0.05), to: 180, type: 'sawtooth', att: 0.002, dec: 0.12, vol: 0.07 * k, lp: 4200 }); burst({ t, out, att: 0.001, d: 0.06, vol: 0.16 * k, f: 3800, q: 1.2 });
+        for (let i = 1; i <= 4; i++) burst({ t: t + 0.03 * i + Math.random() * 0.02, out, d: 0.015, vol: 0.06 * k, f: 4500 + Math.random() * 2000, q: 3 }); return;
+      }
       if (g === 'rifle') {   /* Boom Tube: a deep thoomp and the drum clicking round */
         tone({ t, out, f: R(95, 0.05), to: 38, dec: 0.32, vol: 0.4 * k }); burst({ t, out, att: 0.002, d: 0.22, vol: 0.18 * k, ft: 'lowpass', f: 900, to: 200, pink: true });
         burst({ t: t + 0.01, out, d: 0.05, vol: 0.06 * k, f: 2200, q: 1.5 }); burst({ t: t + 0.18, out, d: 0.03, vol: 0.06 * k, f: 3000, q: 4 }); burst({ t: t + 0.24, out, d: 0.03, vol: 0.05 * k, f: 2400, q: 4 }); return;
       }
       if (g === 'smg') {   /* Steam Spinner: short cracks over a whine that rises as it spins up */
-        const sp = o.spin || 0; burst({ t, out, att: 0.001, d: 0.045, vol: 0.13 * k, f: R(2000 + sp * 900, 0.1), to: 600, q: 1 }); tone({ t, out, f: R(110 + sp * 40), to: 50, dec: 0.06, vol: 0.12 * k });
+        const sp = 0.25; burst({ t, out, att: 0.001, d: 0.045, vol: 0.13 * k, f: R(2000 + sp * 900, 0.1), to: 600, q: 1 }); tone({ t, out, f: R(110 + sp * 40), to: 50, dec: 0.06, vol: 0.12 * k });
         tone({ t, out, f: 300 + sp * 700, to: 320 + sp * 720, type: 'sawtooth', att: 0.01, dec: 0.09, vol: (0.012 + sp * 0.02) * k, lp: 2400 }); burst({ t: t + 0.015, out, d: 0.02, vol: 0.04 * k, f: 5200, q: 3 }); return;
       }
-      const heavy = g === 'shotgun' ? 1.6 : g === 'rifle' ? 1.3 : g === 'smg' ? 0.55 : 0.85;
+      const heavy = g === 'shotgun' ? 1.6 : g === 'rifle' ? 1.3 : g === 'smg' ? 0.55 : 1.35;   /* the Revolver booms */
       burst({ t, out, att: 0.001, d: 0.05 + 0.06 * heavy, vol: 0.22 * heavy * k, f: R(g === 'rifle' ? 3200 : 1800, 0.1), to: 500, q: 0.9 });
       tone({ t, out, f: R(140 / heavy + 40), to: 45, dec: 0.07 + 0.08 * heavy, vol: 0.22 * heavy * k });
       if (g === 'rifle') bell({ t, out, f: 2400, ratio: 2.7, index: 2, dec: 0.25, vol: 0.03 * k });

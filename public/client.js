@@ -2400,23 +2400,30 @@ function buildGun(id) {
   const tube = (r, l, mat, x, y, z, par, seg = 24) => m(new THREE.CylinderGeometry(r, r, l, seg), mat, x, y, z - l / 2, Math.PI / 2, 0, 0, par);   /* from z back to z - l */
   const ring = (r, t, mat, x, y, z, par) => m(new THREE.TorusGeometry(r, t, 10, 28), mat, x, y, z, 0, 0, 0, par);
   const slide = new THREE.Group(); fpGun.add(slide); let len = 0.4, my = 0.03;
-  if (id === 'pistol') {   /* Rivet Carbine: compact rifle with a red-dot sight */
-    len = 0.66; rb(0.075, 0.09, 0.3, metal, 0, 0, -0.12); rb(0.07, 0.075, 0.24, mid, 0, -0.004, -0.38, 0, 0, 0, fpGun, 0.02);
-    for (const x of [-0.037, 0.037]) for (let i = 0; i < 4; i++) rb(0.004, 0.018, 0.035, dark, x, -0.004, -0.29 - i * 0.05, 0, 0, 0, fpGun, 0.002);
-    tube(0.014, 0.17, metal, 0, 0.012, -0.49); tube(0.022, 0.05, dark, 0, 0.012, -0.62); ring(0.022, 0.004, mid, 0, 0.012, -0.635); ring(0.022, 0.004, mid, 0, 0.012, -0.655);
-    rb(0.04, 0.018, 0.08, dark, 0, 0.055, -0.13); tube(0.022, 0.075, metal, 0, 0.085, -0.095); ring(0.022, 0.005, acc, 0, 0.085, -0.095); m(new THREE.CircleGeometry(0.017, 20), glow('#ef4444', 2.5), 0, 0.085, -0.094, 0, Math.PI);
-    rb(0.046, 0.14, 0.062, dark, 0, -0.105, -0.17, 0.28); rb(0.05, 0.13, 0.062, grip, 0, -0.1, -0.015, 0.32, 0, 0, fpGun, 0.018);
-    rb(0.05, 0.06, 0.17, metal, 0, -0.01, 0.13, 0, 0, 0, fpGun, 0.02); rb(0.056, 0.11, 0.03, grip, 0, -0.025, 0.215, 0, 0, 0, fpGun, 0.012);
-    rb(0.077, 0.008, 0.26, gl, 0, 0.032, -0.14, 0, 0, 0, fpGun, 0.003); rb(0.02, 0.016, 0.04, mid, 0.045, 0.02, -0.06, 0, 0, 0, slide); my = 0.012;
-  } else if (id === 'smg') {   /* Steam Spinner: six spinning barrels and a steam tank */
-    len = 0.62; rb(0.1, 0.11, 0.27, metal, 0, 0, -0.1, 0, 0, 0, fpGun, 0.025); rb(0.09, 0.04, 0.2, mid, 0, 0.07, -0.1);
-    const spin = new THREE.Group(); spin.position.set(0, 0.005, -0.24); fpGun.add(spin); fpGun.userData.spin = spin;
-    for (let i = 0; i < 6; i++) { const ang = (i / 6) * Math.PI * 2; tube(0.011, 0.36, i % 2 ? metal : mid, Math.cos(ang) * 0.032, Math.sin(ang) * 0.032, 0, spin, 14); }
-    tube(0.05, 0.02, dark, 0, 0, -0.02, spin); tube(0.048, 0.016, mid, 0, 0, -0.2, spin); tube(0.05, 0.022, dark, 0, 0, -0.33, spin); ring(0.05, 0.006, acc, 0, 0, -0.355, spin); tube(0.012, 0.37, dark, 0, 0, 0, spin, 12);
-    tube(0.034, 0.17, brass, 0.07, -0.01, -0.02); ring(0.034, 0.006, metal, 0.07, -0.01, -0.06); ring(0.034, 0.006, metal, 0.07, -0.01, -0.15); m(new THREE.CircleGeometry(0.022, 20), glow('#38bdf8', 2), 0.105, -0.01, -0.1, 0, Math.PI / 2);
-    m(new THREE.TorusGeometry(0.06, 0.01, 8, 20, Math.PI), dark, 0, 0.09, -0.1, 0, Math.PI / 2, 0);
-    rb(0.055, 0.14, 0.065, grip, 0, -0.11, 0.0, 0.3, 0, 0, fpGun, 0.02); rb(0.05, 0.11, 0.05, grip, 0, -0.1, -0.2, 0, 0, 0, fpGun, 0.018);
-    rb(0.08, 0.08, 0.1, metal, 0, -0.005, 0.07); rb(0.102, 0.008, 0.22, gl, 0, -0.035, -0.1, 0, 0, 0, fpGun, 0.003); my = 0.005;
+  if (id === 'pistol') {   /* Iron Hand Revolver: long barrel with a full underlug, a six-shot cylinder that turns every shot, wooden grip */
+    len = 0.46; rb(0.05, 0.085, 0.15, metal, 0, 0.004, -0.04, 0, 0, 0, fpGun, 0.014);
+    const drum = new THREE.Group(); drum.position.set(0, 0.012, -0.03); fpGun.add(drum); fpGun.userData.drum = drum;
+    m(new THREE.CylinderGeometry(0.043, 0.043, 0.1, 6), mid, 0, 0, 0, Math.PI / 2, 0, 0, drum);
+    for (let i = 0; i < 6; i++) { const ang = (i / 6) * Math.PI * 2 + Math.PI / 6; m(new THREE.CylinderGeometry(0.011, 0.011, 0.004, 12), dark, Math.cos(ang) * 0.027, Math.sin(ang) * 0.027, -0.0505, Math.PI / 2, 0, 0, drum);
+      m(new THREE.CylinderGeometry(0.008, 0.008, 0.102, 8), dark, Math.cos(ang + Math.PI / 6) * 0.04, Math.sin(ang + Math.PI / 6) * 0.04, 0, Math.PI / 2, 0, 0, drum); }
+    tube(0.017, 0.33, metal, 0, 0.03, -0.09); tube(0.021, 0.02, dark, 0, 0.03, -0.405); ring(0.019, 0.004, acc, 0, 0.03, -0.42);
+    rb(0.026, 0.034, 0.3, dark, 0, 0.0, -0.25, 0, 0, 0, fpGun, 0.01); rb(0.022, 0.012, 0.36, mid, 0, 0.052, -0.21, 0, 0, 0, fpGun, 0.004);
+    rb(0.006, 0.022, 0.016, acc, 0, 0.066, -0.39, 0, 0, 0, fpGun, 0.002); rb(0.03, 0.012, 0.016, dark, 0, 0.062, 0.02, 0, 0, 0, fpGun, 0.003);
+    rb(0.016, 0.045, 0.03, dark, 0, 0.065, 0.06, -0.5, 0, 0, slide, 0.005);
+    m(new THREE.TorusGeometry(0.03, 0.006, 8, 20, Math.PI), dark, 0, -0.045, 0.0, 0, Math.PI / 2, Math.PI);
+    rb(0.006, 0.035, 0.008, mid, 0, -0.05, 0.005, 0.3, 0, 0, fpGun, 0.002);
+    rb(0.046, 0.15, 0.06, wood, 0, -0.085, 0.045, 0.38, 0, 0, fpGun, 0.024); rb(0.048, 0.03, 0.065, metal, 0, -0.152, 0.072, 0.38, 0, 0, fpGun, 0.01);
+    for (const x of [-0.024, 0.024]) m(new THREE.CircleGeometry(0.009, 14), brass, x, -0.075, 0.04, 0, x > 0 ? Math.PI / 2 : -Math.PI / 2);
+    rb(0.052, 0.006, 0.12, gl, 0, -0.035, -0.05, 0, 0, 0, fpGun, 0.002); my = 0.03;
+  } else if (id === 'smg') {   /* Buzz SMG: boxy receiver, vented shroud, long stick magazine, folding wire stock */
+    len = 0.5; rb(0.07, 0.085, 0.3, metal, 0, 0, -0.1, 0, 0, 0, fpGun, 0.018); rb(0.05, 0.016, 0.26, mid, 0, 0.05, -0.1, 0, 0, 0, fpGun, 0.004);
+    for (let i = 0; i < 6; i++) rb(0.054, 0.006, 0.012, dark, 0, 0.061, -0.2 + i * 0.035, 0, 0, 0, fpGun, 0.002);
+    tube(0.03, 0.17, dark, 0, 0.01, -0.25); for (let i = 0; i < 4; i++) ring(0.03, 0.004, mid, 0, 0.01, -0.28 - i * 0.04); tube(0.012, 0.08, metal, 0, 0.01, -0.42); ring(0.016, 0.005, acc, 0, 0.01, -0.495);
+    rb(0.034, 0.22, 0.05, dark, 0, -0.15, -0.16, -0.12, 0, 0, fpGun, 0.008); rb(0.036, 0.02, 0.054, mid, 0, -0.26, -0.175, -0.12, 0, 0, fpGun, 0.006);
+    rb(0.045, 0.12, 0.055, grip, 0, -0.1, 0.0, 0.3, 0, 0, fpGun, 0.018); rb(0.04, 0.09, 0.045, grip, 0, -0.08, -0.3, 0.1, 0, 0, fpGun, 0.015);
+    for (const x of [-0.024, 0.024]) rb(0.008, 0.008, 0.2, metal, x, -0.005, 0.14, 0, 0, 0, fpGun, 0.003);
+    rb(0.056, 0.08, 0.014, dark, 0, -0.025, 0.245, 0, 0, 0, fpGun, 0.005);
+    rb(0.014, 0.014, 0.04, acc, 0.042, 0.02, -0.03, 0, 0, 0, slide, 0.004); rb(0.072, 0.007, 0.2, gl, 0, -0.02, -0.1, 0, 0, 0, fpGun, 0.002); my = 0.01;
   } else if (id === 'shotgun') {   /* Scrap Scattergun: double barrel with a wooden pump */
     len = 0.7; rb(0.11, 0.11, 0.24, metal, 0, 0, -0.1, 0, 0, 0, fpGun, 0.025); for (const x of [-0.028, 0.028]) { tube(0.027, 0.5, mid, x, 0.03, -0.2); ring(0.027, 0.005, dark, x, 0.03, -0.7); }
     rb(0.1, 0.012, 0.48, metal, 0, 0.062, -0.44, 0, 0, 0, fpGun, 0.004); m(new THREE.SphereGeometry(0.01, 12, 8), brass, 0, 0.074, -0.68);
@@ -2433,8 +2440,8 @@ function buildGun(id) {
     rb(0.012, 0.05, 0.012, acc, 0, 0.11, -0.5, 0, 0, 0, fpGun, 0.004); rb(0.03, 0.035, 0.012, dark, 0, 0.105, -0.06, 0, 0, 0, fpGun, 0.004);
     rb(0.05, 0.05, 0.14, metal, 0, -0.03, 0.22, 0, 0, 0, fpGun, 0.02); rb(0.06, 0.1, 0.03, grip, 0, -0.04, 0.3, 0, 0, 0, fpGun, 0.012); my = 0.03;
   } else {   /* Plasma Lance */
-    len = 0.62; rb(0.13, 0.12, 0.34, metal, 0, 0, -0.14, 0, 0, 0, fpGun, 0.035); const core = m(new THREE.SphereGeometry(0.07, 24, 18), gl, 0, 0.1, -0.12); fpGun.userData.core = core;
-    m(new THREE.SphereGeometry(0.085, 24, 18), new THREE.MeshPhysicalMaterial({ color: '#f5d0fe', transparent: true, opacity: 0.25, roughness: 0.05, transmission: 0.5 }), 0, 0.1, -0.12);
+    len = 0.62; rb(0.13, 0.12, 0.34, metal, 0, 0, -0.14, 0, 0, 0, fpGun, 0.035); const core = m(new THREE.SphereGeometry(0.055, 24, 18), gl, 0, 0.09, -0.12); fpGun.userData.core = core;
+    m(new THREE.SphereGeometry(0.068, 24, 18), new THREE.MeshPhysicalMaterial({ color: '#cffafe', transparent: true, opacity: 0.25, roughness: 0.05, transmission: 0.5 }), 0, 0.09, -0.12);
     for (let i = 0; i < 4; i++) ring(0.075 - i * 0.006, 0.013, i % 2 ? gl : mid, 0, 0.0, -0.34 - i * 0.06);
     for (let i = 0; i < 3; i++) { const ang = (i / 3) * Math.PI * 2 + Math.PI / 2; m(new THREE.ConeGeometry(0.014, 0.12, 12), mid, Math.cos(ang) * 0.05, Math.sin(ang) * 0.05, -0.6, -Math.PI / 2); }
     rb(0.07, 0.16, 0.085, grip, 0, -0.13, -0.02, 0.22, 0, 0, fpGun, 0.022); rb(0.09, 0.07, 0.16, mid, 0, -0.07, -0.3, 0, 0, 0, fpGun, 0.02); rb(0.135, 0.01, 0.3, gl, 0, -0.04, -0.14, 0, 0, 0, fpGun, 0.003); my = 0;
@@ -2446,7 +2453,7 @@ function buildGun(id) {
     fpGun.position.copy(p0); fpGun.rotation.copy(r0); fpGun.scale.copy(s0); if (par) par.add(fpGun);
     for (const o of fpGun.children) o.position.z += shift; fpGun.userData.shift = shift; len -= shift; }
   muzzle.position.set(0, my, -len - 0.02); fpGun.add(muzzle); fpGun.userData.len = len; fpGun.userData.slide = slide; fpGun.userData.slideZ = 0;
-  flareMat.color.set(id === 'plasma' ? '#f0abfc' : id === 'smg' ? '#bae6fd' : id === 'rifle' ? '#fed7aa' : '#ffffff'); muzzleLight.color.set(id === 'plasma' ? '#e879f9' : id === 'rifle' ? '#fb923c' : '#ffc870');
+  flareMat.color.set(id === 'plasma' ? '#a5f3fc' : id === 'smg' ? '#bae6fd' : id === 'rifle' ? '#fed7aa' : '#ffffff'); muzzleLight.color.set(id === 'plasma' ? '#22d3ee' : id === 'rifle' ? '#fb923c' : '#ffc870');
   fpGun.traverse((o) => { if (o.isMesh) { o.castShadow = false; if (o.renderOrder < 6) o.renderOrder = 5; } });
   BSM.gunId = id; BSM.swap = 1;
 }
@@ -2542,7 +2549,16 @@ function bsmFire(now) {
       for (const [ht, he] of ray.hits) { hitAny = true; he.v.pop = 1; bsmBurst(BSM.x + ray.dx * ht, eye + ray.tp * ht, BSM.y + ray.dy * ht, G.ENEMIES[he.k].color, 9, 3.2); }
       for (let q = 1; q <= 14; q++) { const qt = (t * q) / 15; bsmBurst(BSM.x + ray.dx * qt, eye + ray.tp * qt, BSM.y + ray.dy * qt, q % 2 ? '#c4b5fd' : '#ffffff', 2, 1.2); }
       BSM.shake = Math.max(BSM.shake || 0, 0.55);
-    } else if (first) { hitAny = true; first[1].v.pop = 1; bsmBurst(p1.x, p1.y, p1.z, G.ENEMIES[first[1].k].color, 5, 2.5); } else { bsmBurst(p1.x, Math.max(0.05, p1.y), p1.z, '#fde68a', 5, 2.2); if (t < Gn.range - 0.01) bsmMark(p1.x, p1.y, p1.z, ray.n); }
+    } else if (first) { hitAny = true; first[1].v.pop = 1; bsmBurst(p1.x, p1.y, p1.z, G.ENEMIES[first[1].k].color, 5, 2.5);
+      if (Gn.chain) {   /* 🌩️ Storm Coil: zig-zag arcs to each enemy the bolt jumps to */
+        const done = new Set([first[1]]); let from = first[1], fp = p1.clone();
+        for (let j = 0; j < G.gunChain(b.gun, b.guns[b.gun]); j++) {
+          let nx = null, nd = Gn.chain.r; for (const o of seen) { if (done.has(o)) continue; const dd = Math.hypot(o.x - from.x, o.y - from.y); if (dd < nd) { nd = dd; nx = o; } }
+          if (!nx) break; done.add(nx); nx.v.pop = 1; const E2 = G.ENEMIES[nx.k], tp = new THREE.Vector3(nx.x, (E2.h[0] + E2.h[1]) / 2, nx.y);
+          let a0 = fp; for (let q = 1; q <= 3; q++) { const a1 = q === 3 ? tp : fp.clone().lerp(tp, q / 3).add(new THREE.Vector3((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5)); bsmArc(a0, a1, Gn.color); a0 = a1; }
+          bsmBurst(tp.x, tp.y, tp.z, '#a5f3fc', 6, 2.6); from = nx; fp = tp;
+        }
+      } } else { bsmBurst(p1.x, Math.max(0.05, p1.y), p1.z, '#fde68a', 5, 2.2); if (t < Gn.range - 0.01) bsmMark(p1.x, p1.y, p1.z, ray.n); }
     const tr = BSM.tracers.find((x) => !x.visible); if (!tr) continue;
     const mid = p0.clone().add(p1).multiplyScalar(0.5), len = p0.distanceTo(p1);
     tr.position.copy(mid); tr.lookAt(p1.clone().add(BSM_ORIGIN)); tr.scale.set(Gn.rail ? 0.065 : 0.022, Gn.rail ? 0.065 : 0.022, len); tr.material.color.set(Gn.color); tr.material.opacity = 0.95; tr.visible = true; tr.userData.t = Gn.rail ? 0.32 : 0.07;
@@ -2550,8 +2566,13 @@ function bsmFire(now) {
   }
   if (hitAny) { const ch = $('crosshair'); ch.classList.remove('hitm'); void ch.offsetWidth; ch.classList.add('hitm'); }
 }
-const GUN_KICK = { pistol: 0.02, smg: 0.003, shotgun: 0.065, rifle: 0.075, plasma: 0.009 };   /* camera climb per shot */
-const GUN_PUNCH = { pistol: 0.8, smg: 0.3, shotgun: 1.3, rifle: 1.7, plasma: 0.5 };   /* per-shot visual jolt (gun, camera, crosshair); fast guns jolt less so they stay readable */
+/* one short bright line between two points (Basement space), from the tracer pool */
+function bsmArc(a, c, color) {
+  const tr = BSM.tracers.find((x) => !x.visible); if (!tr) return; const len = a.distanceTo(c); if (len < 0.01) return;
+  tr.position.copy(a).add(c).multiplyScalar(0.5); tr.lookAt(c.clone().add(BSM_ORIGIN)); tr.scale.set(0.03, 0.03, len); tr.material.color.set(color); tr.material.opacity = 1; tr.visible = true; tr.userData.t = 0.12;
+}
+const GUN_KICK = { pistol: 0.06, smg: 0.004, shotgun: 0.065, rifle: 0.075, plasma: 0.014 };   /* camera climb per shot */
+const GUN_PUNCH = { pistol: 1.4, smg: 0.25, shotgun: 1.3, rifle: 1.7, plasma: 0.7 };   /* per-shot visual jolt (gun, camera, crosshair); fast guns jolt less so they stay readable */
 // Auto-fire: shoot / mine without holding the button (T, or a click in Trackpad mode). Stops when you leave, open a menu or unlock the mouse.
 function setAutoFire(on) { S.tpHold = !!on; const ch = $('crosshair'); if (ch) ch.classList.toggle('auto', S.tpHold); }
 const holdFire = () => (S.mouse.down === 0 || S.tpHold) && !modalKind;
@@ -4151,8 +4172,12 @@ function renderModal() {
           return el('div', { class: 'row', style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px' }, el('span', { class: 'small', title: M.desc }, `${M.icon} ${M.name} ${lv}/${M.max}`),
             el('button', { class: 'btn primary', style: 'padding:3px 10px', disabled: maxed || sc < cost, onclick: () => send({ t: 'bsmUpGun', id, mod: k }) }, maxed ? 'MAX' : `🔩 ${fmt(cost)}`)); };
         return el('div', { class: 'card' + (b.gun === id ? ' done' : '') }, el('div', { class: 't' }, `${Gn.icon} ${Gn.name}`),
-          el('div', { class: 'small muted' }, `${Gn.role ? Gn.role + ' · ' : ''}${fmt(G.gunDmg(id, L))} dmg${Gn.pellets > 1 ? ' x' + Gn.pellets : ''} · ${Gn.rateMax ? `${G.gunRate(id, L, 0).toFixed(0)}→${G.gunRate(id, L, 1).toFixed(0)}` : G.gunRate(id, L).toFixed(1)}/s · crit ${Math.round(G.bsmCrit(L, id) * 100)}%${Gn.nade ? ` · blast ${G.gunBlast(id, L).toFixed(1)} m` : ` · range ${Gn.range} m`}${Gn.splash ? ` · splash ${G.gunSplash(id, L).toFixed(1)} m` : ''} · ~${fmt(dps)} DPS`),
+          el('div', { class: 'small muted' }, `${Gn.role ? Gn.role + ' · ' : ''}${fmt(G.gunDmg(id, L))} dmg${Gn.pellets > 1 ? ' x' + Gn.pellets : ''} · ${Gn.rateMax ? `${G.gunRate(id, L, 0).toFixed(0)}→${G.gunRate(id, L, 1).toFixed(0)}` : G.gunRate(id, L).toFixed(1)}/s · crit ${Math.round(G.bsmCrit(L, id) * 100)}%${Gn.nade ? ` · blast ${G.gunBlast(id, L).toFixed(1)} m` : ` · range ${Gn.range} m`}${Gn.chain ? ` · ${G.gunChain(id, L)} jumps` : ''} · ~${fmt(dps)} DPS`),
+          el('div', { class: 'small muted' }, `⚖️ Fully maxed: ~${fmt(G.gunDps(id, { d: 50, r: 20, c: 20 }, b))} DPS to one target${Gn.nade ? ' (every enemy in the blast)' : Gn.chain ? ` + ${G.gunChain(id, L)} jumps` : Gn.pierce > 1 ? ' (through 2 enemies)' : Gn.pellets > 1 ? ' (point blank)' : ''}`),
           ...(own ? [track('d'), track('r'), track('c'), el('div', { class: 'btnrow' }, el('button', { class: 'btn', disabled: b.gun === id, onclick: () => send({ t: 'bsmGun', id }) }, b.gun === id ? '✅ Equipped' : 'Equip'))]
+            : Gn.wonder ? (() => { const have = G.wonderParts(b), all = have.length >= G.WONDER_PARTS.length;
+              return [el('div', { class: 'small', style: 'margin-top:4px' }, '🧩 Wonder parts (beat each Warden once):'), ...G.WONDER_PARTS.map((w) => el('div', { class: 'small' + (have.includes(w) ? '' : ' muted') }, `${have.includes(w) ? '✅' : '⬜'} ${w.icon} ${w.name}: B${w.d} Warden`)),
+                el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: !all || sc < Gn.unlock, onclick: () => send({ t: 'bsmBuyGun', id }) }, all ? `🛠️ Build 🔩 ${fmt(Gn.unlock)}` : `🔒 ${have.length}/${G.WONDER_PARTS.length} parts`))]; })()
             : [el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: b.best < Gn.depth || sc < Gn.unlock, onclick: () => send({ t: 'bsmBuyGun', id }) }, b.best < Gn.depth ? `🔒 Reach B${Gn.depth}` : `Unlock 🔩 ${fmt(Gn.unlock)}`))])); })));
     } else if (armoryTab === 'perks') {
       body.append(el('div', { class: 'grid' }, ...Object.entries(G.PERKS).map(([k, P]) => { const lv = b.perks[k] || 0, maxed = lv >= P.max, cst = maxed ? 0 : G.perkCost(k, lv);

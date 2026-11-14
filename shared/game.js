@@ -929,13 +929,20 @@
   }
   // Guns: unlock with Scrap (and a depth record), then level them up (+15% damage per level)
   // Guns 4.0: every gun has its own job (ids stay the same so saves keep working: 'pistol' is the Carbine, 'rifle' the Boom Tube)
+  /* Guns 5.0 (ids stay the same so saves keep working: 'pistol' is the Revolver, 'rifle' the Grenade Launcher, 'plasma' the
+     Storm Coil). Balanced so every gun maxed out (Damage 50, Fire rate 20, its third track 20) does about the same damage per
+     second to ONE target (~170 x the Damage multiplier); the Launcher (~85%) and the Storm Coil (~95%) trade a little of that
+     for hitting groups. See gunDps(). */
   const GUNS = {
-    pistol:  { name: 'Rivet Carbine',    icon: '🔫', dmg: 28, rate: 3.4, pellets: 1, spread: 0.004, range: 42, pierce: 1, crit: 0.08, unlock: 0, depth: 0, color: '#94a3b8', role: 'Accurate semi-auto: hits hard at any range, +8% crit' },
-    smg:     { name: 'Steam Spinner',    icon: '🌀', dmg: 8,  rate: 4, rateMax: 15, spinTime: 2.0, pellets: 1, spread: 0.06, range: 24, pierce: 1, unlock: 400, depth: 5, color: '#38bdf8', role: 'Spins up fast: 4 shots/s, most of the way to 15/s within a second of holding the trigger' },
-    shotgun: { name: 'Scrap Scattergun', icon: '💥', dmg: 16, rate: 1.2, pellets: 8, spread: 0.15, range: 15, pierce: 1, close: 4, closeMult: 1.4, unlock: 2500, depth: 12, color: '#f97316', role: '8 pellets, +40% damage within 4 m' },
-    rifle:   { name: 'Boom Tube',        icon: '💣', dmg: 150, rate: 0.9, pellets: 1, spread: 0, range: 40, pierce: 1, nade: { speed: 19, grav: 13, lift: 0.14, fuse: 2.6, r: 0.22 }, blast: 3.2, unlock: 15000, depth: 20, color: '#fb923c', role: 'Lobs grenades that blow up on impact: area damage around the blast' },
-    plasma:  { name: 'Plasma Lance',     icon: '🟣', dmg: 25, rate: 5,   pellets: 1, spread: 0.02, range: 28, pierce: 1, splash: 1.8, unlock: 90000, depth: 32, color: '#e879f9', role: 'Splash: half damage to everything near the hit' },
+    pistol:  { name: 'Iron Hand Revolver', icon: '🔫', dmg: 43, rate: 1.5, pellets: 1, spread: 0, range: 55, pierce: 2, crit: 0.10, unlock: 0, depth: 0, color: '#e2e8f0', role: 'Big slow shots: dead accurate at any range, each bullet goes through 2 enemies, +10% crit' },
+    smg:     { name: 'Buzz SMG',          icon: '💨', dmg: 7.5, rate: 12, pellets: 1, spread: 0.045, range: 26, pierce: 1, unlock: 400, depth: 5, color: '#38bdf8', role: '12 shots a second: weak bullets, a little spray, never stops' },
+    shotgun: { name: 'Scrap Scattergun',  icon: '💥', dmg: 8.2, rate: 1.1, pellets: 10, spread: 0.2, range: 10, pierce: 1, close: 4, closeMult: 1.3, unlock: 2500, depth: 12, color: '#f97316', role: '10 pellets in a wide cone: only reaches 10 m, +30% damage within 4 m' },
+    rifle:   { name: 'Thumper Launcher',  icon: '💣', dmg: 96, rate: 0.8, pellets: 1, spread: 0, range: 40, pierce: 1, nade: { speed: 19, grav: 13, lift: 0.14, fuse: 2.6, r: 0.22 }, blast: 3.2, unlock: 15000, depth: 20, color: '#fb923c', role: 'Lobs grenades that blow up on impact: full damage to everything in the blast, less at the edge' },
+    plasma:  { name: 'Storm Coil',        icon: '🌩️', dmg: 34, rate: 2.5, pellets: 1, spread: 0, range: 32, pierce: 1, chain: { n: 3, r: 6, fall: 0.75 }, wonder: true, unlock: 90000, depth: 30, color: '#22d3ee', role: 'Wonder weapon: lightning jumps from enemy to enemy (3 jumps, each 75% of the last)' },
   };
+  /* the wonder weapon is built from parts: one from each of the first three Wardens (B10, B20, B30 bosses) */
+  const WONDER_PARTS = [{ icon: '⚙️', name: 'Tesla Coil', d: 10 }, { icon: '🔋', name: 'Capacitor', d: 20 }, { icon: '🌩️', name: 'Storm Heart', d: 30 }];
+  const wonderParts = (b) => WONDER_PARTS.filter((w) => ((b && b.coreAt) || 0) >= w.d);
   const gunRangeMult = (Gn, t) => (Gn.close && t <= Gn.close ? Gn.closeMult : 1);
   const OLD_MODCOST = (unlock, mod, lv) => Math.round((30 + unlock * 0.2) * { d: 1, r: 2.5, c: 2 }[mod] * Math.pow({ d: 1.27, r: 1.42, c: 1.4 }[mod], lv));
   const GUN_IDS = Object.keys(GUNS);
@@ -975,11 +982,11 @@
     c: { name: 'Crit chance', icon: '🎯', max: 20, mult: 2,   grow: 1.4,  desc: '+1.5% crit chance per level' },
   };
   const GUN_MODSET = {
-    pistol:  { d: ['Damage', '💥', '+12% damage per level'], r: ['Fire rate', '⚡', '+4% shots per second per level'], c: ['Crit chance', '🎯', '+1.5% crit chance per level'] },
-    smg:     { d: ['Damage', '💥', '+12% damage per level'], r: ['Spin-up', '🌀', 'Reaches top speed 8% faster per level'], c: ['Top speed', '⚡', '+4% top fire rate per level'] },
+    pistol:  { d: ['Damage', '💥', '+12% damage per level'], r: ['Hammer', '⚡', '+4% shots per second per level'], c: ['Crit chance', '🎯', '+1% crit chance per level'] },
+    smg:     { d: ['Damage', '💥', '+12% damage per level'], r: ['Fire rate', '⚡', '+4% shots per second per level'], c: ['Grip', '🎯', '3% tighter spray per level'] },
     shotgun: { d: ['Damage', '💥', '+12% damage per level'], r: ['Fire rate', '⚡', '+4% shots per second per level'], c: ['Choke', '🎯', '3% tighter spread per level'] },
     rifle:   { d: ['Damage', '💥', '+12% damage per level'], r: ['Blast radius', '💣', '+5% blast radius per level'], c: ['Reload', '⚡', '+4% shots per second per level'] },
-    plasma:  { d: ['Damage', '💥', '+12% damage per level'], r: ['Fire rate', '⚡', '+4% shots per second per level'], c: ['Splash', '🌊', '+5% splash radius per level'] },
+    plasma:  { d: ['Damage', '💥', '+12% damage per level'], r: ['Fire rate', '⚡', '+4% shots per second per level'], c: ['Arc', '🌩️', '+1 lightning jump every 4 levels'] },
   };
   const gunMod = (id, k) => { const [name, icon, desc] = (GUN_MODSET[id] || GUN_MODSET.pistol)[k]; return { ...GUN_MODS[k], name, icon, desc }; };
   const gunLv = (g) => (typeof g === 'number' ? { d: g, r: 0, c: 0 } : { d: 0, r: 0, c: 0, ...(g || {}) });
@@ -988,7 +995,8 @@
   // shots per second; the Spinner's depends on how spun up it is (0..1)
   const gunRate = (id, g, spin = 0) => { const Gn = GUNS[id], L = gunLv(g); if (Gn.rateMax) return Gn.rate + (Gn.rateMax * (1 + 0.04 * L.c) - Gn.rate) * Math.sqrt(Math.max(0, Math.min(1, spin)));   /* sqrt: fast early spin-up */ return Gn.rate * (1 + 0.04 * (id === 'rifle' ? L.c : L.r)); };
   const gunSpinUp = (id, g) => (GUNS[id].spinTime ? (1 / GUNS[id].spinTime) * (1 + 0.08 * gunLv(g).r) : 0);   // spin gained per second of firing
-  const gunSpread = (id, g) => GUNS[id].spread * (id === 'shotgun' ? Math.max(0.3, 1 - 0.03 * gunLv(g).c) : 1);
+  const gunSpread = (id, g) => GUNS[id].spread * (id === 'shotgun' || id === 'smg' ? Math.max(0.3, 1 - 0.03 * gunLv(g).c) : 1);
+  const gunChain = (id, g) => (GUNS[id].chain ? GUNS[id].chain.n + Math.floor(gunLv(g).c / 4) : 0);
   const gunBlast = (id, g) => (GUNS[id].blast || 0) * (1 + 0.05 * gunLv(g).r);
   const gunSplash = (id, g) => (GUNS[id].splash || 0) * (1 + 0.05 * (id === 'plasma' ? gunLv(g).c : 0));
   const PERKS = {
@@ -1024,7 +1032,9 @@
   ];
   const bsmLv = (b, id) => (b && b.cshop && b.cshop[id]) || 0;
   const bsmTowerMult = (p) => { const b = p && p.bsm, d = (b && b.best) || 0, x = d <= 25 ? 0.02 * d : 0.5 + 0.5 * Math.log10(1 + (d - 25) / 10); return 1 + x * (1 + 0.04 * bsmLv(b, 'link')); };
-  const bsmCrit = (g, id) => 0.03 + (id === 'pistol' || !id ? 0.015 * gunLv(g).c : 0) + ((id && GUNS[id] && GUNS[id].crit) || 0);   /* only the Carbine has a crit track */
+  const bsmCrit = (g, id) => 0.03 + (id === 'pistol' || !id ? 0.01 * gunLv(g).c : 0) + ((id && GUNS[id] && GUNS[id].crit) || 0);   /* only the Revolver has a crit track */
+  /* damage per second to one target with every pellet landing (no close-range bonus, no chain/blast extras), crits averaged */
+  const gunDps = (id, g, b) => GUNS[id].dmg * Math.pow(1.12, gunLv(g).d) * GUNS[id].pellets * gunRate(id, g, 1) * (1 + bsmCrit(g, id) * ((b ? bsmCritMult(b) : 2.5) - 1)) * (b ? bsmDmgBonus(b) : 1);
   const bsmCritMult = (b) => 2.5 + 0.1 * ((b.perks && b.perks.critdmg) || 0);
   const bsmSpeed = (b) => BSM.speed * (1 + 0.03 * ((b && b.perks && b.perks.swift) || 0)) * (1 + 0.03 * bsmLv(b, 'boots'));
   const bsmDodgeCd = (b) => BOSS.dodgeCd * (1 - 0.06 * ((b && b.perks && b.perks.quick) || 0));
@@ -1319,6 +1329,12 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-13p', date: 'Nov 13, 2026', title: '🔫 New Basement guns', items: [
+      '🔫 Iron Hand Revolver (your starter): big slow shots, dead accurate, goes through 2 enemies. 💨 Buzz SMG: 12 weak shots a second.',
+      '💥 Scrap Scattergun: 10 pellets in a wide cone, only 10 m of reach. 💣 Thumper Launcher: grenades with area damage.',
+      '🌩️ Storm Coil, a wonder weapon: lightning that jumps between enemies. Build it from 3 parts the B10, B20 and B30 Wardens drop.',
+      '⚖️ Maxed out, every gun now does about the same damage per second, so pick the one that fits the fight. Your upgrade levels stay.',
+    ] },
     { id: '2026-11-13o', date: 'Nov 13, 2026', title: '🛣️ The city got streets', items: [
       '🛣️ Every third row and column of plots is now a street with sidewalks, so towers stand in blocks of 4 with wide avenues between them.',
       '🏗️ Move your tower any time: Menu → Account → Move my tower. Every floor, line and upgrade comes along (free, once every 10 minutes).',
@@ -1466,7 +1482,7 @@
     QUESTS, walkSpeed, SPRINT, CORE, STAR_FLOOR_EVERY, ascendStars, PRESTIGE_SHOP, shopLv, offlineRate, floorPrice,
     MEDALS, MEDAL_BONUS, lineProgress, floorProgress, medalOfProgress, medalCount, mineTheme, blockColor, sc, xpForLevel, FLOOR_XP, levelReward, PICKAXES, BOOSTS, BOOST_DESC, boostText, boostMult, pickBoost, CRATE_POOLS, poolOf, poolW, rollPool, poolOdds, CRATES, LEVEL_UNLOCKS, ACH_TRACKS, achReward, ACH_TIERS, achPoints, DAILY_POOL, sumProduced, GUILD, BOSS, bossHitDamage, DAY_MS,
     fmt, bossComboMult,
-    BSM, ENEMIES, bsmRay, BSM_EYE, bsmHpMult, bsmDmgMult, bsmScrapMult, bsmBossFloor, bsmBoss, BSM_LAYOUTS, BSM_MODS, bsmPush, bsmBlocked, bsmInObs, bsmRayBox: rayBox, bsmFloorPlan, GUNS, GUN_IDS, GUN_MODS, GUN_MODSET, gunMod, gunSpinUp, gunSpread, gunBlast, gunSplash, gunRangeMult, OLD_MODCOST, gunLv, modCost, gunDmg, gunRate, PERKS, perkCost, bsmMaxFloor, bsmCheckpoint, bsmTowerMult, bsmCrit, bsmCritMult, bsmSpeed, bsmDodgeCd, bsmJumps,
+    BSM, ENEMIES, bsmRay, BSM_EYE, bsmHpMult, bsmDmgMult, bsmScrapMult, bsmBossFloor, bsmBoss, BSM_LAYOUTS, BSM_MODS, bsmPush, bsmBlocked, bsmInObs, bsmRayBox: rayBox, bsmFloorPlan, GUNS, GUN_IDS, GUN_MODS, WONDER_PARTS, wonderParts, gunChain, gunDps, GUN_MODSET, gunMod, gunSpinUp, gunSpread, gunBlast, gunSplash, gunRangeMult, OLD_MODCOST, gunLv, modCost, gunDmg, gunRate, PERKS, perkCost, bsmMaxFloor, bsmCheckpoint, bsmTowerMult, bsmCrit, bsmCritMult, bsmSpeed, bsmDodgeCd, bsmJumps,
     combatLevel, bsmMaxHp, bsmDmgBonus, BEST_TIERS, bestTier, bestReward, BOUNTY_KINDS, bountyText, bountyReward,
     WORKS, WORK_IDS, WORK_STAGES, WORK_TARGETS, WORK_DAILY_FULL, WORK_OVER_CAP, workStage, workPoints, worksEffects, WORK_POINT_RATE, WORK_SHARE_DEFAULT, CONTRIB_RANKS, contribRank,
   };

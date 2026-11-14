@@ -29,9 +29,18 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-13 @claude: 🔫 Guns 5.0 (user: revolver slow/strong, SMG fast/weak, shotgun short/wide, grenade launcher AOE, wonder weapon with a special unlock, similar maxed DPS)
+- Same ids (saves + upgrade levels kept): pistol = Iron Hand Revolver (pierce 2, +10% crit, c track +1% crit), smg = Buzz SMG (12/s, no spin-up any more,
+  c track = Grip: tighter spray), shotgun = Scattergun (10 pellets, spread 0.2, range 10), rifle = Thumper Launcher (same grenade sim),
+  plasma = 🌩️ Storm Coil: chain lightning (`GUNS.plasma.chain`, `gunChain`: 3 jumps + 1 per 4 Arc levels, x0.75 each; server in `shoot`, client arcs `bsmArc`).
+- Wonder unlock: `WONDER_PARTS` from the B10/B20/B30 Wardens (derived from `b.coreAt`, toast on the first kill), then 🔩 90k in the Armory. Old Plasma owners keep it.
+- Balance: `gunDps()`; maxed single-target DPS / 1.12^50: Revolver 174, SMG 169, Shotgun 170 (all pellets), Launcher 144 (+AOE), Storm Coil 160 (+8 jumps).
+- New first-person models for the Revolver (cylinder turns per shot) and SMG; Storm Coil = recoloured Lance. Sounds: Revolver boom, Coil crackle.
+- Tested: models in the Basement, chain on the server (34 → 26 → 19 → 14). News '2026-11-13p'. NOT deployed yet.
+
 ### 2026-11-13 @claude: 🗺️ minimap shows streets (user: "update the minimap to show these changes")
 - `mmThumb` paints road / centre dash / sidewalks via `G.roadAt`. Also fixed: zoomed out (range > 60) the minimap ground went blank
-  (pre-existing; drawImage downscale with imageSmoothingQuality 'high' drew nothing) → 'low'. Checked in-world at both zooms. NOT deployed yet.
+  (pre-existing; drawImage downscale with imageSmoothingQuality 'high' drew nothing) → 'low'. Checked in-world at both zooms. Deployed 2026-11-13.
 
 ### 2026-11-13 @claude: 🛣️ streets between plots + move your tower (user: "players need a way to move plots, there should be some sort of spacing in the plots")
 - shared: `isRoadChunk(cx,cy)` = every 3rd chunk column/row (global, cx%3==2 or cy%3==2, not the Capital) is a street; `roadAt` paints a
