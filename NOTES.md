@@ -36,7 +36,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
   = move (free, 10 min cooldown `p.plotMovedAt`, not from the mine/basement; visitors upstairs are put outside).
   Migration `W.roadsV1`: towers on a street chunk move to `nearestFreePlot` (machines and all), toast via `p.roadMoved`.
 - client: street paint in `paintGround`, no trees/bushes on road/sidewalk, plot picker + land map show streets grey,
-  Menu → Account → "🏗️ Move my tower" (reuses the plot picker). News '2026-11-13o'. Tested on a save copy + in-world; check passes. NOT deployed yet.
+  Menu → Account → "🏗️ Move my tower" (reuses the plot picker). News '2026-11-13o'. Tested on a save copy + in-world; check passes. Deployed 2026-11-13: test, Funaoe22, ese moved off streets.
 
 ### 2026-11-13 @claude: ⛏️ the mine grows with progression, prison-server style (user: "make the mine start smaller and get bigger with progression")
 - shared `mineSize(M)`: 12 + 2 per 3 ranks (28 at Z) + 2 per prestige (max 4) + 2 per Mine Expansion, capped at MINE.maxSize 40.
