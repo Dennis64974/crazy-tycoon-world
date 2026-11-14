@@ -7,4 +7,13 @@
 - fern_02: "Fern 02" by Rob Tuytel, Rico Cilliers
 - stone_fire_pit: "Stone Fire Pit" by Sebastian Platen
 - sledgehammer_01: "Sledgehammer 01" by Dylan Guzman
+- water_manhole_cover: "Water Manhole Cover" by Raunox
+- metal_trash_can: "Metal Trash Can" by GurJas Studios
+- trashbag: "Trashbag" by Benny Weimer
+- utility_box_01, utility_box_02, steel_frame_shelves_01: by James Ray Cock
+- WetFloorSign_01: "Wet Floor Sign 01" by Fran Calvente
+- plastic_crate_02: "Plastic Crate 02" by Fabi_G
+- propane_tank: "Propane Tank" by Slinc
+- hand_truck: "Hand Truck" by Mutanzom3D
+- metal_jerrycan_green: "Metal Jerrycan Green" by Ulan Cabanilla
 Loaded by public/models.js (PROPS).

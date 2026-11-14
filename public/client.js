@@ -13,7 +13,7 @@ import { createSfx } from './sfx.js';
 import { createRanchUI } from './ranch.js';   // 🐾 Critter Ranch menu (public/ranch.js)
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { prop } from './models.js';   // 📦 real 3D props (CC0 glTF models in public/models)
+import { prop, createPropBatch } from './models.js';   // 📦 real 3D props (CC0 glTF models in public/models)
 
 const G = window.G, fmt = G.fmt, CH = G.CHUNK;
 const $ = (id) => document.getElementById(id);
@@ -570,8 +570,34 @@ function popScale(pp, now) {
 }
 const _modelCache = new Map();
 const BELT_TOPRAIL = keep(cyl(0.045, 0.045, 1, 14)), BELT_KICK = std('#1f2430', { metal: 0.4, rough: 0.6 }), BELT_ROLLER = keep(cyl(0.05, 0.05, 0.8, 12)), BELT_ROLLER_MAT = std('#9ca3af', { metal: 0.85, rough: 0.25 }), BELT_BOLT = keep(cyl(0.022, 0.022, 0.03, 8)), BOLT_MAT = std('#e5e7eb', { metal: 0.9, rough: 0.2 });
-function modelFor(k, lv) {
-  const key = k + '|' + lv; if (_modelCache.has(key)) return _modelCache.get(key);
+/* 🏭 each conveyor piece of a line has its own look: 1 feed (guards + warning light), 2 and 6 drive (side motor with a
+   spinning fan), 3 and 5 upgrader mounts (bolted plates), 4 inspection arch (scanner beam), 7 out-feed (light curtain) */
+const BELT_VARIANT = ['', 'in', 'drive', 'mount', 'scan', 'mount', 'drive', 'out'];
+const VAR_METAL = std('#64748b', { metal: 0.75, rough: 0.3 }), VAR_DARK = std('#1f2937', { metal: 0.5, rough: 0.5 }), VAR_MOTOR = std('#334155', { metal: 0.7, rough: 0.35 });
+const FAN_GEO = (() => { const g = []; for (let i = 0; i < 5; i++) { const b = new THREE.BoxGeometry(0.03, 0.17, 0.012); b.translate(0, 0.085, 0); b.rotateZ((i / 5) * Math.PI * 2); g.push(b); } return keep(mergeGeometries(g)); })();
+function beltExtras(v, t) {
+  const rail = BELT_RAIL[t], tc = t >= 1 ? G.BELT_TIERS[t].color : '#f59e0b';
+  if (v === 'in') return [...[0.47, -0.47].map((z) => P(box(0.86, 0.2, 0.03), rail, M4(0.04, 0.27, z + Math.sign(z) * 0.03, Math.sign(z) * 0.32))),
+    P(cyl(0.022, 0.022, 0.5, 8), VAR_METAL, M4(-0.32, 0.38, 0.58)), P(new THREE.SphereGeometry(0.05, 10, 8), glow('#f59e0b', 2.6), M4(-0.32, 0.66, 0.58), { anim: 'pulse' }),
+    P(new THREE.CylinderGeometry(0.06, 0.06, 0.03, 12), VAR_DARK, M4(-0.32, 0.143, 0.58))];
+  if (v === 'drive') return [P(mbox(0.42, 0.26, 0.22, 0.04), VAR_MOTOR, M4(0, 0.16, -0.64)),
+    P(cyl(0.11, 0.11, 0.3, 16), std('#475569', { metal: 0.8, rough: 0.25 }), M4(0.05, 0.2, -0.64, 0, 0, Math.PI / 2)),
+    ...[-0.06, 0.02, 0.1].map((x) => P(new THREE.TorusGeometry(0.112, 0.012, 6, 16), VAR_METAL, M4(x + 0.05, 0.2, -0.64, 0, Math.PI / 2))),
+    P(FAN_GEO, std('#e5e7eb', { metal: 0.6, rough: 0.3 }), M4(-0.23, 0.2, -0.64, 0, Math.PI / 2), { anim: 'gear' }),
+    P(cyl(0.035, 0.035, 0.16, 10), VAR_METAL, M4(0.05, 0.13, -0.53, Math.PI / 2)), P(box(0.12, 0.04, 0.08), glow(tc, 1.6), M4(0.05, 0.31, -0.64))];
+  if (v === 'mount') return [...[0.56, -0.56].map((z) => P(box(0.5, 0.034, 0.14), HAZARD_MAT, M4(0, 0.027, z))),
+    ...[[0.2, 0.56], [-0.2, 0.56], [0.2, -0.56], [-0.2, -0.56]].map(([x, z]) => P(BELT_BOLT, BOLT_MAT, M4(x, 0.058, z)))];
+  if (v === 'scan') return [...[0.53, -0.53].map((z) => P(mbox(0.12, 0.92, 0.1, 0.03), VAR_MOTOR, M4(0, 0.46, z))),
+    P(mbox(0.16, 0.12, 1.18, 0.04), VAR_MOTOR, M4(0, 0.96, 0)), P(box(0.04, 0.025, 0.96), glow('#ef4444', 3), M4(0, 0.885, 0)),
+    P(box(0.012, 0.7, 0.9), std('#fca5a5', { emissive: '#ef4444', ei: 1.4, opacity: 0.16 }), M4(0, 0.5, 0)),
+    P(box(0.03, 0.16, 0.24), glow('#38bdf8', 1.3), M4(0.08, 0.96, 0.3)), P(new THREE.SphereGeometry(0.035, 8, 6), glow('#4ade80', 2.5), M4(0.08, 1.06, -0.4), { anim: 'pulse' })];
+  if (v === 'out') return [P(box(0.14, 0.05, 0.84), VAR_DARK, M4(0.43, 0.125, 0, 0, 0, -0.25)),
+    ...[0.5, -0.5].flatMap((z) => [P(mbox(0.07, 0.78, 0.07, 0.02), VAR_METAL, M4(0.38, 0.39, z)), P(box(0.025, 0.62, 0.025), glow('#4ade80', 2.2), M4(0.38, 0.42, z - Math.sign(z) * 0.045))]),
+    ...[-0.25, 0.05].map((x) => P(new THREE.ConeGeometry(0.09, 0.16, 3), glow(tc, 1.2), M4(x, 0.112, 0, 0, 0, -Math.PI / 2)))];
+  return [];
+}
+function modelFor(k, lv, v = '') {
+  const key = k + '|' + lv + '|' + v; if (_modelCache.has(key)) return _modelCache.get(key);
   let parts;
   if (k === 'belt') {
     const t = Math.min(lv, BELT_MATS.length - 1), rail = BELT_RAIL[t];
@@ -581,7 +607,8 @@ function modelFor(k, lv) {
       P(box(1, 0.05, 0.03), BELT_KICK, M4(0, 0.025, 0.505)), P(box(1, 0.05, 0.03), BELT_KICK, M4(0, 0.025, -0.505)),
       P(BELT_ROLLER, BELT_ROLLER_MAT, M4(0.47, 0.065, 0, Math.PI / 2)), P(BELT_ROLLER, BELT_ROLLER_MAT, M4(-0.03, 0.065, 0, Math.PI / 2)),
       ...[0.3, -0.3].flatMap((x) => [P(BELT_BOLT, BOLT_MAT, M4(x, 0.08, 0.495, Math.PI / 2)), P(BELT_BOLT, BOLT_MAT, M4(x, 0.08, -0.495, Math.PI / 2))])];
-    if (t >= 2) parts.push(P(new THREE.SphereGeometry(0.055, 10, 8), glow(G.BELT_TIERS[t].color, 3), M4(0, 0.17, 0.46)), P(new THREE.SphereGeometry(0.055, 10, 8), glow(G.BELT_TIERS[t].color, 3), M4(0, 0.17, -0.46)));
+    if (t >= 2 && v !== 'in' && v !== 'scan' && v !== 'out') parts.push(P(new THREE.SphereGeometry(0.055, 10, 8), glow(G.BELT_TIERS[t].color, 3), M4(0, 0.17, 0.46)), P(new THREE.SphereGeometry(0.055, 10, 8), glow(G.BELT_TIERS[t].color, 3), M4(0, 0.17, -0.46)));
+    parts.push(...beltExtras(v, t));
   } else {
     parts = [...(MODELS[k] || [])];
     if (lv > 0) {
@@ -681,6 +708,51 @@ const S = {
   cam: { yaw: 0.6, pitch: 0.95, dist: 24, tx: 0, ty: 0, look: 0 }, connected: false, interact: null, floats: [], fx: [], inMine: false,
 };
 const worldRoot = new THREE.Group(); scene.add(worldRoot);
+/* 📦 instanced real props: street furniture for every road chunk in view, and the props on the tower floor you stand on */
+const streetProps = createPropBatch(worldRoot), floorProps = createPropBatch(worldRoot);
+// Street furniture for a road chunk (world coords). Streets: road band 10..22, sidewalks 8..10 and 22..24 inside the chunk.
+function streetSpots(cv) {
+  const m3 = (v) => ((v % 3) + 3) % 3, vert = m3(cv.cx) === 2, hor = m3(cv.cy) === 2, out = [], ox = cv.ox, oz = cv.oy;
+  const h = (a, b) => G.hash2(cv.cx * 7 + a, cv.cy * 13 + b, 31);
+  /* along a street: u runs along it, w across; side -1 = the low sidewalk (w 8.6), +1 = the high one (w 23.4) */
+  const street = (alongX) => {
+    const at = (u, w) => (alongX ? [ox + u, oz + w] : [ox + w, oz + u]), face = (sd) => (alongX ? (sd < 0 ? 0 : Math.PI) : (sd < 0 ? Math.PI / 2 : -Math.PI / 2));
+    const cross = alongX ? vert : hor, us = cross ? [3.5, 28.5] : [3.5, 12, 20, 28.5];
+    us.forEach((u, i) => [-1, 1].forEach((sd) => {
+      const r = h(i * 2 + (sd > 0 ? 1 : 0), alongX ? 1 : 2), w = sd < 0 ? 8.75 : 23.25, [x, z] = at(u, w), ry = face(sd);
+      if (r < 0.28) { out.push({ key: 'bin', x, y: 0, z, ry }); if (r < 0.12) { const [x2, z2] = at(u + 0.75, w); out.push({ key: 'trashbag', x: x2, y: 0, z: z2, ry: r * 40 }); } }
+      else if (r < 0.46) { const [x2, z2] = at(u, sd < 0 ? 7.6 : 24.4); out.push({ key: r < 0.37 ? 'utility' : 'utility2', x: x2, y: 0, z: z2, ry }); }
+      else if (r < 0.62) out.push({ key: 'bench', x, y: 0, z, ry });
+    }));
+    for (const u of cross ? [5] : [6, 24]) { const [x, z] = at(u, h(u, 9) < 0.5 ? 13 : 19); out.push({ key: 'manhole', x, y: -0.045, z, ry: h(u, 3) * 6 }); }
+  };
+  if (vert) street(false);
+  if (hor) street(true);
+  if (vert && hor) out.push({ key: 'manhole', x: ox + 16, y: -0.045, z: oz + 16, ry: 0.4 });
+  return out;
+}
+// Props on one tower floor (world coords): shelves on the side walls, crates, gas tanks, a hand truck, jerrycans, a power box,
+// now and then a wet-floor sign in the aisle. Every floor picks a slightly different set.
+function floorSpots(F, f) {
+  const y = f * G.TOWER.FH + 0.1, r = (i) => G.hash2(f, i, 57), out = [], X = (lx) => F.x0 + lx, Z = (lz) => F.y0 + lz;
+  out.push({ key: 'shelves', x: X(0.45), y, z: Z(6.5), ry: Math.PI / 2 }, { key: 'shelves', x: X(23.55), y, z: Z(10.5), ry: -Math.PI / 2 });
+  if (r(1) > 0.35) out.push({ key: 'shelves', x: X(0.45), y, z: Z(14.5), ry: Math.PI / 2 });
+  if (r(2) > 0.35) out.push({ key: 'shelves', x: X(23.55), y, z: Z(18.5), ry: -Math.PI / 2 });
+  const nc = 1 + Math.floor(r(3) * 3); for (let i = 0; i < nc; i++) out.push({ key: 'pcrate', x: X(0.7), y: y + i * 0.25, z: Z(22.9), ry: (r(4 + i) - 0.5) * 0.4 });
+  if (r(8) > 0.4) out.push({ key: 'pcrate', x: X(1.35), y, z: Z(23), ry: 0.3 });
+  out.push({ key: 'propane', x: X(23.45), y, z: Z(22.95), ry: r(9) * 6 }); if (r(10) > 0.3) out.push({ key: 'propane', x: X(23), y, z: Z(23.2), ry: r(11) * 6 });
+  out.push({ key: 'handtruck', x: X(23.1), y, z: Z(1.1), ry: -0.7 });
+  out.push({ key: 'jerrycan', x: X(23.6), y, z: Z(2.4), ry: -Math.PI / 2 }); if (r(12) > 0.5) out.push({ key: 'jerrycan', x: X(23.6), y, z: Z(2.85), ry: -Math.PI / 2 });
+  out.push({ key: 'utility2', x: X(18.5), y, z: Z(0.3), ry: 0 });
+  if (f > 0 && r(13) > 0.5) out.push({ key: 'wetsign', x: X(11.4 + r(14) * 1.2), y, z: Z(6.5 + Math.floor(r(15) * 3) * 4), ry: r(16) * 6 });
+  return out;
+}
+let floorPropsKey = '';
+function updatePropBatches() {
+  const t = S.towerChunk && !S.inMine && !S.inBsm && !S.inRanch && !S.inCas && qualityLevel > 0 ? S.towerChunk : null, key = t ? t + '|' + S.f : '';
+  if (key !== floorPropsKey) { floorPropsKey = key; if (!key) floorProps.delete('f'); else floorProps.set('f', floorSpots(G.footOf(G.parseCk(t)), S.f)); }
+  streetProps.update(); floorProps.update();
+}
 for (const p of Object.values(itemPools)) worldRoot.attach(p);
 
 // ground under everything
@@ -860,6 +932,7 @@ class ChunkView {
     }
     // ground cover on wild land: bushes, grass tufts and a few flowers (cheap: no shadows; skipped on Low)
     if (!d.owner && !d.lite && !G.isHubChunk(this.cx, this.cy) && qualityLevel > 0) { const gc = groundCover(this); if (gc.length) this.dyn.add(...gc); }
+    if (!d.lite && qualityLevel > 0 && G.isRoadChunk(this.cx, this.cy)) streetProps.set(this.k, streetSpots(this)); else streetProps.delete(this.k);
     // ownership border + label
     if (d.owner) {
       const edge = glow(d.owner.color, 1.6), strips = [];   // one merged mesh (it used to be four)
@@ -881,12 +954,13 @@ class ChunkView {
     const prev = this.machineMap, now = performance.now(); this.pops ??= new Map();
     if (!this.machineGroup) { this.machineGroup = new THREE.Group(); this.group.add(this.machineGroup); }
     const byKey = {}, nf = Math.max(1, this.floors || 1);
-    for (const m of this.machines) { const key = m.k + '|' + G.levelOf(m); (byKey[key] = byKey[key] || []).push(m); }
+    const FT = G.footOf([this.cx, this.cy]), varOf = (m) => { if (m.k !== 'belt') return ''; const sl = G.slotAt(FT, m.x, m.y); return (sl && BELT_VARIANT[sl.at]) || ''; };
+    for (const m of this.machines) { const key = m.k + '|' + G.levelOf(m) + '|' + varOf(m); (byKey[key] = byKey[key] || []).push(m); }
     for (const [key, list] of Object.entries(byKey)) {
-      const [k, ls] = key.split('|');
+      const [k, ls, vr] = key.split('|');
       list.sort((a, b) => (a.f || 0) - (b.f || 0));
       const cum = new Int32Array(nf + 2); for (const m of list) cum[Math.min(nf, (m.f || 0)) + 1]++; for (let f = 1; f < cum.length; f++) cum[f] += cum[f - 1];
-      for (const part of modelFor(k, +ls)) {
+      for (const part of modelFor(k, +ls, vr)) {
         const mesh = new THREE.InstancedMesh(part.geo, part.mat, list.length); mesh.castShadow = !part.mat.transparent && !!this.owner && this.owner.id === S.myId; mesh.receiveShadow = true;
         mesh.frustumCulled = false;   // instances change with the visible floors: stale bounds made whole batches vanish (pop-in)
         if (part.tint) mesh.setColorAt(0, _c.set('#ffffff'));
@@ -1117,7 +1191,7 @@ class ChunkView {
       }
     }
   }
-  dispose() { worldRoot.remove(this.group); disposeTree(this.group); this.parts = []; }
+  dispose() { worldRoot.remove(this.group); disposeTree(this.group); this.parts = []; streetProps.delete(this.k); }
 }
 
 // ---------- hubs ----------
@@ -3912,12 +3986,57 @@ function upgradeHovered(max) {
 const btnRoot = new THREE.Group(); worldRoot.add(btnRoot);
 const BTN = { list: [], consoles: [], sig: null, hover: null };
 const dome = (r) => { const g = new THREE.SphereGeometry(r, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1, 0.55, 1); g.userData.keep = true; return g; };
-const BTN_GEO = { cap: dome(0.16), rim: keep(cyl(0.21, 0.23, 0.06, 24)), capBig: dome(0.25), rimBig: keep(cyl(0.32, 0.35, 0.07, 28)) };
+const BTN_GEO = { cap: dome(0.16), rim: keep(cyl(0.21, 0.23, 0.06, 24)), capBig: dome(0.25), rimBig: keep(cyl(0.32, 0.35, 0.07, 28)),
+  oct: keep(cyl(0.15, 0.165, 0.075, 8)), octBig: keep(cyl(0.23, 0.25, 0.09, 8)), sq: rbox(0.25, 0.075, 0.25, 0.035, 2), sqBig: rbox(0.38, 0.09, 0.38, 0.05, 2) };
+/* 🔘 every kind of button has its own cap shape and a little 3D icon behind it on the panel */
+const ICON_MAT = { gold: std('#facc15', { metal: 0.6, rough: 0.3 }), purple: glow('#e879f9', 1.8), green: glow('#4ade80', 1.6), wood: std('#b7791f', { rough: 0.8 }), band: glow('#4ade80', 1.2),
+  dark: std('#334155', { metal: 0.6, rough: 0.35 }), steel: std('#cbd5e1', { metal: 0.85, rough: 0.25 }), sky: glow('#38bdf8', 1.6), orange: std('#f97316', { rough: 0.5 }) };
+const BTN_STYLE = {
+  dropper:  { cap: 'cap', icon: () => [[new THREE.CylinderGeometry(0.075, 0.025, 0.09, 12), ICON_MAT.gold, 0, 0.05, 0], [cyl(0.012, 0.012, 0.04, 6), ICON_MAT.dark, 0, -0.015, 0]] },
+  upgrader: { cap: 'oct', icon: () => [[new THREE.TorusGeometry(0.05, 0.012, 6, 16), ICON_MAT.purple, 0, 0.06, 0], [new THREE.OctahedronGeometry(0.025), ICON_MAT.gold, 0, 0.06, 0]] },
+  addon:    { cap: 'oct', icon: () => [[box(0.11, 0.03, 0.03), ICON_MAT.green, 0, 0.06, 0], [box(0.03, 0.11, 0.03), ICON_MAT.green, 0, 0.06, 0]] },
+  export:   { cap: 'sq', icon: () => [[box(0.09, 0.08, 0.09), ICON_MAT.wood, 0, 0.045, 0], [box(0.094, 0.018, 0.094), ICON_MAT.band, 0, 0.05, 0]] },
+  buy:      { cap: 'sq', icon: () => [[box(0.16, 0.025, 0.07), ICON_MAT.dark, 0, 0.02, 0], [box(0.16, 0.012, 0.012), ICON_MAT.steel, 0, 0.04, 0.036], [box(0.16, 0.012, 0.012), ICON_MAT.steel, 0, 0.04, -0.036], [new THREE.OctahedronGeometry(0.025), ICON_MAT.gold, 0, 0.065, 0]] },
+  build:    { cap: 'sq', icon: () => [[box(0.13, 0.05, 0.13), ICON_MAT.sky, 0, 0.03, 0], [box(0.1, 0.05, 0.1), ICON_MAT.steel, 0, 0.085, 0], [box(0.07, 0.05, 0.07), ICON_MAT.sky, 0, 0.14, 0], [cyl(0.006, 0.006, 0.12, 4), ICON_MAT.orange, 0.05, 0.23, 0]] },
+  all:      { cap: 'oct', icon: () => [[new THREE.ConeGeometry(0.06, 0.07, 4), ICON_MAT.gold, 0, 0.13, 0], [box(0.035, 0.08, 0.035), ICON_MAT.gold, 0, 0.055, 0]] },
+};
+const _iconCache = new Map();
+function buttonIcon(kind, big) {
+  const st = BTN_STYLE[kind]; if (!st) return null; const g = new THREE.Group();
+  for (const [geo, mat, x, y, z] of st.icon()) { const m = new THREE.Mesh(geo, keep(mat)); m.position.set(x, y, z); m.castShadow = true; g.add(m); }
+  g.scale.setScalar(big ? 1.5 : 1); return g;
+}
 const deskMat = std('#1e293b', { metal: 0.6, rough: 0.4 }), panelMat = std('#334155', { metal: 0.7, rough: 0.3 }), rimMat = std('#cbd5e1', { metal: 0.8, rough: 0.25 }), stripMat = glow('#fde68a', 1.4);
 const plinthMat = std('#0f172a', { metal: 0.5, rough: 0.5 }), bezelMat = std('#0b1220', { metal: 0.4, rough: 0.6 }), edgeMat = glow('#38bdf8', 1.6);
-function clearButtons() { for (const c of BTN.consoles) { c.removeFromParent(); disposeTree(c); } BTN.consoles = []; BTN.list = []; BTN.hover = null; }
+function clearButtons() { for (const c of BTN.consoles) { c.removeFromParent(); disposeTree(c); } BTN.consoles = []; BTN.list = []; BTN.hover = null; BTN.spins = []; }
 // A desk with a tilted button panel. (x, z) is the desk's centre; it faces +z (south) unless face is given.
-function makeConsole({ x, z, y, header, buttons, big, face = 0, headerColor = '#fde68a' }) {
+const CON_MAT = { hazard: keep(HAZARD_MAT), vent: std('#0b1220', { metal: 0.3, rough: 0.7 }), pipe: std('#475569', { metal: 0.75, rough: 0.3 }), yellow: std('#eab308', { metal: 0.4, rough: 0.4 }),
+  amber: glow('#f59e0b', 2.4), green: glow('#4ade80', 2.4), cyan: glow('#22d3ee', 2.2), blue: glow('#38bdf8', 0.9), steel: std('#94a3b8', { metal: 0.85, rough: 0.25 }) };
+/* 🗄️ the pedestal under the buttons has its own look per kind: line desks (vents, cable conduit, status lamp), the line-sale
+   kiosk (hazard plinth and a beacon on a pole), Build Floor (construction pylons with beacons and a blueprint board) and the
+   Upgrade Station (glowing tech columns and a holo ring) */
+function consoleDecor(g, style, w, deskH, lamp) {
+  const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; g.add(m); return m; };
+  if (style === 'line') {
+    for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) add(box(0.02, 0.05, 0.26), CON_MAT.vent, sx * (w / 2 + 0.006), 0.22 + i * 0.12, -0.05);
+    add(cyl(0.035, 0.035, deskH - 0.2, 10), CON_MAT.pipe, w / 2 - 0.12, 0.07 + (deskH - 0.2) / 2, -0.3);
+    add(new THREE.TorusGeometry(0.08, 0.035, 8, 12, Math.PI / 2), CON_MAT.pipe, w / 2 - 0.2, 0.115, -0.3, 0, 0, Math.PI);
+    add(cyl(0.025, 0.025, 0.12, 8), CON_MAT.pipe, -w / 2 + 0.1, deskH + 0.06, -0.22);
+    add(new THREE.SphereGeometry(0.045, 10, 8), lamp === 'green' ? CON_MAT.green : CON_MAT.amber, -w / 2 + 0.1, deskH + 0.15, -0.22);
+  } else if (style === 'buy') {
+    add(cyl(0.03, 0.03, 1.5, 8), CON_MAT.steel, w / 2 + 0.12, 0.82, -0.2);
+    add(new THREE.ConeGeometry(0.1, 0.16, 12), CON_MAT.amber, w / 2 + 0.12, 1.65, -0.2);
+    add(box(0.05, 0.3, 0.05), CON_MAT.hazard, w / 2 + 0.12, 0.25, -0.2);
+  } else if (style === 'build') {
+    for (const sx of [-1, 1]) { add(rbox(0.2, 1.5, 0.2, 0.03, 2), CON_MAT.yellow, sx * (w / 2 + 0.22), 0.82, -0.12); for (const y of [0.45, 0.95]) add(box(0.205, 0.12, 0.205), CON_MAT.hazard, sx * (w / 2 + 0.22), y, -0.12); add(new THREE.SphereGeometry(0.09, 12, 8), CON_MAT.amber, sx * (w / 2 + 0.22), 1.66, -0.12); }
+    add(box(w * 0.8, 0.6, 0.04), CON_MAT.blue, 0, deskH + 0.55, -0.33);
+    for (let i = 0; i < 4; i++) add(box(w * 0.78, 0.012, 0.01), CON_MAT.steel, 0, deskH + 0.3 + i * 0.16, -0.305);
+  } else if (style === 'station') {
+    for (const sx of [-1, 1]) { add(cyl(0.11, 0.13, 1.6, 14), CON_MAT.steel, sx * (w / 2 + 0.2), 0.87, -0.1); for (const y of [0.5, 0.95, 1.4]) add(new THREE.TorusGeometry(0.135, 0.025, 8, 20), CON_MAT.cyan, sx * (w / 2 + 0.2), y, -0.1, Math.PI / 2); }
+    const ring = add(new THREE.TorusGeometry(0.35, 0.022, 8, 32), CON_MAT.cyan, 0, deskH + 1.45, -0.05, Math.PI / 2); (BTN.spins ??= []).push(ring);
+  }
+}
+function makeConsole({ x, z, y, header, buttons, big, face = 0, headerColor = '#fde68a', style = 'line', lamp }) {
   const n = buttons.length, gap = big ? 0.95 : 0.62, w = consoleWidth(n, big), deskH = big ? 1.0 : 0.8;
   const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = face; btnRoot.add(g); BTN.consoles.push(g);
   // a plinth, the desk with glowing front edges and a lit strip, and a tilted panel with a dark bezel around the buttons
@@ -3927,12 +4046,15 @@ function makeConsole({ x, z, y, header, buttons, big, face = 0, headerColor = '#
   const edges = [-1, 1].map((sx) => { const e = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, deskH - 0.2, 4, 8), edgeMat); e.position.set(sx * (w / 2 - 0.05), 0.07 + (deskH - 0.14) / 2, 0.16); return e; });
   const panel = new THREE.Group(); panel.position.set(0, deskH + 0.03, 0); panel.rotation.x = 0.5;   // tilted toward the player
   panel.add(new THREE.Mesh(rbox(w + 0.06, 0.05, 0.54, 0.024, 2), bezelMat)); { const face = new THREE.Mesh(rbox(w - 0.06, 0.06, 0.42, 0.028, 2), panelMat); face.position.y = 0.012; panel.add(face); }
-  g.add(plinth, desk, strip, ...edges, panel);
+  if (style === 'buy' || style === 'build') plinth.material = CON_MAT.hazard;
+  g.add(plinth, desk, strip, ...edges, panel); consoleDecor(g, style, w, deskH, lamp);
   if (header) { const hs = cachedSprite(header, { color: headerColor, size: 40, scale: big ? 0.55 : 0.36 }); hs.position.set(0, deskH + (big ? 1.0 : 0.74), -0.05); g.add(hs); }
   buttons.forEach((b, i) => {
     const bx = -((n - 1) * gap) / 2 + i * gap, capY = big ? 0.115 : 0.09;
-    const cap = new THREE.Mesh(big ? BTN_GEO.capBig : BTN_GEO.cap, new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 0.9, roughness: 0.35 }));
+    const bs = BTN_STYLE[b.kind] || BTN_STYLE.dropper, cg = bs.cap === 'cap' ? (big ? BTN_GEO.capBig : BTN_GEO.cap) : BTN_GEO[bs.cap + (big ? 'Big' : '')];
+    const cap = new THREE.Mesh(cg, new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 0.9, roughness: 0.35, metalness: bs.cap === 'cap' ? 0 : 0.2 }));
     const rim = new THREE.Mesh(big ? BTN_GEO.rimBig : BTN_GEO.rim, rimMat); rim.position.set(bx, 0.045, 0); cap.position.set(bx, capY, 0); panel.add(rim, cap);
+    const ic = buttonIcon(b.kind, big); if (ic) { ic.position.set(bx, 0.05, big ? -0.2 : -0.16); ic.rotation.x = -0.5; panel.add(ic); }
     const label = cachedSprite(b.label, { color: '#fff', size: 40, scale: big ? 0.4 : 0.26, bg: 'rgba(0,0,0,.55)' });
     label.position.set(bx, deskH + (big ? 0.55 : 0.38) + (n > 4 && !big ? (i % 2) * 0.13 : 0), 0.1); g.add(label);
     const wp = new THREE.Vector3(bx, 0, 0).applyEuler(g.rotation).add(g.position);
@@ -3954,16 +4076,16 @@ function rebuildButtons(home, f) {
   for (let slot = 0; slot < G.LINES.PER_FLOOR; slot++) {
     const L = lineInfo(all, F, f, slot); if (!L) continue;
     const S0 = G.LINE_SLOTS[slot], d = L.dropper, dl = G.levelOf(d), dMax = dl >= G.maxLevel('dropper'), dc = dMax ? 0 : nextCost(d), buttons = [];
-    buttons.push({ label: `🏭 ${priceTag(dc)}`, cost: dc, machine: d, title: 'Dropper', action: () => upgradeTarget(d, 1),
+    buttons.push({ kind: 'dropper', label: `🏭 ${priceTag(dc)}`, cost: dc, machine: d, title: 'Dropper', action: () => upgradeTarget(d, 1),
       info: upInfo(`Dropper ${G.tierName('dropper', dl)}${dMax ? '' : ' → ' + G.tierName('dropper', dl + 1)}`, G.tierStat('dropper', dl), dMax ? '' : G.tierStat('dropper', dl + 1), dMax) });
     for (const u of L.ups) {
       const ul = G.levelOf(u), uMax = ul >= G.maxLevel('upgrader'), uc = uMax ? 0 : nextCost(u);
-      buttons.push({ label: `✨ ${priceTag(uc)}`, cost: uc, machine: u, title: 'Ore Upgrader', action: () => upgradeTarget(u, 1), info: upInfo('Ore Upgrader', `ore value ×${G.upgraderMult(ul)}`, `×${G.upgraderMult(ul + 1)}`, uMax) });
+      buttons.push({ kind: 'upgrader', label: `✨ ${priceTag(uc)}`, cost: uc, machine: u, title: 'Ore Upgrader', action: () => upgradeTarget(u, 1), info: upInfo('Ore Upgrader', `ore value ×${G.upgraderMult(ul)}`, `×${G.upgraderMult(ul + 1)}`, uMax) });
     }
-    if (L.freeAddon) { const ac = G.addonCost(G.absF(S.me.asc, f) + slot / 10, L.ups.length); buttons.push({ label: `➕ ${priceTag(ac)}`, cost: ac, title: 'Add an Ore Upgrader', action: () => send({ t: 'buyAddon', f, slot }), info: `Add an Ore Upgrader to this line (${L.ups.length + 1}/${G.LINES.UPG_AT.length})<br><span class="muted">ore riding through is worth ×${G.upgraderMult(0)} or more</span>` }); }
-    if (L.exp) { const el_ = G.levelOf(L.exp), eMax = el_ >= G.maxLevel('export'), ec = eMax ? 0 : nextCost(L.exp); buttons.push({ label: `📦 ${priceTag(ec)}`, cost: ec, machine: L.exp, title: 'Export Dock', action: () => upgradeTarget(L.exp, 1), info: upInfo('Export Dock', G.tierStat('export', el_) || '+0% bonus cash per item', G.tierStat('export', el_ + 1), eMax) }); }
+    if (L.freeAddon) { const ac = G.addonCost(G.absF(S.me.asc, f) + slot / 10, L.ups.length); buttons.push({ kind: 'addon', label: `➕ ${priceTag(ac)}`, cost: ac, title: 'Add an Ore Upgrader', action: () => send({ t: 'buyAddon', f, slot }), info: `Add an Ore Upgrader to this line (${L.ups.length + 1}/${G.LINES.UPG_AT.length})<br><span class="muted">ore riding through is worth ×${G.upgraderMult(0)} or more</span>` }); }
+    if (L.exp) { const el_ = G.levelOf(L.exp), eMax = el_ >= G.maxLevel('export'), ec = eMax ? 0 : nextCost(L.exp); buttons.push({ kind: 'export', label: `📦 ${priceTag(ec)}`, cost: ec, machine: L.exp, title: 'Export Dock', action: () => upgradeTarget(L.exp, 1), info: upInfo('Export Dock', G.tierStat('export', el_) || '+0% bonus cash per item', G.tierStat('export', el_ + 1), eMax) }); }
     const LP = G.lineProgress(all, F, f, slot), lpct = Math.round((LP.pts / LP.max) * 100), todo = lpct >= 100 ? '✅ maxed' : `· ${lpct}% upgraded`;
-    place(S0, buttons, `Line ${slot + 1} · ${G.ITEMS[G.oreOfFloor(G.absF(S.me.asc, d.f))].name} ${fmt(G.ITEMS[G.oreOfFloor(G.absF(S.me.asc, d.f))].price * G.lineValueMult(slot, d.f))} · ${G.tierName('dropper', dl)} ${todo}`, { headerColor: lpct >= 100 ? '#86efac' : undefined });
+    place(S0, buttons, `Line ${slot + 1} · ${G.ITEMS[G.oreOfFloor(G.absF(S.me.asc, d.f))].name} ${fmt(G.ITEMS[G.oreOfFloor(G.absF(S.me.asc, d.f))].price * G.lineValueMult(slot, d.f))} · ${G.tierName('dropper', dl)} ${todo}`, { headerColor: lpct >= 100 ? '#86efac' : undefined, lamp: lpct >= 100 ? 'green' : 'amber' });
   }
   // 🛒 the next free line slot: a ghost outline on the floor and a console to buy it
   const used = G.usedSlots(all, F, f);
@@ -3971,14 +4093,14 @@ function rebuildButtons(home, f) {
     let slot = 0; while (used.has(slot)) slot++;
     const S0 = G.LINE_SLOTS[slot], cost = G.lineCost(G.absF(S.me.asc, f), used.size);
     const ghost = new THREE.Mesh(box(G.LINES.LEN, 0.04, 0.9), GHOST_MAT); ghost.position.set(F.x0 + S0.x0 + G.LINES.LEN / 2, y0 + 0.03, F.y0 + S0.row + 0.5); btnRoot.add(ghost); BTN.consoles.push(ghost);
-    place(S0, [{ label: `🛒 ${priceTag(cost)}`, cost, title: 'Buy a conveyor line', action: () => send({ t: 'buyLine', f, slot }), info: `Buy conveyor line ${used.size + 1} of ${G.LINES.PER_FLOOR} on this floor<br><span class="muted">Dropper → conveyors → Export Dock</span>` }], `🛒 Line ${used.size + 1}/${G.LINES.PER_FLOOR} for sale`, { headerColor: '#86efac' });
+    place(S0, [{ kind: 'buy', label: `🛒 ${priceTag(cost)}`, cost, title: 'Buy a conveyor line', action: () => send({ t: 'buyLine', f, slot }), info: `Buy conveyor line ${used.size + 1} of ${G.LINES.PER_FLOOR} on this floor<br><span class="muted">Dropper → conveyors → Export Dock</span>` }], `🛒 Line ${used.size + 1}/${G.LINES.PER_FLOOR} for sale`, { headerColor: '#86efac', style: 'buy' });
   }
   // 🏗️ your top floor: a console that builds the next floor (or tells you to Ascend when the set is full)
   if (f === S.me.floors - 1) {
     const cap = G.maxFloorsFor(S.me.asc), bx = F.x0 + 5.6, bz = F.y0 + 0.75;
     if (S.me.floors < cap) {
       const cost = G.floorPrice(S.me, S.me.floors), nf = S.me.floors + 1, ore = G.oreOfFloor(G.absF(S.me.asc, S.me.floors));
-      makeConsole({ x: bx, z: bz, y: y0, big: true, headerColor: '#86efac', header: `🏗️ BUILD FLOOR ${nf}`, buttons: [{ label: `🏗️ ${priceTag(cost)}`, cost, title: `Build floor ${nf}`, action: () => send({ t: 'buildFloor', n: 1 }),
+      makeConsole({ x: bx, z: bz, y: y0, big: true, style: 'build', headerColor: '#86efac', header: `🏗️ BUILD FLOOR ${nf}`, buttons: [{ kind: 'build', label: `🏗️ ${priceTag(cost)}`, cost, title: `Build floor ${nf}`, action: () => send({ t: 'buildFloor', n: 1 }),
         info: `Floor ${nf}: 10 more line slots${ore !== G.oreOfFloor(G.absF(S.me.asc, S.me.floors - 1)) ? `<br><span class="up">💎 New ore: ${G.ITEMS[ore].name} (${fmt(G.orePriceAt(S.me.asc, S.me.floors))} each)</span>` : `<br><span class="muted">drops ${G.ITEMS[ore].name}</span>`}` }] });
     } else { const t = cachedSprite('⭐ Floor set complete! Ascend in the Tower panel (V)', { color: '#fde68a', size: 44, scale: 0.6 }); t.position.set(bx, y0 + 2.2, F.y0 + 0.4); btnRoot.add(t); BTN.consoles.push(t); }
   }
@@ -3990,12 +4112,12 @@ function rebuildButtons(home, f) {
     return;
   }
   const ICON = { dropper: '🏭', upgrader: '✨', export: '📦' }, everything = bulkCost(mine);
-  const buttons = [{ label: `⬆ All ${priceTag(everything)}`, cost: everything, title: 'Upgrade everything', action: () => send({ t: 'upgradeMany', scope: 'all', f }), info: `Every machine on floor ${f + 1} goes up one level<br><span class="muted">cheapest first, as far as your cash goes</span>` }];
+  const buttons = [{ kind: 'all', label: `⬆ All ${priceTag(everything)}`, cost: everything, title: 'Upgrade everything', action: () => send({ t: 'upgradeMany', scope: 'all', f }), info: `Every machine on floor ${f + 1} goes up one level<br><span class="muted">cheapest first, as far as your cash goes</span>` }];
   for (const k of ['dropper', 'upgrader', 'export']) {
     const list = mine.filter((q) => q.k === k); if (!list.length) continue; const cost = bulkCost(list), lowest = Math.min(...list.map(G.levelOf));
-    buttons.push({ label: `${ICON[k]} ${priceTag(cost)}`, cost, title: `All ${G.MACHINES[k].name}s`, action: () => send({ t: 'upgradeMany', scope: 'kind', k, f }), info: `All ${list.length} ${G.MACHINES[k].name}s on this floor +1 level<br><span class="muted">lowest is ${G.tierName(k, lowest)}: ${G.tierStat(k, lowest)}</span>` });
+    buttons.push({ kind: k === 'export' ? 'export' : k, label: `${ICON[k]} ${priceTag(cost)}`, cost, title: `All ${G.MACHINES[k].name}s`, action: () => send({ t: 'upgradeMany', scope: 'kind', k, f }), info: `All ${list.length} ${G.MACHINES[k].name}s on this floor +1 level<br><span class="muted">lowest is ${G.tierName(k, lowest)}: ${G.tierStat(k, lowest)}</span>` });
   }
-  makeConsole({ x: sx, z: sz, y: y0, big: true, header: `🔧 UPGRADE STATION · floor ${f + 1}`, buttons });
+  makeConsole({ x: sx, z: sz, y: y0, big: true, style: 'station', header: `🔧 UPGRADE STATION · floor ${f + 1}`, buttons });
 }
 function pressButton(b) {
   if (!b) return false;
@@ -4027,6 +4149,7 @@ function updateButtons(dt) {
   BTN.hover = !firstPerson() || modalKind ? null : locked ? buttonAt(0, 0) : buttonAt((S.mouse.x / innerWidth) * 2 - 1, -(S.mouse.y / innerHeight) * 2 + 1);
   const want = BTN.hover && !locked ? 'pointer' : ''; if (cv.style.cursor !== want) cv.style.cursor = want;
   const pulse = Math.sin(performance.now() / 250) * 0.25;
+  if (BTN.spins) for (const r of BTN.spins) { r.rotation.z += dt * 1.2; r.position.y += Math.sin(performance.now() / 600) * 0.0008; }
   for (const b of BTN.list) {
     const ok = b.cost > 0 && me.cash >= b.cost, col = !(b.cost > 0) ? 0xfacc15 : ok ? 0x22c55e : 0xef4444;
     b.cap.material.color.setHex(col); b.cap.material.emissive.setHex(col); b.cap.material.emissiveIntensity = (b === BTN.hover ? 2.2 : 0.8) + (ok ? pulse : 0);
@@ -4952,6 +5075,7 @@ const camTarget = new THREE.Vector3(), v3 = new THREE.Vector3();
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; const t = now / 1000; SHADER_TIME.value = t;
+  if (S.connected) updatePropBatches();
   if (S.connected) { if (S.inBsm) updateBsm(dt, now, t); else if (S.inCas) updateCas(dt, now, t); else if (S.inRanch) updateRanch(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else updateWorld(dt, now, t); updateCommon(dt, now, t); pumpChunkQueue(6); tickCrate(dt); tickAudio(now); }
   trackPerf(dt);
   stylePreviewTick(dt, t);

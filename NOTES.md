@@ -432,5 +432,16 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
   New DETAIL_SETS rock / wood / asphalt. Used on: chunk ground (streets), mine wall/cave/rocks, Ranch ground/fence/barn, market stalls.
 - Props placed: mine (TNT barrels, crates, lanterns, sledgehammer), Ranch (crates, buckets, fire pit + 3 benches,
   planters + lanterns at the gate, shrubs/ferns), Capital market (crates replace the box crates).
-- server.js: MIME for .gltf/.bin, /models/ cached a week like /tex/. News '2026-11-14b'. Not deployed yet.
+- server.js: MIME for .gltf/.bin, /models/ cached a week like /tex/. News '2026-11-14b'. Deployed 2026-11-14.
 - Tools (scratchpad, not in repo): Poly Haven API download + headless-Chrome canvas resize.
+
+### 2026-11-14 @claude: 🏭 Line pieces, consoles, buttons, street + floor props (user: "add props to the streets and tower floors, give each part of the line their own model ... same for the pedestals and buttons")
+- Conveyors: BELT_VARIANT by position in the line (G.slotAt(...).at): 1 'in' (guards + amber lamp), 2/6 'drive' (side motor,
+  fan anim 'gear'), 3/5 'mount' (hazard bolt plates where upgraders go), 4 'scan' (arch + red beam), 7 'out' (light curtain +
+  chevrons). beltExtras(v, tier) adds parts on top of the tier belt; modelFor(k, lv, v); buildMachines groups by k|lv|variant.
+- Consoles: makeConsole({ style: 'line' | 'buy' | 'build' | 'station', lamp }) -> consoleDecor(). Buttons: { kind } picks
+  BTN_STYLE (cap shape: dome / octagon / square, plus a 3D icon on the panel). Station holo ring spins (BTN.spins).
+- models.js createPropBatch(parent): instanced props (one InstancedMesh per model part per batch). streetProps (road chunks,
+  streetSpots(cv), deleted in ChunkView.dispose) and floorProps (only the floor you stand on: floorSpots(F, f), keyed
+  towerChunk|f) in client.js; updatePropBatches() each frame. Off on Low quality. 11 more CC0 models (6.9 MB models total).
+- News '2026-11-14c'. Not deployed yet. Not screenshot-checked: the Upgrade Station style (needs the Prestige perk).

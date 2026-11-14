@@ -1329,6 +1329,11 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-14c', date: 'Nov 14, 2026', title: '🏭 Detailed lines, consoles and streets', items: [
+      '🏭 Every conveyor in a line has its own look now: a guarded feed, drive motors with spinning fans, bolted upgrader mounts, a red scanner arch and a green light curtain at the dock.',
+      '🔘 Each button has its own shape and a little 3D icon (hopper, upgrader ring, plus, crate, conveyor, tower, arrow), and every console type has its own pedestal: line desks with a status lamp, a sale kiosk with a beacon, Build Floor pylons and a glowing Upgrade Station.',
+      '🛣️ Streets have bins, trash bags, benches, utility boxes and manholes. 🏢 Tower floors have shelves, crates, gas tanks, a hand truck, jerrycans and the odd wet-floor sign.',
+    ] },
     { id: '2026-11-14b', date: 'Nov 14, 2026', title: '📦 Real textures and 3D props', items: [
       '🛣️ Streets are real asphalt now, with concrete sidewalks.',
       '⛏️ The mine walls and rocks are real rock, and the cavern has real crates, TNT barrels, lanterns and a sledgehammer by the Workshop.',
