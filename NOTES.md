@@ -32,7 +32,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 ### 2026-11-13 @claude: 🏆 leaderboard top 10 + full player info (user: "top 10 in the top right", "tycoon tab should show level tower floor and current money", "full tab screen should have full player info")
 - server `leaderboard()` adds `info` (by name, 300 most recently seen): level, floors, asc, cash, lifetime, mine rank, mining lv, bsm best, combat lv, playtime, where, lastSeen, guild.
 - client: HUD shows 10 rows (Players 12); Tycoons rows get a 2nd line (`LB_TABS.top.sub`); Tab screen: 👥 Players uses `LB_INFO_COLS`, any row click opens a details grid (`lbOpen`).
-  CSS at the end of style.css. Tycoons is labelled "total earned" (it always was lifetime). News '2026-11-13q'. NOT deployed yet.
+  CSS at the end of style.css. Tycoons is labelled "total earned" (it always was lifetime). News '2026-11-13q'. Deployed 2026-11-13.
 
 ### 2026-11-13 @claude: 🔫 Guns 5.0 (user: revolver slow/strong, SMG fast/weak, shotgun short/wide, grenade launcher AOE, wonder weapon with a special unlock, similar maxed DPS)
 - Same ids (saves + upgrade levels kept): pistol = Iron Hand Revolver (pierce 2, +10% crit, c track +1% crit), smg = Buzz SMG (12/s, no spin-up any more,
