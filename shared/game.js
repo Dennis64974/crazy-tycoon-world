@@ -1329,6 +1329,13 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-14g', date: 'Nov 14, 2026', title: '📱 Better phone controls, graphics options', items: [
+      '📱 Phones and tablets: put your thumb down anywhere on the left side and the walking stick appears under it. Push it a little to walk slowly, all the way to walk, past the ring to sprint, in any direction.',
+      '📱 Hold the fire / mine button and slide your thumb to aim at the same time. Tap casino tables and ranch things to use them, pinch to zoom the camera out to third person.',
+      '📱 New phone buttons: ☢️ Nuke in the mine, ⏫ back to the top of the mine, 📷 camera, ▲▼ tower floors. Menu → Settings → Controls sets the button size and vibration. The mine panel no longer covers the buttons.',
+      '🎛️ Extreme graphics runs much faster (it was drawing at 4K). Menu → Settings → Graphics → Advanced lets you set anti-aliasing, ambient occlusion, shadows, view distance and bloom yourself.',
+      '🐛 The Momentum bar no longer stays on screen after you leave the mine.',
+    ] },
     { id: '2026-11-14f', date: 'Nov 14, 2026', title: '⚡ Faster game, saved logins, Windows app', items: [
       '⚡ Much smoother: shaders now compile in the background (no more freezes while loading in), and the world draws about a third of the triangles it used to (street props only near you, painted manholes, lighter shadows).',
       '🔑 No more automatic log-in when you open the site: your browser can now save your username and password and fill them in for you.',

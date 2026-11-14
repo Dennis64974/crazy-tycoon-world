@@ -2335,10 +2335,10 @@ function mineCollides(x, y, z) {
 function mineMove(dt) {
   if (!modalKind && document.activeElement !== chatInput) {
     let f = 0, r = 0;
-    if (S.keys.w || S.keys.arrowup) f += 1; if (S.keys.s || S.keys.arrowdown) f -= 1; if (S.keys.d || S.keys.arrowright) r += 1; if (S.keys.a || S.keys.arrowleft) r -= 1;
+    [f, r] = moveFR();
     if (f || r) {
       const yaw = S.cam.yaw; let vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r; const l = Math.hypot(vx, vz); vx /= l; vz /= l;
-      const sp = 5 * (S.keys.shift ? 1.5 : 1) * dt;
+      const sp = 5 * (S.keys.shift ? 1.5 : 1) * moveK() * dt;
       const ox = MP.x, oz = MP.z;
       if (!mineCollides(MP.x + vx * sp, MP.y, MP.z)) MP.x += vx * sp;
       if (!mineCollides(MP.x, MP.y, MP.z + vz * sp)) MP.z += vz * sp;
@@ -2759,8 +2759,8 @@ function updateBsm(dt, now, t) {
   // movement (flat floor, same feel as the world: dodge roll on R)
   const V = S.vel || (S.vel = { x: 0, y: 0 }); let tvx = 0, tvy = 0;
   if (!modalKind && document.activeElement !== chatInput) {
-    let f = 0, r = 0; if (S.keys.w || S.keys.arrowup) f += 1; if (S.keys.s || S.keys.arrowdown) f -= 1; if (S.keys.d || S.keys.arrowright) r += 1; if (S.keys.a || S.keys.arrowleft) r -= 1;
-    if (f || r) { const yaw = S.cam.yaw; let vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r; const l = Math.hypot(vx, vz); const sp = G.bsmSpeed(b) * (S.keys.shift && !BSM.ads ? 1.3 : 1) * (1 - 0.3 * BSM.ads); tvx = (vx / l) * sp; tvy = (vz / l) * sp; }
+    let f = 0, r = 0; [f, r] = moveFR();
+    if (f || r) { const yaw = S.cam.yaw; let vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r; const l = Math.hypot(vx, vz); const sp = G.bsmSpeed(b) * (S.keys.shift && !BSM.ads ? 1.3 : 1) * (1 - 0.3 * BSM.ads) * moveK(); tvx = (vx / l) * sp; tvy = (vz / l) * sp; }
   }
   if (BSM.slide && now >= BSM.slide.until) BSM.slide = null;
   if (BSM.slide) { const f = (BSM.slide.until - now) / G.BSM.slideMs; V.x = BSM.slide.vx * (0.55 + 0.45 * f); V.y = BSM.slide.vy * (0.55 + 0.45 * f); }
@@ -3135,7 +3135,7 @@ function ranchHudUpdate(force) {
       onclick: () => { FARM_V.seed = C.id; RAN.seedK = ''; sfx('click'); ranchHudUpdate(true); } }, open ? `${C.icon} ${C.seed}` : '🔒')); } }
 }
 function ranchClick() {
-  ndc.set(0, 0); raycaster.setFromCamera(ndc, camera);
+  ndc.set(TAPN[0], TAPN[1]); raycaster.setFromCamera(ndc, camera);
   const targets = [...RAN.pick]; for (const v of RAN.views.values()) targets.push(v.g);
   const hit = raycaster.intersectObjects(targets, true).find((h) => !h.object.isSprite); if (!hit || hit.distance > 10) return;
   let o = hit.object; while (o && o.userData.act === undefined && o.userData.u === undefined && o.parent) o = o.parent;
@@ -3145,8 +3145,8 @@ function ranchClick() {
 function updateRanch(dt, now, t) {
   const me = S.me; if (!me) return; const V = S.vel || (S.vel = { x: 0, y: 0 }); let tvx = 0, tvy = 0;
   if (!modalKind && document.activeElement !== chatInput) {
-    let f = 0, r = 0; if (S.keys.w || S.keys.arrowup) f += 1; if (S.keys.s || S.keys.arrowdown) f -= 1; if (S.keys.d || S.keys.arrowright) r += 1; if (S.keys.a || S.keys.arrowleft) r -= 1;
-    if (f || r) { const yaw = S.cam.yaw, vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r, l = Math.hypot(vx, vz), sp = 5.5 * (S.keys.shift ? 1.4 : 1); tvx = (vx / l) * sp; tvy = (vz / l) * sp; }
+    let f = 0, r = 0; [f, r] = moveFR();
+    if (f || r) { const yaw = S.cam.yaw, vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r, l = Math.hypot(vx, vz), sp = 5.5 * (S.keys.shift ? 1.4 : 1) * moveK(); tvx = (vx / l) * sp; tvy = (vz / l) * sp; }
   }
   const acc = Math.min(1, dt * 14); V.x += (tvx - V.x) * acc; V.y += (tvy - V.y) * acc;
   /* inside the fence, or out through the gate onto the meadow in front */
@@ -3460,7 +3460,7 @@ function casPlay(game, extra = {}) {
   send({ t: 'casino', g: game, bet, ...extra });
 }
 function casClick() {
-  ndc.set(0, 0); raycaster.setFromCamera(ndc, camera); const hit = raycaster.intersectObjects(CAS.pick, false)[0]; if (!hit || hit.distance > 9) return;
+  ndc.set(TAPN[0], TAPN[1]); raycaster.setFromCamera(ndc, camera); const hit = raycaster.intersectObjects(CAS.pick, false)[0]; if (!hit || hit.distance > 9) return;
   const u = hit.object.userData;
   if (u.act === 'roulette') return casRoulette();
   if (u.act === 'crash') return casCrashClick();
@@ -3498,8 +3498,8 @@ function casFinish(A) {
 function updateCas(dt, now, t) {
   const me = S.me; if (!me) return; const V = S.vel || (S.vel = { x: 0, y: 0 }); let tvx = 0, tvy = 0;
   if (!modalKind && document.activeElement !== chatInput) {
-    let f = 0, r = 0; if (S.keys.w || S.keys.arrowup) f += 1; if (S.keys.s || S.keys.arrowdown) f -= 1; if (S.keys.d || S.keys.arrowright) r += 1; if (S.keys.a || S.keys.arrowleft) r -= 1;
-    if (f || r) { const yaw = S.cam.yaw, vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r, l = Math.hypot(vx, vz), sp = 5 * (S.keys.shift ? 1.4 : 1); tvx = (vx / l) * sp; tvy = (vz / l) * sp; }
+    let f = 0, r = 0; [f, r] = moveFR();
+    if (f || r) { const yaw = S.cam.yaw, vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r, l = Math.hypot(vx, vz), sp = 5 * (S.keys.shift ? 1.4 : 1) * moveK(); tvx = (vx / l) * sp; tvy = (vz / l) * sp; }
   }
   const acc = Math.min(1, dt * 14); V.x += (tvx - V.x) * acc; V.y += (tvy - V.y) * acc;
   CAS.x = Math.max(-CAS_ROOM.w / 2 + 0.8, Math.min(CAS_ROOM.w / 2 - 0.8, CAS.x + V.x * dt)); CAS.y = Math.max(-CAS_ROOM.d / 2 + 2, Math.min(CAS_ROOM.d / 2 - 0.8, CAS.y + V.y * dt));
@@ -3808,7 +3808,7 @@ const bossThrows = [];
 function dodgeRoll() {
   const now = performance.now();
   if ((S.inMine && !S.inBsm) || !S.connected || S.map || modalKind || S.rag || (S.me && S.me.stunLeft > 0) || now - (S.dodgeAt || 0) < (S.inBsm && S.me ? G.bsmDodgeCd(S.me.bsm) : G.BOSS.dodgeCd)) return;
-  let f = 0, r = 0; if (S.keys.w || S.keys.arrowup) f += 1; if (S.keys.s || S.keys.arrowdown) f -= 1; if (S.keys.d || S.keys.arrowright) r += 1; if (S.keys.a || S.keys.arrowleft) r -= 1;
+  let f = 0, r = 0; [f, r] = moveFR();
   if (!f && !r) f = 1;
   const yaw = S.cam.yaw; let vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r; const l = Math.hypot(vx, vz) || 1;
   const sp = (G.BOSS.dodgeDist * 0.85) / 0.22;
@@ -4810,7 +4810,7 @@ function renderModal() {
         card('🏡 Your plot', 'Towers stand in blocks of 4 between streets. Move yours any time (free, every 10 minutes): Menu → Account → Move my tower.'),
         card('👑 Capital (5)', 'Great Works (L) the whole server builds for permanent buffs, and the Scrap Titan World Boss every 10–16 minutes (F hits, R dodges).'),
         card('🎁 Rewards', 'Levels, daily quests and achievements (P) pay crate keys. Open them in Crates (C); boosts wait in its Boosts tab.')),
-      TOUCH ? el('div', { class: 'notice', style: 'margin-top:10px' }, '📱 On a phone or tablet: the left stick walks (push to the edge to sprint), drag anywhere to look, tap a console button to press it, ☰ opens the menus, 💬 the chat. The buttons on the right jump, use, fire / mine and more.') : '',
+      TOUCH ? el('div', { class: 'notice', style: 'margin-top:10px' }, '📱 On a phone or tablet: put your thumb down anywhere on the left side to walk (the stick appears under it; push past the ring to sprint), drag anywhere else to look (you can also drag the fire / mine button to aim while holding it), tap a console button, machine or table to use it, pinch to zoom the camera. ☰ opens the menus, 💬 the chat. Menu → Settings → Controls sets the button size.') : '',
       el('h3', {}, '⌨️ Keys'), keysGrid());
     return;
   }
@@ -5186,6 +5186,8 @@ function renderModal() {
       section('⌨️ Keys', keysGrid()),
       section('🖱️ Controls',
         slider('Camera sensitivity', 0.3, 4, 0.1, SETTINGS.sens, (x) => `${x.toFixed(1)}×`, (x) => { SETTINGS.sens = x; saveSettings(); }),
+        TOUCH ? slider('📱 Touch button size', 0.7, 1.4, 0.05, SETTINGS.tcSize || 1, (x) => `${Math.round(x * 100)}%`, (x) => { SETTINGS.tcSize = x; saveSettings(); if (window.__tcSize) window.__tcSize(); }) : '',
+        TOUCH ? el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, '📳 Vibrate on button press'), el('label', { class: 'toggle' }, el('input', { type: 'checkbox', checked: SETTINGS.buzz !== false, onchange: (e) => { SETTINGS.buzz = e.target.checked; saveSettings(); } }), 'On'), el('span')) : '',
         el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, '🖐️ Trackpad mode'), el('label', { class: 'toggle' }, tpCb, 'On'), el('span')),
         el('div', { class: 'small muted', style: 'margin-top:4px;line-height:1.45' }, SETTINGS.tpad
           ? 'On: in the Basement and the mine a click starts / stops shooting and mining (no holding), a two-finger click toggles aiming, two-finger scroll looks around (and pans the map), pinch zooms the map. Q / E also turn (in the Basement they switch guns).'
@@ -5297,6 +5299,10 @@ const cv = renderer.domElement;
 // ---------- 📱 touch ----------
 const TOUCH = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches);
 if (TOUCH) document.body.classList.add('touch');
+/* 🕹️ the touch stick: direction (f forward, r right) and how far it is pushed (k); moveFR / moveK feed every movement mode */
+const JOY = { on: false, f: 0, r: 0, k: 1 }, TAPN = [0, 0];
+function moveFR() { if (JOY.on) return [JOY.f, JOY.r]; let f = 0, r = 0; if (S.keys.w || S.keys.arrowup) f += 1; if (S.keys.s || S.keys.arrowdown) f -= 1; if (S.keys.d || S.keys.arrowright) r += 1; if (S.keys.a || S.keys.arrowleft) r -= 1; return [f, r]; }
+function moveK() { return JOY.on ? JOY.k : 1; }
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
 cv.addEventListener('mousemove', (e) => {
   if (S.map) {
@@ -5333,52 +5339,83 @@ cv.addEventListener('mousedown', (e) => {
   S.mouse.down = e.button;
 });
 addEventListener('mouseup', (e) => { if (e.button === 2 && !SETTINGS.tpad) S.mouse.ads = false; S.mouse.down = -1; S.mouse.rdrag = false; });
-// ---------- 📱 touch controls: left joystick walks, drag anywhere else looks, tap presses what you tap, buttons on the right ----------
+// ---------- 📱 touch controls: thumb down anywhere on the left = a floating analog stick, drag anywhere else looks,
+// tap presses what you tap (console buttons, casino tables, ranch things), pinch zooms, buttons on the right ----------
 if (TOUCH) {
   const ui = document.createElement('div'); ui.id = 'touchUI'; document.body.append(ui);
-  const stick = el('div', { class: 'tc-stick' }, el('div', { class: 'tc-knob' })), knob = stick.firstChild;
+  const applySize = () => ui.style.setProperty('--tcs', String(SETTINGS.tcSize || 1)); applySize(); window.__tcSize = applySize;
+  const buzz = () => { if (SETTINGS.buzz === false) return; try { navigator.vibrate && navigator.vibrate(8); } catch {} };
+  const zone = el('div', { class: 'tc-zone' }), stick = el('div', { class: 'tc-stick' }, el('div', { class: 'tc-knob' })), knob = stick.firstChild;
   const B = (id, label, title) => el('button', { class: 'tc-btn', id, title }, label);
-  const bJump = B('tcJump', '⤒', 'Jump'), bUse = B('tcUse', '✋', 'Use'), bFire = B('tcFire', '🔥', 'Fire / mine (hold)'), bAim = B('tcAim', '🎯', 'Aim'), bPrev = B('tcPrev', '◀', 'Previous gun'), bNext = B('tcNext', '▶', 'Next gun'), bAuto = B('tcAuto', 'A', 'Auto-fire / mine'), bRoll = B('tcRoll', '🌀', 'Dodge-roll'), bSlide = B('tcSlide', '⬇', 'Slide');
+  const bJump = B('tcJump', '⤒', 'Jump'), bUse = B('tcUse', '✋', 'Use'), bFire = B('tcFire', '🔥', 'Fire / mine (hold, drag to aim)'), bAim = B('tcAim', '🎯', 'Aim'), bPrev = B('tcPrev', '◀', 'Previous gun'), bNext = B('tcNext', '▶', 'Next gun'), bAuto = B('tcAuto', 'A', 'Auto-fire / mine'), bRoll = B('tcRoll', '🌀', 'Dodge-roll'), bSlide = B('tcSlide', '⬇', 'Slide');
+  const bNuke = B('tcNuke', '☢️', 'Nuke (spends Mana)'), bCam = B('tcCam', '📷', 'First / third person'), bTop = B('tcTop', '⏫', 'Back to the top of the mine'), bUp = B('tcUp', '▲', 'Floor up'), bDown = B('tcDown', '▼', 'Floor down');
   const bMenu = el('button', { class: 'tc-menu', title: 'Menus' }, '☰'), bChat = el('button', { class: 'tc-chat', title: 'Chat' }, '💬');
-  ui.append(stick, el('div', { class: 'tc-acts' }, bAuto, bAim, bPrev, bNext, bSlide, bRoll, bUse, bJump, bFire), bMenu, bChat);
+  ui.append(zone, stick, el('div', { class: 'tc-acts' }, bAuto, bAim, bPrev, bNext, bSlide, bRoll, bNuke, bUse, bJump, bFire), el('div', { class: 'tc-side' }, bCam, bTop, bUp, bDown), bMenu, bChat);
   // the toolbar becomes a pop-up grid
   bMenu.onclick = () => { document.body.classList.toggle('tb-open'); sfx('click'); };
   for (const b of document.querySelectorAll('#toolbar button')) b.addEventListener('click', () => document.body.classList.remove('tb-open'));
   bChat.onclick = () => { document.body.classList.toggle('chat-open'); if (document.body.classList.contains('chat-open')) chatInput.focus(); else chatInput.blur(); };
-  const press = (btn, down, up) => { btn.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); btn.classList.add('on'); down(); }, { passive: false });
-    btn.addEventListener('touchend', (e) => { e.preventDefault(); btn.classList.remove('on'); if (up) up(); }, { passive: false }); btn.addEventListener('touchcancel', () => { btn.classList.remove('on'); if (up) up(); }); };
+  const look = (dx, dy) => { const k = 2.2 + Math.min(1.6, Math.hypot(dx, dy) * 0.05); mouseLook(dx * k, dy * k); };   /* a fast flick turns a bit further */
+  // a button: down / up callbacks; with drag = true the same finger can slide off it to look around (fire + aim at once)
+  const press = (btn, down, up, drag) => { let id = null, lx = 0, ly = 0;
+    btn.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); const t = e.changedTouches[0]; id = t.identifier; lx = t.clientX; ly = t.clientY; btn.classList.add('on'); buzz(); down(); }, { passive: false });
+    if (drag) btn.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === id) { look(t.clientX - lx, t.clientY - ly); lx = t.clientX; ly = t.clientY; } }, { passive: false });
+    const end = (e) => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === id) { id = null; btn.classList.remove('on'); if (up) up(); } };
+    btn.addEventListener('touchend', end, { passive: false }); btn.addEventListener('touchcancel', end); };
   press(bJump, () => { if (S.inBsm) bsmJump(); else worldJump(); });
   press(bUse, () => { if (S.interact) { S.interact.act(); handPoke(); } else { const b = buttonAt(0, 0); if (b) pressButton(b); } });
-  press(bFire, () => { S.mouse.down = 0; }, () => { S.mouse.down = -1; });
-  press(bAim, () => { S.mouse.ads = !S.mouse.ads; bAim.classList.toggle('lit', S.mouse.ads); });
+  press(bFire, () => { S.mouse.down = 0; }, () => { S.mouse.down = -1; }, true);
+  press(bAim, () => { S.mouse.ads = !S.mouse.ads; bAim.classList.toggle('lit', S.mouse.ads); }, null, true);
   press(bPrev, () => bsmCycleGun(-1)); press(bNext, () => bsmCycleGun(1));
   press(bAuto, () => { setAutoFire(!S.tpHold); bAuto.classList.toggle('lit', !!S.tpHold); });
   press(bRoll, () => dodgeRoll()); press(bSlide, () => bsmSlide());
-  // joystick: WASD flags from the knob, sprint when pushed to the edge
-  let sid = null, sx = 0, sy = 0; const R0 = 46;
-  const setStick = (dx, dy) => { const d = Math.hypot(dx, dy), k = d > R0 ? R0 / d : 1; knob.style.transform = `translate(${dx * k}px,${dy * k}px)`;
-    const nx = dx / R0, ny = dy / R0, dz = 0.3; S.keys.w = ny < -dz; S.keys.s = ny > dz; S.keys.a = nx < -dz; S.keys.d = nx > dz; S.keys.shift = d > R0 * 0.95; };
-  stick.addEventListener('touchstart', (e) => { e.preventDefault(); const t = e.changedTouches[0], r = stick.getBoundingClientRect(); sid = t.identifier; sx = r.left + r.width / 2; sy = r.top + r.height / 2; setStick(t.clientX - sx, t.clientY - sy); }, { passive: false });
-  stick.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === sid) setStick(t.clientX - sx, t.clientY - sy); }, { passive: false });
-  const stickEnd = (e) => { for (const t of e.changedTouches) if (t.identifier === sid) { sid = null; setStick(0, 0); S.keys.w = S.keys.a = S.keys.s = S.keys.d = S.keys.shift = false; } };
-  stick.addEventListener('touchend', stickEnd); stick.addEventListener('touchcancel', stickEnd);
-  // the 3D view: one finger drags to look (or pans the map), a quick tap presses what you tapped, two fingers pinch-zoom the map
+  press(bNuke, () => throwNuke());
+  press(bCam, () => { setThird(S.tpd ? 0 : 6); });
+  press(bTop, () => { MINE_SPAWN(); toast('Back at the top of your mine.'); });
+  const floorGo = (d) => { if (!S.me) return; const nf = Math.max(0, Math.min(S.me.floors - 1, S.f + d)); if (nf !== S.f) send({ t: 'elevator', f: nf }); };
+  press(bUp, () => floorGo(1)); press(bDown, () => floorGo(-1));
+  // what a quick tap does: casino tables / ranch things / console buttons under your finger
+  const tapAt = (x, y) => { if (S.map || modalKind) return; S.mouse.x = x; S.mouse.y = y; const nx = (x / innerWidth) * 2 - 1, ny = -(y / innerHeight) * 2 + 1;
+    if (S.inCas || S.inRanch) { TAPN[0] = nx; TAPN[1] = ny; try { if (S.inCas) casClick(); else ranchClick(); } finally { TAPN[0] = TAPN[1] = 0; } return; }
+    if (S.inMine) return;
+    const b = buttonAt(nx, ny); if (b && pressButton(b)) buzz(); };
+  // 🕹️ floating analog stick: it appears under your thumb; the further you push, the faster you walk; past the ring = sprint
+  let sid = null, sx = 0, sy = 0, t0 = 0, x0 = 0, y0 = 0, far = 0;
+  const R = () => 50 * (SETTINGS.tcSize || 1);
+  const setStick = (dx, dy) => { const R0 = R(), d = Math.hypot(dx, dy), k = d > R0 ? R0 / d : 1, m = Math.min(1, d / R0), DZ = 0.16; far = Math.max(far, d);
+    knob.style.transform = `translate(${dx * k}px,${dy * k}px)`;
+    if (m < DZ) { JOY.f = JOY.r = 0; JOY.k = 0; } else { JOY.f = -dy / d; JOY.r = dx / d; JOY.k = 0.3 + 0.7 * Math.min(1, (m - DZ) / (0.8 - DZ)); }
+    const sp = d > R0 * 1.15; S.keys.shift = sp; stick.classList.toggle('sprint', sp); };
+  const stickOff = () => { sid = null; JOY.on = false; JOY.f = JOY.r = 0; S.keys.shift = false; knob.style.transform = ''; stick.classList.remove('live', 'sprint'); stick.style.left = stick.style.top = stick.style.bottom = ''; };
+  zone.addEventListener('touchstart', (e) => { e.preventDefault(); if (sid !== null) return; const t = e.changedTouches[0], W = stick.offsetWidth / 2;
+    sid = t.identifier; t0 = performance.now(); x0 = t.clientX; y0 = t.clientY; far = 0; JOY.on = true;
+    sx = Math.max(W + 8, t.clientX); sy = Math.min(innerHeight - W - 8, Math.max(W + 8, t.clientY));
+    stick.style.left = (sx - W) + 'px'; stick.style.top = (sy - W) + 'px'; stick.style.bottom = 'auto'; stick.classList.add('live'); setStick(t.clientX - sx, t.clientY - sy); }, { passive: false });
+  zone.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === sid) setStick(t.clientX - sx, t.clientY - sy); }, { passive: false });
+  const zoneEnd = (e) => { for (const t of e.changedTouches) if (t.identifier === sid) { const tap = performance.now() - t0 < 260 && Math.hypot(t.clientX - x0, t.clientY - y0) < 12; stickOff(); if (tap) tapAt(t.clientX, t.clientY); } };
+  zone.addEventListener('touchend', zoneEnd); zone.addEventListener('touchcancel', zoneEnd);
+  addEventListener('blur', stickOff);
+  // the 3D view: one finger drags to look (or pans the map), a quick tap presses what you tapped, two fingers pinch-zoom (map / third person)
   const tc = new Map(); let pinch0 = 0;
-  cv.addEventListener('touchstart', (e) => { e.preventDefault(); for (const t of e.changedTouches) tc.set(t.identifier, { x: t.clientX, y: t.clientY, x0: t.clientX, y0: t.clientY, t0: performance.now(), swiped: false });
+  cv.addEventListener('touchstart', (e) => { e.preventDefault(); for (const t of e.changedTouches) tc.set(t.identifier, { x: t.clientX, y: t.clientY, x0: t.clientX, y0: t.clientY, t0: performance.now() });
     if (tc.size === 2) { const [a, b] = [...tc.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); } }, { passive: false });
   cv.addEventListener('touchmove', (e) => { e.preventDefault();
     for (const t of e.changedTouches) { const o = tc.get(t.identifier); if (!o) continue; const dx = t.clientX - o.x, dy = t.clientY - o.y; o.x = t.clientX; o.y = t.clientY;
-      if (tc.size === 1) { if (S.map) mapPan(dx, dy); else if (!modalKind) mouseLook(dx * 2.4, dy * 2.4); } }
-    if (tc.size === 2 && S.map && pinch0) { const [a, b] = [...tc.values()], d = Math.hypot(a.x - b.x, a.y - b.y); S.map.dist = Math.max(MAP_ZOOM[0], Math.min(MAP_ZOOM[1], S.map.dist * (pinch0 / d))); pinch0 = d; } }, { passive: false });
+      if (tc.size === 1) { if (S.map) mapPan(dx, dy); else if (!modalKind) look(dx, dy); } }
+    if (tc.size === 2 && pinch0) { const [a, b] = [...tc.values()], d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), q = pinch0 / d; pinch0 = d;
+      if (S.map) S.map.dist = Math.max(MAP_ZOOM[0], Math.min(MAP_ZOOM[1], S.map.dist * q));
+      else if (!S.inMine && !S.inBsm && !modalKind) { const z = (S.tpd || 2.9) * q; setThird(z < 3 ? 0 : z); } } }, { passive: false });
   const tEnd = (e) => { for (const t of e.changedTouches) { const o = tc.get(t.identifier); tc.delete(t.identifier); if (!o) continue;
-    if (performance.now() - o.t0 < 280 && Math.hypot(t.clientX - o.x0, t.clientY - o.y0) < 12 && !S.map && !modalKind) {   /* a tap: press the console button you tapped */
-      S.mouse.x = t.clientX; S.mouse.y = t.clientY; if (!S.inMine) { const b = buttonAt((t.clientX / innerWidth) * 2 - 1, -(t.clientY / innerHeight) * 2 + 1); if (b) pressButton(b); } } }
+    if (performance.now() - o.t0 < 260 && Math.hypot(t.clientX - o.x0, t.clientY - o.y0) < 12 && !pinch0) tapAt(t.clientX, t.clientY); }
     if (tc.size < 2) pinch0 = 0; };
   cv.addEventListener('touchend', tEnd); cv.addEventListener('touchcancel', tEnd);
   // show only the buttons that make sense where you are
-  setInterval(() => { const bsm = !!S.inBsm, mine = !!S.inMine && !bsm, act = bsm || mine;
-    ui.classList.toggle('hidden', !!modalKind || !S.connected); bFire.textContent = mine ? '⛏️' : '🔥';
-    for (const [b, on] of [[bFire, act], [bAuto, act], [bAim, bsm], [bPrev, bsm], [bNext, bsm], [bSlide, bsm], [bRoll, !mine], [bUse, !bsm]]) b.classList.toggle('hidden', !on);
+  setInterval(() => { const bsm = !!S.inBsm, mine = !!S.inMine && !bsm, act = bsm || mine, world = !S.inMine && !S.inCas && !S.inRanch && !S.map, P0 = window.PRISON, M = S.me && S.me.mine;
+    const hide = !!modalKind || !S.connected; ui.classList.toggle('hidden', hide); if (hide && sid !== null) stickOff();
+    const nukeOn = !!(mine && M && P0 && P0.tLv(M, 'nuke') > 0), myTower = !!(world && S.me && S.me.floors > 1 && S.towerChunk && S.towerChunk === G.ck(S.me.home[0], S.me.home[1]));
+    bFire.textContent = mine ? '⛏️' : '🔥';
+    for (const [b, on] of [[bFire, act], [bAuto, act], [bAim, bsm], [bPrev, bsm], [bNext, bsm], [bSlide, bsm], [bRoll, !mine], [bUse, !bsm], [bNuke, nukeOn], [bTop, mine], [bCam, world && !S.free], [bUp, myTower && S.f < S.me.floors - 1], [bDown, myTower && S.f > 0]]) b.classList.toggle('hidden', !on);
+    bNuke.classList.toggle('ready', nukeOn && (M.mana || 0) >= P0.NUKE_COST); bCam.classList.toggle('lit', !!S.tpd); bAuto.classList.toggle('lit', !!S.tpHold);
     ui.classList.toggle('map', !!S.map); }, 200);
 }
 let tpadHints = 0;
@@ -5466,6 +5503,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; const t = now / 1000; SHADER_TIME.value = t;
   if (S.connected) { updatePropBatches(); updateHaulUi(now); }
+  if (MOMO.hud && (!S.inMine || S.inBsm || !S.connected) && !MOMO.hud.classList.contains('hidden')) MOMO.hud.classList.add('hidden');   /* the Momentum HUD only updates inside the mine: hide it on the way out */
   if (S.connected) { if (S.inBsm) updateBsm(dt, now, t); else if (S.inCas) updateCas(dt, now, t); else if (S.inRanch) updateRanch(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else updateWorld(dt, now, t); updateCommon(dt, now, t); pumpChunkQueue(6); tickCrate(dt); tickAudio(now); }
   trackPerf(dt);
   stylePreviewTick(dt, t);
@@ -5556,7 +5594,7 @@ function updateMapView(dt, now) {
   const M = S.map;
   if (!modalKind && document.activeElement !== chatInput) {
     let f = 0, r = 0;
-    if (S.keys.w || S.keys.arrowup) f += 1; if (S.keys.s || S.keys.arrowdown) f -= 1; if (S.keys.d || S.keys.arrowright) r += 1; if (S.keys.a || S.keys.arrowleft) r -= 1;
+    [f, r] = moveFR();
     if (f || r) { const yaw = S.cam.yaw, sp = M.dist * 0.9 * dt * (S.keys.shift ? 2.5 : 1); M.x += (-Math.sin(yaw) * f + Math.cos(yaw) * r) * sp; M.y += (-Math.cos(yaw) * f - Math.sin(yaw) * r) * sp; }
   }
   S.cam.tx = M.x; S.cam.ty = M.y;   // sun, ground and culling follow the map camera
@@ -5656,15 +5694,15 @@ function updateWorld(dt, now, t) {
   if (S.free) {   /* 🎥 free camera: you stand still, the camera flies (WASD, Space up, Shift down) */
     if (S.inMine || S.inBsm || S.map) S.free = null;
     else if (!modalKind && document.activeElement !== chatInput) { const yaw = S.cam.yaw, cl = Math.cos(S.cam.look), sp = 14 * dt; let f = 0, r = 0, u = 0;
-      if (S.keys.w || S.keys.arrowup) f += 1; if (S.keys.s || S.keys.arrowdown) f -= 1; if (S.keys.d || S.keys.arrowright) r += 1; if (S.keys.a || S.keys.arrowleft) r -= 1; if (S.keys[' ']) u += 1; if (S.keys.shift) u -= 1;
+      [f, r] = moveFR(); if (S.keys[' ']) u += 1; if (S.keys.shift) u -= 1;
       S.free.x += (-Math.sin(yaw) * cl * f + Math.cos(yaw) * r) * sp; S.free.z += (-Math.cos(yaw) * cl * f - Math.sin(yaw) * r) * sp; S.free.y = Math.max(0.3, Math.min(400, S.free.y + (Math.sin(S.cam.look) * f + u) * sp)); }
   }
   if (!modalKind && document.activeElement !== chatInput && !stunned && !S.map && !S.rag && !S.free) {
     let f = 0, r = 0;
-    if (S.keys.w || S.keys.arrowup) f += 1; if (S.keys.s || S.keys.arrowdown) f -= 1; if (S.keys.d || S.keys.arrowright) r += 1; if (S.keys.a || S.keys.arrowleft) r -= 1;
+    [f, r] = moveFR();
     if (f || r) {
       const yaw = S.cam.yaw; let vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r; const l = Math.hypot(vx, vz); vx /= l; vz /= l;
-      sprint = (S.keys.shift ? G.SPRINT : 1) * haulMult(); tvx = vx * G.walkSpeed * sprint; tvy = vz * G.walkSpeed * sprint; S.moving = true;
+      sprint = (S.keys.shift ? G.SPRINT : 1) * haulMult() * moveK(); tvx = vx * G.walkSpeed * sprint; tvy = vz * G.walkSpeed * sprint; S.moving = true;
     }
   }
   const climb = pkNear(), pkT = pkTime();

@@ -521,3 +521,15 @@ Capital market (shared world), separate farm currency.
 - Menu → Graphics → Advanced: SETTINGS.adv { msaa, ao, shadow, view, bloom } override the preset inside applyQuality (Auto = preset).
   VIEW_NOW.far is what we ask the server to stream (farView).
 - Not deployed yet. The trace files sit in the project root (untracked, 64 MB): fine to delete.
+
+### 2026-11-14 @claude: 📱 mobile controls overhaul (user: "make the mobile controls better") + Momentum HUD fix
+- Floating analog stick: .tc-zone (left 42vw × bottom 62vh) spawns the stick under the thumb; JOY {on,f,r,k} feeds every
+  movement mode through moveFR() / moveK() (keyboard unchanged; k = how far it is pushed); past the ring (1.15 R) = sprint.
+- Fire and Aim buttons can be dragged to look (fire + aim with one thumb); look has mild flick acceleration.
+- Taps: tapAt() presses console buttons, and in the casino / ranch calls casClick / ranchClick at the tapped point (TAPN;
+  those used to be unreachable on touch). Pinch outside the map zooms third person (setThird).
+- New buttons: ☢️ Nuke (mine, glows when Mana is full), ⏫ mine top, 📷 camera, ▲▼ floors in your own tower (left side column).
+- Settings → Controls (touch only): button size (SETTINGS.tcSize → --tcs), vibrate on press (SETTINGS.buzz).
+- Phones: #minePanel scaled to .55 in the corner, #moHud moved under the menu buttons.
+- Bug (user report): the Momentum HUD stayed up after leaving the mine (momentumHud only runs in the mine loop) → frame() hides it.
+- Tested with Chrome touch emulation (844×390): stick walks / sprints, look, pinch, mine buttons, HUD hides. Not deployed yet.

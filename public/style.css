@@ -605,14 +605,21 @@ body.touch canvas { touch-action: none; }
 #touchUI { position: fixed; inset: 0; pointer-events: none; z-index: 30; }
 #touchUI.hidden { display: none; }
 #touchUI > *, #touchUI .tc-acts > * { pointer-events: auto; touch-action: none; }
-.tc-stick { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom)); width: 128px; height: 128px; border-radius: 50%; background: rgba(15,23,42,.35); border: 2px solid rgba(255,255,255,.25); }
-.tc-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255,255,255,.35); border: 2px solid rgba(255,255,255,.6); }
-#touchUI.map .tc-stick, #touchUI.map .tc-acts { display: none; }
-.tc-acts { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(3, 58px); gap: 10px; direction: rtl; }
+#touchUI { --tcs: 1; }
+#touchUI .tc-zone { position: absolute; left: 0; bottom: 0; width: 42vw; height: 62vh; }
+#touchUI .tc-stick { pointer-events: none; position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom)); width: calc(128px * var(--tcs)); height: calc(128px * var(--tcs)); border-radius: 50%; background: rgba(15,23,42,.28); border: 2px solid rgba(255,255,255,.2); opacity: .55; transition: opacity .15s; }
+#touchUI .tc-stick.live { opacity: 1; transition: none; }
+#touchUI .tc-stick.sprint { border-color: #fbbf24; box-shadow: 0 0 16px rgba(251,191,36,.55); }
+.tc-knob { position: absolute; left: 50%; top: 50%; width: calc(56px * var(--tcs)); height: calc(56px * var(--tcs)); margin: calc(-28px * var(--tcs)) 0 0 calc(-28px * var(--tcs)); border-radius: 50%; background: rgba(255,255,255,.35); border: 2px solid rgba(255,255,255,.6); }
+#touchUI.map .tc-stick, #touchUI.map .tc-acts, #touchUI.map .tc-zone, #touchUI.map .tc-side { display: none; }
+.tc-acts { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(3, 58px); gap: 10px; direction: rtl; transform: scale(var(--tcs)); transform-origin: bottom right; }
+.tc-side { position: absolute; left: max(14px, env(safe-area-inset-left)); top: 30%; display: flex; flex-direction: column; gap: 8px; transform: scale(var(--tcs)); transform-origin: left top; }
+.tc-side .tc-btn { width: 46px; height: 46px; font-size: 18px; }
 .tc-btn { width: 58px; height: 58px; border-radius: 50%; font-size: 22px; color: #fff; background: rgba(15,23,42,.55); border: 2px solid rgba(255,255,255,.3); backdrop-filter: blur(6px); }
 .tc-btn.on { background: rgba(251,191,36,.55); transform: scale(.94); } .tc-btn.lit { border-color: #fbbf24; box-shadow: 0 0 12px rgba(251,191,36,.6); }
 .tc-btn.hidden { display: none; }
 #tcFire { width: 76px; height: 76px; font-size: 30px; background: rgba(239,68,68,.45); }
+#tcNuke { background: rgba(34,197,94,.25); opacity: .6; } #tcNuke.ready { opacity: 1; background: rgba(34,197,94,.55); border-color: #86efac; box-shadow: 0 0 14px rgba(134,239,172,.7); }
 .tc-menu, .tc-chat { position: absolute; top: max(10px, env(safe-area-inset-top)); width: 46px; height: 46px; border-radius: 12px; font-size: 22px; color: #fff; background: rgba(15,23,42,.7); border: 1px solid rgba(255,255,255,.25); }
 .tc-menu { left: 50%; transform: translateX(-50%); } .tc-chat { left: calc(50% + 32px); }
 /* compact HUD */
@@ -775,3 +782,8 @@ body.touch #ranchHud { width: 220px; font-size: 12px; }
 }
 
 .set-sub { margin: 10px 0 4px; font-size: 12px; font-weight: 700; color: #93c5fd; }
+/* 📱 phones: the mine panel shrinks into the top-right corner so the mine buttons stay free; the Momentum HUD moves under the menu buttons */
+@media (max-width: 900px), (max-height: 520px) {
+  body.touch #minePanel { transform: scale(.55); transform-origin: top right; }
+  body.touch #moHud { top: 64px; transform: translateX(-50%) scale(.8); transform-origin: top center; }
+}
