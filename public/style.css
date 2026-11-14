@@ -753,3 +753,8 @@ body.touch #ranchHud { width: 220px; font-size: 12px; }
 .poll-opt > span { flex: 1; position: relative; } .poll-opt > b, .poll-opt > button { position: relative; }
 .poll-opt .poll-bar { position: absolute; inset: 0 auto 0 0; background: rgba(56,189,248,.18); }
 .poll-opt.mine { border-color: #4ade80; }
+
+/* 🖥️ login: Download for Windows */
+.dl-win { margin: 12px 0 4px; } .dl-win .small { margin-top: 6px; } .dl-win a { color: #93c5fd; }
+.dl-btn { display: inline-block; padding: 10px 22px; border-radius: 12px; background: linear-gradient(180deg, #38bdf8, #2563eb); color: #fff !important; font-weight: 800; text-decoration: none; box-shadow: 0 6px 18px rgba(37,99,235,.35); }
+.dl-btn:hover { filter: brightness(1.1); }

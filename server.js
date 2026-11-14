@@ -68,6 +68,16 @@ const server = http.createServer((req, res) => {
   let url;
   try { url = decodeURIComponent(req.url.split('?')[0]); } catch { res.writeHead(400); return res.end(); }
   if (url === '/') url = '/index.html';
+  /* 🖥️ desktop client downloads: data/downloads/<name>.exe, streamed; /download/info says what is there */
+  if (url.startsWith('/download/')) {
+    const dir = path.join(path.dirname(SAVE_FILE), 'downloads'), name = url.slice(10);   /* next to the save: data/downloads on the cloud */
+    if (name === 'info') { let files = []; try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.exe')).map((f) => ({ name: f, size: fs.statSync(path.join(dir, f)).size })); } catch {}
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' }); return res.end(JSON.stringify({ files })); }
+    if (!/^[A-Za-z0-9._-]+.exe$/.test(name)) { res.writeHead(404); return res.end('Not found'); }
+    const fp = path.join(dir, name); let st; try { st = fs.statSync(fp); } catch { res.writeHead(404); return res.end('Not found'); }
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': st.size, 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-cache' });
+    return fs.createReadStream(fp).pipe(res);
+  }
   const route = ROUTES.find(([pre]) => url.startsWith(pre)), base = route[1];
   const fp = path.normalize(path.join(base, url.slice(route[0].length)));
   if (!fp.startsWith(base + path.sep)) { res.writeHead(403); return res.end(); }

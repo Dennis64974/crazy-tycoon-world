@@ -8,6 +8,7 @@
 //   npm run deploy -- daily-backup     copy the cloud world into data/backups/daily/ (one per day, keeps the newest 5 days)
 //   npm run deploy -- schedule-backup  one-time: make Windows run daily-backup every day (catches up if the PC was off)
 //   npm run deploy -- feedback         download players' feedback into feedback.txt here
+//   npm run deploy -- upload-exe       put desktop/dist/*.exe on the server (the login screen's "Download for Windows")
 //   npm run deploy -- status | logs | restart | ssh
 //   add --skip-check to skip the 30-second test run
 //
@@ -155,6 +156,13 @@ function scheduleBackup() {
     ssh(`touch ${cfg.dir}/data/feedback.txt`, { allowFail: true }); scpDown(`${cfg.dir}/data/feedback.txt`, dest);
     const n = fs.readFileSync(dest, 'utf8').split('\n').filter(Boolean).length;
     console.log(`✅ ${n} feedback message${n === 1 ? '' : 's'} saved to feedback.txt`);
+  }
+  else if (cmd === 'upload-exe') {
+    const dist = path.join(ROOT, 'desktop', 'dist'), exes = ['CrazyTycoonWorld-Portable.exe', 'CrazyTycoonWorld-Setup.exe'].filter((f) => fs.existsSync(path.join(dist, f)));
+    if (!exes.length) die('No exe in desktop/dist yet. Build it first: cd desktop && npm install && npm run dist');
+    for (const f of exes) { console.log(`⬆️  ${f} (${(fs.statSync(path.join(dist, f)).size / 1048576).toFixed(0)} MB)…`); scpUp(path.join(dist, f), '/tmp/' + f); }
+    ssh(`set -e; D='${cfg.dir}/data/downloads'; sudo mkdir -p "$D"; for f in ${exes.join(' ')}; do sudo mv -f "/tmp/$f" "$D/$f"; done; sudo chown -R --reference='${cfg.dir}/data' "$D"; ls -la "$D"`);
+    console.log(`✅ The login screen now offers the download: ${link}/download/${exes[0]}`);
   }
   else if (cmd === 'status') ssh('systemctl status crazy-tycoon --no-pager -n 5; echo; df -h / | tail -1; free -h | head -2', { allowFail: true });
   else if (cmd === 'logs') ssh('sudo journalctl -u crazy-tycoon -n 100 --no-pager', { allowFail: true });

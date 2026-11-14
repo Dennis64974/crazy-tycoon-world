@@ -496,3 +496,7 @@ Capital market (shared world), separate farm currency.
   path.txt = electron.exe). electron-builder's winCodeSign 7z has mac symlinks that need admin: unpack it with
   `7za x <file>.7z -o%LOCALAPPDATA%\electron-builder\Cache\winCodeSign\winCodeSign-2.6.0 -xr!darwin`.
 - desktop/ is NOT part of `npm run deploy` (the server never needs it).
+- 2026-11-14: login screen "🖥️ Download for Windows" (only on Windows, not in the app itself, only when /download/info lists
+  the files). server.js streams data/downloads/*.exe (next to the save; deploys never touch it). Put the exes there with
+  `npm run deploy -- upload-exe` (uploads desktop/dist/CrazyTycoonWorld-Portable.exe + -Setup.exe). Rebuild + re-upload only
+  when desktop/main.js changes.

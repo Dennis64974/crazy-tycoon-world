@@ -3550,6 +3550,12 @@ function auth(kind) {
 }
 $('loginBtn').onclick = () => auth('login');
 $('signupBtn').onclick = () => auth('signup');
+/* 🖥️ "Download for Windows": only on Windows PCs, not inside the desktop app itself, and only when the server has the files */
+if (/Windows/.test(navigator.userAgent) && !/Electron/.test(navigator.userAgent) && !matchMedia('(pointer: coarse)').matches) fetch('/download/info').then((r) => r.json()).then((d) => {
+  const f = (n) => (d.files || []).find((x) => x.name === n); const p = f('CrazyTycoonWorld-Portable.exe'), su = f('CrazyTycoonWorld-Setup.exe'); if (!p && !su) return;
+  if (!p) $('dlWinA').href = '/download/CrazyTycoonWorld-Setup.exe'; else $('dlWinA').textContent = `🖥️ Download for Windows (${Math.round(p.size / 1048576)} MB)`;
+  if (!p || !su) $('dlWinSetup').remove(); $('dlWin').classList.remove('hidden');
+}).catch(() => {});
 $('passInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') auth('login'); });
 $('userInput').value = store.get('ct3_user') || '';
 connect(true);
