@@ -761,6 +761,7 @@ body.touch #ranchHud { width: 220px; font-size: 12px; }
 
 /* 📰 changelog on the login page */
 .login-news { margin: 18px 0 8px; text-align: left; }
+#loginNews { max-height: 240px; overflow-y: auto; padding: 2px 6px 6px 2px; border-radius: 12px; background: rgba(2,6,23,.35); border: 1px solid rgba(148,163,184,.2); overscroll-behavior: contain; }
 .login-news .ln-h { font-weight: 800; font-size: 15px; color: #fde68a; margin-bottom: 6px; text-align: center; }
 .ln-item { background: rgba(15,23,42,.6); border: 1px solid rgba(148,163,184,.25); border-radius: 12px; padding: 8px 12px; margin-top: 8px; }
 .ln-t { font-weight: 700; color: #e2e8f0; } .ln-d { font-weight: 400; color: #94a3b8; font-size: 12px; margin-left: 8px; }
