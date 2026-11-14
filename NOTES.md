@@ -35,7 +35,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 - public/ranch.js rewritten: stat tiles, Pen (sort, feed 10/100/max, merge, lock, release with a 3 s confirm), Eggs (cost/free, unlock, odds
   incl. Incubator luck), Jobs (lines by income, worker, "Put best idle", ⚡ Auto-assign, Everyone rest), Upgrades, Index (species x stars),
   hatch reveal pop-up (.hatch-pop). Faces are emoji per body shape until the 3D critters (RP1). CSS at the end of style.css.
-- Design note: working critters gather no Treats (shared rule); the UI says so in Jobs / on cards. News '2026-11-13s'.
+- Design note: working critters gather no Treats (shared rule); the UI says so in Jobs / on cards. News '2026-11-13s'. Deployed 2026-11-13.
 
 ### 2026-11-13 @claude: 🧹 menu pass (user: "go through every game menu and get everything up to our new standard")
 - Screenshotted all 22 menus + every tab (~40 screens, player "test" from a save copy via an injected token). Fixed: tab bar under the ✕
