@@ -577,4 +577,4 @@ Capital market (shared world), separate farm currency.
 - Client: public/ranch.js tabs Farm / Equipment / Market / Workers / Upgrades with the era banner; farm scene: incubator,
   trough and Index lectern replaced by the 🚜 equipment shed (toolMesh), farmhands are people (farmerMesh) walking their job
   zones, a first-person tractor cab (farmCab, +35% speed) from the Small Tractor up. Leaderboard: Gear column; profile: farm level.
-- Tests: test:ranch rewritten for the farm rules (12), test:ranch-server rewritten (38). Not deployed yet.
+- Tests: test:ranch rewritten for the farm rules (12), test:ranch-server rewritten (38). Deployed 2026-11-14.
