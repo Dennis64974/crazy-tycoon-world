@@ -150,12 +150,14 @@ function tickClouds(dt) {
 const sun = new THREE.DirectionalLight(0xffe7c2, 2.5);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 420 });
+renderer.shadowMap.autoUpdate = false;   /* ⚡ we decide when the shadow map is redrawn (frame(): sun moved, or every SHADOW_EVERY frames for moving things) */
 sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.045; scene.add(sun, sun.target);
 // The sun follows the camera, but in whole shadow-map texels: otherwise shadows slide/shimmer across floors as you move
 // (it looks a lot like z-fighting). We move the light, find where the target lands in the shadow camera's space, and nudge
 // both light and target so it sits exactly on a texel.
 const _sp = new THREE.Vector3(), _so = new THREE.Vector3(), _sm3 = new THREE.Matrix3();
 function placeSun(tx, tz) {
+  tx = Math.round(tx / 3) * 3; tz = Math.round(tz / 3) * 3;   /* ⚡ move the shadow box in 3 m steps: between steps the cached shadow map stays valid (see SHADOW_EVERY) */
   sun.position.set(tx + 30 * 2.6, 55 * 2.6, tz + 18 * 2.6); sun.target.position.set(tx, 0, tz);
   sun.updateMatrixWorld(); sun.target.updateMatrixWorld(); sun.shadow.updateMatrices(sun);
   const cam = sun.shadow.camera, texel = (cam.right - cam.left) / sun.shadow.mapSize.x;
@@ -206,13 +208,16 @@ const VIEW_TIERS = [
   { machine: 70, shell: 180, line: 60, fogNear: 180, fogFar: 480, far: 8 },
   { machine: 90, shell: 240, line: 70, fogNear: 210, fogFar: 540, far: 8 },   /* was 120/320/90/240/620/10: twice the draw calls of Ultra for a little more horizon */
 ];
-const VIEW_NOW = { far: 6 };
+const VIEW_NOW = { far: 6 }; let AUTO_DPR = 1;
+function applyDyn() { if (SETTINGS.scale !== 'auto') return; renderer.setPixelRatio(AUTO_DPR * perf.dyn); aoScale = Math.min(1, (devicePixelRatio || 1) / renderer.getPixelRatio()); syncSize(); }   /* ⚡ dynamic resolution step (no full applyQuality) */
 function applyQuality(q) {
   qualityLevel = q;
   // Render scale: Extreme supersamples (renders at 1.5x the screen, e.g. 4K for a 1440p monitor, and scales down: the
   // crispest image); Ultra renders at native res. Menu -> Render scale overrides it.
-  const dpr = devicePixelRatio || 1, auto = q === 4 ? Math.min(dpr, 2) : q === 3 ? Math.min(dpr, 2) : q === 2 ? Math.min(dpr, 1.5) : q === 1 ? 1 : 0.75;   // >1.5 costs a lot of fill rate on normal PCs
+  const dpr = devicePixelRatio || 1, auto0 = q === 4 ? Math.min(dpr, 2) : q === 3 ? Math.min(dpr, 2) : q === 2 ? Math.min(dpr, 1.5) : q === 1 ? 1 : 0.75;   // >1.5 costs a lot of fill rate on normal PCs
+  AUTO_DPR = auto0; const auto = auto0 * (perf.dyn || 1);   /* ⚡ dynamic resolution: trackPerf lowers perf.dyn (down to 60%) while frames are slow */
   renderer.setPixelRatio(SETTINGS.scale === 'auto' ? auto : Math.min(3, dpr * Number(SETTINGS.scale)));
+  renderer.shadowMap.needsUpdate = true;
   gradePass.uniforms.sharp.value = q >= 3 ? 0.55 : q === 2 ? 0.35 : 0;
   renderer.shadowMap.enabled = q > 0; renderer.shadowMap.type = q >= 2 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   const A = ADV(), sh0 = A.shadow === undefined || A.shadow === 'auto' ? null : +A.shadow;
@@ -233,18 +238,24 @@ function applyQuality(q) {
   syncSize();
   DETAIL_STR.value = q === 0 ? 0 : q === 1 ? 0.6 : 1;
 }
-const perf = { frames: 0, t: 0, fps: 60, lowFor: 0, highFor: 0, ups: 0 };
+const perf = { frames: 0, t: 0, fps: 60, lowFor: 0, highFor: 0, ups: 0, dyn: 1, dynLow: 0, dynHigh: 0 };
 function trackPerf(dt) {
   perf.frames++; perf.t += dt;
   if (perf.t >= 1) {
     perf.fps = perf.frames / perf.t; perf.frames = 0; perf.t = 0;
-    const f = document.getElementById('fps'); if (f) { f.classList.toggle('hidden', !SETTINGS.fps); f.textContent = `${Math.round(perf.fps)} FPS · ${['low', 'medium', 'high', 'ultra', 'extreme'][qualityLevel]}`; }
-    if (SETTINGS.quality === 'auto' && S.connected) {
-      perf.lowFor = perf.fps < 42 ? perf.lowFor + 1 : 0;
+    const f = document.getElementById('fps'); if (f) { f.classList.toggle('hidden', !SETTINGS.fps); f.textContent = `${Math.round(perf.fps)} FPS · ${['low', 'medium', 'high', 'ultra', 'extreme'][qualityLevel]}${perf.dyn < 1 ? ` · ${Math.round(perf.dyn * 100)}% res` : ''}`; }
+    const goal = Math.min(60, +SETTINGS.fpsCap || 60), r = perf.fps / goal;   /* with a 30 FPS cap, 30 FPS is perfect */
+    if (SETTINGS.scale === 'auto' && S.connected && !document.hidden) {   /* ⚡ dynamic resolution: drop 10% after 2 slow seconds, climb back after 6 smooth ones */
+      perf.dynLow = r < 0.85 ? perf.dynLow + 1 : 0; perf.dynHigh = r > 0.96 ? perf.dynHigh + 1 : 0;
+      if (perf.dynLow >= 2 && perf.dyn > 0.6) { perf.dyn = Math.max(0.6, perf.dyn - 0.1); perf.dynLow = 0; applyDyn(); }
+      else if (perf.dynHigh >= 6 && perf.dyn < 1) { perf.dyn = Math.min(1, perf.dyn + 0.1); perf.dynHigh = 0; applyDyn(); }
+    }
+    if (SETTINGS.quality === 'auto' && S.connected && (SETTINGS.scale !== 'auto' || perf.dyn <= 0.6)) {   /* the preset only steps down once the resolution has nothing left to give */
+      perf.lowFor = r < 0.7 ? perf.lowFor + 1 : 0;
       if (perf.lowFor >= 3 && qualityLevel > 0) { applyQuality(qualityLevel - 1); perf.lowFor = 0; perf.highFor = 0; }
       // a short hitch (loading a big area) shouldn't leave you on low graphics forever: try one step back up after
       // 20 smooth seconds, at most twice per session so it can't keep flip-flopping
-      perf.highFor = perf.fps > 58 ? perf.highFor + 1 : 0;
+      perf.highFor = r > 0.96 ? perf.highFor + 1 : 0;
       if (perf.highFor >= 20 && qualityLevel < 2 && perf.ups < 2 && !document.hidden) { perf.ups++; perf.highFor = 0; applyQuality(qualityLevel + 1); }
     }
   }
@@ -5161,7 +5172,7 @@ function renderModal() {
     const pct = (x) => `${Math.round(x * 100)}%`;
     const q = el('select', { class: 'txt set-select' }); for (const [v, l] of [['auto', 'Auto'], ['extreme', 'Extreme (high-end GPUs: max detail + view distance)'], ['ultra', 'Ultra (ambient occlusion, sharp shadows: strong PCs)'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low (fastest)']]) { const o = el('option', { value: v }, l); if (SETTINGS.quality === v) o.selected = true; q.append(o); }
     q.onchange = () => { SETTINGS.quality = q.value; saveSettings(); applyQuality(q.value === 'auto' ? 2 : QUALITY_IDS[q.value]); };
-    const rs = el('select', { class: 'txt set-select' }); for (const [v, l] of [['auto', 'Auto (native)'], ['2', '200% (supersampled)'], ['1.5', '150% (supersampled)'], ['1.25', '125%'], ['1', '100% (native)'], ['0.75', '75% (faster)']]) { const o = el('option', { value: v }, l); if (String(SETTINGS.scale) === v) o.selected = true; rs.append(o); }
+    const rs = el('select', { class: 'txt set-select' }); for (const [v, l] of [['auto', 'Auto (native, lowers itself while the game is slow)'], ['2', '200% (supersampled)'], ['1.5', '150% (supersampled)'], ['1.25', '125%'], ['1', '100% (native)'], ['0.75', '75% (faster)']]) { const o = el('option', { value: v }, l); if (String(SETTINGS.scale) === v) o.selected = true; rs.append(o); }
     rs.onchange = () => { SETTINGS.scale = rs.value; saveSettings(); applyQuality(qualityLevel); };
     const fpsCb = el('input', { type: 'checkbox' }); fpsCb.checked = SETTINGS.fps; fpsCb.onchange = () => { SETTINGS.fps = fpsCb.checked; saveSettings(); };
     const tpCb = el('input', { type: 'checkbox' }); tpCb.checked = !!SETTINGS.tpad; tpCb.onchange = () => { SETTINGS.tpad = tpCb.checked; SETTINGS.tpadAsked = true; saveSettings(); setAutoFire(false); S.mouse.ads = false; renderModal(); };
@@ -5171,6 +5182,8 @@ function renderModal() {
         el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, 'Quality'), q, el('span', { class: 'set-val muted' }, `${Math.round(perf.fps)} FPS`)),
         el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, 'Render scale'), rs, el('span', { class: 'set-val muted' }, `${Math.round(innerWidth * renderer.getPixelRatio())}×${Math.round(innerHeight * renderer.getPixelRatio())}`)),
         el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, 'FPS counter'), el('label', { class: 'toggle' }, fpsCb, 'Show'), el('span')),
+        (() => { const c = el('select', { class: 'txt set-select' }); for (const [v, l] of [['0', 'Off (as fast as the screen)'], ['120', '120 FPS'], ['60', '60 FPS'], ['30', '30 FPS (saves battery)']]) { const o = el('option', { value: v }, l); if (String(SETTINGS.fpsCap || 0) === v) o.selected = true; c.append(o); }
+          c.onchange = () => { SETTINGS.fpsCap = +c.value; saveSettings(); perf.lowFor = perf.dynLow = 0; }; return el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, 'FPS limit'), c, el('span')); })(),
         el('div', { class: 'set-sub' }, '🎛️ Advanced (overrides the quality preset; Auto = what the preset picks)'),
         ...[['msaa', 'Anti-aliasing (MSAA)', [['auto', 'Auto'], ['0', 'Off'], ['2', '2×'], ['4', '4×'], ['8', '8×']]],
           ['ao', 'Ambient occlusion', [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low (8 samples)'], ['high', 'High (16 samples)']]],
@@ -5501,14 +5514,18 @@ function findInteract() {
 // =====================================================================
 let lastSend = 0, lastSX = 0, lastSY = 0, lastT = performance.now();
 const camTarget = new THREE.Vector3(), v3 = new THREE.Vector3();
+let lastDraw = 0, shadowN = 0; const _sunAt = new THREE.Vector3(1e9, 0, 0);
 function frame(now) {
   requestAnimationFrame(frame);
+  { const cap = +SETTINGS.fpsCap || 0; if (cap && now - lastDraw < 1000 / cap - 1.5) return; lastDraw = now; }   /* ⚡ FPS cap (Settings): skip frames, saves battery and heat */
   const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; const t = now / 1000; SHADER_TIME.value = t;
   if (S.connected) { updatePropBatches(); updateHaulUi(now); }
   if (MOMO.hud && (!S.inMine || S.inBsm || !S.connected) && !MOMO.hud.classList.contains('hidden')) MOMO.hud.classList.add('hidden');   /* the Momentum HUD only updates inside the mine: hide it on the way out */
   if (S.connected) { if (S.inBsm) updateBsm(dt, now, t); else if (S.inCas) updateCas(dt, now, t); else if (S.inRanch) updateRanch(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else updateWorld(dt, now, t); updateCommon(dt, now, t); pumpChunkQueue(6); tickCrate(dt); tickAudio(now); }
   trackPerf(dt);
   stylePreviewTick(dt, t);
+  if (sun.castShadow) { const every = qualityLevel >= 2 ? 2 : 3;   /* ⚡ cached shadows: redraw when the sun box moved, else every 2nd / 3rd frame for moving players and machines */
+    if (++shadowN >= every || _sunAt.distanceToSquared(sun.position) > 1e-6) { shadowN = 0; _sunAt.copy(sun.position); renderer.shadowMap.needsUpdate = true; } }
   if (qualityLevel > 0) composer.render(); else renderer.render(scene, camera);
 }
 function dailyGrid(me) {   /* the daily quest cards, shown in 📜 Goals (J) and ⭐ Profile (P) */

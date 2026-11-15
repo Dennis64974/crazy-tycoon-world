@@ -1329,6 +1329,11 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-14h', date: 'Nov 14, 2026', title: '⚡ Smoother frames', items: [
+      '⚡ Towers behind you are no longer drawn, and shadows are only redrawn when something needs it: about a third less work per frame.',
+      '⚡ Render scale Auto now lowers the resolution a little while the game is slow (and raises it again when it is smooth) before it drops your graphics quality.',
+      '🔋 New in Menu → Settings → Graphics: FPS limit (120 / 60 / 30). 30 FPS saves a lot of battery on phones and laptops.',
+    ] },
     { id: '2026-11-14g', date: 'Nov 14, 2026', title: '📱 Better phone controls, graphics options', items: [
       '📱 Phones and tablets: put your thumb down anywhere on the left side and the walking stick appears under it. Push it a little to walk slowly, all the way to walk, past the ring to sprint, in any direction.',
       '📱 Hold the fire / mine button and slide your thumb to aim at the same time. Tap casino tables and ranch things to use them, pinch to zoom the camera out to third person.',

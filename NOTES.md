@@ -539,3 +539,12 @@ Capital market (shared world), separate farm currency.
   instance bounds), so every tower's machines drew even behind you. Now each batch has its own boundingSphere covering the
   drawn floor slice (set in writeMatrices), so whole towers off-screen are skipped and nothing pops in.
 - Headless test (own plot, Capital): about 30% fewer draw calls and 35% fewer triangles per frame; machines in view unchanged.
+
+### 2026-11-14 @claude: ⚡ more performance tricks (user: "use other common game dev tricks to save on performance")
+- Profiled one frame (headless): ~585 main-pass + ~290 shadow-pass draw calls; the shadow pass was redrawn every frame.
+- Cached shadows: renderer.shadowMap.autoUpdate = false; frame() sets needsUpdate when the sun box moved, else every 2nd
+  (High+) / 3rd frame. placeSun moves the shadow box in 3 m steps (still texel-snapped). Shadow calls 290 → ~150 standing, ~185 walking.
+- Dynamic resolution (Render scale Auto): trackPerf lowers perf.dyn by 10% after 2 slow seconds (down to 60%), raises after
+  6 smooth ones, via applyDyn() (pixel ratio + composer only). Auto quality only steps down once dyn hit 60%.
+- FPS limit setting (SETTINGS.fpsCap 0/120/60/30): frame() skips; the perf thresholds are relative to the cap.
+- Deployed 2026-11-14.
