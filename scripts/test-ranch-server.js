@@ -1,13 +1,14 @@
-// Bot test for the Critter Ranch server handlers (ranch-server.js):  npm run test:ranch-server
+// Bot test for the Farm server handlers (ranch-server.js, Farm 2.0):  npm run test:ranch-server
 // Starts a throwaway server (temp save, dev cash, RANCH_OPEN=1, RANCH_TEST=1 for the ranchDev cheat), signs up a bot
-// and plays every ranch action, including cheating attempts. Your real save is never touched.
-// Port: TEST_PORT (default 4522 = opencode's range, see AGENTS.md). Run one group: node scripts/test-ranch-server.js RS2
+// and plays every farm action, including cheating attempts. Your real save is never touched.
+// Port: TEST_PORT (default 4522, see AGENTS.md). Run one group: node scripts/test-ranch-server.js F3
 const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
 const ROOT = path.join(__dirname, '..');
 const WebSocket = require(path.join(ROOT, 'node_modules', 'ws'));
+const F = require(path.join(ROOT, 'shared', 'farm.js'));
 const PORT = +process.env.TEST_PORT || 4522, ONLY = process.argv[2] || null;
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-ranch-'));
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-farm-'));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let pass = 0, fail = 0, srvLog = '';
 const check = (ok, name, info = '') => { if (ok) { pass++; console.log('  ✅ ' + name); } else { fail++; console.log('  ❌ ' + name + (info ? '\n     ' + info : '')); } };
@@ -20,147 +21,98 @@ const finish = (code) => { try { srv.kill(); } catch {} setTimeout(() => { try {
 (async () => {
   await wait(2500);
   const ws = new WebSocket(`ws://localhost:${PORT}`);
-  let me = null, toasts = [], lines = [], other = [];
-  ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'me') me = m; else if (m.t === 'toast') toasts.push(m); else if (m.t === 'lineIncome') lines = m.lines; else other.push(m); });
+  let me = null, toasts = [];
+  ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'me') me = m; else if (m.t === 'toast') toasts.push(m); });
   await new Promise((r, j) => { ws.on('open', r); ws.on('error', j); });
   const send = (m) => ws.send(JSON.stringify(m));
-  /* send a message, wait, return the toasts it caused */
   const act = async (m, ms = 350) => { toasts = []; send(m); await wait(ms); return toasts; };
-  const R = () => me.ranch, crits = () => me.ranch.crits, errs = (t) => t.filter((x) => x.kind === 'err').length;
+  const errs = (t) => t.filter((x) => x.kind === 'err').length;
+  const FM = () => me.ranch.farm, coins = () => me.ranch.treats;
   const dev = (o) => act({ t: 'ranchDev', ...o }, 400);
-
-  send({ t: 'signup', user: 'ranch' + (Date.now() % 1e6), pass: 'testpass123' }); await wait(2500);
-  if (!me) { console.log('❌ the bot could not sign up\n' + srvLog); return finish(1); }
-  await act({ t: 'pickPlot', keep: true });
-  for (let i = 0; i < 4; i++) await act({ t: 'buyLine', f: 0 }, 300);
-  await act({ t: 'lineIncome' }, 500);
-  const L = lines.map((x) => ({ f: x[0], slot: x[1], ips: x[2] }));
   const group = (id) => !ONLY || ONLY === id;
 
-  console.log('wiring (done already)');
-  check(me.ranch && Array.isArray(me.ranch.crits), 'me.ranch is sent to the client');
-  check(me.ranchOpen === true, 'me.ranchOpen is true when RANCH_OPEN=1');
-  check(R().free === 3, 'a new player has 3 free eggs', 'free = ' + R().free);
-  check(L.length >= 4, 'the bot has at least 4 tower lines to work with', 'lines: ' + JSON.stringify(lines));
+  send({ t: 'signup', user: 'farm' + (Date.now() % 1e6), pass: 'testpass123' }); await wait(2500);
+  if (!me) { console.log('❌ the bot could not sign up\n' + srvLog); return finish(1); }
+  await act({ t: 'pickPlot', keep: true });
 
-  if (group('RS1')) { console.log('RS1 hatch');
-    for (let i = 0; i < 3; i++) await act({ t: 'ranchHatch', egg: 'meadow' });
-    check(crits().length === 3, '3 free Meadow hatches', 'critters: ' + crits().length);
-    check(R().free === 0, 'free eggs used up', 'free = ' + R().free);
-    check(crits().every((c) => c.s.startsWith('meadow_') && c.star === 1 && c.lv === 1 && c.job === null && c.lk === false && typeof c.u === 'number'), 'new critters have the right shape', JSON.stringify(crits()[0]));
-    check(Object.keys(R().idx).length >= 1 && me.ranchMastery > 0, 'hatches fill the Index and Ranch Mastery');
-    check(errs(await act({ t: 'ranchHatch', egg: 'meadow' })) === 1 && crits().length === 3, 'no Treats, no egg');
-    await dev({ treats: 1000 }); await act({ t: 'ranchHatch', egg: 'meadow' });
-    check(crits().length === 4 && Math.abs(R().treats - 960) < 1, 'a paid Meadow egg costs 40 Treats', 'treats = ' + R().treats);
-    check(errs(await act({ t: 'ranchHatch', egg: 'ember' })) === 1 && crits().length === 4, 'Ember Egg is locked until climb 10');
-    check(errs(await act({ t: 'ranchHatch', egg: 'bogus' })) === 1, 'unknown egg refused');
-    check(errs(await act({ t: 'ranchHatch' })) === 1, 'missing egg refused');
-    await dev({ treats: 1e6, crits: Array(8).fill({ s: 'meadow_0' }) });
-    check(errs(await act({ t: 'ranchHatch', egg: 'meadow' })) === 1 && crits().length === 8, 'a full pen (8) refuses new eggs');
-  }
-  if (group('RS2')) { console.log('RS2 farm jobs');
-    await dev({ crits: Array(5).fill({ s: 'meadow_0' }), treats: 0 }); const [a, b, c, d] = crits().map((x) => x.u);
-    await act({ t: 'ranchAssign', u: a, job: 'field' });
-    check(crits().find((x) => x.u === a).job && crits().find((x) => x.u === a).job.farm === 'field', 'a critter takes a farm job');
-    await act({ t: 'ranchAssign', u: b, job: 'coop' }); await act({ t: 'ranchAssign', u: c, job: 'stand' });
-    check(errs(await act({ t: 'ranchAssign', u: d, job: 'field' })) === 1 && !crits().find((x) => x.u === d).job, 'only 3 workers without Work Permits');
-    check(errs(await act({ t: 'ranchAssign', u: a, job: 'tower' })) + errs(await act({ t: 'ranchAssign', u: a, job: '__proto__' })) + errs(await act({ t: 'ranchAssign', u: a, f: 0, slot: 0 })) === 3, 'unknown jobs (and old tower-line jobs) are refused');
-    check(errs(await act({ t: 'ranchAssign', u: 9999, job: 'field' })) === 1, 'a critter you do not own is refused');
-    await act({ t: 'ranchAssign', u: b, job: null });
-    check(!crits().find((x) => x.u === b).job, 'job: null takes a critter off its job');
-  }
-  if (group('RS3')) { console.log('RS3 merge');
-    await dev({ crits: [{ s: 'meadow_0' }, { s: 'meadow_0' }, { s: 'meadow_1' }] }); const u0 = crits()[0].u;
-    check(errs(await act({ t: 'ranchMerge', u: u0 })) === 1 && crits().length === 3, 'merging needs 3 of the same species');
-    await dev({ crits: [{ s: 'meadow_0', lv: 7 }, { s: 'meadow_0', lv: 2 }, { s: 'meadow_0' }, { s: 'meadow_2' }] }); const u1 = crits()[0].u;
-    await act({ t: 'ranchMerge', u: u1 });
-    const m = crits().find((x) => x.u === u1);
-    check(crits().length === 2 && m && m.star === 2, '3 critters -> one 2-star critter', JSON.stringify(crits()));
-    check(m && m.lv === 7, 'the merged critter keeps the best level of the three', 'lv ' + (m && m.lv));
-    check(R().idx['meadow_0:2'] === 1, 'the new star is an Index entry');
-    check(errs(await act({ t: 'ranchMerge', u: 'abc' })) === 1, 'bad id refused');
-  }
-  if (group('RS4')) { console.log('RS4 feed');
-    await dev({ crits: [{ s: 'meadow_0' }], treats: 100 }); const u = crits()[0].u;
-    await act({ t: 'ranchFeed', u, n: 50 });
-    check(Math.abs(R().treats - 50) < 1 && crits()[0].lv > 1, 'feeding 50 Treats spends them and levels the critter', `treats ${R().treats}, lv ${crits()[0].lv}`);
-    check(errs(await act({ t: 'ranchFeed', u, n: -5 })) + errs(await act({ t: 'ranchFeed', u, n: 1e9 })) + errs(await act({ t: 'ranchFeed', u, n: 'abc' })) + errs(await act({ t: 'ranchFeed', u, n: 2.5 })) === 4, 'negative / too many / non-number / fractional Treats refused');
-    await dev({ crits: [{ s: 'meadow_0', lv: 25 }], treats: 100 });
-    check(errs(await act({ t: 'ranchFeed', u: crits()[0].u, n: 10 })) === 1 && Math.abs(R().treats - 100) < 1, 'a max-level critter refuses food');
-  }
-  if (group('RS5')) { console.log('RS5 upgrades');
-    await dev({ treats: 1000 }); await act({ t: 'ranchUp', id: 'pen' });
-    check(R().up.pen === 1 && Math.abs(R().treats - 900) < 1, 'Bigger Pen level 1 costs 100 Treats', JSON.stringify(R().up) + ' treats ' + R().treats);
-    check(errs(await act({ t: 'ranchUp', id: 'nope' })) + errs(await act({ t: 'ranchUp', id: '__proto__' })) === 2, 'unknown upgrade refused');
-    await dev({ treats: 0 });
-    check(errs(await act({ t: 'ranchUp', id: 'permits' })) === 1 && !R().up.permits, 'no Treats, no upgrade');
-  }
-  if (group('RS6')) { console.log('RS6 lock & release');
-    await dev({ crits: [{ s: 'meadow_0' }, { s: 'meadow_0' }, { s: 'meadow_0' }], treats: 0 }); const [a, b] = crits().map((x) => x.u);
-    await act({ t: 'ranchLock', u: a });
-    check(crits().find((x) => x.u === a).lk === true, 'lock');
-    check(errs(await act({ t: 'ranchRelease', u: a })) === 1 && crits().length === 3, 'a locked critter cannot be released');
-    await act({ t: 'ranchLock', u: a }); check(crits().find((x) => x.u === a).lk === false, 'unlock');
-    await act({ t: 'ranchAssign', u: b, job: 'field' });
-    check(errs(await act({ t: 'ranchRelease', u: b })) === 1, 'a working critter cannot be released');
-    await act({ t: 'ranchRelease', u: a });
-    check(crits().length === 2 && Math.abs(R().treats - 10) < 0.5, 'release pays 25% of its egg (10 Treats for Meadow)', 'treats ' + R().treats);
+  if (group('F1')) {
+    console.log('F1 a new farm');
+    check(me.ranchOpen && FM() && FM().plots.length === F.PLOTS0, 'a new player has a farm with starter plots');
+    check(FM().slots[0].a === 'chicken' && coins() === 60, 'it starts with a chicken coop and 🪙 60 seed money', JSON.stringify({ s: FM().slots[0], c: coins() }));
+    check(!me.ranch.crits || !me.ranch.crits.length, 'no critters');
+    check(errs(await act({ t: 'farmPlant', i: 0, crop: 'wheat' })) === 1, 'planting outside the farm is refused');
+    for (const t of ['ranchHatch', 'ranchMerge', 'ranchFeed', 'ranchAssign', 'ranchRelease']) send({ t, egg: 'meadow', u: 1, n: 1 });
+    await wait(400); check(FM().plots.every((P) => !P.c), 'old critter messages do nothing');
   }
 
-  const FM = () => me.ranch.farm, sum = (o) => Object.values(o || {}).reduce((x, n) => x + n, 0);
-  if (group('RF1')) { console.log('RF1 crops');
-    await dev({ crits: [], treats: 0 });
-    check(FM() && FM().plots.length === 4 && FM().slots.length === 2 && FM().lv === 1, 'a new farm has 4 plots, 2 coop slots, level 1');
-    check(errs(await act({ t: 'farmPlant', i: 0, crop: 'wheat' })) === 1 && !FM().plots[0].c, 'you have to be at the farm to plant');
-    await act({ t: 'ranchEnter' });
-    check(errs(await act({ t: 'farmPlant', i: 0, crop: 'wheat' })) === 1 && !FM().plots[0].c, 'no coins, no seeds');
-    await dev({ treats: 100 }); await act({ t: 'farmPlant', i: 0, crop: 'wheat' });
-    check(FM().plots[0].c === 'wheat' && Math.abs(R().treats - 99) < 0.01, 'planting wheat costs 1 coin');
-    check(errs(await act({ t: 'farmPlant', i: 0, crop: 'wheat' })) === 1, 'a planted plot refuses a second seed');
-    check(errs(await act({ t: 'farmPlant', i: 1, crop: 'melon' })) === 1 && !FM().plots[1].c, 'locked seeds are refused (melon: level 22)');
-    check(errs(await act({ t: 'farmPlant', i: 99, crop: 'wheat' })) + errs(await act({ t: 'farmPlant', i: -1, crop: 'wheat' })) + errs(await act({ t: 'farmPlant', i: 1.5, crop: 'wheat' })) + errs(await act({ t: 'farmPlant', i: 1, crop: 'nope' })) === 4, 'bad plots and seeds are refused');
-    await act({ t: 'farmWater', i: 0 }); check(FM().plots[0].w === true, 'watering');
-    check(errs(await act({ t: 'farmHarvest', i: 0 })) === 1 && FM().plots[0].c === 'wheat', 'unripe crops cannot be harvested');
-    await dev({ farm: { ripe: true } }); await act({ t: 'farmHarvest', i: 0 });
-    check(!FM().plots[0].c && FM().store.wheat === 3 && FM().xp > 0, 'a ripe harvest puts 3 wheat in the barn and gives farm XP', JSON.stringify(FM().store));
+  await act({ t: 'ranchEnter' }, 400);
+  if (group('F2')) {
+    console.log('F2 equipment sweeps');
+    await dev({ treats: 100000, farm: { plots: 12 } });
+    await act({ t: 'farmPlant', i: 0, crop: 'wheat' });
+    check(FM().plots.filter((P) => P.c).length === 1, 'bare hands plant one plot per click');
+    check(errs(await act({ t: 'farmBuy', what: 'tool', id: 3 })) === 1, 'a Small Tractor is locked below its farm level');
+    await dev({ farm: { lv: 7 } }); await act({ t: 'farmBuy', what: 'tool', id: 3 });
+    check(FM().tool === 3 && coins() === 100000 - 1 - F.TOOLS[3].cost, 'a Small Tractor costs its price', `tool ${FM().tool} coins ${coins()}`);
+    const c0 = coins(); await act({ t: 'farmPlant', i: 1, crop: 'wheat' });
+    check(FM().plots.filter((P) => P.c).length === 9 && Math.round(c0 - coins()) === 8, 'one click with a tractor plants 8 plots (8 seeds paid)', `${FM().plots.filter((P) => P.c).length} planted`);
+    await act({ t: 'farmWater', i: 1 }); check(FM().plots.filter((P) => P.w).length === 8, 'and waters 8');
+    await dev({ farm: { ripe: true } }); await act({ t: 'farmHarvest', i: 1 });
+    check(FM().plots.filter((P) => P.c).length === 1 && (FM().store.wheat || 0) === 24, 'and harvests 8 (3 wheat each)', JSON.stringify(FM().store));
+    for (const bad of [{ i: -1 }, { i: 99 }, { i: 'x' }, { i: 1.5 }]) check(errs(await act({ t: 'farmHarvest', ...bad })) === 1, `bad plot ${JSON.stringify(bad.i)} refused`);
+    check(errs(await act({ t: 'farmBuy', what: 'tool', id: 2 })) === 1 && errs(await act({ t: 'farmBuy', what: 'tool', id: 9 })) === 1, 'no downgrades or made-up equipment');
   }
-  if (group('RF2')) { console.log('RF2 coops and buying');
-    await act({ t: 'ranchEnter' }); await dev({ treats: 1000 });
-    await act({ t: 'farmBuy', what: 'animal', i: 0, id: 'chicken' });
-    check(FM().slots[0].a === 'chicken' && Math.abs(R().treats - 940) < 0.01, 'chickens cost 60 coins');
-    check(errs(await act({ t: 'farmBuy', what: 'animal', i: 0, id: 'chicken' })) === 1, 'a full coop refuses more animals');
-    check(errs(await act({ t: 'farmBuy', what: 'animal', i: 1, id: 'duck' })) === 1 && !FM().slots[1].a, 'ducks are locked until farm level 5');
-    check(errs(await act({ t: 'farmCollect', i: 0 })) === 1, 'nothing to collect from a brand-new coop');
-    const n0 = FM().plots.length; await act({ t: 'farmBuy', what: 'plot' });
-    check(FM().plots.length === n0 + 1 && Math.abs(R().treats - 910) < 0.01, 'a 5th plot costs 30 coins', 'coins ' + R().treats);
-    await act({ t: 'farmBuy', what: 'veh', id: 1 });
-    check(FM().veh === 1 && Math.abs(R().treats - 790) < 0.01, 'a wheelbarrow costs 120');
-    check(errs(await act({ t: 'farmBuy', what: 'veh', id: 4 })) === 1 && FM().veh === 1, 'the truck is locked at farm level 1');
-    check(errs(await act({ t: 'farmBuy', what: 'bogus' })) + errs(await act({ t: 'farmBuy', what: 'veh', id: 1 })) + errs(await act({ t: 'farmBuy', what: 'veh', id: 'x' })) === 3, 'bogus / same / bad vehicle refused');
-    await dev({ treats: 0 }); check(errs(await act({ t: 'farmBuy', what: 'barn' })) === 1 && !FM().barn, 'no coins, no barn upgrade');
+
+  if (group('F3')) {
+    console.log('F3 two channels: stand vs town');
+    await dev({ farm: { store: { wheat: 10, egg: 10, corn: 5 } } });
+    check(errs(await act({ t: 'farmStand', good: 'corn' })) === 1, 'the stand refuses corn (town only)');
+    const c0 = coins(); await act({ t: 'farmStand' });
+    check(!FM().store.wheat && !FM().store.egg && FM().store.corn === 5, 'the stand sells eggs and wheat, keeps corn', JSON.stringify(FM().store));
+    check(Math.abs(coins() - c0 - (10 * 2 + 10 * 3) * F.STAND_MULT) < 0.01, `at ${F.STAND_MULT * 100}% price`);
+    await act({ t: 'farmLoad' }); check(FM().cargo.corn === 5, 'corn loads into the vehicle');
+    check(errs(await act({ t: 'farmSellTown' })) === 1, 'cargo only sells at the Capital market');
+    await act({ t: 'ranchLeave' }, 400); await dev({ tpMarket: true }); await wait(400);
+    const c1 = coins(); await act({ t: 'farmSellTown' }, 500);
+    check(!Object.keys(FM().cargo).length && coins() > c1, 'sold at the Capital market', `coins ${c1} -> ${coins()}`);
+    await act({ t: 'ranchEnter' }, 400);
   }
-  if (group('RF3')) { console.log('RF3 stand, haul and town');
-    await act({ t: 'ranchEnter' }); await dev({ treats: 0, farm: { store: { wheat: 4, pumpkin: 40, egg: 0 } } });
-    await act({ t: 'farmStand', good: 'wheat' });
-    check(!FM().store.wheat && Math.abs(R().treats - 4) < 0.01, 'the stand pays half price (4 wheat = 4 coins)', 'coins ' + R().treats);
-    await act({ t: 'farmLoad' }); const cap = [10, 25, 60, 150, 400, 1200][FM().veh];
-    check(sum(FM().cargo) === Math.min(40, cap) && (FM().store.pumpkin || 0) === 40 - Math.min(40, cap), 'loading fills your vehicle from the barn', JSON.stringify(FM().cargo));
-    check(errs(await act({ t: 'farmSellTown' })) === 1, 'no selling cargo while you are at the farm');
-    const tl = await act({ t: 'ranchLeave' }, 500);
-    check(tl.some((x) => /Haul/.test(x.text)), 'leaving the farm with cargo starts the haul from home');
-    check(errs(await act({ t: 'travel', to: 0 })) === 1, 'no fast travel with a load');
-    check(errs(await act({ t: 'farmSellTown' })) === 1, 'you can only sell cargo at the Capital market');
-    await dev({ tpMarket: true }); const c0 = R().treats, n = sum(FM().cargo); await act({ t: 'farmSellTown' }, 500);
-    check(sum(FM().cargo) === 0 && R().treats - c0 > n * 220 * 0.95, 'the Capital market pays full price for the load', `+${R().treats - c0} for ${n}`);
-    check(me.farmMkt && me.farmMkt.pumpkin < 1, 'selling lowers that good\'s server-wide demand', JSON.stringify(me.farmMkt));
-    check(errs(await act({ t: 'farmTrade', n: 1e9 })) + errs(await act({ t: 'farmTrade', n: -3 })) === 2, 'the mine exchange checks your Shards');
+
+  if (group('F4')) {
+    console.log('F4 hired farmhands');
+    await dev({ farm: { lv: 3 }, treats: 1e7 });
+    check(errs(await act({ t: 'farmHire' })) === 1 && !FM().hands.length, `hiring is locked below farm level ${F.HIRE_LV}`);
+    await dev({ farm: { lv: 6 } }); await act({ t: 'farmHire' });
+    const h = FM().hands[0]; check(h && h.lv === 1 && !h.job && coins() === 1e7 - F.hireCost(0), 'hire one (costs hireCost)', JSON.stringify(FM().hands));
+    await act({ t: 'farmHire' }); check(FM().hands.length === 2, 'hire a second');
+    check(errs(await act({ t: 'farmHire' })) === 1, 'the Bunkhouse holds 2 at first');
+    await act({ t: 'ranchUp', id: 'permits' }); await act({ t: 'farmHire' }); check(FM().hands.length === 3, 'a bigger Bunkhouse allows more');
+    await act({ t: 'farmTrain', u: h.u }); check(FM().hands[0].lv === 2, 'training levels a hand up');
+    check(errs(await act({ t: 'farmJob', u: h.u, job: 'mayor' })) === 1 && errs(await act({ t: 'farmJob', u: 999, job: 'field' })) === 1 && errs(await act({ t: 'farmJob', u: h.u, job: '__proto__' })) === 1, 'bad jobs and hands refused');
+    await act({ t: 'farmJob', u: h.u, job: 'field' }); check(FM().hands[0].job === 'field', 'a field hand');
+    /* an hour away: the field hand plants and harvests */
+    await dev({ farm: { back: 600 } }); await act({ t: 'ranchEnter' }, 400);
+    check(FM().plots.some((P) => P.c) || (FM().store.wheat || 0) > 0, 'the field hand worked while you were away', JSON.stringify(FM().plots.map((P) => P.c)));
+    const u3 = FM().hands[2].u; await act({ t: 'farmFire', u: u3 }); check(FM().hands.length === 2, 'let a hand go');
+    for (const t of ['ranchUp']) check(errs(await act({ t, id: 'pen' })) + errs(await act({ t, id: 'incubator' })) === 2, 'the old Pen / Incubator upgrades are gone');
   }
-  if (group('RF4')) { console.log('RF4 critter farmhands');
-    await act({ t: 'ranchEnter' }); await dev({ crits: [{ s: 'meadow_0' }], treats: 50, farm: { store: {} } });
-    for (let i = 0; i < 4; i++) if (!FM().plots[i].c) await act({ t: 'farmPlant', i, crop: 'wheat' });
-    await dev({ farm: { ripe: true } }); await act({ t: 'ranchAssign', u: crits()[0].u, job: 'field' });
-    await wait(21000); await act({ t: 'ranchEnter' }, 600);
-    check(sum(FM().store) >= 3, 'a field hand harvests ripe crops into the barn by itself', JSON.stringify(FM().store));
+
+  if (group('F5')) {
+    console.log('F5 drivers');
+    const u = FM().hands[1].u;
+    await dev({ farm: { veh: 1 } }); check(errs(await act({ t: 'farmJob', u, job: 'driver' })) === 1, 'drivers need a Hand Cart or better');
+    await dev({ farm: { veh: 4, barn: 10, store: { corn: 200, wheat: 0, egg: 0 } } }); await act({ t: 'farmJob', u, job: 'driver' });
+    check(FM().hands.find((h) => h.u === u).job === 'driver', 'a driver');
+    const c0 = coins(), trip = F.DRIVE_SECS / F.VEHICLES[4].speed; await dev({ farm: { back: Math.ceil(trip * 2.2) } }); await act({ t: 'ranchEnter' }, 400);
+    check((FM().store.corn || 0) < 200 && coins() > c0 && (FM().trips || 0) >= 2, 'drivers truck barn goods to town while you are away', `corn ${FM().store.corn} trips ${FM().trips} coins +${Math.round(coins() - c0)}`);
+  }
+
+  if (group('F6')) {
+    console.log('F6 critters retire (old saves)');
+    const before = FM().hands.length, c0 = coins();
+    await dev({ crits: [{ u: 1, s: 'meadow_0', star: 1, lv: 1, tr: 'none', job: { farm: 'coop' } }, { u: 2, s: 'ember_2', star: 2, lv: 5, tr: 'none', job: null }] });
+    check(FM().hands.length === before + 1 && FM().hands[FM().hands.length - 1].job === 'coop', 'a working critter becomes a hired hand with the same job', JSON.stringify(FM().hands));
+    check(coins() === c0 + 400 * 0.5 * 2 && !me.ranch.crits.length, 'a resting critter is refunded (half its egg x stars)', `+${coins() - c0}`);
   }
 
   ws.close();

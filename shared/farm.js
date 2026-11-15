@@ -1,14 +1,16 @@
 // 🌾 THE FARM (the Ranch rebuilt as a farm, user 2026-11-14). Rules shared by the server (ranch-server.js) and the client.
 // Node: const F = require('./shared/farm.js').  Browser: loaded by index.html as a plain script -> global FARM.
 //
-// The loops:
-//   micro: plant seeds in plots, water them, harvest; animals in coops make goods you collect. Everything goes into the barn.
-//          Sell from the barn at your roadside stand (quick, half price) or load your vehicle and HAUL it to the Capital
-//          market (full price, shared server-wide demand). You can't fast travel with a load: distance is the bottleneck.
-//   meso:  crops and coops run on timers; meanwhile mine (Shards trade for Farm Coins at the Market tab).
-//   macro: Farm Coins buy plots, coop slots, animals, a bigger barn, vehicles (more cargo, faster hauling) and critters
-//          (hatched from eggs) that work the farm for you: field hands plant/water/harvest, coop hands collect, stand hands sell.
-// Farm Coins are the ranch's own money (stored in ranch.treats, the old Treats balance carried over).
+// Farm 2.0 (user 2026-11-14: "get rid of critters, lean into spatial friction, dual-channel cash flow, eras"):
+//   micro: seeds cost coins up front (a capital sink), plant / water / harvest, coops fill by themselves. Everything goes into
+//          the barn. Two ways to cash out: the 🏪 roadside stand right at the farm (eggs and cheap produce only, 60%: petty
+//          cash, zero travel) or load a vehicle and HAUL it to the 🎪 Capital market (everything, full price x server-wide
+//          demand). No fast travel with a load, so you batch: fewer, bigger trips.
+//   meso:  crops and coops run on real-time timers; mine meanwhile (no seed money needed; Shards trade for Farm Coins).
+//   macro: three eras. 1 Manual Farmer (one plot per click, on foot) -> 2 Mechanized Hauler (🚜 field equipment sweeps
+//          many plots per click, trucks carry hundreds) -> 3 Automated Tycoon (👷 hired farmhands plant / collect / sell and
+//          🚛 drivers truck the barn to town while you are away). Balance how fast workers fill the barn vs how fast trucks empty it.
+// Farm Coins are the farm's own money (stored in ranch.treats for old saves).
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.FARM = factory();
@@ -35,16 +37,17 @@
   ];
   // ---------------- goods (what you sell): base price in Farm Coins at the Capital market ----------------
   const GOODS = {
-    wheat: { name: 'Wheat', icon: '🌾', price: 2 },        carrot: { name: 'Carrots', icon: '🥕', price: 6 },
+    wheat: { name: 'Wheat', icon: '🌾', price: 2, stand: true }, carrot: { name: 'Carrots', icon: '🥕', price: 6, stand: true },
     tomato: { name: 'Tomatoes', icon: '🍅', price: 15 },   corn: { name: 'Corn', icon: '🌽', price: 40 },
     pumpkin: { name: 'Pumpkins', icon: '🎃', price: 220 }, strawberry: { name: 'Strawberries', icon: '🍓', price: 260 },
     melon: { name: 'Golden Melons', icon: '🍈', price: 2600 },
-    egg: { name: 'Eggs', icon: '🥚', price: 3 },           duck_egg: { name: 'Duck Eggs', icon: '🪺', price: 10 },
+    egg: { name: 'Eggs', icon: '🥚', price: 3, stand: true }, duck_egg: { name: 'Duck Eggs', icon: '🪺', price: 10, stand: true },
     goat_milk: { name: 'Goat Milk', icon: '🥛', price: 45 }, milk: { name: 'Milk', icon: '🍼', price: 150 },
     wool: { name: 'Wool', icon: '🧶', price: 600 },
   };
   const GOOD_IDS = Object.keys(GOODS);
-  const STAND_MULT = 0.5;   // the roadside stand pays half the town price (and ignores demand)
+  const STAND_MULT = 0.6;   // the roadside stand pays 60% of the town price (no demand), and only buys STAND_GOODS
+  const STAND_GOODS = GOOD_IDS.filter((id) => GOODS[id].stand);   /* eggs + cheap produce: bulk and high-tier goods must go to town */
   // ---------------- vehicles: carry capacity and world speed (x walking) while hauling ----------------
   const VEHICLES = [
     { id: 'hands',  name: 'Your arms',   icon: '🤲', cap: 10,   speed: 1,   cost: 0,      lv: 1 },
@@ -52,8 +55,43 @@
     { id: 'cart',   name: 'Hand Cart',   icon: '🛺', cap: 60,   speed: 1.2, cost: 1500,   lv: 3 },
     { id: 'quad',   name: 'Farm Quad',   icon: '🏍️', cap: 150,  speed: 1.7, cost: 12000,  lv: 6 },
     { id: 'truck',  name: 'Farm Truck',  icon: '🛻', cap: 400,  speed: 2.3, cost: 90000,  lv: 10 },
-    { id: 'rig',    name: 'Tractor Rig', icon: '🚜', cap: 1200, speed: 2.1, cost: 700000, lv: 15 },
+    { id: 'rig',    name: 'Semi Truck',  icon: '🚛', cap: 1200, speed: 2.1, cost: 700000, lv: 15 },   /* id kept for saves (was the Tractor Rig) */
   ];
+  // ---------------- 🚜 field equipment: how many plots ONE click plants / waters / harvests (a sweep across the field) ----------------
+  const TOOLS = [
+    { id: 'hands',   name: 'Bare hands',         icon: '✋', n: 1,  cost: 0,       lv: 1 },
+    { id: 'hoe',     name: 'Hoe & Watering Can', icon: '🪣', n: 2,  cost: 150,     lv: 2 },
+    { id: 'seeder',  name: 'Push Seeder',        icon: '🌱', n: 4,  cost: 2500,    lv: 4 },
+    { id: 'tractor', name: 'Small Tractor',      icon: '🚜', n: 8,  cost: 25000,   lv: 7 },
+    { id: 'combine', name: 'Combine Harvester',  icon: '🌾', n: 16, cost: 250000,  lv: 12 },
+    { id: 'mega',    name: 'Mega Tractor',       icon: '🏗️', n: 30, cost: 2500000, lv: 18 },
+  ];
+  const toolOf = (farm) => TOOLS[Math.max(0, Math.min(TOOLS.length - 1, (farm && farm.tool) || 0))];
+  const ROW = 6;   /* plots per field row (the client lays them out 6 wide) */
+  // the plots one click sweeps over: the clicked one first, then along its row, then the nearest rows
+  function sweepOf(farm, i, n) {
+    const L = farm.plots.length, r0 = Math.floor(i / ROW), c0 = i % ROW, idx = [];
+    for (let j = 0; j < L; j++) idx.push(j);
+    idx.sort((a, b) => (Math.abs(Math.floor(a / ROW) - r0) * 10 + Math.abs((a % ROW) - c0)) - (Math.abs(Math.floor(b / ROW) - r0) * 10 + Math.abs((b % ROW) - c0)));
+    return idx.slice(0, Math.max(1, n));
+  }
+  // ---------------- 👷 hired farmhands (Farm Coins) ----------------
+  const HIRE_LV = 6;                                                     // Era 3 opens at farm level 6
+  const hireCost = (n) => Math.round(800 * Math.pow(2.6, n));            // the (n+1)th hand
+  const TRAIN_MAX = 10, trainCost = (lv) => Math.round(400 * Math.pow(2.3, lv));
+  const handApm = (h) => 4 * (1 + 0.35 * (((h && h.lv) || 1) - 1));     // jobs a minute
+  const handCap = (ranch) => 2 + 2 * ((ranch && ranch.up && ranch.up.permits) || 0);   /* 🛏️ Bunkhouse upgrade (the old Work Permits slot) */
+  const HAND_NAMES = ['Abe', 'Bea', 'Cal', 'Dot', 'Eli', 'Fay', 'Gus', 'Hal', 'Ivy', 'Jo', 'Kit', 'Lou', 'Mae', 'Ned', 'Opal', 'Pip', 'Ray', 'Sue', 'Ted', 'Val', 'Wes', 'Zoe'];
+  // 🚛 drivers: each trip takes up to your vehicle's load of TOWN goods from the barn and sells it at the Capital
+  // (live demand) minus a 15% wage. A trip takes DRIVE_SECS / vehicle speed. Needs a real vehicle (a Hand Cart or better).
+  const DRIVE_SECS = 150, DRIVER_CUT = 0.15, DRIVER_VEH = 2;
+  const tripSecs = (farm) => DRIVE_SECS / vehicleOf(farm).speed;
+  // ---------------- 🧭 eras ----------------
+  function eraOf(farm) { const hands = ((farm && farm.hands) || []).length; if (hands > 0) return 3; if (((farm && farm.tool) || 0) >= 3 || ((farm && farm.veh) || 0) >= 4) return 2; return 1; }
+  const ERAS = [null,
+    { name: 'Manual Farmer', icon: '🧑‍🌾', goal: 'Get a 🚜 Small Tractor (farm level 7) or a 🛻 Farm Truck: your legs and arms are the bottleneck.' },
+    { name: 'Mechanized Hauler', icon: '🚜', goal: 'Hire your first 👷 farmhand (farm level 6): you have more field than one farmer can tend.' },
+    { name: 'Automated Tycoon', icon: '🏭', goal: 'Balance it: workers fill the barn, 🚛 drivers and your trucks empty it into town. Top the Farmers board.' }];
   // ---------------- buying space ----------------
   const PLOTS0 = 4, PLOTS_MAX = 30, SLOTS0 = 2, SLOTS_MAX = 12, BARN_MAX = 20;
   const plotCost = (n) => Math.round(30 * Math.pow(1.55, n - PLOTS0));    // the (n+1)th plot when you own n
@@ -68,7 +106,7 @@
   const animalById = (id) => ANIMALS.find((a) => a.id === id) || null;
 
   const newFarm = () => ({ v: 1, lv: 1, xp: 0, plots: Array.from({ length: PLOTS0 }, () => ({ c: null, p: 0, w: false, at: 0 })), slots: Array.from({ length: SLOTS0 }, () => ({ a: null, n: 0, at: 0 })),
-    barn: 0, veh: 0, store: {}, cargo: {}, auto: 'wheat', earned: 0, hauled: 0, last: 0, wacc: {} });
+    barn: 0, veh: 0, tool: 0, hands: [], nh: 1, store: {}, cargo: {}, auto: 'wheat', earned: 0, hauled: 0, last: 0, wacc: {}, trip: {} });
 
   // ---------------- timers (pure: the client uses them to draw growth) ----------------
   const fertMult = (ranch) => 1 + 0.08 * ((ranch && ranch.up && ranch.up.forage) || 0);   // 🌱 Fertiliser upgrade (the old Forage slot)
@@ -105,22 +143,27 @@
     const room = barnCap(farm) - countOf(farm.store), n = Math.min(S.n, room); if (S.n <= 0) return 'Nothing to collect yet.'; if (n <= 0) return '🏚️ Your barn is full. Sell or load some goods.';
     addTo(farm.store, A.good, n); if (S.n >= A.cap) S.at = now; S.n -= n; const lv = addXp(farm, A.xp * n * 0.5); return { got: A.good, n, lv };
   }
-  // sell from the barn at the stand: up to `max` goods (all kinds, best first, unless `only`). Returns coins.
+  // sell from the barn at the stand: up to `max` STAND goods (best first, unless `only`). Returns coins.
   function sellStand(farm, ranch, max = Infinity, only = null) {
     let coins = 0, left = max;
-    for (const id of GOOD_IDS.slice().sort((a, b) => GOODS[b].price - GOODS[a].price)) {
+    for (const id of STAND_GOODS.slice().sort((a, b) => GOODS[b].price - GOODS[a].price)) {
       if (only && id !== only) continue; const n = Math.min(farm.store[id] || 0, left); if (n <= 0) continue;
       addTo(farm.store, id, -n); left -= n; coins += n * GOODS[id].price * STAND_MULT; if (left <= 0) break;
     }
     ranch.treats = (ranch.treats || 0) + coins; farm.earned = (farm.earned || 0) + coins; return coins;
   }
 
-  // ---------------- critter workers (automation) ----------------
-  // actions per minute for a critter of `power` (shared/ranch.js R.power): a common Meadow critter does 4/min
-  const apm = (power, trait) => 4 * Math.sqrt(Math.max(1, power) / 5) * (trait === 'speedy' ? 1.5 : 1);
+  // ---------------- 👷 workers (automation) ----------------
   const JOBS = { field: { name: 'Field hand', icon: '🌾', desc: 'harvests ripe crops, replants your chosen seed, waters' },
     coop: { name: 'Coop hand', icon: '🐔', desc: 'collects eggs, milk and wool into the barn' },
-    stand: { name: 'Stand hand', icon: '🏪', desc: 'sells barn goods at your roadside stand (half price)' } };
+    stand: { name: 'Stand hand', icon: '🏪', desc: 'sells eggs and cheap produce at your roadside stand (60%)' },
+    driver: { name: 'Driver', icon: '🚛', desc: 'trucks town goods from the barn to the Capital market (minus a 15% wage)' } };
+  // one driver trip: up to the vehicle's load of town goods, best price first, sold at live demand minus the wage
+  function driverTrip(farm, ranch, mkt) {
+    const V = vehicleOf(farm); if ((farm.veh || 0) < DRIVER_VEH) return 0; const bag = {}; let room = V.cap;
+    for (const id of GOOD_IDS.slice().sort((a, b) => GOODS[b].price - GOODS[a].price)) { const n = Math.min(farm.store[id] || 0, room); if (n > 0) { addTo(farm.store, id, -n); bag[id] = n; room -= n; } if (room <= 0) break; }
+    if (room === V.cap) return 0; const o = sellBag(farm, ranch, mkt || {}, bag, 1 - DRIVER_CUT); farm.trips = (farm.trips || 0) + 1; return o.coins;
+  }
   function workerAction(job, farm, ranch, now, lucky) {
     if (job === 'field') {
       let best = -1; for (let i = 0; i < farm.plots.length; i++) if (farm.plots[i].c && progressAt(farm.plots[i], now, ranch) >= 1) { best = i; break; }
@@ -136,16 +179,18 @@
     if (job === 'stand') return sellStand(farm, ranch, 5) > 0;
     return false;
   }
-  // bring the farm up to `now`: run every working critter's actions in 10-second steps (up to 6 hours away).
-  // crew = [{ u, job, apm, lucky }]. Returns { actions, coins } for the toast on login.
+  // bring the farm up to `now`: run every working hand's actions in 10-second steps (up to 6 hours away).
+  // crew = [{ u, job, apm }]; drivers make a trip every tripSecs instead. Returns { actions, coins } for the toast on login.
   const MAX_AWAY = 6 * 3600;
-  function settle(farm, ranch, crew, now) {
+  const crewOf = (farm) => ((farm && farm.hands) || []).filter((h) => h.job).map((h) => ({ u: h.u, job: h.job, apm: handApm(h) }));
+  function settle(farm, ranch, crew, now, mkt) {
     const out = { actions: 0, coins: 0 }; if (!farm.last) { farm.last = now; return out; }
     const secs = Math.min(MAX_AWAY, Math.max(0, (now - farm.last) / 1000)); farm.last = now; if (secs <= 0 || !crew.length) return out;
     const c0 = ranch.treats || 0, STEP = 10, steps = Math.ceil(secs / STEP); farm.wacc ??= {};
     for (let k = 0; k < steps; k++) {
       const t = now - (steps - 1 - k) * STEP * 1000, dt = Math.min(STEP, secs - k * STEP);
       for (const w of crew) {
+        if (w.job === 'driver') { farm.trip ??= {}; let tt = (farm.trip[w.u] || 0) + dt; const T = tripSecs(farm); if (tt >= T) { tt -= T; if (driverTrip(farm, ranch, mkt) > 0) out.actions++; else tt = 0; } farm.trip[w.u] = tt; continue; }
         let a = (farm.wacc[w.u] || 0) + (w.apm * dt) / 60;
         while (a >= 1) { a -= 1; if (workerAction(w.job, farm, ranch, t, w.lucky)) out.actions++; else { a = 0; break; } }
         farm.wacc[w.u] = a;
@@ -159,23 +204,26 @@
   // nobody has sold for a while), so the server's farmers spread out over different crops.
   const DEMAND_MIN = 0.4, DEMAND_MAX = 1.3, DEMAND_HIT = 0.0012, DEMAND_BACK = 0.03;   // per unit / per minute
   const demandOf = (mkt, id) => (mkt && mkt[id] !== undefined ? mkt[id] : 1);
-  function sellTown(farm, ranch, mkt) {
+  // sell a bag of goods at the Capital (each unit lowers that good's demand a little). k = what you keep (drivers: 0.85)
+  function sellBag(farm, ranch, mkt, bag, k = 1) {
     let coins = 0, n = 0; const lines = [];
-    for (const id of Object.keys(farm.cargo)) {
-      const k = farm.cargo[id]; if (!(k > 0) || !GOODS[id]) continue; let got = 0;
-      for (let j = 0; j < k; j++) { const d = demandOf(mkt, id); got += GOODS[id].price * d; mkt[id] = Math.max(DEMAND_MIN, d - DEMAND_HIT); }
-      coins += got; n += k; lines.push([id, k, got]); delete farm.cargo[id];
+    for (const id of Object.keys(bag)) {
+      const q = bag[id]; if (!(q > 0) || !GOODS[id]) continue; let got = 0;
+      for (let j = 0; j < q; j++) { const d = demandOf(mkt, id); got += GOODS[id].price * d * k; mkt[id] = Math.max(DEMAND_MIN, d - DEMAND_HIT); }
+      coins += got; n += q; lines.push([id, q, got]); delete bag[id];
     }
     ranch.treats = (ranch.treats || 0) + coins; farm.earned = (farm.earned || 0) + coins; farm.hauled = (farm.hauled || 0) + n;
     if (n) addXp(farm, Math.round(n * 0.5));
     return { coins, n, lines };
   }
+  const sellTown = (farm, ranch, mkt) => sellBag(farm, ranch, mkt, farm.cargo);
   function demandTick(mkt, mins) { for (const id of GOOD_IDS) { const d = demandOf(mkt, id); mkt[id] = d < 1 ? Math.min(1, d + DEMAND_BACK * mins) : Math.min(DEMAND_MAX, d + DEMAND_BACK * 0.15 * mins); } }
 
   // ---------------- 💠 the mine exchange: Shards -> Farm Coins ----------------
   const tradeRate = (mineRank) => 0.2 * (1 + 0.15 * (mineRank || 0));
 
-  return { CROPS, ANIMALS, GOODS, GOOD_IDS, VEHICLES, STAND_MULT, PLOTS0, PLOTS_MAX, SLOTS0, SLOTS_MAX, BARN_MAX, plotCost, slotCost, barnCost, barnCap, vehicleOf,
+  return { STAND_GOODS, TOOLS, toolOf, ROW, sweepOf, HIRE_LV, hireCost, TRAIN_MAX, trainCost, handApm, handCap, HAND_NAMES, DRIVE_SECS, DRIVER_CUT, DRIVER_VEH, tripSecs, eraOf, ERAS, driverTrip, crewOf, sellBag,
+    CROPS, ANIMALS, GOODS, GOOD_IDS, VEHICLES, STAND_MULT, PLOTS0, PLOTS_MAX, SLOTS0, SLOTS_MAX, BARN_MAX, plotCost, slotCost, barnCost, barnCap, vehicleOf,
     xpForLevel, addXp, cropById, animalById, newFarm, fertMult, growSecs, progressAt, freshen, coopCount, coopSettle, countOf, addTo,
-    plant, water, harvest, collect, sellStand, apm, JOBS, workerAction, settle, MAX_AWAY, DEMAND_MIN, DEMAND_MAX, demandOf, sellTown, demandTick, tradeRate };
+    plant, water, harvest, collect, sellStand, JOBS, workerAction, settle, MAX_AWAY, DEMAND_MIN, DEMAND_MAX, demandOf, sellTown, demandTick, tradeRate };
 });

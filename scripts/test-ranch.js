@@ -1,69 +1,61 @@
-// Unit tests for the Critter Ranch rules (shared/ranch.js). Fast, no server:  npm run test:ranch
-// Add a test here for every rule you add or change.
+// Unit tests for the Farm rules (shared/farm.js) and farm upgrades (shared/ranch.js). Fast, no server:  npm run test:ranch
+// Add a test here for every rule you add or change. (The critter rules were retired in Farm 2.0, 2026-11-14.)
 const assert = require('assert');
+const F = require('../shared/farm.js');
 const R = require('../shared/ranch.js');
 let pass = 0, fail = 0;
 const test = (name, fn) => { try { fn(); pass++; console.log('✅ ' + name); } catch (e) { fail++; console.log('❌ ' + name + '\n   ' + e.message); } };
-const seeded = (seed) => () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296; };
-const crit = (o) => ({ u: 1, s: 'meadow_0', star: 1, lv: 1, xp: 0, tr: 'none', sh: false, job: null, lk: false, ...o });
+const farm = (o = {}) => Object.assign(F.newFarm(), o), ranch = (o = {}) => ({ treats: 0, up: {}, ...o });
+const T0 = 1e12;
 
-test('6 eggs x 6 species, ids unique', () => { assert.strictEqual(R.EGGS.length, 6); assert.strictEqual(R.SPECIES_LIST.length, 36); assert.strictEqual(new Set(R.SPECIES_LIST.map((s) => s.id)).size, 36); });
-test('eggs unlock by climb', () => { assert.ok(R.eggUnlocked('meadow', 1)); assert.ok(!R.eggUnlocked('ember', 9)); assert.ok(R.eggUnlocked('ember', 10)); assert.ok(!R.eggUnlocked('nope', 999)); });
-test('power: common meadow lv1 1-star = 5%', () => assert.strictEqual(R.power(crit()), 5));
-test('power grows with level, stars, rarity, shiny', () => {
-  const b = R.power(crit());
-  assert.ok(R.power(crit({ lv: 10 })) > b); assert.ok(R.power(crit({ star: 2 })) > b); assert.ok(R.power(crit({ s: 'meadow_5' })) > b);
-  assert.strictEqual(R.power(crit({ sh: true })), b * R.SHINY_MULT);
+test('equipment: every tier sweeps more plots and costs more', () => { for (let k = 1; k < F.TOOLS.length; k++) { assert.ok(F.TOOLS[k].n > F.TOOLS[k - 1].n); assert.ok(F.TOOLS[k].cost > F.TOOLS[k - 1].cost); } });
+test('sweepOf: the clicked plot first, then its row, then nearby rows', () => {
+  const fm = farm({ plots: Array.from({ length: 18 }, () => ({ c: null })) });
+  assert.deepStrictEqual(F.sweepOf(fm, 7, 4), [7, 6, 8, 9]);
+  assert.deepStrictEqual(F.sweepOf(fm, 0, 1), [0]);
+  const all = F.sweepOf(fm, 7, 99); assert.strictEqual(all.length, 18); assert.strictEqual(new Set(all).size, 18);
+  assert.ok(all.indexOf(1) < all.indexOf(13), 'same row before the next row');
 });
-test('power of an unknown species is 0', () => assert.strictEqual(R.power(crit({ s: 'x_9' })), 0));
-test('workerMult / Rate / Gild by trait', () => {
-  assert.strictEqual(R.workerMult(null), 1); assert.strictEqual(R.workerMult(crit()), 1.05);
-  assert.strictEqual(R.workerRate(crit()), 1); assert.strictEqual(R.workerRate(crit({ tr: 'speedy' })), 1.025); assert.strictEqual(R.workerMult(crit({ tr: 'speedy' })), 1.025);
-  assert.strictEqual(R.workerGild(crit({ tr: 'lucky' })), 0.0125); assert.strictEqual(R.workerGild(crit()), 0);
+test('plant pays the seed up front; no coins, no planting', () => {
+  const fm = farm(), r = ranch({ treats: 1 }); assert.deepStrictEqual(F.plant(fm, 0, 'wheat', r, T0), { planted: 'wheat' }); assert.strictEqual(r.treats, 0);
+  assert.strictEqual(typeof F.plant(fm, 1, 'wheat', r, T0), 'string');
 });
-test('a working critter forages nothing', () => { assert.ok(R.treatRate(crit(), {}) > 0); assert.strictEqual(R.treatRate(crit({ job: { f: 0, slot: 0 } }), {}), 0); });
-test('forager doubles Treats; Forage upgrade adds 20%/lv', () => {
-  const b = R.treatRate(crit(), {}); assert.strictEqual(R.treatRate(crit({ tr: 'forager' }), {}), 2 * b);
-  assert.ok(Math.abs(R.treatRate(crit(), { up: { forage: 5 } }) - 2 * b) < 1e-12);
+test('the stand only buys stand goods, at STAND_MULT', () => {
+  const fm = farm({ store: { egg: 10, corn: 5, wheat: 2 } }), r = ranch(); const c = F.sellStand(fm, r);
+  assert.strictEqual(c, (10 * 3 + 2 * 2) * F.STAND_MULT); assert.strictEqual(fm.store.corn, 5); assert.ok(!fm.store.egg && !fm.store.wheat);
+  assert.ok(F.STAND_GOODS.includes('egg') && !F.STAND_GOODS.includes('melon'));
 });
-test('addXp levels up and stops at max level', () => {
-  const c = crit(); const n = R.addXp(c, R.xpForLevel(1) + R.xpForLevel(2)); assert.strictEqual(n, 2); assert.strictEqual(c.lv, 3);
-  R.addXp(c, 1e12); assert.strictEqual(c.lv, R.maxLevel(1)); assert.strictEqual(c.xp, 0);
+test('town sale: full price x demand, demand drops as you sell', () => {
+  const fm = farm({ cargo: { corn: 10 } }), r = ranch(), mkt = {}; const o = F.sellTown(fm, r, mkt);
+  assert.strictEqual(o.n, 10); assert.ok(o.coins < 10 * 40 && o.coins > 10 * 40 * 0.98); assert.ok(mkt.corn < 1); assert.ok(!fm.cargo.corn);
 });
-test('settle: first call only sets the clock', () => { const r = R.newRanch(); r.crits.push(crit()); const o = R.settle(r, 1000, true); assert.strictEqual(o.treats, 0); assert.strictEqual(r.last, 1000); });
-test('settle: 1 hour online, 1 resting critter', () => {
-  const r = R.newRanch(); r.crits.push(crit()); r.last = 1; const o = R.settle(r, 1 + 3600e3, true);
-  assert.ok(Math.abs(o.treats - 120) < 1e-6, 'meadow common forages 2 Treats/min, got ' + o.treats); assert.ok(r.crits[0].lv > 1);
+test('driver trip: needs a cart, carries one load of the best goods, keeps 85%', () => {
+  const r = ranch(); let fm = farm({ veh: 1, store: { corn: 100 } }); assert.strictEqual(F.driverTrip(fm, r, {}), 0);
+  fm = farm({ veh: 2, store: { corn: 100, wheat: 100 } }); const c = F.driverTrip(fm, r, {});
+  assert.strictEqual(fm.store.corn, 40); assert.strictEqual(fm.store.wheat, 100); assert.ok(c > 0 && c < 60 * 40 * 0.85 + 1);
 });
-test('settle: offline is 25% and capped at 24 h', () => {
-  const r = R.newRanch(); r.crits.push(crit()); r.last = 1; const o = R.settle(r, 1 + 10 * 86400e3, false);
-  assert.strictEqual(o.secs, R.MAX_SETTLE_SECS); assert.ok(Math.abs(o.treats - 2 * 60 * 24 * 0.25) < 1e-6);
+test('settle: a driver makes a trip every tripSecs', () => {
+  const fm = farm({ veh: 4, barn: 20, store: { corn: 2000 }, hands: [{ u: 1, n: 'Abe', job: 'driver', lv: 1 }], last: T0 }), r = ranch();
+  const trip = F.tripSecs(fm); F.settle(fm, r, F.crewOf(fm), T0 + Math.ceil(trip * 3 + 15) * 1000, {});
+  assert.strictEqual(fm.trips, 3); assert.strictEqual(fm.store.corn, 2000 - 3 * F.VEHICLES[4].cap);
 });
-test('rollHatch: valid species from that egg, deterministic with a seed', () => {
-  const a = R.rollHatch('frost', 1, seeded(7)), b = R.rollHatch('frost', 1, seeded(7));
-  assert.deepStrictEqual(a, b); assert.ok(R.SPECIES[a.s] && R.SPECIES[a.s].egg === 'frost'); assert.ok(R.TRAITS[a.tr]);
-  assert.strictEqual(R.rollHatch('nope', 1, Math.random), null);
+test('settle: a field hand plants and harvests while you are away', () => {
+  const fm = farm({ hands: [{ u: 1, n: 'Bea', job: 'field', lv: 3 }], last: T0, auto: 'wheat' }), r = ranch({ treats: 100 });
+  F.settle(fm, r, F.crewOf(fm), T0 + 600 * 1000, {}); assert.ok((fm.store.wheat || 0) > 0);
 });
-test('rollHatch: rarity odds roughly match the weights', () => {
-  const rnd = seeded(42), n = {}; for (let i = 0; i < 20000; i++) { const r = R.SPECIES[R.rollHatch('meadow', 1, rnd).s].r; n[r] = (n[r] || 0) + 1; }
-  assert.ok(n.common > 9000 && n.common < 11000, 'common ' + n.common); assert.ok((n.mythic || 0) < 150, 'mythic ' + n.mythic);
+test('hands: trained ones work faster; idle ones are not crew', () => {
+  assert.ok(F.handApm({ lv: 5 }) > F.handApm({ lv: 1 })); assert.strictEqual(F.crewOf(farm({ hands: [{ u: 1, job: null, lv: 1 }] })).length, 0);
+  assert.ok(F.hireCost(3) > F.hireCost(0)); assert.ok(F.trainCost(5) > F.trainCost(1));
 });
-test('Incubator luck makes rare+ more common', () => {
-  const cnt = (luck) => { const rnd = seeded(3); let k = 0; for (let i = 0; i < 20000; i++) if (R.RARITIES.indexOf(R.SPECIES[R.rollHatch('meadow', luck, rnd).s].r) >= 2) k++; return k; };
-  assert.ok(cnt(2) > cnt(1) * 1.4);
+test('eras: manual -> mechanized (tractor or truck) -> automated (a hand)', () => {
+  assert.strictEqual(F.eraOf(farm()), 1); assert.strictEqual(F.eraOf(farm({ tool: 3 })), 2); assert.strictEqual(F.eraOf(farm({ veh: 4 })), 2);
+  assert.strictEqual(F.eraOf(farm({ hands: [{ u: 1 }] })), 3);
 });
-test('mergeGroup needs 3 idle, unlocked, same species + stars', () => {
-  const r = R.newRanch(); r.crits = [crit({ u: 1 }), crit({ u: 2 }), crit({ u: 3, star: 2 }), crit({ u: 4, job: { f: 0, slot: 1 } }), crit({ u: 5, lk: true })];
-  assert.strictEqual(R.mergeGroup(r, 1), null); r.crits.push(crit({ u: 6 }));
-  assert.deepStrictEqual(R.mergeGroup(r, 2).map((c) => c.u), [2, 1, 6]); assert.strictEqual(R.mergeGroup(r, 4), null); assert.strictEqual(R.mergeGroup(r, 5), null);
-  assert.strictEqual(R.mergeGroup(r, 99), null);
+test('Bunkhouse beds = FARM.handCap; only Bunkhouse + Fertiliser remain', () => {
+  assert.strictEqual(F.handCap(ranch()), 2); assert.strictEqual(F.handCap(ranch({ up: { permits: 2 } })), 6); assert.strictEqual(R.workerCap({ up: { permits: 2 } }), 6);
+  assert.deepStrictEqual(Object.keys(R.UPGRADES).sort(), ['forage', 'permits']);
 });
-test('no merging past 5 stars', () => { const r = R.newRanch(); r.crits = [1, 2, 3].map((u) => crit({ u, star: 5 })); assert.strictEqual(R.mergeGroup(r, 1), null); });
-test('caps and upgrade costs', () => {
-  assert.strictEqual(R.penCap({}), 8); assert.strictEqual(R.penCap({ up: { pen: 2 } }), 16); assert.strictEqual(R.workerCap({}), 3);
-  assert.ok(R.upCost('pen', 1) > R.upCost('pen', 0)); assert.strictEqual(R.upCost('nope', 0), Infinity);
-});
-test('mastery: +0.25% per Index entry, max +45%', () => { assert.strictEqual(R.masteryOf({ idx: { a: 1, b: 1 } }), 0.005); assert.ok(Math.abs(R.INDEX_MAX * R.MASTERY_PER_ENTRY - 0.45) < 1e-9); });
-test('newRanch has 3 free eggs', () => assert.strictEqual(R.newRanch().free, 3));
+test('mastery from the old Index still counts', () => { assert.strictEqual(R.masteryOf({ idx: { a: 1, b: 1 } }), 2 * R.MASTERY_PER_ENTRY); });
 
-console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

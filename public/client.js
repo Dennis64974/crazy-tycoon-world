@@ -3068,13 +3068,13 @@ function enterCasView(on) {
   if (on) { buildCasino(); CAS.x = 0; CAS.y = 6.5; S.cam.yaw = 0; S.cam.look = -0.05; fpHand.visible = false; fpPick.visible = false; fpGun.visible = false; scene.fog = null; sky.visible = false; hemi.intensity = 0.55; sun.intensity = 0.3; sfx('elevator'); casHudUpdate(true); }
   else { CAS.anim = null; scene.fog = FOG_WORLD; sky.visible = true; hemi.intensity = 0.8; sun.intensity = 2.3; }
 }
-// ---------- 🐾 the Critter Ranch: a fenced meadow you walk around in (a client-side place like the Casino, far from the world) ----------
-// Resting critters wander the paddock; stations open the Ranch menu tabs: 🥚 Incubator (Eggs), 🍖 Feed trough (Pen), 🏭 Job board (Jobs),
-// 🏡 Barn (Upgrades), 📖 Index lectern (Index). Click a critter for its card. Key 4 (or 🚪 Leave) goes back.
+// ---------- 🌾 the Farm: a fenced field you walk around in (a client-side place like the Casino, far from the world) ----------
+// Hired farmhands work their areas; stations open the Farm menu tabs: 🏡 Barn (Farm), 🚜 Equipment shed (Equipment),
+// 👷 Job board (Workers), 🏪 stand / 🚚 dock (Market). Key 4 (or 🚪 Leave) goes back.
 const RAN_ORIGIN = new THREE.Vector3(-8000, 0, 8000);
-const RAN = { w: 34, d: 26, built: false, x: 0, y: 11, walk: 0, views: new Map(), pick: [], solid: [], hudAt: 0, hatchU: null, egg: null, sig: '' };
+const RAN = { w: 34, d: 26, built: false, x: 0, y: 11, walk: 0, views: new Map(), pick: [], solid: [], hudAt: 0, sig: '' };
 const ranRoot = new THREE.Group(); ranRoot.position.copy(RAN_ORIGIN); ranRoot.visible = false; scene.add(ranRoot);
-const RAN_SPOTS = { eggs: [-11, 6], pen: [10, 6], jobs: [12.5, 10.5], ups: [0, -14.5], index: [-12.5, 10.5] };
+const RAN_SPOTS = { shed: [-11, 6.5], jobs: [12.5, 10.5], ups: [0, -14.5] };
 function buildRanch() {
   if (RAN.built) return; RAN.built = true; const W = RAN.w, D = RAN.d, add = (o, act) => { ranRoot.add(o); if (act) { o.userData.act = act; RAN.pick.push(o); } return o; };
   const at = (o, x, y, z, ry = 0) => { o.position.set(x, y, z); o.rotation.y = ry; return o; };
@@ -3107,29 +3107,20 @@ function buildRanch() {
     add(at(new THREE.Mesh(box(1.2, 1.2, 0.08), std('#fde68a', { emissive: '#f59e0b', ei: 0.6 })), bx, 3.9, bz + 3.05));
     label('🏡 Barn · storage, farm & upgrades (click)', bx, 6.9, bz + 3); RAN.solid.push([bx, bz, 5.2]);
     for (const [hx, hz] of [[-5.6, bz + 2.2], [5.4, bz + 2.6], [6.6, bz + 1.4]]) { const hb = add(at(new THREE.Mesh(cyl(0.6, 0.6, 1.1, 14), std('#e5c56b', { rough: 1 })), hx, 0.6, hz)); hb.rotation.x = Math.PI / 2; RAN.solid.push([hx, hz, 0.9]); } }
-  /* 🥚 incubator (Eggs): a pedestal, a glass dome, a big warm egg that wobbles */
-  { const [ix, iz] = RAN_SPOTS.eggs; add(at(new THREE.Mesh(cyl(1.3, 1.5, 0.9, 24), std('#475569', { metal: 0.6, rough: 0.4 })), ix, 0.45, iz), 'eggs');
-    add(at(new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.08, 8, 32), glow('#fbbf24', 2)), ix, 0.92, iz), 'eggs').rotation.x = Math.PI / 2;
-    const egg = add(at(new THREE.Mesh(new THREE.SphereGeometry(0.72, 24, 18), std('#fef3c7', { emissive: '#fbbf24', ei: 0.45, rough: 0.4 })), ix, 1.85, iz), 'eggs'); egg.scale.set(1, 1.3, 1); RAN.egg = egg;
-    for (let i = 0; i < 5; i++) { const sp = add(at(new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), glow(['#86efac', '#fb923c', '#7dd3fc', '#a3e635', '#facc15'][i], 2)), ix + Math.cos(i * 1.26) * 0.6, 1.85 + Math.sin(i * 2.1) * 0.5, iz + Math.sin(i * 1.26) * 0.6), 'eggs'); sp.userData.spot = 1; egg.attach(sp); }
-    add(at(new THREE.Mesh(new THREE.SphereGeometry(1.32, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: '#e0f2fe', transparent: true, opacity: 0.18, roughness: 0.05, transmission: 0.6 })), ix, 0.92, iz), 'eggs');
-    const l = add(new THREE.PointLight(0xfbbf24, 6, 6, 1.6)); l.position.set(ix, 2.2, iz);
-    label('🥚 Incubator · hatch eggs (click)', ix, 3.7, iz); RAN.solid.push([ix, iz, 1.9]); }
-  /* 🍖 feed trough (Pen) */
-  { const [tx, tz] = RAN_SPOTS.pen; add(at(new THREE.Mesh(box(3.2, 0.7, 1.1), wood), tx, 0.5, tz), 'pen');
-    for (const s of [-1, 1]) add(at(new THREE.Mesh(box(0.18, 0.5, 1.0), woodL), tx + s * 1.4, 0.25, tz));
-    add(at(new THREE.Mesh(box(2.9, 0.1, 0.85), std('#7c4a1e', { rough: 1 })), tx, 0.86, tz), 'pen');
-    for (let i = 0; i < 14; i++) add(at(new THREE.Mesh(new THREE.SphereGeometry(0.11 + G.hash2(i, 3, 1) * 0.06, 8, 6), std(i % 3 ? '#a16207' : '#dc2626', { rough: 0.7 })), tx - 1.25 + G.hash2(i, 1, 2) * 2.5, 0.96, tz - 0.3 + G.hash2(i, 2, 3) * 0.6), 'pen');
-    label('🍖 Feed trough · your critters (click)', tx, 2.2, tz); RAN.solid.push([tx - 0.9, tz, 1.1], [tx + 0.9, tz, 1.1]); }
-  /* 🏭 job board (Jobs) and 📖 Index lectern, by the gate */
+  /* 🚜 equipment shed (Equipment): an open lean-to; your best field equipment is parked under it */
+  { const [ix, iz] = RAN_SPOTS.shed, roofM = std('#7f1d1d', { rough: 0.7 });
+    for (const [px, pz] of [[-2.2, -1.4], [2.2, -1.4], [-2.2, 1.4], [2.2, 1.4]]) add(at(new THREE.Mesh(box(0.22, 3, 0.22), wood), ix + px, 1.5, iz + pz));
+    const rf = add(at(new THREE.Mesh(box(5, 0.16, 3.4), roofM), ix, 3.05, iz), 'tools'); rf.rotation.x = 0.12;
+    add(at(new THREE.Mesh(box(4.6, 2.4, 0.1), woodL), ix, 1.4, iz - 1.45), 'tools');
+    const pad = add(new THREE.Mesh(new THREE.PlaneGeometry(4.6, 3.2), decalOf(std('#57534e', { rough: 0.9 })))); pad.rotation.x = -Math.PI / 2; pad.position.set(ix, 0.05, iz);
+    FARM_V.shed = new THREE.Group(); FARM_V.shed.position.set(ix, 0, iz + 0.1); FARM_V.shed.userData.act = 'tools'; ranRoot.add(FARM_V.shed); RAN.pick.push(FARM_V.shed);
+    RAN.shedLbl = label('🚜 Equipment shed (click)', ix, 3.9, iz); RAN.solid.push([ix - 1.1, iz, 1.5], [ix + 1.1, iz, 1.5]); }
+  /* 👷 job board (Workers), by the gate */
   { const [jx, jz] = RAN_SPOTS.jobs; for (const s of [-1, 1]) add(at(new THREE.Mesh(box(0.18, 2.4, 0.18), wood), jx + s * 1.1, 1.2, jz));
     add(at(new THREE.Mesh(box(2.6, 1.5, 0.12), woodL), jx, 1.65, jz, Math.PI), 'workers');
     for (let i = 0; i < 4; i++) add(at(new THREE.Mesh(box(0.5, 0.6, 0.02), std(['#fef3c7', '#bbf7d0', '#bfdbfe', '#fecaca'][i], { rough: 0.9 })), jx - 0.85 + i * 0.57, 1.7 + (i % 2) * 0.12, jz - 0.075, Math.PI), 'jobs');
     RAN.jobsLbl = label('👷 Job board · farmhands (click)', jx, 2.95, jz); RAN.solid.push([jx, jz, 1.3]);
-    const [lx, lz] = RAN_SPOTS.index; add(at(new THREE.Mesh(cyl(0.16, 0.28, 1.1, 10), wood), lx, 0.55, lz), 'index'); add(at(new THREE.Mesh(cyl(0.6, 0.7, 0.12, 16), wood), lx, 0.06, lz), 'index');
-    const top = add(at(new THREE.Mesh(box(1.3, 0.1, 0.9), wood), lx, 1.15, lz), 'index'); top.rotation.x = -0.35;
-    for (const s of [-1, 1]) { const pg = add(at(new THREE.Mesh(box(0.58, 0.05, 0.78), std('#fef9c3', { emissive: '#fde68a', ei: 0.7 })), lx + s * 0.3, 1.23, lz), 'index'); pg.rotation.set(-0.35, 0, s * 0.12); }
-    label('📖 Critter Index (click)', lx, 2.2, lz); RAN.solid.push([lx, lz, 0.8]); }
+  }
   /* 📦 real props (public/models): barrels and crates by the barn, a camp fire with benches, planters at the gate, bushes and ferns */
   { const P = (k, x, z, o = {}, r = 0) => { prop(ranRoot, k, x, o.y || 0, z, o); if (r) RAN.solid.push([x, z, r]); };
     P('crate2', -5.6, -12, { ry: 0.4 }, 0.6); P('crate', -6.7, -12.3, { ry: 2, h: 0.55 }, 0.6); P('bucket', -4.7, -11.5, { ry: 1 });
@@ -3151,64 +3142,48 @@ function buildRanch() {
   buildFarmScene();
   const sunL = add(new THREE.DirectionalLight(0xfff1d6, 1.2)); sunL.position.set(-20, 30, 15); sunL.target.position.set(0, 0, 0); ranRoot.add(sunL.target);
 }
-/* low-poly critters, one body per shape; colour from its egg, accents from its rarity; bigger with more stars */
+/* 🧑‍🌾 hired farmhands: low-poly people in overalls and a straw hat (colour from their name), working their job's area */
 const _ranMats = new Map(); const ranMat = (c, o = {}) => { const k = c + JSON.stringify(o); let m = _ranMats.get(k); if (!m) { m = std(c, { rough: 0.55, ...o }); _ranMats.set(k, m); } return m; };
-function critterMesh(c) {
-  const R0 = window.RANCH, sp = R0.SPECIES[c.s]; if (!sp) return null;
-  const g = new THREE.Group(), body = ranMat(sp.color), acc = ranMat(R0.RAR[sp.r].color, R0.RARITIES.indexOf(sp.r) >= 3 ? { emissive: R0.RAR[sp.r].color, ei: 0.5 } : {}), dark = ranMat('#1f2937'), white = ranMat('#ffffff');
-  const ball = (r, mat, x, y, z, sx = 1, sy = 1, sz = 1) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); g.add(m); return m; };
-  const part = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m; };
-  const eyes = (y, z, sp2 = 0.13, r = 0.07) => { for (const s of [-1, 1]) { ball(r, white, s * sp2, y, z); ball(r * 0.55, dark, s * sp2, y, z + r * 0.6); } };
-  const legs = (n, y, xs, zs, h = 0.3) => { for (let i = 0; i < n; i++) part(cyl(0.05, 0.05, h, 6), body, (i % 2 ? 1 : -1) * xs, y - h / 2, (i < 2 ? 1 : -1) * zs * (n > 4 ? (i < 2 ? 1 : i < 4 ? 0 : -1) : 1)); };
-  let float = 0;
-  switch (sp.shape) {
-    case 'bun': ball(0.38, body, 0, 0.38, 0, 1, 0.95, 1.05); ball(0.26, body, 0, 0.78, 0.18); for (const s of [-1, 1]) part(new THREE.CapsuleGeometry(0.07, 0.36, 4, 8), acc, s * 0.1, 1.15, 0.12, -0.15, 0, s * 0.18); ball(0.11, white, 0, 0.35, -0.38); eyes(0.84, 0.4, 0.1, 0.06); break;
-    case 'mouse': ball(0.36, body, 0, 0.32, 0, 1, 0.85, 1.25); ball(0.22, body, 0, 0.45, 0.4); for (const s of [-1, 1]) part(new THREE.CircleGeometry(0.15, 16), acc, s * 0.16, 0.68, 0.36, 0, 0, 0); part(new THREE.TorusGeometry(0.3, 0.025, 6, 16, Math.PI), acc, 0, 0.3, -0.5, 0, Math.PI / 2, 0); ball(0.05, acc, 0, 0.45, 0.62); eyes(0.52, 0.56, 0.09, 0.05); break;
-    case 'quad': ball(0.3, body, 0, 0.6, 0, 1, 0.85, 1.6); legs(4, 0.45, 0.17, 0.3, 0.45); ball(0.24, body, 0, 0.92, 0.5); part(new THREE.ConeGeometry(0.08, 0.22, 8), acc, -0.12, 1.18, 0.48); part(new THREE.ConeGeometry(0.08, 0.22, 8), acc, 0.12, 1.18, 0.48); ball(0.1, acc, 0, 0.62, -0.5); eyes(0.98, 0.68, 0.1, 0.055); break;
-    case 'bug': ball(0.36, acc, 0, 0.3, 0, 1, 0.6, 1.2); ball(0.2, dark, 0, 0.28, 0.42); for (let i = 0; i < 4; i++) ball(0.06, dark, (i % 2 ? 1 : -1) * 0.15, 0.48, -0.15 + Math.floor(i / 2) * 0.25); for (const s of [-1, 1]) part(cyl(0.012, 0.012, 0.3, 4), dark, s * 0.08, 0.5, 0.58, 0.6, 0, -s * 0.3); eyes(0.34, 0.58, 0.09, 0.05); float = 0.05; break;
-    case 'wyrm': for (let i = 0; i < 6; i++) { const seg = ball(0.26 - i * 0.03, i % 2 ? acc : body, 0, 0.3, -i * 0.34); seg.userData.seg = i; } ball(0.3, body, 0, 0.42, 0.35); for (const s of [-1, 1]) part(new THREE.ConeGeometry(0.06, 0.3, 8), acc, s * 0.14, 0.75, 0.3, -0.4); eyes(0.5, 0.6, 0.12, 0.06); break;
-    case 'toad': ball(0.42, body, 0, 0.3, 0, 1.15, 0.7, 1); for (const s of [-1, 1]) { ball(0.13, body, s * 0.2, 0.6, 0.2); ball(0.12, acc, s * 0.32, 0.12, 0.28, 1.4, 0.4, 1); } eyes(0.66, 0.3, 0.2, 0.075); break;
-    case 'bird': ball(0.32, body, 0, 0.5, 0, 0.95, 1.1, 1); ball(0.22, body, 0, 0.92, 0.1); part(new THREE.ConeGeometry(0.07, 0.2, 8), ranMat('#f59e0b'), 0, 0.9, 0.36, Math.PI / 2); for (const s of [-1, 1]) { const w = ball(0.22, acc, s * 0.32, 0.55, -0.02, 0.35, 0.9, 1.2); w.userData.wing = s; } legs(2, 0.2, 0.1, 0, 0.22); eyes(1.0, 0.27, 0.09, 0.05); float = 0.15; break;
-    case 'imp': ball(0.32, body, 0, 0.5, 0); for (const s of [-1, 1]) { part(new THREE.ConeGeometry(0.06, 0.25, 8), acc, s * 0.17, 0.85, 0.05, 0, 0, -s * 0.3); const w = part(new THREE.CircleGeometry(0.22, 3), acc, s * 0.38, 0.6, -0.15, 0, s * 0.6, 0); w.userData.wing = s; } eyes(0.56, 0.28, 0.11, 0.065); float = 0.5; break;
-    case 'blob': { const m = ranMat(sp.color, { transparent: true, opacity: 0.8, emissive: sp.color, ei: 0.25 }); ball(0.45, m, 0, 0.36, 0, 1, 0.8, 1); ball(0.12, acc, 0, 0.36, 0); eyes(0.5, 0.38, 0.13, 0.07); break; }
-    case 'golem': part(box(0.6, 0.55, 0.45), body, 0, 0.75, 0); part(box(0.38, 0.32, 0.36), body, 0, 1.2, 0.02); for (const s of [-1, 1]) { part(box(0.18, 0.5, 0.2), acc, s * 0.42, 0.65, 0); part(box(0.18, 0.45, 0.22), body, s * 0.16, 0.24, 0); } part(box(0.2, 0.06, 0.02), glow(R0.RAR[sp.r].color, 2), 0, 1.24, 0.21); break;
-    default: ball(0.4, body, 0, 0.4, 0); eyes(0.5, 0.35);
-  }
-  if (R0.RARITIES.indexOf(sp.r) >= 2) { const ring = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.58, 28), glowDecal(R0.RAR[sp.r].color, 1.5)); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; ring.userData.ring = 1; g.add(ring); }
-  if (c.sh) for (let i = 0; i < 4; i++) { const s = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), glow('#fef08a', 3)); s.userData.spark = i; g.add(s); }
-  g.scale.setScalar(0.85 * (1 + 0.14 * ((c.star || 1) - 1))); g.userData.float = float;
-  g.traverse((o) => { if (o.isMesh) { o.userData.u = c.u; } });
+const HAND_COLS = ['#2563eb', '#16a34a', '#dc2626', '#9333ea', '#ea580c', '#0891b2', '#ca8a04', '#db2777'], SKIN = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac'];
+function farmerMesh(h) {
+  const g = new THREE.Group(), k = [...h.n].reduce((a, ch) => a + ch.charCodeAt(0), 0), over = ranMat(HAND_COLS[k % HAND_COLS.length]), skin = ranMat(SKIN[k % SKIN.length]), shirt = ranMat(['#f8fafc', '#fde68a', '#fecaca', '#bbf7d0'][k % 4]), boot = ranMat('#3f2a1a'), hat = ranMat('#e9c46a', { rough: 0.9 });
+  const part = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
+  for (const sx of [-0.11, 0.11]) { const leg = part(box(0.14, 0.5, 0.16), over, sx, 0.33, 0); leg.userData.leg = sx; part(box(0.15, 0.1, 0.22), boot, sx, 0.05, 0.03).userData.leg = sx; }
+  part(box(0.4, 0.42, 0.24), over, 0, 0.78, 0); part(box(0.42, 0.18, 0.25), shirt, 0, 1.04, 0);
+  for (const sx of [-0.27, 0.27]) { const arm = part(box(0.11, 0.46, 0.13), shirt, sx, 0.86, 0); arm.userData.arm = sx; }
+  part(new THREE.SphereGeometry(0.16, 12, 10), skin, 0, 1.3, 0); part(cyl(0.32, 0.32, 0.03, 18), hat, 0, 1.42, 0); part(cyl(0.15, 0.17, 0.14, 14), hat, 0, 1.5, 0);
+  for (const sx of [-0.06, 0.06]) part(new THREE.SphereGeometry(0.025, 6, 5), ranMat('#1f2937'), sx, 1.33, 0.145);
+  g.traverse((o) => { if (o.isMesh) o.userData.u = h.u; });
   return g;
 }
-/* keep the 3D critters in step with your ranch: resting ones live in the paddock (new hatches pop out of the incubator) */
+/* keep the farmhands in step with your farm: one walking person per hand, in their job's area (idle ones by the bunkhouse) */
 function syncRanchCritters() {
-  const r = S.me && S.me.ranch; if (!r) return; const R0 = window.RANCH, resting = r.crits;   /* 🌾 every critter lives here now: farmhands work their area */
-  const sig = resting.map((c) => `${c.u}:${c.s}:${c.star}:${c.sh ? 1 : 0}:${c.job ? c.job.farm : ''}`).join(','); if (sig === RAN.sig) return; RAN.sig = sig;
-  const keep = new Set(resting.map((c) => c.u));
-  for (const [u, v] of RAN.views) if (!keep.has(u) || v.key !== `${v.c.s}:${(r.crits.find((c) => c.u === u) || {}).star}`) { ranRoot.remove(v.g); ranRoot.remove(v.lbl); RAN.views.delete(u); }
-  for (const c of resting) {
-    if (RAN.views.has(c.u)) { const v0 = RAN.views.get(c.u); v0.c = c; if (v0.zone !== (c.job && c.job.farm)) { v0.zone = c.job && c.job.farm; v0.wait = 0; [v0.tx, v0.tz] = ranSpot(v0.zone); } continue; }
-    const g = critterMesh(c); if (!g) continue; const sp = R0.SPECIES[c.s], hatched = RAN.hatchU === c.u;
-    const [x, z] = hatched ? [RAN_SPOTS.eggs[0] + 1.6, RAN_SPOTS.eggs[1] - 1] : ranSpot(c.job && c.job.farm);
-    g.position.set(x, 0, z); g.rotation.y = Math.random() * 6.28; ranRoot.add(g);
-    const lbl = cachedSprite(`${c.sh ? '✨ ' : ''}${sp.name} ${'★'.repeat(c.star || 1)}`, { color: R0.RAR[sp.r].color, size: 36, scale: 0.3 }); ranRoot.add(lbl);
-    RAN.views.set(c.u, { c, g, lbl, zone: c.job && c.job.farm, key: `${c.s}:${c.star}`, x, z, tx: x, tz: z, wait: hatched ? 2 : Math.random() * 3, ph: Math.random() * 6, pop: hatched ? 0 : 1 });
+  const r = S.me && S.me.ranch, fm = r && r.farm; if (!fm) return; const hands = fm.hands || [];
+  const sig = hands.map((h) => `${h.u}:${h.n}:${h.job || ''}`).join(','); if (sig === RAN.sig) return; RAN.sig = sig;
+  const keep = new Set(hands.map((h) => h.u));
+  for (const [u, v] of RAN.views) if (!keep.has(u)) { ranRoot.remove(v.g); ranRoot.remove(v.lbl); RAN.views.delete(u); }
+  for (const h of hands) {
+    if (RAN.views.has(h.u)) { const v0 = RAN.views.get(h.u); v0.c = h; if (v0.zone !== h.job) { v0.zone = h.job; v0.wait = 0; [v0.tx, v0.tz] = ranSpot(v0.zone); if (v0.lbl) ranRoot.remove(v0.lbl); v0.lbl = handLabel(h); ranRoot.add(v0.lbl); } continue; }
+    const g = farmerMesh(h), [x, z] = ranSpot(h.job); g.position.set(x, 0, z); g.rotation.y = Math.random() * 6.28; ranRoot.add(g);
+    const lbl = handLabel(h); ranRoot.add(lbl);
+    RAN.views.set(h.u, { c: h, g, lbl, zone: h.job, x, z, tx: x, tz: z, wait: Math.random() * 3, ph: Math.random() * 6, pop: 1 });
   }
-  const working = r.crits.filter((c) => c.job).length;
+  const working = hands.filter((h) => h.job).length;
   if (RAN.jobsLbl) { const n = cachedSprite(working ? `👷 Job board · ${working} farmhand${working > 1 ? 's' : ''} at work (click)` : '👷 Job board · hire farmhands (click)', { color: '#fde68a', size: 44, scale: 0.85 }); RAN.jobsLbl.material = n.material; RAN.jobsLbl.scale.copy(n.scale); }
 }
+const handLabel = (h) => { const J = h.job && window.FARM.JOBS[h.job]; return cachedSprite(`${J ? J.icon : '🛌'} ${h.n} · Lv ${h.lv}`, { color: J ? '#fde68a' : '#94a3b8', size: 36, scale: 0.3 }); };
 function ranSpot(zone) { const Z = zone && FARM_Z[zone]; if (Z) return [Z[0] + Math.random() * (Z[2] - Z[0]), Z[1] + Math.random() * (Z[3] - Z[1])];
   for (let i = 0; i < 20; i++) { const x = (Math.random() - 0.5) * (RAN.w - 4), z = -RAN.d / 2 + 3 + Math.random() * (RAN.d - 6); if ((x < -1 && z < 1.6) || (x > 2.5 && z < -0.5)) continue; if (!RAN.solid.some(([sx, sz, sr]) => Math.hypot(x - sx, z - sz) < sr + 0.8) && Math.abs(x) > 1.8) return [x, z]; } return [6, 0]; }
 function enterRanchView(on) {
-  if (on && !(S.me && S.me.ranchOpen)) return toast('🚧 The Critter Ranch is still being built.');
+  if (on && !(S.me && S.me.ranchOpen)) return toast('🚧 The Farm is still being built.');
   if (on && S.map) toggleMap(false);
   if (on && S.inCas) enterCasView(false);
   if (on && (S.inMine || S.inBsm)) send({ t: 'leaveMine' });
   if (on !== !!S.inRanch) send({ t: on ? 'ranchEnter' : 'ranchLeave' });
-  S.inRanch = on; ranRoot.visible = on; worldRoot.visible = !on && !S.inMine && !S.inBsm;
+  S.inRanch = on; ranRoot.visible = on; worldRoot.visible = !on && !S.inMine && !S.inBsm; if (!on && FARM_V.cab) FARM_V.cab.visible = false;
   for (const v of playerViews.values()) v.g.visible = !on;
   ranchHud().classList.toggle('hidden', !on); $('lb').classList.toggle('hidden', on || S.inMine || S.inBsm); $('minimapWrap').classList.toggle('hidden', on || S.inMine || S.inBsm);
-  if (on) { buildRanch(); RAN.x = 0; RAN.y = RAN.d / 2 + 6; S.cam.yaw = 0; S.cam.look = -0.1; fpHand.visible = false; fpPick.visible = false; fpGun.visible = false; RAN.sig = ''; syncRanchCritters(); sfx('open'); ranchHudUpdate(true);
+  if (on) { buildRanch(); RAN.x = 0; RAN.y = RAN.d / 2 + 6; S.cam.yaw = 0; S.cam.look = -0.1; fpHand.visible = false; fpPick.visible = false; fpGun.visible = false; RAN.sig = ''; FARM_V.shedK = ''; syncRanchCritters(); sfx('open'); ranchHudUpdate(true);
     FARM_V.sig = ''; syncFarm(true); const n = cachedSprite(`🌾 ${S.me.name}'s Farm`, { color: '#fef3c7', size: 44, scale: 0.6 }); RAN.sign.material = n.material; RAN.sign.scale.copy(n.scale); }
 }
 let _ranchHud = null;
@@ -3216,19 +3191,20 @@ function ranchHud() {
   if (_ranchHud) return _ranchHud;
   const go = (k) => () => ranchUI().openTab(k);
   _ranchHud = el('div', { id: 'ranchHud', class: 'panel hidden' }, el('div', { class: 'lh-t' }, '🌾 YOUR FARM'), el('div', { class: 'lh-e' }, '🪙 ', el('b', { id: 'ranTreats' }, '0')),
-    el('div', { class: 'small', id: 'ranInfo' }, ''), el('div', { class: 'small muted', style: 'margin-top:4px' }, 'Seed to plant:'), el('div', { id: 'ranSeeds', class: 'ran-seeds' }),
-    el('div', { class: 'lh-btns' }, el('button', { class: 'btn', onclick: go('farm') }, '🌾 Farm'), el('button', { class: 'btn', onclick: go('market') }, '🏪 Market'), el('button', { class: 'btn', onclick: go('workers') }, '👷 Workers'),
+    el('div', { class: 'small', id: 'ranEra', style: 'color:#fde68a' }, ''), el('div', { class: 'small', id: 'ranInfo' }, ''), el('div', { class: 'small muted', style: 'margin-top:4px' }, 'Seed to plant:'), el('div', { id: 'ranSeeds', class: 'ran-seeds' }),
+    el('div', { class: 'lh-btns' }, el('button', { class: 'btn', onclick: go('farm') }, '🌾 Farm'), el('button', { class: 'btn', onclick: go('tools') }, '🚜 Gear'), el('button', { class: 'btn', onclick: go('market') }, '🏪 Market'), el('button', { class: 'btn', onclick: go('workers') }, '👷 Workers'),
       el('button', { class: 'btn danger', onclick: () => action('ranch') }, '🚪 Leave (4)')),
-    el('div', { class: 'small muted' }, 'Click a plot to plant, water and harvest. Click coops to collect. Load your cargo at the dock and haul it to the Capital.'));
+    el('div', { class: 'small muted' }, 'Click a plot to plant, water and harvest (equipment sweeps many). Click coops to collect. Eggs and cheap produce sell at the stand; load the rest at the dock and haul it to the Capital.'));
   document.body.append(_ranchHud); return _ranchHud;
 }
 function ranchHudUpdate(force) {
   const now = performance.now(); if (!force && now - RAN.hudAt < 400) return; RAN.hudAt = now;
-  const r = S.me && S.me.ranch, R0 = window.RANCH; if (!r) return;
+  const r = S.me && S.me.ranch; if (!r) return;
   const fm = r.farm, F0 = window.FARM; if (!fm || !F0) return;
   $('ranTreats').textContent = fmt(Math.floor(r.treats)) + ' Farm Coins';
-  const working = r.crits.filter((c) => c.job).length, V = F0.vehicleOf(fm);
-  $('ranInfo').textContent = `🌾 Farm Lv ${fm.lv} (${Math.floor((fm.xp / F0.xpForLevel(fm.lv)) * 100)}%) · 🏚️ barn ${F0.countOf(fm.store)}/${F0.barnCap(fm)} · ${V.icon} cargo ${F0.countOf(fm.cargo)}/${V.cap} · 👷 ${working}/${R0.workerCap(r)}`;
+  const hands = fm.hands || [], working = hands.filter((h) => h.job).length, V = F0.vehicleOf(fm), T = F0.toolOf(fm), era = F0.eraOf(fm), E = F0.ERAS[era];
+  $('ranEra').textContent = `${E.icon} Era ${era}: ${E.name}`; $('ranEra').title = 'Next: ' + E.goal;
+  $('ranInfo').textContent = `🌾 Farm Lv ${fm.lv} (${Math.floor((fm.xp / F0.xpForLevel(fm.lv)) * 100)}%) · 🏚️ barn ${F0.countOf(fm.store)}/${F0.barnCap(fm)} · ${V.icon} cargo ${F0.countOf(fm.cargo)}/${V.cap} · ${T.icon} ${T.n}/click · 👷 ${working}/${hands.length}`;
   const pick = farmSeed(), key = pick + '|' + fm.lv + '|' + Math.floor(r.treats);
   if (RAN.seedK !== key) { RAN.seedK = key; const box2 = $('ranSeeds'); box2.innerHTML = '';
     for (const C of F0.CROPS) { const open = fm.lv >= C.lv; box2.append(el('button', { class: 'btn' + (C.id === pick ? ' primary' : ''), disabled: !open, title: open ? `${C.name}: 🪙 ${C.seed} a seed · ${C.grow}s watered (×2 dry) · ${C.yield} × ${F0.GOODS[C.id].price}` : `Farm level ${C.lv}`,
@@ -3239,14 +3215,14 @@ function ranchClick() {
   const targets = [...RAN.pick]; for (const v of RAN.views.values()) targets.push(v.g);
   const hit = raycaster.intersectObjects(targets, true).find((h) => !h.object.isSprite); if (!hit || hit.distance > 10) return;
   let o = hit.object; while (o && o.userData.act === undefined && o.userData.u === undefined && o.parent) o = o.parent;
-  if (o.userData.u !== undefined) { const v = RAN.views.get(o.userData.u); if (v) { v.hop = 1; sfx('click'); } return ranchUI().openTab('pen', o.userData.u); }
-  if (o.userData.act) { const a = o.userData.act; sfx('click'); if (a.startsWith('plot:') || a.startsWith('coop:') || ['buyplot', 'buyslot', 'load', 'stand'].includes(a)) farmAct(a); else ranchUI().openTab(a); }
+  if (o.userData.u !== undefined) { const v = RAN.views.get(o.userData.u); if (v) { v.hop = 1; sfx('click'); } return ranchUI().openTab('workers'); }
+  if (o.userData.act) { const a = o.userData.act; sfx('click'); if (a.startsWith('plot:') || a.startsWith('coop:') || ['buyplot', 'buyslot', 'load', 'stand'].includes(a)) farmAct(a); else ranchUI().openTab(a === 'farm' ? 'farm' : a); }
 }
 function updateRanch(dt, now, t) {
   const me = S.me; if (!me) return; const V = S.vel || (S.vel = { x: 0, y: 0 }); let tvx = 0, tvy = 0;
   if (!modalKind && document.activeElement !== chatInput) {
     let f = 0, r = 0; [f, r] = moveFR();
-    if (f || r) { const yaw = S.cam.yaw, vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r, l = Math.hypot(vx, vz), sp = 5.5 * (S.keys.shift ? 1.4 : 1) * moveK(); tvx = (vx / l) * sp; tvy = (vz / l) * sp; }
+    if (f || r) { const yaw = S.cam.yaw, vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r, l = Math.hypot(vx, vz), sp = 5.5 * (S.keys.shift ? 1.4 : 1) * moveK() * (farmCab() ? 1.35 : 1); tvx = (vx / l) * sp; tvy = (vz / l) * sp; }
   }
   const acc = Math.min(1, dt * 14); V.x += (tvx - V.x) * acc; V.y += (tvy - V.y) * acc;
   /* inside the fence, or out through the gate onto the meadow in front */
@@ -3256,33 +3232,28 @@ function updateRanch(dt, now, t) {
   if (RAN.y > RAN.d / 2) RAN.x = Math.max(-14, Math.min(14, RAN.x));
   for (const [ox, oz, orad] of RAN.solid) { const d = Math.hypot(RAN.x - ox, RAN.y - oz); if (d < orad) { const k = d || 1; RAN.x = ox + ((RAN.x - ox) / k) * orad; RAN.y = oz + ((RAN.y - oz) / k) * orad; } }
   const spd = Math.hypot(V.x, V.y); RAN.walk += spd * dt * 1.6; if (spd > 0.5) footsteps(spd * dt, S.keys.shift);
-  setFov(74); camera.position.set(RAN_ORIGIN.x + RAN.x, 1.65 + Math.abs(Math.sin(RAN.walk)) * 0.04 * Math.min(1, spd / 4), RAN_ORIGIN.z + RAN.y); camera.rotation.set(S.cam.look, S.cam.yaw, 0, 'YXZ'); if (myView) myView.g.visible = false;
+  const cab = farmCab(); if (cab) { cab.visible = !modalKind; cab.rotation.z = Math.sin(t * 30) * 0.004 * Math.min(1, spd); }
+  setFov(74); camera.position.set(RAN_ORIGIN.x + RAN.x, (cab ? 2.05 : 1.65) + (cab ? Math.sin(t * 26) * 0.006 : Math.abs(Math.sin(RAN.walk)) * 0.04) * Math.min(1, spd / 4), RAN_ORIGIN.z + RAN.y); camera.rotation.set(S.cam.look, S.cam.yaw, 0, 'YXZ'); if (myView) myView.g.visible = false;
   { const ch = $('crosshair'), hide = !!modalKind; if (ch.classList.contains('hidden') !== hide) ch.classList.toggle('hidden', hide); }
   syncRanchCritters(); ranchHudUpdate(); if (now - FARM_V.at > 250) { FARM_V.at = now; syncFarm(); } animateFarm(dt, t);
-  if (RAN.egg) { RAN.egg.rotation.z = Math.sin(t * 2.2) * 0.08; RAN.egg.rotation.y += dt * 0.5; }
-  /* critters wander: pick a spot, walk there (hop / waddle / flutter by shape), idle, repeat; they keep clear of the player */
-  const R0 = window.RANCH;
+  /* farmhands walk to a spot in their work area, stop and work a moment (a little bend), repeat; they keep clear of you */
   for (const v of RAN.views.values()) {
-    const sp = R0.SPECIES[v.c.s], shape = sp ? sp.shape : '', fl = v.g.userData.float || 0;
-    if (v.pop < 1) { v.pop = Math.min(1, v.pop + dt * 1.6); }
     if (v.wait > 0) v.wait -= dt;
     else { const dx = v.tx - v.x, dz = v.tz - v.z, d = Math.hypot(dx, dz);
-      if (d < 0.15) { v.wait = 1.5 + Math.random() * 4; [v.tx, v.tz] = !v.zone && Math.random() < 0.25 ? [RAN_SPOTS.pen[0] + (Math.random() - 0.5) * 3, RAN_SPOTS.pen[1] + 1.2 + Math.random()] : ranSpot(v.zone); }
-      else { const sp2 = (shape === 'golem' ? 0.7 : shape === 'wyrm' ? 1.1 : 1.3) * dt; v.x += (dx / d) * Math.min(d, sp2); v.z += (dz / d) * Math.min(d, sp2); const want = Math.atan2(dx, dz); let dr = want - v.g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); v.g.rotation.y += dr * Math.min(1, dt * 6); } }
+      if (d < 0.15) { v.wait = 1.5 + Math.random() * 3.5; [v.tx, v.tz] = ranSpot(v.zone); }
+      else { const sp2 = (v.zone === 'driver' ? 1.6 : 1.25) * dt; v.x += (dx / d) * Math.min(d, sp2); v.z += (dz / d) * Math.min(d, sp2); const want = Math.atan2(dx, dz); let dr = want - v.g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); v.g.rotation.y += dr * Math.min(1, dt * 8); } }
     const pd = Math.hypot(v.x - RAN.x, v.z - RAN.y); if (pd < 1.1) { v.x += ((v.x - RAN.x) / (pd || 1)) * dt * 2; v.z += ((v.z - RAN.y) / (pd || 1)) * dt * 2; }
-    v.ph += dt * (v.wait > 0 ? 2 : 9); const moving = v.wait <= 0;
-    let y = fl + (fl ? Math.sin(v.ph * 0.5) * 0.12 : 0);
-    if (shape === 'bun' || shape === 'toad') y += moving ? Math.abs(Math.sin(v.ph)) * 0.35 : 0; else if (moving) y += Math.abs(Math.sin(v.ph)) * 0.05;
-    if (v.hop) { v.hop = Math.max(0, v.hop - dt * 2.2); y += Math.sin(v.hop * Math.PI) * 0.6; }
-    v.g.position.set(v.x, y, v.z); const sc = v.g.userData.base || (v.g.userData.base = v.g.scale.x); v.g.scale.setScalar(sc * (0.2 + 0.8 * v.pop) * (1 + (moving ? 0 : Math.sin(v.ph) * 0.03)));
-    for (const ch of v.g.children) { if (ch.userData.wing) ch.rotation.z = ch.userData.wing * Math.sin(v.ph * 2.5) * 0.6; if (ch.userData.seg) ch.position.x = Math.sin(v.ph * 0.8 - ch.userData.seg) * 0.12; if (ch.userData.spark !== undefined) { const a = t * 2 + ch.userData.spark * 1.57; ch.position.set(Math.cos(a) * 0.6, 0.9 + Math.sin(a * 1.3) * 0.25, Math.sin(a) * 0.6); } }
-    v.lbl.position.set(v.x, y + 1.55 * sc, v.z); v.lbl.visible = pd < 12;
+    const moving = v.wait <= 0; v.ph += dt * (moving ? 8 : 3);
+    let y = moving ? Math.abs(Math.sin(v.ph)) * 0.03 : 0; if (v.hop) { v.hop = Math.max(0, v.hop - dt * 2.2); y += Math.sin(v.hop * Math.PI) * 0.4; }
+    v.g.position.set(v.x, y, v.z); v.g.rotation.x = !moving && v.zone && v.zone !== 'driver' ? 0.15 + Math.sin(v.ph) * 0.06 : 0;   /* bent over the work */
+    for (const ch of v.g.children) { if (ch.userData.leg) ch.rotation.x = moving ? Math.sin(v.ph + (ch.userData.leg > 0 ? Math.PI : 0)) * 0.5 : 0; if (ch.userData.arm) ch.rotation.x = moving ? Math.sin(v.ph + (ch.userData.arm > 0 ? 0 : Math.PI)) * 0.5 : v.zone && v.zone !== 'driver' ? -0.8 + Math.sin(v.ph * 2) * 0.3 : 0; }
+    v.lbl.position.set(v.x, y + 1.9, v.z); v.lbl.visible = pd < 14;
   }
 }
 // =====================================================================
 // 🌾 THE FARM inside the Ranch place: plots, crops, coops, the stand, the loading dock (rules: shared/farm.js = window.FARM)
 // =====================================================================
-const FARM_Z = { field: [-15.4, -11.2, -1.6, 1.0], coop: [3, -11.6, 15.8, -0.9], stand: [4.5, 14.5, 9, 18.5] };   /* x0, z0, x1, z1 (critter work zones) */
+const FARM_Z = { field: [-15.4, -11.2, -1.6, 1.0], coop: [3, -11.6, 15.8, -0.9], stand: [4.5, 14.5, 9, 18.5], driver: [-9.5, 15, -4.2, 18.8] };   /* x0, z0, x1, z1 (farmhand work zones) */
 const plotPos = (i) => [-14.4 + (i % 6) * 2.4, -10 + Math.floor(i / 6) * 2.4];
 const slotPos = (i) => [4.6 + (i % 4) * 3.4, -9.8 + Math.floor(i / 4) * 3.6];
 const FARM_V = { plots: [], slots: [], plotGhost: null, slotGhost: null, at: 0, sig: '', seed: null, standLbl: null, dockLbl: null, dockVeh: null };
@@ -3347,7 +3318,7 @@ function buildFarmScene() {
     const awn = (() => { const t = TEX.awning.clone(); t.repeat.set(3, 1); t.needsUpdate = true; return new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, side: THREE.DoubleSide }); })();
     const aw = add(at(new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.6), awn), sx, 2.65, sz + 0.1), 'stand'); aw.rotation.x = -Math.PI / 2 + 0.3;
     FARM_V.standGoods = new THREE.Group(); FARM_V.standGoods.position.set(sx, 1.08, sz); ranRoot.add(FARM_V.standGoods);
-    FARM_V.standLbl = cachedSprite('🏪 Roadside Stand · sell here (half price)', { color: '#fde68a', size: 44, scale: 0.8 }); FARM_V.standLbl.position.set(sx, 3.4, sz); ranRoot.add(FARM_V.standLbl);
+    FARM_V.standLbl = cachedSprite('🏪 Roadside Stand · 🥚🪺🌾🥕 sell here (60%)', { color: '#fde68a', size: 44, scale: 0.8 }); FARM_V.standLbl.position.set(sx, 3.4, sz); ranRoot.add(FARM_V.standLbl);
     RAN.solid.push([sx - 0.9, sz, 1.0], [sx + 0.9, sz, 1.0]); }
   /* 🚚 loading dock: your vehicle parks here; click it to load the barn into it */
   { const dx = -6.8, dz = D / 2 + 4.2;
@@ -3419,14 +3390,40 @@ function syncFarm(force) {
         const lb = cachedSprite(`🛒 New coop · 🪙 ${fmt(cost)}`, { color: '#86efac', size: 36, scale: 0.34 }); lb.position.y = 0.9; g.add(lb);
         g.userData.act = 'buyslot'; ranRoot.add(g); RAN.pick.push(g); FARM_V.slotGhost = g; } } }
   /* the stand shows a few of your best goods; the dock shows your vehicle with its load */
-  { const top = F0.GOOD_IDS.filter((id) => fm.store[id] > 0).sort((a, b) => F0.GOODS[b].price - F0.GOODS[a].price).slice(0, 4), key = top.join(',');
+  { const top = F0.STAND_GOODS.filter((id) => fm.store[id] > 0).sort((a, b) => F0.GOODS[b].price - F0.GOODS[a].price).slice(0, 4), key = top.join(',');
     if (FARM_V.standK !== key) { FARM_V.standK = key; for (const o of [...FARM_V.standGoods.children]) FARM_V.standGoods.remove(o);
       top.forEach((id, k) => { const sp = cachedSprite(F0.GOODS[id].icon, { size: 64, scale: 0.42 }); sp.position.set(-1.1 + k * 0.73, 0.28, 0); FARM_V.standGoods.add(sp); }); } }
+  if (FARM_V.shed && FARM_V.shedK !== String(fm.tool || 0)) { FARM_V.shedK = String(fm.tool || 0); for (const o of [...FARM_V.shed.children]) FARM_V.shed.remove(o); FARM_V.shed.add(toolMesh(fm.tool || 0));
+    const T = F0.toolOf(fm), n2 = cachedSprite(`🚜 Equipment shed · ${T.icon} ${T.name}, ${T.n} plot${T.n > 1 ? 's' : ''}/click (click)`, { color: '#fde68a', size: 44, scale: 0.85 }); RAN.shedLbl.material = n2.material; RAN.shedLbl.scale.copy(n2.scale); }
   { const load = F0.countOf(fm.cargo), V = F0.vehicleOf(fm), key = fm.veh + '|' + Math.round((load / V.cap) * 6);
     if (FARM_V.dockK !== key) { FARM_V.dockK = key; for (const o of [...FARM_V.dock.children]) FARM_V.dock.remove(o); const vm = fm.veh ? vehicleMesh(fm.veh, Math.round((load / V.cap) * 6)) : null;
       if (vm) FARM_V.dock.add(vm); else { const c = new THREE.Mesh(box(0.6, 0.45, 0.6), std('#b7791f', { rough: 0.85 })); c.position.y = 0.23; FARM_V.dock.add(c); } }
     const txt = `🚚 ${V.icon} ${V.name} · cargo ${load}/${V.cap} · click to load`; if (FARM_V.dockT !== txt) { FARM_V.dockT = txt; const n2 = cachedSprite(txt, { color: '#fde68a', size: 44, scale: 0.8 }); FARM_V.dockLbl.material = n2.material; FARM_V.dockLbl.scale.copy(n2.scale); } }
 }
+/* 🚜 field equipment models (k = TOOLS index): a hoe + can, a push seeder, then tractors; built facing +Z */
+function toolMesh(k) {
+  const g = new THREE.Group(), add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; g.add(m); return m; };
+  const tire = std('#18181b', { rough: 0.8 }), hub = std('#facc15', { metal: 0.5, rough: 0.4 }), wood = std('#8b5a2b', { rough: 0.85 }), steel = std('#94a3b8', { metal: 0.8, rough: 0.35 });
+  const wheel = (x, y, z, r, w) => { add(cyl(r, r, w, 18), tire, x, y, z, 0, 0, Math.PI / 2); add(cyl(r * 0.55, r * 0.55, w + 0.02, 12), hub, x, y, z, 0, 0, Math.PI / 2); };
+  if (k <= 1) { add(cyl(0.025, 0.025, 1.4, 6), wood, -0.4, 0.7, 0, 0, 0, 0.15); add(box(0.25, 0.04, 0.12), steel, -0.5, 0.05, 0); const can = std('#16a34a', { metal: 0.4, rough: 0.4 }); add(cyl(0.18, 0.2, 0.32, 14), can, 0.4, 0.16, 0); add(cyl(0.025, 0.04, 0.4, 6), can, 0.62, 0.3, 0, 0, 0, -0.9); }
+  else if (k === 2) { const red = std('#dc2626', { metal: 0.3, rough: 0.5 }); add(box(0.7, 0.35, 0.5), red, 0, 0.45, 0); wheel(-0.4, 0.25, 0, 0.25, 0.08); wheel(0.4, 0.25, 0, 0.25, 0.08); for (const s of [-0.25, 0.25]) add(cyl(0.025, 0.025, 1.2, 6), steel, s, 0.95, -0.45, -0.7); add(box(0.6, 0.12, 0.25), std('#a16207'), 0, 0.7, 0); }
+  else { const big = k >= 5, c = std(k === 4 ? '#dc2626' : big ? '#1d4ed8' : '#15803d', { metal: 0.4, rough: 0.4 }), sc = big ? 1.35 : 1;
+    add(box(0.9 * sc, 0.7 * sc, 1.6 * sc), c, 0, 0.95 * sc, 0.3 * sc); add(box(0.95 * sc, 0.1, 0.9 * sc), c, 0, 2.15 * sc, -0.4 * sc);
+    for (const [x, z] of [[-0.42, -0.75], [0.42, -0.75], [-0.42, -0.05], [0.42, -0.05]]) add(box(0.06, 1.0 * sc, 0.06), std('#1f2937'), x * sc, 1.65 * sc, z * sc);
+    add(cyl(0.06, 0.06, 0.6 * sc, 8), std('#1f2937', { metal: 0.6 }), 0.3 * sc, 1.6 * sc, 0.8 * sc);
+    wheel(-0.62 * sc, 0.7 * sc, -0.45 * sc, 0.7 * sc, 0.38 * sc); wheel(0.62 * sc, 0.7 * sc, -0.45 * sc, 0.7 * sc, 0.38 * sc); wheel(-0.55 * sc, 0.42 * sc, 0.9 * sc, 0.42 * sc, 0.26 * sc); wheel(0.55 * sc, 0.42 * sc, 0.9 * sc, 0.42 * sc, 0.26 * sc);
+    for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.08, 8, 6), glow('#fef9c3', 2), s * 0.3 * sc, 1.1 * sc, 1.12 * sc);
+    if (k === 4) { add(box(2.8, 0.5, 0.5), std('#facc15', { metal: 0.4, rough: 0.4 }), 0, 0.5, 1.6); for (let i = 0; i < 7; i++) add(cyl(0.05, 0.05, 0.45, 6), steel, -1.2 + i * 0.4, 0.5, 1.9, Math.PI / 2); } }
+  return g;
+}
+const farmCab = () => { const fm = S.me && S.me.ranch && S.me.ranch.farm; if (!S.inRanch || !fm || (fm.tool || 0) < 3) { if (FARM_V.cab) FARM_V.cab.visible = false; return null; }
+  if (!FARM_V.cab || FARM_V.cabK !== fm.tool) { if (FARM_V.cab) camera.remove(FARM_V.cab); FARM_V.cabK = fm.tool; const c = new THREE.Group(), col = std(fm.tool === 4 ? '#dc2626' : fm.tool >= 5 ? '#1d4ed8' : '#15803d', { metal: 0.4, rough: 0.4 });
+    const hood = new THREE.Mesh(box(0.8, 0.3, 1.1), col); hood.position.set(0, -1.02, -1.45); c.add(hood);
+    const dash = new THREE.Mesh(box(1.1, 0.12, 0.25), std('#1f2937', { rough: 0.6 })); dash.position.set(0, -0.72, -0.66); c.add(dash);
+    const wheelR = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.022, 8, 24), std('#111827', { rough: 0.5 })); wheelR.position.set(0, -0.6, -0.58); wheelR.rotation.x = -1.0; c.add(wheelR);
+    const pipe = new THREE.Mesh(cyl(0.04, 0.04, 0.5, 8), std('#1f2937', { metal: 0.6 })); pipe.position.set(0.55, -0.72, -1.7); c.add(pipe);
+    c.traverse((o) => { if (o.isMesh) { o.renderOrder = 2; } }); FARM_V.cab = c; camera.add(c); }
+  return FARM_V.cab; };
 /* the farm's moving bits: animals potter about their yards, ripe crops sway */
 function animateFarm(dt, t) {
   for (const w of FARM_V.slots) if (w) for (const p of w.pets) {
@@ -3701,7 +3698,7 @@ $('userInput').value = store.get('ct3_user') || '';
 connect(true);
 
 function handle(m) {
-  if (m.t && m.t.startsWith('ranch')) { if (m.t === 'ranchHatched' && m.c) RAN.hatchU = m.c.u; ranchUI().onMsg(m); return; }   /* 🐾 public/ranch.js */
+  if (m.t && m.t.startsWith('ranch')) { ranchUI().onMsg(m); return; }   /* 🌾 public/ranch.js */
   switch (m.t) {
     case 'authErr': reconnecting = false; netNotice(null); if (!m.silent) $('loginStatus').textContent = m.text; else sess.del('ct3_token'); $('login').classList.remove('hidden'); break;
     case 'welcome': {
@@ -4143,7 +4140,7 @@ const LB_TABS = {
   miners:   { icon: '⛏️', title: 'Miners',   by: 'Mine Mastery (tower bonus)',      val: (r) => `+${fmt(Math.round((r.x - 1) * 100))}%`,     cols: [['Rank', (r) => r.r], ['Mining', (r) => 'Lv ' + (r.ml || 1)], ['Blocks', (r) => fmt(r.m || 0)]] },
   builders: { icon: '🏛️', title: 'Builders', by: 'Great Works points',              val: (r) => fmt(r.v),                                       cols: [['Title', (r) => r.r || '—'], ['🏙️', (r) => fmt((r.ws && r.ws.tower) || 0)], ['⛏️', (r) => fmt((r.ws && r.ws.mine) || 0)], ['🔫', (r) => fmt((r.ws && r.ws.bsm) || 0)]] },
   delvers:  { icon: '🔫', title: 'Delvers',  by: 'deepest Basement floor',          val: (r) => 'B' + r.v,                                      cols: [['Combat', (r) => 'Lv ' + (r.cl || 1)], ['Kills', (r) => fmt(r.k || 0)]] },
-  ranchers: { icon: '🌾', title: 'Farmers', by: 'Farm Coins earned (stand + Capital market)', val: (r) => '🪙 ' + fmt(r.v || 0), cols: [['Farm', (r) => 'Lv ' + (r.fl || 1)], ['Plots', (r) => fmt(r.pl || 0)], ['Coops', (r) => fmt(r.co || 0)], ['Ride', (r) => (window.FARM ? window.FARM.VEHICLES[r.vh || 0].icon : '')], ['Hauled', (r) => fmt(r.ha || 0)], ['Farmhands', (r) => `${r.w || 0}/${r.cr || 0}`]] },
+  ranchers: { icon: '🌾', title: 'Farmers', by: 'Farm Coins earned (stand + Capital market)', val: (r) => '🪙 ' + fmt(r.v || 0), cols: [['Farm', (r) => 'Lv ' + (r.fl || 1)], ['Plots', (r) => fmt(r.pl || 0)], ['Coops', (r) => fmt(r.co || 0)], ['Ride', (r) => (window.FARM ? window.FARM.VEHICLES[r.vh || 0].icon : '')], ['Hauled', (r) => fmt(r.ha || 0)], ['Gear', (r) => (window.FARM ? window.FARM.TOOLS[r.tl || 0].icon : '')], ['Farmhands', (r) => `${r.w || 0}/${r.cr || 0}`]] },
 };
 const lbList = (lb, k) => (k === 'top' ? lb.top : lb[k]) || [];
 const lbInfo = (n) => (S.lb && S.lb.info && S.lb.info[n]) || null;
@@ -4151,7 +4148,7 @@ const ago = (t) => { if (!t) return '—'; const m = Math.floor((Date.now() - t)
 const playedFor = (s) => (s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' m' : Math.floor(s / 60) + ' m');
 /* every stat we know about a player, for the Tab screen (👥 board columns and the details under a clicked row) */
 const LB_INFO_COLS = [['Level', (I) => 'Lv ' + I[0]], ['🏙️ Floors', (I) => fmt(I[1]) + (I[2] ? ` · 🔱${I[2]}` : '')], ['💵 Cash', (I) => '$' + fmt(I[3])], ['💰 Earned', (I) => '$' + fmt(I[4])],
-  ['⛏️ Mine', (I) => `${I[5]} · Lv ${I[6]}`], ['🔫 Basement', (I) => (I[7] ? 'B' + I[7] : 'none') + ` · ⚔️ Lv ${I[8]}`], ['🐾 Ranch', (I) => (I[14] ? fmt(I[14]) + ' critters · ' + (I[13] || 0) + ' 📖' : 'none')], ['⏱️ Played', (I) => playedFor(I[9])], ['📍 Seen', (I) => I[10] || ago(I[11])]];
+  ['⛏️ Mine', (I) => `${I[5]} · Lv ${I[6]}`], ['🔫 Basement', (I) => (I[7] ? 'B' + I[7] : 'none') + ` · ⚔️ Lv ${I[8]}`], ['🌾 Farm', (I) => (I[14] ? 'Lv ' + I[14] : 'none')], ['⏱️ Played', (I) => playedFor(I[9])], ['📍 Seen', (I) => I[10] || ago(I[11])]];
 let lbOpen = null;   /* the player whose details are open on the Tab screen */
 const lbPos = (i) => (i < 3 ? ['🥇', '🥈', '🥉'][i] : String(i + 1));
 const lbWho = (r) => el('span', { class: 'lbname' }, el('span', { class: 'dot' + (r.on ? ' on' : '') }), el('b', { style: `color:${r.c}` }, r.n), r.tg ? el('span', { class: 'lbtag' }, r.tg) : null);
@@ -4905,7 +4902,7 @@ function renderModal() {
         card('⚡ Tower Core', 'The reactor on your ground floor stores what you earn offline (F to collect). Its Overdrive lever doubles your tower for 2 minutes.'),
         card('⛏️ Mine (2)', 'Mine blocks for 💠 Shards, rank A → Z, prestige for 🔶 tokens and perks. Your mine starts 12 × 12 and grows as you rank up and prestige. Mine Mastery raises what your tower sells, forever.'),
         card('🔫 Basement (3)', 'A shooter under your tower. Clear floors for 🔩 Scrap to unlock and upgrade 5 guns: Revolver, SMG, Shotgun, Launcher and the 🌩️ Storm Coil (built from Warden parts). Your deepest floor boosts your tower.'),
-        card('🐾 Ranch (4)', 'Walk into your own meadow: hatch critters at the incubator, feed them Treats and send them to work on your lines for extra speed and value.'),
+        card('🌾 Farm (4)', 'Walk into your own farm: plant and harvest, collect eggs, sell cheap goods at your stand or haul the rest to the Capital market. Buy tractors and trucks, then hire farmhands and drivers to run it for you.'),
         card('🎰 Casino (6)', 'Slots, the wheel, roulette and Crash. Just for fun: bet cash you can spare.'),
         card('🏡 Your plot', 'Towers stand in blocks of 4 between streets. Move yours any time (free, every 10 minutes): Menu → Account → Move my tower.'),
         card('👑 Capital (5)', 'Great Works (L) the whole server builds for permanent buffs, and the Scrap Titan World Boss every 10–16 minutes (F hits, R dodges).'),
@@ -4980,7 +4977,7 @@ function renderModal() {
       el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { closeModal(); action(a); } }, btn)));
     grid.append(place('2', '⛏️ Mine', `Your private mine: ${G.RANKS[me.mine.rank]} rank, ${G.mineSize ? G.mineSize(me.mine) + ' × ' + G.mineSize(me.mine) : ''} blocks`, 'mine'),
       place('3', '🔫 Basement', `The shooter under your tower: floor B${(me.bsm && me.bsm.cur) || 1}, best B${(me.bsm && me.bsm.best) || 0}`, 'basement'),
-      place('4', '🐾 Ranch', me.ranchOpen ? 'Walk your meadow: hatch critters and send them to work on your lines' : '🚧 Still being built', 'ranch', me.ranchOpen ? 'Go' : 'Soon'),
+      place('4', '🌾 Farm', me.ranchOpen ? 'Grow, haul to the Capital, mechanize, then automate' : '🚧 Still being built', 'ranch', me.ranchOpen ? 'Go' : 'Soon'),
       place('6', '🎰 Casino', 'Slots, the wheel, roulette and Crash', 'casino'));
     grid.prepend(el('div', { class: 'card' }, el('div', { class: 't' }, '🏠 Home ', el('kbd', {}, '1')), el('div', { class: 'small muted' }, 'Your tower'), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { send({ t: 'travel', to: 'home' }); closeModal(); } }, 'Go'))),
       el('div', { class: 'card' }, el('div', { class: 't' }, `👑 ${G.districtName(0)} `, el('kbd', {}, '5')), el('div', { class: 'small muted' }, 'Great Works, the World Boss and everyone else'), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { send({ t: 'travel', to: 0 }); closeModal(); } }, 'Travel'))));
@@ -5352,7 +5349,7 @@ function action(a) {
   else if (a === 'guild') { send({ t: 'guildList' }); openModal('guild'); }
   else if (a === 'capital') send({ t: 'travel', to: 0 });
   else if (a === 'casino') enterCasView(!S.inCas);
-  else if (a === 'ranch') { if (S.me && S.me.ranchOpen) enterRanchView(!S.inRanch); else toast('🚧 The Critter Ranch is still being built.'); }
+  else if (a === 'ranch') { if (S.me && S.me.ranchOpen) enterRanchView(!S.inRanch); else toast('🚧 The Farm is still being built.'); }
   else if (a === 'map') toggleMap();
   else openModal(a);
   sfx('click');

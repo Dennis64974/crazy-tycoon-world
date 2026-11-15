@@ -1,4 +1,5 @@
-// 🐾 CRITTER RANCH: rules shared by the server and the client (design: RANCH-DESIGN.md).
+// 🌾 FARM upgrades + what is left of the old CRITTER RANCH (critters were retired 2026-11-14, Farm 2.0: shared/farm.js).
+// EGGS / SPECIES stay only so old saves can be refunded (ranch-server.js farmV2) and the Index bonus (Ranch Mastery) keeps working.
 // Node: const R = require('./shared/ranch.js').  Browser: loaded by index.html as a plain script -> global RANCH.
 // Pure data + pure functions only: no network, no DOM, no Date.now() (time is always passed in). Tests: npm run test:ranch
 (function (root, factory) {
@@ -69,15 +70,13 @@
 
   // ---------------- the ranch: upgrades bought with Treats ----------------
   const UPGRADES = {
-    pen:       { name: 'Bigger Pen',   icon: '🏡', max: 10, cost: (l) => Math.round(100 * Math.pow(3, l)),   desc: (l) => `Room for ${penCap({ up: { pen: l } })} critters` },
-    permits:   { name: 'Work Permits', icon: '📋', max: 12, cost: (l) => Math.round(150 * Math.pow(2.6, l)), desc: (l) => `${workerCap({ up: { permits: l } })} critters can work your farm` },
+    permits:   { name: 'Bunkhouse',    icon: '🛏️', max: 12, cost: (l) => Math.round(600 * Math.pow(2.6, l)), desc: (l) => `Beds for ${workerCap({ up: { permits: l } })} hired farmhands` },   /* id kept for saves (was Work Permits) */
     forage:    { name: 'Fertiliser',   icon: '🌱', max: 20, cost: (l) => Math.round(80 * Math.pow(2.2, l)),  desc: (l) => `Crops grow ${l * 8}% faster` },   /* id kept for saves (was Forage) */
-    incubator: { name: 'Incubator',    icon: '🥚', max: 10, cost: (l) => Math.round(300 * Math.pow(3.2, l)), desc: (l) => `Rare and better hatch +${l * 10}% more often` },
   };
   const upLv = (ranch, id) => (ranch && ranch.up && ranch.up[id]) || 0;
   const upCost = (id, lv) => (UPGRADES[id] ? UPGRADES[id].cost(lv) : Infinity);
   const penCap = (ranch) => 8 + 4 * upLv(ranch, 'pen');
-  const workerCap = (ranch) => 3 + 2 * upLv(ranch, 'permits');
+  const workerCap = (ranch) => 2 + 2 * upLv(ranch, 'permits');   /* = FARM.handCap */
 
   // ---------------- power and what a worker does to its line ----------------
   // power = % bonus a critter gives the tower line it works on

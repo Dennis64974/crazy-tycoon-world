@@ -787,3 +787,5 @@ body.touch #ranchHud { width: 220px; font-size: 12px; }
   body.touch #minePanel { transform: scale(.55); transform-origin: top right; }
   body.touch #moHud { top: 64px; transform: translateX(-50%) scale(.8); transform-origin: top center; }
 }
+/* 🌾 Farm 2.0: the era banner in the Farm menu */
+.farm-era { margin: 2px 0 8px; padding: 6px 10px; border-radius: 10px; background: rgba(250,204,21,.08); border: 1px solid rgba(250,204,21,.25); }

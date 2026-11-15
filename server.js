@@ -733,14 +733,14 @@ function leaderboard() {
     .map((p) => ({ ...row(p), v: p.bsm.best, k: kills(p), cl: G.combatLevel(p.bsm.xp || 0), x: G.bsmTowerMult(p) }));
   /* 🌾 farmers: most Farm Coins earned (stand + town sales) */
   const idxN = (p) => Object.keys((p.ranch && p.ranch.idx) || {}).length, fmOf = (p) => (p.ranch && p.ranch.farm) || null;
-  const ranchers = all.filter((p) => fmOf(p) && (fmOf(p).earned > 0 || (p.ranch.crits && p.ranch.crits.length))).sort((a, b) => (fmOf(b).earned || 0) - (fmOf(a).earned || 0) || fmOf(b).lv - fmOf(a).lv).slice(0, 100)
-    .map((p) => { const fm = fmOf(p); return { ...row(p), v: Math.floor(fm.earned || 0), fl: fm.lv, pl: fm.plots.length, co: fm.slots.filter((x) => x.a).length, vh: fm.veh, ha: fm.hauled || 0, cr: p.ranch.crits.length, w: p.ranch.crits.filter((c) => c.job).length }; });
+  const ranchers = all.filter((p) => fmOf(p) && (fmOf(p).earned > 0 || (fmOf(p).hands || []).length)).sort((a, b) => (fmOf(b).earned || 0) - (fmOf(a).earned || 0) || fmOf(b).lv - fmOf(a).lv).slice(0, 100)
+    .map((p) => { const fm = fmOf(p); return { ...row(p), v: Math.floor(fm.earned || 0), fl: fm.lv, pl: fm.plots.length, co: fm.slots.filter((x) => x.a).length, vh: fm.veh, ha: fm.hauled || 0, cr: (fm.hands || []).length, w: (fm.hands || []).filter((h) => h.job).length, tl: fm.tool || 0 }; });
   /* 📋 full player info for the Tab screen, by name: [level, floors, ascensions, cash, total earned, mine rank, mining lv,
-     basement best, combat lv, playtime s, where (online) or '', last seen, guild tag, ranch Index entries, critters] */
+     basement best, combat lv, playtime s, where (online) or '', last seen, guild tag, ranch Index entries, farm level] */
   const where = (ss) => (ss ? (ss.inBsm ? '🔫 Basement' : ss.inMine ? '⛏️ Mine' : ss.f > 0 || ss.towerId ? '🏙️ Tower' : '🌍 World') : '');
   const info = Object.fromEntries(all.slice().sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0)).slice(0, 300).map((p) => [p.name, [p.level || 1, p.floors || 1, p.asc || 0, Math.floor(p.cash || 0), Math.floor(p.lifetime || 0),
     G.RANKS[p.mine.rank] + (p.mine.prestige ? ' P' + p.mine.prestige : ''), G.skillLevel(p.mine.xp || 0), (p.bsm && p.bsm.best) || 0, G.combatLevel((p.bsm && p.bsm.xp) || 0), p.playtime || 0, where(sessions.get(p.id)), p.lastSeen || 0,
-    p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : '', idxN(p), (p.ranch && p.ranch.crits && p.ranch.crits.length) || 0]]));
+    p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : '', idxN(p), (p.ranch && p.ranch.farm && p.ranch.farm.lv) || 0]]));
   return { t: 'lb', online: sessions.size, total: all.length, districts: W.districts, miners, builders, delvers, ranchers, info,
     top: all.map((p) => ({ n: p.name, c: p.color, v: netWorth(p), lv: p.level || 1, tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null, m: G.RANKS[p.mine.rank] + (p.mine.prestige ? `·P${p.mine.prestige}` : '') + ` ⛏${G.skillLevel(p.mine.xp)}`, on: sessions.has(p.id) })).sort((a, b) => b.v - a.v).slice(0, 300),
     players: all.map((p) => { const ss = sessions.get(p.id); return { n: p.name, c: p.color, lv: p.level || 1, on: !!ss, tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null, w: ss ? (ss.inBsm ? '🔫 Basement' : ss.inMine ? '⛏️ Mine' : ss.f > 0 || ss.towerId ? '🏙️ Tower' : '🌍 World') : '', seen: p.lastSeen || 0 }; })
@@ -844,6 +844,7 @@ function attach(ws, p, token) {
     offline: away > 120 && offlineGain > 0 ? { seconds: Math.floor(away), amount: offlineGain } : null, daily, isNew: !p.machines.length && p.lifetime === 0, bossOn: !!boss, pickPlot: !p.plotPicked });
   setPos(s, sp.x, sp.y);
   if (p.movedNotice) { delete p.movedNotice; setTimeout(() => toast(s, '🏛️ The Capital grew into a huge plaza, so your tower moved to a new plot (everything came with it). Press H to go home.', 'good'), 2500); }
+  if (p.critsRetired) { const c = p.critsRetired; delete p.critsRetired; setTimeout(() => toast(s, `🌾 Farm 2.0! Critters have retired${c.hired ? `: your ${c.hired} working critter${c.hired > 1 ? 's are now hired farmhands' : ' is now a hired farmhand'}` : ''}${c.refund ? `. You got 🪙 ${G.fmt(c.refund)} Farm Coins back for the rest` : ''}. New: 🚜 equipment, 👷 hiring and 🚛 drivers (Farm → Workers).`, 'good'), 4000); }
   if (p.farmMoved) { const n = p.farmMoved; delete p.farmMoved; setTimeout(() => toast(s, `🌾 The Ranch is a farm now! Your ${n} working critter${n > 1 ? 's' : ''} left the tower lines: give them farm jobs (Ranch → Workers). Treats are Farm Coins.`, 'good'), 3500); }
   if (p.roadMoved) { delete p.roadMoved; setTimeout(() => toast(s, '🛣️ The city got streets! Your tower stood where a street now runs, so it moved to the closest free plot (everything came with it). Menu → Account → Move my tower to pick another spot.', 'good'), 3500); }
   send(s, meState(s)); send(s, worksState()); send(s, leaderboard());

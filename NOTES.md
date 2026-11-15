@@ -562,3 +562,19 @@ Capital market (shared world), separate farm currency.
 - LOD: ground cover (c.cover) only within COVER_LOD (40 + 0.4 x machine LOD, max 80 m). Far towers already had farShell / setNear.
 - Planter soil raised to 0.72 (was buried under the planter's top at 0.7).
 - Deployed 2026-11-14.
+
+### 2026-11-14 @claude: 🚜 Farm 2.0, critters retired (user: "get rid of critters from the farm and lean more into this" + pasted design)
+- Design (pasted): spatial friction, dual-channel cash (stand = liquidity, town = margin), timers with the mine as filler,
+  three eras (manual farmer -> mechanized hauler -> automated tycoon), workers fill storage vs trucks empty it.
+- shared/farm.js: STAND_GOODS (egg, duck_egg, wheat, carrot) at STAND_MULT 0.6; TOOLS (n plots per click) + sweepOf (row first);
+  hired hands (farm.hands [{u, n, job, lv}], HIRE_LV 6, hireCost, trainCost, handApm, handCap = Bunkhouse); JOBS + 'driver'
+  (driverTrip every tripSecs = DRIVE_SECS / vehicle speed, sells at live demand x 0.85, needs veh >= DRIVER_VEH); sellBag;
+  eraOf / ERAS. Vehicle 'rig' renamed Semi Truck (the tractor is equipment now).
+- shared/ranch.js: UPGRADES only permits (= Bunkhouse) + forage (= Fertiliser). Critter data stays for the migration + Index mastery.
+- ranch-server.js rewritten: farmV2 migration (working critters -> hands at a similar speed, others refunded 50% egg x stars,
+  Pen / Incubator spend refunded, p.critsRetired toast in server.js), sweep() for plant / water / harvest, coop collect sweeps
+  half the tool's n, farmBuy tool, farmHire / farmTrain / farmJob / farmFire, eraUp toasts. New farms: a chicken coop + 60 coins.
+- Client: public/ranch.js tabs Farm / Equipment / Market / Workers / Upgrades with the era banner; farm scene: incubator,
+  trough and Index lectern replaced by the 🚜 equipment shed (toolMesh), farmhands are people (farmerMesh) walking their job
+  zones, a first-person tractor cab (farmCab, +35% speed) from the Small Tractor up. Leaderboard: Gear column; profile: farm level.
+- Tests: test:ranch rewritten for the farm rules (12), test:ranch-server rewritten (38). Not deployed yet.

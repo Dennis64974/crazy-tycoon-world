@@ -1329,6 +1329,13 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-14j', date: 'Nov 14, 2026', title: '🚜 Farm 2.0: from farmer to tycoon', items: [
+      '🐾 Critters have retired. Working critters became hired farmhands with the same job; the rest were refunded in Farm Coins. Your Critter Index bonus stays.',
+      '🚜 Field equipment: Hoe, Push Seeder, Small Tractor, Combine, Mega Tractor. One click plants, waters or harvests a whole sweep of plots (up to 30), and you drive the tractor around your farm.',
+      '👷 Hire farmhands with Farm Coins (farm level 6), train them, and build a bigger Bunkhouse. New job: 🚛 Driver, who trucks barn goods to the Capital market while you are away (15% wage).',
+      '🏪 Your roadside stand now buys eggs and cheap produce at 60%. Everything else has to be hauled to the 🎪 Capital market: batch your trips!',
+      '🧭 Three eras: Manual Farmer, Mechanized Hauler, Automated Tycoon. The Farm menu shows yours and what to aim for next. New farms start with a chicken coop and 🪙 60 seed money.',
+    ] },
     { id: '2026-11-14i', date: 'Nov 14, 2026', title: '🚀 Same looks, about half the work', items: [
       '🌑 Soft baked shadows under every machine and along the foot of every tower wall. They replace the real-time ambient occlusion, which drew the whole world a second time every frame.',
       '⚡ Machines, the Capital decor and the trees are now drawn in big batches: about half as many draw calls per frame, on every graphics setting.',
