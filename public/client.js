@@ -5448,10 +5448,18 @@ if (TOUCH) {
   const B = (id, label, title) => el('button', { class: 'tc-btn', id, title }, label);
   const bJump = B('tcJump', '⤒', 'Jump'), bUse = B('tcUse', '✋', 'Use'), bFire = B('tcFire', '🔥', 'Fire / mine (hold, drag to aim)'), bAim = B('tcAim', '🎯', 'Aim'), bPrev = B('tcPrev', '◀', 'Previous gun'), bNext = B('tcNext', '▶', 'Next gun'), bAuto = B('tcAuto', 'A', 'Auto-fire / mine'), bRoll = B('tcRoll', '🌀', 'Dodge-roll'), bSlide = B('tcSlide', '⬇', 'Slide');
   const bNuke = B('tcNuke', '☢️', 'Nuke (spends Mana)'), bCam = B('tcCam', '📷', 'First / third person'), bTop = B('tcTop', '⏫', 'Back to the top of the mine'), bUp = B('tcUp', '▲', 'Floor up'), bDown = B('tcDown', '▼', 'Floor down');
-  const bMenu = el('button', { class: 'tc-menu', title: 'Menus' }, '☰'), bChat = el('button', { class: 'tc-chat', title: 'Chat' }, '💬');
-  ui.append(zone, stick, el('div', { class: 'tc-acts' }, bAuto, bAim, bPrev, bNext, bSlide, bRoll, bNuke, bUse, bJump, bFire), el('div', { class: 'tc-side' }, bCam, bTop, bUp, bDown), bMenu, bChat);
+  const bMenu = el('button', { class: 'tc-menu', title: 'Menus' }, '☰'), bChat = el('button', { class: 'tc-chat', title: 'Chat' }, '💬'), bFull = el('button', { class: 'tc-full', title: 'Full screen' }, '⛶');
+  ui.append(zone, stick, el('div', { class: 'tc-acts' }, bAuto, bAim, bPrev, bNext, bSlide, bRoll, bNuke, bUse, bJump, bFire), el('div', { class: 'tc-side' }, bCam, bTop, bUp, bDown), bMenu, bChat, bFull);
   // the toolbar becomes a pop-up grid
   bMenu.onclick = () => { document.body.classList.toggle('tb-open'); sfx('click'); };
+  // ⛶ full screen hides the browser's URL bar (Android / iPad). iPhones can't: there, Share → Add to Home Screen opens the game without it.
+  const canFull = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen), isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const goFull = () => { try { const d = document.documentElement, p = d.requestFullscreen ? d.requestFullscreen({ navigationUI: 'hide' }) : d.webkitRequestFullscreen(); if (p && p.catch) p.catch(() => {}); } catch {} };
+  const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
+  bFull.onclick = () => { if (!canFull) return toast('📱 To hide the URL bar on iPhone: tap Share → Add to Home Screen, then open the game from there.', 'good'); if (isFull()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } else goFull(); };
+  if (standalone) bFull.classList.add('hidden');
+  /* the first tap on the game goes full screen by itself (browsers only allow it from a tap) */
+  let autoFull = canFull && !standalone; addEventListener('touchend', () => { if (autoFull && S.connected) { autoFull = false; if (!isFull()) goFull(); } }, { passive: true });
   for (const b of document.querySelectorAll('#toolbar button')) b.addEventListener('click', () => document.body.classList.remove('tb-open'));
   bChat.onclick = () => { document.body.classList.toggle('chat-open'); if (document.body.classList.contains('chat-open')) chatInput.focus(); else chatInput.blur(); };
   const look = (dx, dy) => { const k = 2.2 + Math.min(1.6, Math.hypot(dx, dy) * 0.05); mouseLook(dx * k, dy * k); };   /* a fast flick turns a bit further */

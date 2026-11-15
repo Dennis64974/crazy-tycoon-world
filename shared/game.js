@@ -1329,6 +1329,12 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-14k', date: 'Nov 14, 2026', title: '📱 Phone fixes', items: [
+      '📱 The login page scrolls on phones and the username box sits near the top.',
+      '📱 The ☰ menu scrolls (and uses 6 columns in landscape), so every button is reachable. Menus scroll too.',
+      '📱 The world event banner is small on phones and no longer covers the buttons.',
+      '⛶ Full screen: the first tap hides the browser bar (Android), or tap ⛶. On iPhone: Share → Add to Home Screen opens the game without the URL bar.',
+    ] },
     { id: '2026-11-14j', date: 'Nov 14, 2026', title: '🚜 Farm 2.0: from farmer to tycoon', items: [
       '🐾 Critters have retired. Working critters became hired farmhands with the same job; the rest were refunded in Farm Coins. Your Critter Index bonus stays.',
       '🚜 Field equipment: Hoe, Push Seeder, Small Tractor, Combine, Mega Tractor. One click plants, waters or harvests a whole sweep of plots (up to 30), and you drive the tractor around your farm.',

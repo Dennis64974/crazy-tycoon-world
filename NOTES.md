@@ -578,3 +578,10 @@ Capital market (shared world), separate farm currency.
   trough and Index lectern replaced by the 🚜 equipment shed (toolMesh), farmhands are people (farmerMesh) walking their job
   zones, a first-person tractor cab (farmCab, +35% speed) from the Small Tractor up. Leaderboard: Gear column; profile: farm level.
 - Tests: test:ranch rewritten for the farm rules (12), test:ranch-server rewritten (38). Deployed 2026-11-14.
+
+### 2026-11-14 @claude: 📱 phone fixes (user: login too tall, event HUD too big, menu not scrollable, URL bar stays)
+- #login scrolls (overflow-y auto, .login-box margin auto; small screens hide .feat, shrink the logo); modal max-height in dvh,
+  touch modals pan-y; the ☰ toolbar grid has max-height + overflow (6 columns in landscape); #event compact on touch (1-line desc).
+- ⛶ button (tc-full) + auto full screen on the first tap (Fullscreen API, navigationUI hide; hidden when launched standalone);
+  public/manifest.json (display fullscreen) + apple-touch-icon (public/icon.png = desktop/build/icon.png) for Add to Home Screen.
+- Tested in Chrome mobile emulation (390x664 portrait, 844x340 landscape). Not deployed yet.
