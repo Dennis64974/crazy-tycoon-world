@@ -520,7 +520,7 @@ Capital market (shared world), separate farm currency.
   (was 8192), view tier 90/240/70, fog 210/540, far 8 (was 120/320/90, 240/620, 10). Minimap redraws at ~30 fps.
 - Menu → Graphics → Advanced: SETTINGS.adv { msaa, ao, shadow, view, bloom } override the preset inside applyQuality (Auto = preset).
   VIEW_NOW.far is what we ask the server to stream (farView).
-- Not deployed yet. The trace files sit in the project root (untracked, 64 MB): fine to delete.
+- Deployed 2026-11-14 (by the user). The trace files sit in the project root (untracked, 64 MB): fine to delete.
 
 ### 2026-11-14 @claude: 📱 mobile controls overhaul (user: "make the mobile controls better") + Momentum HUD fix
 - Floating analog stick: .tc-zone (left 42vw × bottom 62vh) spawns the stick under the thumb; JOY {on,f,r,k} feeds every
@@ -532,4 +532,10 @@ Capital market (shared world), separate farm currency.
 - Settings → Controls (touch only): button size (SETTINGS.tcSize → --tcs), vibrate on press (SETTINGS.buzz).
 - Phones: #minePanel scaled to .55 in the corner, #moHud moved under the menu buttons.
 - Bug (user report): the Momentum HUD stayed up after leaving the mine (momentumHud only runs in the mine loop) → frame() hides it.
-- Tested with Chrome touch emulation (844×390): stick walks / sprints, look, pinch, mine buttons, HUD hides. Not deployed yet.
+- Tested with Chrome touch emulation (844×390): stick walks / sprints, look, pinch, mine buttons, HUD hides. Deployed 2026-11-14 (by the user).
+
+### 2026-11-14 @claude: 👁️ off-screen towers are culled (user: "only render in the view of the player")
+- three.js already frustum-culls normal meshes; the tower machine batches had frustumCulled = false (old pop-in fix: stale
+  instance bounds), so every tower's machines drew even behind you. Now each batch has its own boundingSphere covering the
+  drawn floor slice (set in writeMatrices), so whole towers off-screen are skipped and nothing pops in.
+- Headless test (own plot, Capital): about 30% fewer draw calls and 35% fewer triangles per frame; machines in view unchanged.

@@ -992,7 +992,7 @@ class ChunkView {
       const cum = new Int32Array(nf + 2); for (const m of list) cum[Math.min(nf, (m.f || 0)) + 1]++; for (let f = 1; f < cum.length; f++) cum[f] += cum[f - 1];
       for (const part of modelFor(k, +ls, vr)) {
         const mesh = new THREE.InstancedMesh(part.geo, part.mat, list.length); mesh.castShadow = !part.mat.transparent && !!this.owner && this.owner.id === S.myId; mesh.receiveShadow = true;
-        mesh.frustumCulled = false;   // instances change with the visible floors: stale bounds made whole batches vanish (pop-in)
+        mesh.boundingSphere = new THREE.Sphere();   /* culled by a sphere around the floors being drawn (set in writeMatrices), never by stale instance bounds */
         if (part.tint) mesh.setColorAt(0, _c.set('#ffffff'));
         const entry = { mesh, part, list, cum }; this.parts.push(entry); this.machineGroup.add(mesh);
       }
@@ -1195,6 +1195,8 @@ class ChunkView {
       else if (part.anim === 'bob') { _a.makeTranslation(0, Math.abs(Math.sin(t * 4 + j)) * 0.12, 0); _m.multiply(_a); }
       _m.multiply(part.m); if (part.anim === 'gear') { _a.makeRotationZ(t * 2.2 + j * 0.7); _m.multiply(_a); } else if (part.anim === 'pulse') { const s = 1 + Math.sin(t * 6 + j) * 0.15; _a.makeScale(s, s, s); _m.multiply(_a); }   /* gear / pulse: in the part's own frame */ mesh.setMatrixAt(n, _m);
     }
+    { const a = Math.max(0, f0), b = Math.min(Math.max(1, this.floors || 1), f1 + 1), hh = (b - a) * G.TOWER.FH / 2 + 2;   /* 👁️ the whole drawn slice of the tower: off-screen towers are skipped */
+      mesh.boundingSphere.center.set(G.CHUNK / 2, a * G.TOWER.FH + hh - 2, G.CHUNK / 2); mesh.boundingSphere.radius = Math.hypot(G.CHUNK * 0.72, hh); }
     mesh.count = n; mesh.visible = n > 0; mesh.instanceMatrix.needsUpdate = true; if (part.tint && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;   /* batches with nothing on the visible floors are skipped */
   }
   animate(t) {
