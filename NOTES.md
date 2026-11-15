@@ -548,3 +548,17 @@ Capital market (shared world), separate farm currency.
   6 smooth ones, via applyDyn() (pixel ratio + composer only). Auto quality only steps down once dyn hit 60%.
 - FPS limit setting (SETTINGS.fpsCap 0/120/60/30): frame() skips; the perf thresholds are relative to the cap.
 - Deployed 2026-11-14.
+
+### 2026-11-14 @claude: 🚀 baked AO + batching + LOD (user: "1440p 144fps smooth at the highest settings")
+- Profile (headless, own plot in the Capital, per frame): before ~550 main + ~290 shadow calls, Extreme + GTAO doubled the
+  main pass (GTAO re-renders the scene for normals). After: Extreme ~244 main / ~141 shadow; with GTAO turned on ~580.
+- Baked AO: AO_MAT decal (radial gradient) under every machine, one InstancedMesh per tower in this.parts (drawn for the same
+  floors, cut-away aware); AO_RIM_GEO (gradient strips along the 4 walls) as shell part 'aoRim' per floor. Presets default
+  GTAO off (Advanced can turn it on; GTAO now at half res via aoScale * 0.5). Extreme MSAA 8x -> 4x.
+- Batching: mergeModelParts() in modelFor merges parts with the same material + flags (gear / pulse parts stay separate):
+  my machines 138 -> 75 calls. flattenStatic() bakes the Capital decor + lamps (HUB_STATIC) into one mesh per material with
+  vertex colours (vcMat clones keep onBeforeCompile): ~87 -> ~15. Trees: treeSet / treeRebuild, one InstancedMesh per kind per
+  4x4-chunk region (was per chunk): ~120 -> ~14.
+- LOD: ground cover (c.cover) only within COVER_LOD (40 + 0.4 x machine LOD, max 80 m). Far towers already had farShell / setNear.
+- Planter soil raised to 0.72 (was buried under the planter's top at 0.7).
+- Deployed 2026-11-14.

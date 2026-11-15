@@ -208,8 +208,8 @@ const VIEW_TIERS = [
   { machine: 70, shell: 180, line: 60, fogNear: 180, fogFar: 480, far: 8 },
   { machine: 90, shell: 240, line: 70, fogNear: 210, fogFar: 540, far: 8 },   /* was 120/320/90/240/620/10: twice the draw calls of Ultra for a little more horizon */
 ];
-const VIEW_NOW = { far: 6 }; let AUTO_DPR = 1;
-function applyDyn() { if (SETTINGS.scale !== 'auto') return; renderer.setPixelRatio(AUTO_DPR * perf.dyn); aoScale = Math.min(1, (devicePixelRatio || 1) / renderer.getPixelRatio()); syncSize(); }   /* ⚡ dynamic resolution step (no full applyQuality) */
+const VIEW_NOW = { far: 6 }; let AUTO_DPR = 1, COVER_LOD = 60;
+function applyDyn() { if (SETTINGS.scale !== 'auto') return; renderer.setPixelRatio(AUTO_DPR * perf.dyn); aoScale = Math.min(1, (devicePixelRatio || 1) / renderer.getPixelRatio()) * 0.5; syncSize(); }   /* ⚡ dynamic resolution step (no full applyQuality) */
 function applyQuality(q) {
   qualityLevel = q;
   // Render scale: Extreme supersamples (renders at 1.5x the screen, e.g. 4K for a 1440p monitor, and scales down: the
@@ -222,19 +222,19 @@ function applyQuality(q) {
   renderer.shadowMap.enabled = q > 0; renderer.shadowMap.type = q >= 2 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   const A = ADV(), sh0 = A.shadow === undefined || A.shadow === 'auto' ? null : +A.shadow;
   sun.castShadow = sh0 === null ? q > 0 : sh0 > 0; renderer.shadowMap.enabled = sun.castShadow;
-  const ao = A.ao && A.ao !== 'auto' ? A.ao : q === 4 ? 'high' : q === 3 ? 'low' : 'off';
+  const ao = A.ao && A.ao !== 'auto' ? A.ao : 'off';   /* ⚡ baked AO decals (machines, wall feet) replace the real-time pass on every preset; Advanced can still turn GTAO on */
   gtaoPass.enabled = ao !== 'off';
   if (ao === 'high') { gtaoPass.updateGtaoMaterial({ radius: 0.8, samples: 16 }); gtaoPass.updatePdMaterial({ samples: 8, rings: 2 }); }   /* Extreme was 24 / 16 */
   else if (ao === 'low') { gtaoPass.updateGtaoMaterial({ radius: 0.6, samples: 8 }); gtaoPass.updatePdMaterial({ samples: 6, rings: 2 }); }
   bloomPass.enabled = A.bloom !== 'off'; bloomPass.strength = A.bloom === 'soft' ? 0.25 : 0.42;
   { const ext = q === 4 ? 90 : 45; Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext }); sun.shadow.camera.updateProjectionMatrix(); }
   // 8x MSAA on Extreme at native res; a supersampled frame is already smooth, so it keeps 4x
-  for (const rt of [composer.renderTarget1, composer.renderTarget2]) { const want = A.msaa && A.msaa !== 'auto' ? +A.msaa : q === 4 && renderer.getPixelRatio() < 1.4 * (devicePixelRatio || 1) ? 8 : 4; if (rt.samples !== want) { rt.samples = want; rt.dispose(); } }
+  for (const rt of [composer.renderTarget1, composer.renderTarget2]) { const want = A.msaa && A.msaa !== 'auto' ? +A.msaa : 4;   /* 8x on Extreme cost a lot of bandwidth for no visible gain */ if (rt.samples !== want) { rt.samples = want; rt.dispose(); } }
   { const k = A.view && A.view !== 'auto' ? +A.view : 1, v0 = VIEW_TIERS[q], v = { machine: v0.machine * k, shell: v0.shell * k, line: v0.line * k, fogNear: v0.fogNear * k, fogFar: v0.fogFar * k, far: Math.max(3, Math.min(10, Math.round(v0.far * k))) };
-    VIEW_NOW.far = v.far; MACHINE_LOD = v.machine; SHELL_LOD = v.shell; LINE_VIS_DIST = v.line; FOG_NEAR = v.fogNear; FOG_FAR = v.fogFar; if (!S.map) { FOG_WORLD.near = FOG_NEAR; FOG_WORLD.far = FOG_FAR; } if (typeof send === 'function' && S.connected) send({ t: 'farView', r: v.far }); }
+    VIEW_NOW.far = v.far; COVER_LOD = Math.min(80, 40 + v.machine * 0.4); MACHINE_LOD = v.machine; SHELL_LOD = v.shell; LINE_VIS_DIST = v.line; FOG_NEAR = v.fogNear; FOG_FAR = v.fogFar; if (!S.map) { FOG_WORLD.near = FOG_NEAR; FOG_WORLD.far = FOG_FAR; } if (typeof send === 'function' && S.connected) send({ t: 'farView', r: v.far }); }
   const size = sh0 ? sh0 : q === 4 ? 4096 : q === 3 ? 4096 : q === 2 ? 2048 : 1024;   /* Extreme was 8192 */
   if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
-  aoScale = Math.min(1, (devicePixelRatio || 1) / renderer.getPixelRatio());
+  aoScale = Math.min(1, (devicePixelRatio || 1) / renderer.getPixelRatio()) * 0.5;   /* ⚡ GTAO at half resolution (the denoise pass hides it) */
   syncSize();
   DETAIL_STR.value = q === 0 ? 0 : q === 1 ? 0.6 : 1;
 }
@@ -645,7 +645,32 @@ function modelFor(k, lv, v = '') {
       for (let i = 0; i < gems; i++) parts.push(P(new THREE.OctahedronGeometry(0.06), glow(col, 3), M4(spots[i][0], 0.12, spots[i][1])));
     }
   }
+  parts = mergeModelParts(parts);   /* ⚡ one draw call per material instead of one per part (a belt was ~15) */
   _modelCache.set(key, parts); return parts;
+}
+// ⚡ merge a model's parts that share a material and the same flags into one geometry (each part's matrix baked in).
+// Parts animated in their own frame (gear, pulse) stay separate; spin / scan / bob turn the whole machine, so they merge.
+function mergeModelParts(parts) {
+  const groups = new Map();
+  parts.forEach((p, i) => {
+    const extra = Object.keys(p).filter((k) => k !== 'geo' && k !== 'mat' && k !== 'm');
+    const solo = Array.isArray(p.mat) || p.anim === 'gear' || p.anim === 'pulse' || extra.some((k) => p[k] !== null && typeof p[k] === 'object' || typeof p[k] === 'function');
+    const key = solo ? 'solo' + i : p.mat.uuid + '|' + extra.sort().map((k) => k + '=' + p[k]).join(',');
+    let L = groups.get(key); if (!L) groups.set(key, (L = [])); L.push(p);
+  });
+  const out = [];
+  for (const L of groups.values()) {
+    if (L.length === 1) { out.push(L[0]); continue; }
+    const bySig = new Map();
+    for (const p of L) { const g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone(); g.applyMatrix4(p.m); const sig = Object.keys(g.attributes).sort().join(','); let a = bySig.get(sig); if (!a) bySig.set(sig, (a = [])); a.push([g, p]); }
+    for (const a of bySig.values()) {
+      if (a.length === 1) { a[0][0].dispose(); out.push(a[0][1]); continue; }
+      const merged = mergeGeometries(a.map((x) => x[0])); for (const x of a) x[0].dispose();
+      if (!merged) { out.push(...a.map((x) => x[1])); continue; }
+      const { geo, mat, m, ...extra } = a[0][1]; out.push(P(merged, mat, new THREE.Matrix4(), extra));
+    }
+  }
+  return out;
 }
 const ITEM_GEO = {
   ore: new THREE.DodecahedronGeometry(0.17), bar: box(0.34, 0.12, 0.18), pane: box(0.3, 0.04, 0.3), gear: cyl(0.17, 0.17, 0.08, 8), coil: new THREE.TorusGeometry(0.1, 0.05, 6, 10),
@@ -887,6 +912,37 @@ const treeCrownTop = new THREE.ConeGeometry(0.72, 1.7, 7), treeMatCrown = keep(s
 const treeTrunk = cyl(0.16, 0.22, 1.1, 6), treeCrown = new THREE.ConeGeometry(1.0, 2.4, 7), treeMatT = std('#6b4423'), treeMatC = std('#2f7d32', { rough: 0.8 }), treeMatC2 = std('#a3b33a', { rough: 0.8 });
 for (const g of [...Object.values(TOWER_GEO), ...Object.values(ITEM_GEO), depGeo, treeTrunk, treeCrown, treeCrownTop]) keep(g);
 for (const m of [...Object.values(TOWER_MATS), ...Object.values(FLOOR_MATS), ...BELT_MATS, basicWhite, depMat]) keep(m);
+// 🌑 baked ambient occlusion: soft dark decals under every machine and along the foot of every tower wall. They give the
+// grounded look of real-time AO (GTAO) for one draw call per tower, so the presets no longer need the GTAO pass (which
+// draws the whole scene a second time).
+const AO_TEX = canvasTex(64, 64, (g, w) => { const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); r.addColorStop(0, 'rgba(0,0,0,0.5)'); r.addColorStop(0.45, 'rgba(0,0,0,0.36)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.clearRect(0, 0, w, w); g.fillStyle = r; g.fillRect(0, 0, w, w); });
+const AO_RIM_TEX = canvasTex(8, 64, (g, w, h) => { const r = g.createLinearGradient(0, h, 0, 0); r.addColorStop(0, 'rgba(0,0,0,0.42)'); r.addColorStop(0.35, 'rgba(0,0,0,0.16)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.clearRect(0, 0, w, h); g.fillStyle = r; g.fillRect(0, 0, w, h); });
+for (const t of [AO_TEX, AO_RIM_TEX]) { t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; }
+const AO_MAT = keep(decal(new THREE.MeshBasicMaterial({ map: AO_TEX, transparent: true, depthWrite: false })));
+const AO_RIM_MAT = keep(decal(new THREE.MeshBasicMaterial({ map: AO_RIM_TEX, transparent: true, depthWrite: false })));
+const AO_GEO = keep(new THREE.PlaneGeometry(1.55, 1.55).rotateX(-Math.PI / 2));
+const AO_RIM_GEO = keep((() => { const N = G.TOWER.size, w = 1.1, side = (ry, x, z) => new THREE.PlaneGeometry(N, w).rotateX(-Math.PI / 2).rotateY(ry).translate(x, 0, z);
+  return mergeGeometries([side(0, 0, N / 2 - w / 2), side(Math.PI, 0, -N / 2 + w / 2), side(Math.PI / 2, N / 2 - w / 2, 0), side(-Math.PI / 2, -N / 2 + w / 2, 0)]); })());
+// 🌲 ⚡ trees: one instanced mesh per kind per 4x4-chunk region (it was one per kind per chunk). Chunks register their trees
+// with treeSet; dirty regions are rebuilt once per frame (treeRebuild), each with its own bounds so off-screen regions are culled.
+const TREE_REGION = 4, treeRegs = new Map(), treeByChunk = new Map(); let treeDirty = false;
+function treeSet(k, cx, cy, data) {
+  const rk = Math.floor(cx / TREE_REGION) + ',' + Math.floor(cy / TREE_REGION);
+  if (data && (data[0].c.length || data[1].c.length)) treeByChunk.set(k, { rk, data }); else if (!treeByChunk.delete(k)) return;
+  let r = treeRegs.get(rk); if (!r) treeRegs.set(rk, (r = { meshes: [] })); r.dirty = true; treeDirty = true;
+}
+function treeRebuild() {
+  if (!treeDirty) return; treeDirty = false;
+  for (const [rk, r] of treeRegs) {
+    if (!r.dirty) continue; r.dirty = false; for (const m of r.meshes) { worldRoot.remove(m); m.dispose(); } r.meshes = [];
+    const all = [{ m: [], c: [] }, { m: [], c: [] }];
+    for (const e of treeByChunk.values()) if (e.rk === rk) for (let kd = 0; kd < 2; kd++) { const d = e.data[kd]; if (!d) continue; for (const v of d.m) all[kd].m.push(v); for (const v of d.c) all[kd].c.push(v); }
+    all.forEach((d, kd) => { const n = d.c.length / 3; if (!n) return;
+      const im = new THREE.InstancedMesh(kd ? TREE_GEO2 : TREE_GEO, TREE_MAT, n); im.instanceMatrix.array.set(d.m); im.setColorAt(0, _c); im.instanceColor.array.set(d.c);
+      im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; im.castShadow = true; im.computeBoundingSphere(); worldRoot.add(im); r.meshes.push(im); });
+    if (!r.meshes.length) treeRegs.delete(rk);
+  }
+}
 const hubs = new Map(); // districtKey -> {group}
 const tileCache = new Map();
 function cachedTiles(k, cx, cy) {
@@ -953,6 +1009,7 @@ class ChunkView {
       dm.count = n; dm.castShadow = true; dm.receiveShadow = true; this.dyn.add(dm);
     }
     // trees on wild land
+    let treeData = null;   /* ⚡ trees are drawn by region batches (treeSet), not per chunk */
     if (!d.owner && !G.isHubChunk(this.cx, this.cy)) {
       const spots = [];
       for (let i = 0; i < 40; i++) {
@@ -962,17 +1019,17 @@ class ChunkView {
       if (spots.length) {
         /* pines in the forest biome, mostly broad-leaf trees elsewhere: one instanced mesh per kind (1 draw call each) */
         const kinds = [[], []]; for (const sp of spots) kinds[G.hash2(sp[0] * 5, sp[1] * 11, 23) < (sp[2] === 1 ? 0.2 : 0.55) ? 1 : 0].push(sp);
-        kinds.forEach((list, kd) => { if (!list.length) return;
-          const trees = new THREE.InstancedMesh(kd ? TREE_GEO2 : TREE_GEO, TREE_MAT, list.length);
-          list.forEach(([x, z], i) => {
+        treeData = kinds.map((list, kd) => { const m = [], c = [];
+          list.forEach(([x, z]) => {
             const r = G.hash2(x * 7, z * 3, 1), sc = (kd ? 0.7 : 0.75) + r * 0.8, k = 0.86 + G.hash2(x, z, 11) * 0.28;
-            trees.setMatrixAt(i, M4(x, 0, z, 0, r * 6.28, 0, sc)); trees.setColorAt(i, _c.setRGB(k * 0.96, k, k * 0.9));
+            m.push(...M4(x + this.ox, 0, z + this.oy, 0, r * 6.28, 0, sc).elements); c.push(k * 0.96, k, k * 0.9);
           });
-          trees.castShadow = true; this.dyn.add(trees); });
+          return { m, c }; });
       }
     }
+    treeSet(this.k, this.cx, this.cy, treeData);
     // ground cover on wild land: bushes, grass tufts and a few flowers (cheap: no shadows; skipped on Low)
-    if (!d.owner && !d.lite && !G.isHubChunk(this.cx, this.cy) && qualityLevel > 0) { const gc = groundCover(this); if (gc.length) this.dyn.add(...gc); }
+    this.cover = null; if (!d.owner && !d.lite && !G.isHubChunk(this.cx, this.cy) && qualityLevel > 0) { const gc = groundCover(this); if (gc.length) { this.dyn.add(...gc); this.cover = gc; this.coverOn = true; } }
     this.streetSpots = !d.lite && qualityLevel > 0 && G.isRoadChunk(this.cx, this.cy) ? streetSpots(this) : null; streetProps.delete(this.k); streetAt = 0;
     // ownership border + label
     if (d.owner) {
@@ -1007,6 +1064,11 @@ class ChunkView {
         if (part.tint) mesh.setColorAt(0, _c.set('#ffffff'));
         const entry = { mesh, part, list, cum }; this.parts.push(entry); this.machineGroup.add(mesh);
       }
+    }
+    if (this.machines.length) {   /* 🌑 baked contact shadows under every machine (one draw call per tower) */
+      const list = [...this.machines].sort((a, b) => (a.f || 0) - (b.f || 0)), cum = new Int32Array(nf + 2); for (const m of list) cum[Math.min(nf, (m.f || 0)) + 1]++; for (let f = 1; f < cum.length; f++) cum[f] += cum[f - 1];
+      const mesh = new THREE.InstancedMesh(AO_GEO, AO_MAT, list.length); mesh.boundingSphere = new THREE.Sphere(); mesh.renderOrder = 1;
+      this.parts.push({ mesh, part: { geo: AO_GEO, mat: AO_MAT, m: new THREE.Matrix4().makeTranslation(0, 0.025, 0) }, list, cum }); this.machineGroup.add(mesh);
     }
     this.buildLineVisuals(); this.vis = this.computeVis(); for (const e of this.parts) this.writeMatrices(e, performance.now() / 1000);
     // a floating sign on every dropper: which ore it drops and what one is worth
@@ -1080,6 +1142,7 @@ class ChunkView {
       medal: { geo: MEDAL_GEO, mat: MEDAL_MAT, per: [[cx, FH * 0.5, oz - 0.95], [ox - 0.95, FH * 0.5, cz], [ox + N + 0.95, FH * 0.5, cz]], col: medalCol, skip: (f) => !medTier(f) },
       pad: { geo: TOWER_GEO.pad, mat: TOWER_MATS.pad, per: [[F.elev.x - this.ox + 1, 0.14, F.elev.y - this.oy + 1]] },
       ceil: { geo: CEIL_GEO, mat: CEIL_MAT, per: [[cx, FH - 0.125, cz]], top: true },
+      aoRim: { geo: AO_RIM_GEO, mat: AO_RIM_MAT, per: [[cx, 0.125, cz]] },   /* 🌑 baked AO along the foot of the walls */
     };
     // everything detailed goes in detailGroup; far away the tower is drawn as one block (farShell) instead
     this.detailGroup = new THREE.Group(); this.dyn.add(this.detailGroup);
@@ -1234,13 +1297,36 @@ class ChunkView {
       }
     }
   }
-  dispose() { worldRoot.remove(this.group); disposeTree(this.group); this.parts = []; streetProps.delete(this.k); }
+  dispose() { worldRoot.remove(this.group); disposeTree(this.group); this.parts = []; streetProps.delete(this.k); treeSet(this.k, this.cx, this.cy, null); }
 }
 
 // ---------- hubs ----------
+// ⚡ static instanced decor (lamps, planters, benches, stalls…) baked into ONE mesh per material: instance matrices go into
+// the vertices and instance colours into vertex colours. Hundreds of draw calls became a few dozen.
+let HUB_STATIC = null; const _vcMats = new Map();
+function vcMat(m) { let v = _vcMats.get(m); if (!v) { v = m.clone(); v.vertexColors = true; v.onBeforeCompile = m.onBeforeCompile; if (m.customProgramCacheKey) v.customProgramCacheKey = m.customProgramCacheKey; keep(v); _vcMats.set(m, v); } return v; }
+function flattenStatic(list, parent) {
+  const by = new Map();
+  for (const im of list || []) {
+    const base = im.geometry.index ? im.geometry.toNonIndexed() : im.geometry.clone();
+    for (const k of Object.keys(base.attributes)) if (!['position', 'normal', 'uv'].includes(k)) base.deleteAttribute(k);
+    if (!base.attributes.uv) base.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(base.attributes.position.count * 2), 2));
+    if (!base.attributes.normal) base.computeVertexNormals();
+    const vc = base.attributes.position.count, key = im.material.uuid + '|' + (im.castShadow ? 1 : 0);
+    let e = by.get(key); if (!e) by.set(key, (e = { mat: im.material, sh: im.castShadow, geos: [] }));
+    for (let i = 0; i < im.count; i++) {
+      const g = base.clone(); im.getMatrixAt(i, _m); g.applyMatrix4(_m);
+      if (im.instanceColor) im.getColorAt(i, _c); else _c.setRGB(1, 1, 1);
+      const col = new Float32Array(vc * 3); for (let v = 0; v < vc; v++) { col[v * 3] = _c.r; col[v * 3 + 1] = _c.g; col[v * 3 + 2] = _c.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3)); e.geos.push(g);
+    }
+    base.dispose();
+  }
+  for (const e of by.values()) { const geo = mergeGeometries(e.geos); for (const g of e.geos) g.dispose(); if (!geo) continue; const m = new THREE.Mesh(geo, vcMat(e.mat)); m.castShadow = e.sh; m.receiveShadow = true; parent.add(m); }
+}
 function ensureHub(dx, dy) {
   const key = G.dk(dx, dy); if (hubs.has(key)) return;
-  const H = G.hubSites(dx, dy), grp = new THREE.Group(); worldRoot.add(grp);
+  const H = G.hubSites(dx, dy), grp = new THREE.Group(); worldRoot.add(grp); HUB_STATIC = [];
   const idx = districtIdx(dx, dy);
   // plaza ring & lamps
   const PR = H.size * 0.44, NL = H.capital ? 40 : 16;   // plaza ring radius, lamp count
@@ -1252,16 +1338,17 @@ function ensureHub(dx, dy) {
   const lampParts = [[cyl(0.22, 0.3, 0.35, 12), std('#273449', { metal: 0.6, rough: 0.4 }), 0.175], [cyl(0.07, 0.09, 3, 10), std('#1f2937', { metal: 0.6, rough: 0.35 }), 1.85], [new THREE.TorusGeometry(0.11, 0.035, 6, 14), std('#d4a017', { metal: 0.85, rough: 0.3 }), 0.9, Math.PI / 2],
     [cyl(0.14, 0.1, 0.12, 10), std('#1f2937', { metal: 0.6 }), 3.36], [new THREE.CylinderGeometry(0.22, 0.2, 0.42, 8, 1), std('#fff7d6', { opacity: 0.35, rough: 0.1 }), 3.63], [new THREE.SphereGeometry(0.13, 10, 8), glow('#fff1b8', 3), 3.63],
     [new THREE.ConeGeometry(0.3, 0.28, 8), std('#1f2937', { metal: 0.6, rough: 0.35 }), 3.98], [new THREE.SphereGeometry(0.05, 8, 6), std('#d4a017', { metal: 0.85, rough: 0.3 }), 4.15]];
-  for (const [geo, mat, y, rx] of lampParts) { const im = new THREE.InstancedMesh(geo, mat, NL); for (let i = 0; i < NL; i++) { const a = (i / NL) * Math.PI * 2; im.setMatrixAt(i, M4(H.center.x + Math.cos(a) * (PR - 2), y, H.center.y + Math.sin(a) * (PR - 2), rx || 0)); } im.castShadow = y < 3.3; grp.add(im); }
+  for (const [geo, mat, y, rx] of lampParts) { const im = new THREE.InstancedMesh(geo, mat, NL); for (let i = 0; i < NL; i++) { const a = (i / NL) * Math.PI * 2; im.setMatrixAt(i, M4(H.center.x + Math.cos(a) * (PR - 2), y, H.center.y + Math.sin(a) * (PR - 2), rx || 0)); } im.castShadow = y < 3.3; HUB_STATIC.push(im); }
   if (H.capital) buildCapitalDecor(H, grp, PR);
   buildCapital(H, grp);
+  flattenStatic(HUB_STATIC, grp); HUB_STATIC = null;
   hubs.set(key, { grp, dx, dy });
 }
 
 /* 🌳 Capital decor (no collision, kept off the paths: the boss arena in the middle, the monuments, the Sky Climb, spawn) */
 function buildCapitalDecor(H, grp, PR) {
   const cx = H.center.x, cz = H.center.y, rnd = seeded(77);
-  const many = (geo, mat, list, o = {}) => { const im = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((m, i) => { im.setMatrixAt(i, m); if (o.col) im.setColorAt(i, _c.set(o.col(i))); }); im.castShadow = !!o.shadow; im.receiveShadow = true; grp.add(im); return im; };
+  const many = (geo, mat, list, o = {}) => { const im = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((m, i) => { im.setMatrixAt(i, m); if (o.col) im.setColorAt(i, _c.set(o.col(i))); }); im.castShadow = !!o.shadow; im.receiveShadow = true; if (HUB_STATIC) HUB_STATIC.push(im); else grp.add(im); return im; };
   const at = (x, z, ry, lx, ly, lz, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { const c = Math.cos(ry), sn = Math.sin(ry); return new THREE.Matrix4().compose(new THREE.Vector3(x + lx * c + lz * sn, ly, z - lx * sn + lz * c), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz)); };
   /* the rim of the plaza: planters with a round tree and flowers, and a bench between each pair, facing the middle */
   const skip = (deg) => [[-90, 20], [180, 20], [0, 20], [34, 24], [90, 12], [126, 14], [54, 12]].some(([c, w]) => Math.abs(((deg - c + 540) % 360) - 180) < w);   /* monuments, Sky Climb, spawn */
@@ -1270,7 +1357,7 @@ function buildCapitalDecor(H, grp, PR) {
   const P = (fn) => planters.map(([x, z, ry]) => fn(x, z, ry)), B = (fn) => benches.map(([x, z, ry]) => fn(x, z, ry));
   many(cyl(1.15, 1.3, 0.7, 20), std('#d6cbb5', { rough: 0.8 }), P((x, z) => at(x, z, 0, 0, 0.35, 0)), { shadow: true });
   many(new THREE.TorusGeometry(1.17, 0.09, 8, 28), std('#b8ad97', { rough: 0.7 }), P((x, z) => at(x, z, 0, 0, 0.7, 0, Math.PI / 2)));
-  many(new THREE.CircleGeometry(1.1, 20), std('#5b3a21', { rough: 1 }), P((x, z) => at(x, z, 0, 0, 0.66, 0, -Math.PI / 2)));
+  many(new THREE.CircleGeometry(1.1, 20), std('#5b3a21', { rough: 1 }), P((x, z) => at(x, z, 0, 0, 0.72, 0, -Math.PI / 2)));
   many(cyl(0.13, 0.18, 1.9, 8), std('#7c4a1e', { rough: 0.9 }), P((x, z) => at(x, z, 0, 0, 1.6, 0)), { shadow: true });
   const blob = new THREE.IcosahedronGeometry(0.85, 1), leafCols = ['#4ade80', '#22c55e', '#86efac', '#16a34a'];
   for (const [dx, dy, dz, sc] of [[0, 2.9, 0, 1.15], [0.55, 2.55, 0.3, 0.8], [-0.5, 2.6, -0.35, 0.85]]) many(blob, std('#ffffff', { rough: 0.8 }), P((x, z) => at(x, z, 0, dx, dy, dz, 0, 0, sc, sc * 0.92, sc)), { shadow: true, col: () => leafCols[Math.floor(rnd() * leafCols.length)] });
@@ -5521,7 +5608,7 @@ function frame(now) {
   const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; const t = now / 1000; SHADER_TIME.value = t;
   if (S.connected) { updatePropBatches(); updateHaulUi(now); }
   if (MOMO.hud && (!S.inMine || S.inBsm || !S.connected) && !MOMO.hud.classList.contains('hidden')) MOMO.hud.classList.add('hidden');   /* the Momentum HUD only updates inside the mine: hide it on the way out */
-  if (S.connected) { if (S.inBsm) updateBsm(dt, now, t); else if (S.inCas) updateCas(dt, now, t); else if (S.inRanch) updateRanch(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else updateWorld(dt, now, t); updateCommon(dt, now, t); pumpChunkQueue(6); tickCrate(dt); tickAudio(now); }
+  if (S.connected) { if (S.inBsm) updateBsm(dt, now, t); else if (S.inCas) updateCas(dt, now, t); else if (S.inRanch) updateRanch(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else updateWorld(dt, now, t); updateCommon(dt, now, t); pumpChunkQueue(6); treeRebuild(); tickCrate(dt); tickAudio(now); }
   trackPerf(dt);
   stylePreviewTick(dt, t);
   if (sun.castShadow) { const every = qualityLevel >= 2 ? 2 : 3;   /* ⚡ cached shadows: redraw when the sun box moved, else every 2nd / 3rd frame for moving players and machines */
@@ -5841,6 +5928,7 @@ function updateWorld(dt, now, t) {
   // chunks animate
   S.frameN = (S.frameN || 0) + 1;
   for (const c of S.chunks.values()) { if (c.machineGroup || c.vaultGroup || c.detailGroup) { const dx = c.ox + 16 - camera.position.x, dz = c.oy + 16 - camera.position.z, d2 = dx * dx + dz * dz, mine = c.k === S.towerChunk; const hn = c.near ? 1.25 : 1, hs = c.detailShell ? 1.2 : 1; c.setNear(mine || d2 < MACHINE_LOD * MACHINE_LOD * hn * hn); c.setShellLod(mine || d2 < SHELL_LOD * SHELL_LOD * hs * hs); /* margins so a tower at the edge does not flicker */ } }
+  { const R2 = COVER_LOD * COVER_LOD; for (const c of S.chunks.values()) if (c.cover) { const dx = c.ox + 16 - camera.position.x, dz = c.oy + 16 - camera.position.z, on = dx * dx + dz * dz < R2 * (c.coverOn ? 1.2 : 1); if (on !== c.coverOn) { c.coverOn = on; for (const m of c.cover) m.visible = on; } } }   /* ⚡ LOD: tiny ground cover only near you */
   for (const c of S.chunks.values()) { if (Math.abs(c.ox + 16 - S.cam.tx) < 60 && Math.abs(c.oy + 16 - S.cam.ty) < 50 && (c.k === S.towerChunk || chunkAtTile(Math.floor(S.x), Math.floor(S.y)) === c || (S.frameN + c.cx) % 4 === 0)) c.animate(t); }
   // items: the ore riding every visible line (computed locally from the line's machines and a shared clock)
   renderLineItems(now, t, dt);

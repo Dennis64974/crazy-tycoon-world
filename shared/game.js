@@ -1329,6 +1329,13 @@
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const CHANGELOG = [
+    { id: '2026-11-14i', date: 'Nov 14, 2026', title: '🚀 Same looks, about half the work', items: [
+      '🌑 Soft baked shadows under every machine and along the foot of every tower wall. They replace the real-time ambient occlusion, which drew the whole world a second time every frame.',
+      '⚡ Machines, the Capital decor and the trees are now drawn in big batches: about half as many draw calls per frame, on every graphics setting.',
+      '⚡ Grass tufts, bushes and flowers far away (too small to see) are skipped. Extreme uses 4x anti-aliasing instead of 8x.',
+      '🎛️ Want the old real-time ambient occlusion anyway? Menu → Settings → Graphics → Advanced → Ambient occlusion (it now runs at half resolution).',
+      '🌷 The planters in the Capital show their soil again.',
+    ] },
     { id: '2026-11-14h', date: 'Nov 14, 2026', title: '⚡ Smoother frames', items: [
       '⚡ Towers behind you are no longer drawn, and shadows are only redrawn when something needs it: about a third less work per frame.',
       '⚡ Render scale Auto now lowers the resolution a little while the game is slow (and raises it again when it is smooth) before it drops your graphics quality.',
