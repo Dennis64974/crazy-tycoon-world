@@ -584,4 +584,4 @@ Capital market (shared world), separate farm currency.
   touch modals pan-y; the ☰ toolbar grid has max-height + overflow (6 columns in landscape); #event compact on touch (1-line desc).
 - ⛶ button (tc-full) + auto full screen on the first tap (Fullscreen API, navigationUI hide; hidden when launched standalone);
   public/manifest.json (display fullscreen) + apple-touch-icon (public/icon.png = desktop/build/icon.png) for Add to Home Screen.
-- Tested in Chrome mobile emulation (390x664 portrait, 844x340 landscape). Not deployed yet.
+- Tested in Chrome mobile emulation (390x664 portrait, 844x340 landscape). Deployed 2026-11-14 (by the user).
