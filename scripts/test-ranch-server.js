@@ -58,14 +58,14 @@ const finish = (code) => { try { srv.kill(); } catch {} setTimeout(() => { try {
     check(FM().plots.filter((P) => P.c).length === 9 && Math.round(c0 - coins()) === 8, 'one click with a tractor plants 8 plots (8 seeds paid)', `${FM().plots.filter((P) => P.c).length} planted`);
     await act({ t: 'farmWater', i: 1 }); check(FM().plots.filter((P) => P.w).length === 8, 'and waters 8');
     await dev({ farm: { ripe: true } }); await act({ t: 'farmHarvest', i: 1 });
-    check(FM().plots.filter((P) => P.c).length === 1 && (FM().store.wheat || 0) === 24, 'and harvests 8 (3 wheat each)', JSON.stringify(FM().store));
+    check(FM().plots.filter((P) => P.c).length === 1 && (FM().store.wheat || 0) + (FM().cargo.wheat || 0) === 24 && (FM().cargo.wheat || 0) === F.vehicleOf(FM()).cap, 'and harvests 8 (3 wheat each): your hands fill first, the rest goes to the barn', JSON.stringify([FM().cargo, FM().store]));
     for (const bad of [{ i: -1 }, { i: 99 }, { i: 'x' }, { i: 1.5 }]) check(errs(await act({ t: 'farmHarvest', ...bad })) === 1, `bad plot ${JSON.stringify(bad.i)} refused`);
     check(errs(await act({ t: 'farmBuy', what: 'tool', id: 2 })) === 1 && errs(await act({ t: 'farmBuy', what: 'tool', id: 9 })) === 1, 'no downgrades or made-up equipment');
   }
 
   if (group('F3')) {
     console.log('F3 two channels: stand vs town');
-    await dev({ farm: { store: { wheat: 10, egg: 10, corn: 5 } } });
+    await dev({ farm: { store: { wheat: 10, egg: 10, corn: 5 }, cargo: {} } });
     check(errs(await act({ t: 'farmStand', good: 'corn' })) === 1, 'the stand refuses corn (town only)');
     const c0 = coins(); await act({ t: 'farmStand' });
     check(!FM().store.wheat && !FM().store.egg && FM().store.corn === 5, 'the stand sells eggs and wheat, keeps corn', JSON.stringify(FM().store));
@@ -107,6 +107,42 @@ const finish = (code) => { try { srv.kill(); } catch {} setTimeout(() => { try {
     check((FM().store.corn || 0) < 200 && coins() > c0 && (FM().trips || 0) >= 2, 'drivers truck barn goods to town while you are away', `corn ${FM().store.corn} trips ${FM().trips} coins +${Math.round(coins() - c0)}`);
   }
 
+  if (group('F7')) {
+    console.log('F7 hands-on: pick up eggs, sell what you carry, drive over plots');
+    await act({ t: 'ranchEnter' }, 400); await dev({ farm: { cargo: {}, store: { wheat: 0, egg: 0, corn: 0 }, eggs: 6, tool: 0, veh: 0 } });
+    await act({ t: 'farmCollect', i: 0, one: true }); check(FM().cargo.egg === 6 && !FM().store.egg, 'collecting a pen puts its eggs in your arms', JSON.stringify([FM().cargo, FM().store]));
+    const c0 = coins(); await act({ t: 'farmStand' }); check(!FM().cargo.egg && Math.abs(coins() - c0 - 6 * F.GOODS.egg.price * F.STAND_MULT) < 0.01, 'the stand turns the eggs you carry into coins');
+    await dev({ farm: { cargo: { wheat: 5 }, eggs: 8 } }); await act({ t: 'farmCollect', i: 0, one: true });
+    check(FM().cargo.egg === 5 && FM().store.egg === 3, 'full arms: the rest goes to the barn', JSON.stringify([FM().cargo, FM().store]));
+    check(errs(await act({ t: 'farmHarvest', i: 0, one: true })) === 1, 'drive-over farming needs a tractor');
+  }
+  if (group('F8')) {
+    console.log('F8 pens: buy chickens one by one, eggs lie in the pen until you walk over them');
+    await act({ t: 'ranchEnter' }, 400); await dev({ treats: 100000, farm: { cargo: {}, store: { egg: 0 }, eggs: 0 } });
+    const k0 = F.animalsIn(FM().slots[0]), c0 = coins(); await act({ t: 'farmBuy', what: 'animal', i: 0 });
+    check(FM().slots[0].k === k0 + 1 && Math.round(c0 - coins()) === F.animalCost(F.ANIMALS[0], k0), 'another chicken for the pen costs its price', JSON.stringify(FM().slots[0]));
+    check(Math.abs(F.layEvery(FM().slots[0]) - F.ANIMALS[0].every / (k0 + 1)) < 1e-9, 'more chickens lay faster');
+    await dev({ farm: { eggs: 4 } }); const E = FM().slots[0].eg.slice();
+    check(E.length === 4 && E.every((s) => { const [x, z] = F.eggPos(0, s); return Math.abs(x) < F.PENS[0].w / 2 && Math.abs(z) < F.PENS[0].d / 2 && !F.inHouse(0, x, z); }), 'four eggs lie in the chicken yard (not in the coop house)');
+    await act({ t: 'farmPick', i: 0, s: E[2] }); check(FM().slots[0].eg.length === 3 && !FM().slots[0].eg.includes(E[2]) && FM().cargo.egg === 1, 'walking over one egg picks up just that egg', JSON.stringify([FM().slots[0].eg, FM().cargo]));
+    await act({ t: 'farmPick', i: 0, s: E[2] }); check(FM().cargo.egg === 1, 'the same egg can’t be picked up twice');
+    for (const bad of [{ i: 9, s: E[0] }, { i: 0, s: 'x' }, { i: -1, s: 0 }]) { await act({ t: 'farmPick', ...bad }); } check(FM().cargo.egg === 1, 'made-up pens / eggs are ignored');
+    await dev({ farm: { cargo: { wheat: F.vehicleOf(FM()).cap }, store: { egg: 0 } } }); const left = FM().slots[0].eg.slice(); await act({ t: 'farmPick', i: 0, s: left[0] });
+    check(FM().slots[0].eg.includes(left[0]) && !FM().store.egg && !FM().cargo.egg, 'full hands: the egg stays on the ground (it does not vanish into the barn)', JSON.stringify([FM().cargo, FM().store, FM().slots[0].eg]));
+    await dev({ farm: { cargo: { egg: 1 } } });
+    check(FM().slots.length === F.ANIMALS.length && FM().slots.every((S0, j) => !S0.a || S0.a === F.ANIMALS[j].id), 'one area per animal kind');
+    check(errs(await act({ t: 'farmBuy', what: 'animal', i: 3 })) === 1 && !FM().slots[3].a, 'the cow pasture opens at its farm level');
+    check(errs(await act({ t: 'farmBuy', what: 'slot' })) === 1, 'no more extra coops to build');
+    await dev({ treats: 1e12, farm: { lv: F.ANIMALS[1].lv } }); await act({ t: 'farmBuy', what: 'animal', i: 1, id: 'chicken' });
+    check(FM().slots[1].a === 'duck' && FM().slots[1].k === 1, 'the duck pond gets ducks (whatever the client asks for)');
+    const k1 = FM().slots[0].k; for (let j = k1; j < F.PEN_MAX + 3; j++) await act({ t: 'farmBuy', what: 'animal', i: 0 }, 60); await wait(400);
+    check(FM().slots[0].k === F.PEN_MAX, `the chicken yard holds up to ${F.PEN_MAX}`, String(FM().slots[0].k));
+    /* an old farm with three chicken coops and a duck coop, 4 coops bought */
+    const t0 = coins(); await dev({ farm: { legacy: [{ a: 'chicken', k: 3, n: 2 }, { a: 'chicken', k: 2 }, { a: 'duck', k: 1, n: 1 }, { a: null }] } });
+    const SL = FM().slots, refund = Math.round(coins() - t0), want = [2, 3].reduce((a, n) => a + F.slotCost(n), 0);
+    check(SL.length === F.ANIMALS.length && SL[0].k === 5 && SL[0].eg.length === 2 && SL[1].k === 1 && SL[1].eg.length === 1 && !SL[2].a, 'old coops merge into one area per kind', JSON.stringify(SL.map((x) => [x.a, x.k, x.eg.length])));
+    check(refund === want, 'the coins for the extra coops come back', refund + ' vs ' + want);
+  }
   if (group('F6')) {
     console.log('F6 critters retire (old saves)');
     const before = FM().hands.length, c0 = coins();

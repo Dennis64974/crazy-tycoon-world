@@ -11,8 +11,12 @@
     "deploy": "node scripts/deploy.js",
     "test:ranch": "node scripts/test-ranch.js",
     "test:ranch-server": "node scripts/test-ranch-server.js",
+    "test:raid-server": "node scripts/test-raid-server.js",
     "test:prison-server": "node scripts/test-prison-server.js",
-    "test:parkour": "node scripts/test-parkour.js"
+    "test:parkour": "node scripts/test-parkour.js",
+    "test:recovery": "node scripts/test-recovery.js",
+    "test:fishing": "node scripts/shot-fishing.js --loop",
+    "test:basement": "node scripts/test-basement-server.js"
   },
   "dependencies": {
     "three": "^0.170.0",

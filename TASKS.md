@@ -100,14 +100,19 @@ Physical (later, bigger; plan with the user/Claude first)
 
 ## Needs the user (ask before starting; write the question and the answer here)
 - [U1] Third side mode: DECIDED 2026-11-12 = 🐾 Critter Ranch (RANCH-DESIGN.md, tasks above).
-- [U2] World Boss rework direction (R25): phases, weak points, roles?
-- [U3] Basement "pick 1 of 3 boons" roguelike layer (R26)?
+- [U2] World Boss rework direction (R25): phases, weak points, roles? CLOSED 2026-11-18 (user: mark the feedback as worked on): fighter HP/KO, heavy/air/throw attacks, stagger (2026-11-12).
+- [U3] Basement "pick 1 of 3 boons" roguelike layer (R26)? CLOSED 2026-11-18 (user: mark the feedback as worked on): Basement already has endless floors, 5 guns, modifiers.
 - [U4] Seasons with leaderboard resets (R21)?
-- [U5] Full UI overhaul + feature gating for new players (R24)?
+- [U5] Full UI overhaul + feature gating for new players (R24)? CLOSED 2026-11-18 (user: mark the feedback as worked on): per-mode HUDs, leaderboard redesign, settings rebuild, UI polish (2026-11-16).
 - [U6] Combiner/Smelter machines (R11): big change to lines, packets and sim.
 - [U7] Turn the project into a git repo? Three agents editing at once would be much safer with it (diffs, undo).
 
 ## Done
+- [A9] 📦 More asset packs in every mode (2026-11-29 @claude): KayKit City/Furniture/Dungeon/Platformer/Resources/Tools + Quaternius SciFi/Downtown props in streets, yards, floors, Capital, mine, casino, farm, fishing, parkour, Basement zones 0/6/7/8, raid drops/pad crates. See NOTES.
+- [PKR] 🏃 Parkour game mode (2026-11-27 @claude): hub, 40 levels in 5 worlds, 5 time trials, Endless Spire, 5 moves, shop + 10 cosmetics, Runner Mastery, runners board. See NOTES.md + PARKOUR-DESIGN.md.
+- [F1] 2026-11-24 @claude: 🎣 Fishing mode (shared/fish.js, fish-server.js, public/fish.js + wiring). See NOTES.
+- [B2] 🔫 Basement 2.0 @claude, done 2026-11-22: 10 zones (theme, layouts, hazards, new enemies), unique boss per zone with phases, boss replays, 7 new guns, gun kill tiers, 10 variants (B10/30/50/70/90). See NOTES. Deployed 2026-11-22.
+- [T24] Tower cosmetics v2 + milestone cosmetics auto-granted. @claude, done 2026-11-18 (see NOTES).
 - [D3] 2026-11-12 @claude: scrapped Sky Isles + Lab + Reactor Rush entirely (~1,000 lines: shared, server, client, html, css).
   Migration `sideScrapV1` keeps their tower bonus as `p.legacyBonus`, turns leftover keys into Common keys. Project is a git repo now.
   `npm run check` opens all 18 menus.

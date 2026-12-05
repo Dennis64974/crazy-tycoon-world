@@ -1,0 +1,4 @@
+Sounds: Idle Tycoon SFX by Anonimous Studio (v1, October 2026).
+Use in games allowed (commercial too), editing allowed, credit appreciated. Do not resell or redistribute them on their own or as part of a sound pack.
+These .ogg files are copies from Idle_Tycoon_SFX_v1.zip (OGG folder), used by public/sfx.js (SAMPLES).
+loop_factory_machine.ogg and loop_money_trickle.ogg (OGG/loops) are the tower ambience (sfx.js startAmb / tick).

@@ -1,0 +1,4 @@
+public/ui/cursor.png: Kenney Cursor Pack (www.kenney.nl), CC0 (License-kenney-cursor-pack.txt)
+public/ui/icons/*.png: "Free Icon Pack v3.1 (Basic)" by gvesster (linktr.ee/gvesster). Free for commercial use; may not be resold or redistributed as an icon pack. Renamed copies of the 256px icons.
+public/ui/icons/g-*.png and o-*.png: free icon sets by SunGraphica (gamedevmarket.net/member/sgasset), from FREE.zip and "Icon collectoin FREE VERSION.zip".
+public/ui/icons/t-*.png: Tycoon UI Icons v1 (with_Background), from Tycoon_UI_Icons_v1.zip.

@@ -1,0 +1,4 @@
+Music: loops from the Abstraction Music Loop Bundles by Abstraction Music / Tallbeard Studios (https://abstractionmusic.com/)
+License: CC0 1.0 (public domain) - https://creativecommons.org/publicdomain/zero/1.0/
+Picked by place from the bundles' metadata and re-encoded to ~112 kbps Ogg Vorbis (ffmpeg -q:a 3). Track list: public/music.js (TRACKS).
+The full bundles (zips) are kept outside the game folder that gets deployed.

@@ -24,7 +24,7 @@ export function createRanchUI(ctx) {
       el('div', { class: 'farm-era' }, el('b', {}, `${E.icon} Era ${era}: ${E.name}`), el('span', { class: 'small muted' }, ` · ${E.goal}`)),
       el('div', { class: 'ranch-stats' },
         stat('🪙 Farm Coins', fmt(Math.floor(r.treats)), `earned ${fmt(fm.earned || 0)} in total`),
-        stat('🌾 Farm level', String(fm.lv), `${fmt(Math.floor(fm.xp))}/${fmt(F.xpForLevel(fm.lv))} XP`),
+        stat('🌾 Farm level', String(fm.lv), `${fmt(Math.floor(fm.xp))}/${fmt(F.xpForLevel(fm.lv))} XP · 🏙️ tower sales +${Math.round((window.G.farmTowerMult(me) - 1) * 100)}%`),
         stat('🏚️ Barn', `${F.countOf(fm.store)}/${F.barnCap(fm)}`, `${V.icon} cargo ${F.countOf(fm.cargo)}/${V.cap}`),
         stat(`${T.icon} Equipment`, `${T.n} plot${T.n > 1 ? 's' : ''}/click`, T.name),
         stat('👷 Farmhands', `${hands.filter((h) => h.job).length}/${hands.length}`, `beds ${F.handCap(r)}`)));
@@ -46,11 +46,11 @@ export function createRanchUI(ctx) {
         el('div', { class: 't' }, `${C.icon} ${C.name}`), el('div', { class: 'small' }, open ? `seed ${coins(C.seed)} · ${secs(C.grow)} watered` : `🔒 farm level ${C.lv}`),
         el('div', { class: 'small muted' }, `${C.yield} × ${G2.icon} worth ${coins(G2.price)} in town${G2.stand ? ' · 🏪 stand ok' : ' · 🚚 town only'}`)); })),
       el('div', { class: 'btnrow' }, fm.plots.length < F.PLOTS_MAX ? buy('plot', F.plotCost(fm.plots.length), '🛒 Buy a plot') : el('span', { class: 'small muted' }, 'All plots bought')));
-    body.append(el('h3', {}, `🐔 Coops · ${fm.slots.length}/${F.SLOTS_MAX}`),
+    body.append(el('h3', {}, '🐔 Animal areas'),
       el('div', { class: 'grid' }, ...fm.slots.map((S0, i) => { const A = S0.a && F.animalById(S0.a);
-        if (A) { const n = F.coopCount(S0, now), G2 = F.GOODS[A.good]; return el('div', { class: 'card' }, el('div', { class: 't' }, `${A.icon} ${A.name}`), el('div', { class: 'small' }, `${G2.icon} ${n}/${A.cap} ready · one every ${A.every}s`), el('div', { class: 'small muted' }, `${G2.name} worth ${coins(G2.price)}${G2.stand ? ' · 🏪 stand ok' : ' · 🚚 town only'}`)); }
-        return el('div', { class: 'card' }, el('div', { class: 't' }, `🐣 Empty coop ${i + 1}`), el('div', { class: 'btnrow', style: 'flex-wrap:wrap;gap:4px' }, ...F.ANIMALS.map((A2) => el('button', { class: 'btn', style: 'padding:3px 8px', disabled: fm.lv < A2.lv || r.treats < A2.cost, title: fm.lv < A2.lv ? `Farm level ${A2.lv}` : `${A2.name}: ${F.GOODS[A2.good].icon} every ${A2.every}s`, onclick: () => send({ t: 'farmBuy', what: 'animal', i, id: A2.id }) }, fm.lv < A2.lv ? `🔒 ${A2.icon}` : `${A2.icon} ${fmt(A2.cost)}`)))); })),
-      el('div', { class: 'btnrow' }, fm.slots.length < F.SLOTS_MAX ? buy('slot', F.slotCost(fm.slots.length), '🛒 Build a coop') : el('span', { class: 'small muted' }, 'All coops built')));
+        if (A) { const n = F.coopCount(S0, now), G2 = F.GOODS[A.good], k = F.animalsIn(S0); return el('div', { class: 'card' }, el('div', { class: 't' }, `${A.icon} ${k} ${A.name.toLowerCase()} (max ${F.PEN_MAX})`), el('div', { class: 'small' }, `${G2.icon} ${n}/${F.penCap(S0)} lying in the pen · one every ${Math.round(F.layEvery(S0))}s`), k < F.PEN_MAX ? el('button', { class: 'btn', style: 'padding:3px 8px;margin:4px 0', disabled: r.treats < F.animalCost(A, k), onclick: () => send({ t: 'farmBuy', what: 'animal', i }) }, `+1 ${A.icon} · 🪙 ${fmt(F.animalCost(A, k))}`) : null, el('div', { class: 'small muted' }, `${G2.name} worth ${coins(G2.price)}${G2.stand ? ' · 🏪 stand ok' : ' · 🚚 town only'}`)); }
+        return el('div', { class: 'card' }, el('div', { class: 't' }, `🐣 ${F.ANIMALS[i].icon} ${F.ANIMALS[i].name} area (empty)`), el('div', { class: 'btnrow', style: 'flex-wrap:wrap;gap:4px' }, ...[F.ANIMALS[i]].map((A2) => el('button', { class: 'btn', style: 'padding:3px 8px', disabled: fm.lv < A2.lv || r.treats < A2.cost, title: fm.lv < A2.lv ? `Farm level ${A2.lv}` : `${A2.name}: ${F.GOODS[A2.good].icon} every ${A2.every}s`, onclick: () => send({ t: 'farmBuy', what: 'animal', i, id: A2.id }) }, fm.lv < A2.lv ? `🔒 ${A2.icon}` : `${A2.icon} ${fmt(A2.cost)}`)))); })),
+      el('div', { class: 'btnrow' }, el('span', { class: 'small muted' }, 'Every animal has its own area on the farm: buy more at its 🪧 sign, walk over what they lay to pick it up.')));
     body.append(el('h3', {}, '🏚️ Barn'), el('div', { class: 'grid' },
       el('div', { class: 'card' }, el('div', { class: 't' }, `🏚️ Barn ${fm.barn}/${F.BARN_MAX}`), el('div', { class: 'small' }, `holds ${F.barnCap(fm)} goods (${F.countOf(fm.store)} now)`), el('div', { class: 'small muted' }, 'A full barn stops harvests and coop hands.'),
         el('div', { class: 'btnrow' }, fm.barn < F.BARN_MAX ? buy('barn', F.barnCost(fm.barn), '⬆ +25 space') : el('span', { class: 'small muted' }, 'MAX')))));

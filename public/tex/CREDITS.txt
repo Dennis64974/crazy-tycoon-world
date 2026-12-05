@@ -6,3 +6,8 @@ Textures in this folder are CC0 (public domain) from Poly Haven (https://polyhav
 - rock_*: "Rock Wall 08" by Amal Kumar (mine walls and rocks, triplanar)
 - wood_*: "Wood Planks" by Amal Kumar (Ranch fence and barn, market stalls)
 - asphalt_*: "Asphalt 02" by Rob Tuytel (streets; sidewalks use concrete_*)
+Added 2026-11-15 (512 px), also CC0 from Poly Haven:
+- plaster_*: "Painted Plaster Wall" (generic painted surfaces on every solid material, via detailMat)
+- panels_*: "Concrete Panels" (Basement walls) · steel_*: "Metal Plate" (Basement tread-plate floor)
+- fabric_*: "Quatrefoil Jacquard Fabric" (casino carpet weave) · bark_*: "Pine Bark" (trees) · soil_*: "Farm Soil" (farm plots)
+sky/: Kenney "Skyboxes" (CC0, www.kenney.nl): day / morning / night panoramas, resized to 2048x1024 JPG.

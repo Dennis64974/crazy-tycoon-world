@@ -11,9 +11,12 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { createMusic } from './music.js';
 import { createSfx } from './sfx.js';
 import { createRanchUI } from './ranch.js';   // 🐾 Critter Ranch menu (public/ranch.js)
+import { createFishMode } from './fish.js';   // 🎣 Fishing: 3D spot, HUD and menu (public/fish.js)
+import { createParkourMode } from './parkour.js';   // 🏃 Parkour: courses, moves, HUD and menu (public/parkour.js)
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { prop, createPropBatch } from './models.js';   // 📦 real 3D props (CC0 glTF models in public/models)
+import { prop, createPropBatch, loadKenney, cullProps, loadBlasters, loadModel } from './models.js';
+import { makeBsmKit } from './bsm-models.js';   // 🔫 Basement 2.0 enemy models + zone dressing   // 📦 real 3D props (CC0 glTF models in public/models)
 
 const G = window.G, fmt = G.fmt, CH = G.CHUNK;
 const $ = (id) => document.getElementById(id);
@@ -106,7 +109,7 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 const ROOM_ENV = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;   // the mine (and the first frames) reflect a neutral room
 scene.environment = ROOM_ENV;
 scene.environmentIntensity = 0.5;
-let FOG_NEAR = 140, FOG_FAR = 380;   // set per quality level (VIEW_TIERS)   // the server streams lite chunks out to 6 chunks (192 tiles), so the view can reach far
+let FOG_NEAR = 140, FOG_FAR = 380;   // set by the View distance option (VIEW_BASE)   // the server streams lite chunks out to 6 chunks (192 tiles), so the view can reach far
 const FOG_WORLD = new THREE.Fog(0xb9d4ee, FOG_NEAR, FOG_FAR), FOG_MINE = new THREE.Fog(0x0c0a12, 25, 70);
 scene.fog = FOG_WORLD;
 // Near plane 0.25 (not 0.1): depth precision depends almost entirely on it, and a tiny near plane makes far-away surfaces
@@ -115,12 +118,72 @@ const NEAR_WORLD = 0.25, NEAR_MINE = 0.12;
 const camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, NEAR_WORLD, 1600);
 const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
-  uniforms: { top: { value: new THREE.Color(0x3d7bd9) }, bottom: { value: new THREE.Color(0xd6e8f7) }, sunDir: { value: new THREE.Vector3(30, 55, 18).normalize() }, sunCol: { value: new THREE.Color(0xfff2d0) }, sunAmt: { value: 1 } },
+  uniforms: { tDay: { value: null }, tDawn: { value: null }, tNight: { value: null }, wSky: { value: new THREE.Vector3(1, 0, 0) }, skyK: { value: 0 }, top: { value: new THREE.Color(0x3d7bd9) }, bottom: { value: new THREE.Color(0xd6e8f7) }, sunDir: { value: new THREE.Vector3(30, 55, 18).normalize() }, sunCol: { value: new THREE.Color(0xfff2d0) }, sunAmt: { value: 1 } },
   vertexShader: 'varying vec3 vP; void main(){ vP = (modelMatrix*vec4(position,1.)).xyz; gl_Position = projectionMatrix*viewMatrix*vec4(vP,1.); }',
-  fragmentShader: 'uniform vec3 top; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunAmt; varying vec3 vP; void main(){ vec3 d = normalize(vP - cameraPosition); float h = d.y; vec3 c = mix(bottom, top, smoothstep(-0.05, 0.5, h)); float s = max(dot(d, sunDir), 0.); c += sunCol * (pow(s, 900.) * 6. + pow(s, 24.) * 0.35 + pow(s, 4.) * 0.08) * sunAmt; gl_FragColor = vec4(c, 1.); }',
+  fragmentShader: 'uniform sampler2D tDay; uniform sampler2D tDawn; uniform sampler2D tNight; uniform vec3 wSky; uniform float skyK; uniform vec3 top; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunAmt; varying vec3 vP; void main(){ vec3 d = normalize(vP - cameraPosition); float h = d.y; vec3 c = mix(bottom, top, smoothstep(-0.05, 0.5, h)); if (skyK > 0.) { vec2 su = vec2(atan(d.z, d.x) / 6.2831853 + 0.5, asin(clamp(h, -1., 1.)) / 3.14159265 + 0.5); vec3 tx = texture2D(tDay, su).rgb * wSky.x + texture2D(tDawn, su).rgb * wSky.y + texture2D(tNight, su).rgb * wSky.z; c = mix(c, tx, smoothstep(0.03, 0.32, h) * skyK); } float s = max(dot(d, sunDir), 0.); c += sunCol * (pow(s, 900.) * 6. + pow(s, 24.) * 0.35 + pow(s, 4.) * 0.08) * sunAmt; gl_FragColor = vec4(c, 1.); }',
 });
+{ const skyLoader = new THREE.TextureLoader(), L = (n, k) => skyLoader.load('tex/sky/' + n + '.jpg', (t) => { t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; skyMat.uniforms[k].value = t; if (skyMat.uniforms.tDay.value && skyMat.uniforms.tDawn.value && skyMat.uniforms.tNight.value) skyMat.uniforms.skyK.value = 0.7; });
+  L('day', 'tDay'); L('morning', 'tDawn'); L('night', 'tNight'); }   /* 🌅 Kenney skyboxes (CC0, public/tex/sky): no mipmaps, so the panorama seam doesn't show */
 const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), skyMat); sky.frustumCulled = false; sky.onBeforeRender = () => sky.position.copy(camera.position); scene.add(sky);
 sky.renderOrder = -2;
+/* 🦖 Sky kaiju: a giant lizard monster standing in the haze on the horizon. A child of the sky (follows the camera, hides with it).
+   Basic materials tinted toward the fog colour every frame; dorsal plates glow and pulse (brighter at night), tail sways, head looks around. */
+const skyKaiju = (() => {
+  const g = new THREE.Group(), GLOW = new THREE.Color(0x6fe0ff), EYE = new THREE.Color(0xffc040);
+  const mk = () => new THREE.MeshBasicMaterial({ color: 0x222222, fog: false }), lit = (c) => new THREE.MeshLambertMaterial({ color: c, fog: false }), bodyM = lit(0x2c343c), bellyM = lit(0x4a535b), glowM = mk(), eyeM = mk();
+  const SPH = new THREE.SphereGeometry(1, 16, 12), PLATE = new THREE.ConeGeometry(1, 1, 4);
+  const add = (geo, m, par, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.rotation.set(rx, ry, rz); o.frustumCulled = false; o.renderOrder = -1; par.add(o); return o; };
+  const piv = (par, x, y, z) => { const p = new THREE.Group(); p.position.set(x, y, z); par.add(p); return p; };
+  for (const side of [-1, 1]) {   /* legs: thigh, shin, foot with toes */
+    add(SPH, bodyM, g, 0, 0.36, side * 0.13, 0.15, 0.21, 0.12, 0, 0, -0.2);
+    add(SPH, bodyM, g, 0.03, 0.16, side * 0.14, 0.08, 0.17, 0.08, 0, 0, 0.15);
+    add(SPH, bodyM, g, 0.08, 0.025, side * 0.14, 0.13, 0.04, 0.085);
+    for (const t of [-1, 0, 1]) add(PLATE, bellyM, g, 0.2, 0.02, side * 0.14 + t * 0.04, 0.015, 0.05, 0.015, 0, 0, -Math.PI / 2);
+  }
+  const torso = add(SPH, bodyM, g, 0.02, 0.6, 0, 0.2, 0.31, 0.18, 0, 0, -0.18);
+  add(SPH, bellyM, g, 0.09, 0.6, 0, 0.13, 0.25, 0.14, 0, 0, -0.2);
+  add(SPH, bodyM, g, 0.09, 0.76, 0, 0.15, 0.17, 0.145, 0, 0, -0.3);
+  add(SPH, bodyM, g, 0.14, 0.88, 0, 0.09, 0.12, 0.09, 0, 0, -0.5);
+  for (const side of [-1, 1]) {   /* small arms held forward with claws */
+    const sh = piv(g, 0.15, 0.73, side * 0.14); sh.rotation.z = -0.5;
+    add(SPH, bodyM, sh, 0, -0.06, 0, 0.04, 0.08, 0.04);
+    const el = piv(sh, 0, -0.13, 0); el.rotation.z = -1.0;
+    add(SPH, bodyM, el, 0, -0.05, 0, 0.032, 0.065, 0.032);
+    for (const t of [-1, 0, 1]) add(PLATE, bellyM, el, 0.005, -0.12, t * 0.018, 0.008, 0.035, 0.008, 0, 0, Math.PI);
+  }
+  const head = piv(g, 0.17, 0.95, 0);   /* head: skull, brow, snout, jaw, teeth, glowing eyes */
+  add(SPH, bodyM, head, 0.02, 0.02, 0, 0.085, 0.065, 0.07);
+  add(SPH, bodyM, head, 0.04, 0.055, 0, 0.06, 0.02, 0.065);
+  add(SPH, bodyM, head, 0.11, 0.0, 0, 0.085, 0.042, 0.052, 0, 0, -0.08);
+  const jaw = piv(head, 0.03, -0.03, 0);
+  add(SPH, bellyM, jaw, 0.07, -0.01, 0, 0.08, 0.024, 0.045, 0, 0, 0.06);
+  for (let k = 0; k < 4; k++) for (const side of [-1, 1]) add(PLATE, eyeM, jaw, 0.04 + k * 0.03, 0.012, side * 0.035, 0.006, 0.018, 0.006);
+  for (const side of [-1, 1]) add(SPH, eyeM, head, 0.075, 0.04, side * 0.05, 0.016, 0.01, 0.01);
+  const plates = [];
+  const plate = (par, x, y, sz, tilt) => { const p = add(PLATE, glowM, par, x, y, 0, sz * 0.6, sz * 1.6, 0.012 + sz * 0.1, 0, 0, tilt); plates.push(p); return p; };
+  [[0.08, 0.98, 0.04, 0.6], [0.04, 0.93, 0.06, 0.5], [-0.02, 0.88, 0.08, 0.45], [-0.08, 0.81, 0.1, 0.4], [-0.13, 0.72, 0.11, 0.4], [-0.17, 0.62, 0.1, 0.45], [-0.19, 0.52, 0.085, 0.55]].forEach(([x, y, sz, tl]) => plate(g, x, y, sz, tl));
+  const tail = []; let par = piv(g, -0.13, 0.42, 0), len = 0.13, r = 0.11;   /* tail: a chain of pivots that curls down to the ground */
+  par.rotation.z = 0.55;
+  for (let i = 0; i < 9; i++) {
+    tail.push(par);
+    add(SPH, bodyM, par, -len * 0.5, 0, 0, len * 0.68, r, r * 0.92);
+    plate(par, -len * 0.45, r * 0.85, Math.max(0.025, 0.075 - i * 0.007), 0.5);
+    const nx = piv(par, -len * 0.85, 0, 0); nx.rotation.z = i < 2 ? 0.1 : -0.12; par = nx; len *= 0.9; r *= 0.78;
+  }
+  g.scale.setScalar(140); g.position.set(-215, -30, -265); g.rotation.y = 0.4;
+  const hz = new THREE.Color(), base = tail.map((p) => p.rotation.z);
+  torso.onBeforeRender = () => {
+    const t = performance.now() / 1000, n = S.night || 0, pulse = 0.5 + 0.5 * Math.sin(t * 1.4), roar = Math.max(0, Math.sin(t * 0.09) - 0.93) / 0.07;
+    hz.copy(FOG_WORLD.color);
+    bodyM.emissive.copy(hz).multiplyScalar(0.36 - 0.12 * n); bellyM.emissive.copy(hz).multiplyScalar(0.42 - 0.12 * n); hz.multiplyScalar(0.5);
+    glowM.color.copy(hz).lerp(GLOW, Math.min(1, 0.4 + 0.35 * n + 0.25 * pulse + 0.6 * roar));
+    eyeM.color.copy(hz).lerp(EYE, 0.45 + 0.45 * n);
+    head.rotation.y = Math.sin(t * 0.13) * 0.35; head.rotation.z = Math.sin(t * 0.21) * 0.06 + roar * 0.35; jaw.rotation.z = -roar * 0.45;
+    tail.forEach((p, i) => { p.rotation.y = Math.sin(t * 0.5 - i * 0.45) * 0.07; p.rotation.z = base[i] + Math.sin(t * 0.35 - i * 0.3) * 0.02; });
+    g.position.y = -30 + Math.sin(t * 0.6) * 0.6;
+  };
+  sky.add(g); return g;
+})();
 // stars: fade in at night, follow the camera like the sky
 const stars = (() => {
   const n = 900, pos = new Float32Array(n * 3);
@@ -135,14 +198,23 @@ const clouds = (() => {
   const PUFFS = 10, N = 34, m = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xb4c4dc, emissiveIntensity: 0.35, transparent: true, opacity: 0.95, fog: false }), N * PUFFS);
   const list = []; let k = 0;
   for (let i = 0; i < N; i++) { const cl = { x: (Math.random() - 0.5) * 700, z: (Math.random() - 0.5) * 700, y: 95 + Math.random() * 40, s: 7 + Math.random() * 8, puffs: [] }; for (let j = 0; j < PUFFS; j++) { const a = (j / PUFFS) * 2.6 - 1.3; cl.puffs.push([a + (Math.random() - 0.5) * 0.5, (1 - a * a / 1.7) * 0.55 * Math.random(), (Math.random() - 0.5) * 1.2, 0.5 + (1 - Math.abs(a) / 1.3) * 0.55 + Math.random() * 0.25, k++]); } list.push(cl); }   /* a dome: big puffs in the middle, small at the ends */
-  m.frustumCulled = false; m.renderOrder = -1; scene.add(m); return { m, list };
+  m.frustumCulled = false; m.renderOrder = -1; scene.add(m); return { m, list, towers: [] };
 })();
 function tickClouds(dt) {
-  const cx = camera.position.x, cz = camera.position.z, m = clouds.m; m.visible = qualityLevel > 0 && !S.inMine;
+  const cx = camera.position.x, cz = camera.position.z, m = clouds.m; m.visible = !!GFX_NOW.clouds && !S.inMine && !S.inFish && !S.inPkr;
   if (!m.visible) return;
+  /* 🏙️ towers tall enough to reach the clouds (refreshed every second): puffs shrink away as they drift up to a wall, so no cloud ever pokes inside a tower */
+  const now = performance.now(), TW = clouds.towers;
+  if (now - (clouds.towersAt || 0) > 1000) { clouds.towersAt = now; TW.length = 0; const half = G.TOWER.size / 2;
+    for (const cv of S.chunks.values()) if (cv.floors && cv.floors * G.TOWER.FH + 8 > 80) { const F = G.footOf([cv.cx, cv.cy]); TW.push({ x: F.x0 + half, z: F.y0 + half, half, top: cv.floors * G.TOWER.FH + 8 }); } }
   for (const cl of clouds.list) {
     cl.x += dt * 2.2; const rx = ((cl.x - cx) % 700 + 1050) % 700 - 350, rz = ((cl.z - cz) % 700 + 1050) % 700 - 350;
-    for (const [dx, dy, dz, ps, idx] of cl.puffs) { _m.makeScale(cl.s * ps * 1.4, cl.s * ps * 0.75, cl.s * ps); _m.setPosition(cx + rx + dx * cl.s, cl.y + dy * cl.s, cz + rz + dz * cl.s); m.setMatrixAt(idx, _m); }
+    for (const [dx, dy, dz, ps, idx] of cl.puffs) {
+      const px = cx + rx + dx * cl.s, py = cl.y + dy * cl.s, pz = cz + rz + dz * cl.s, r = cl.s * ps * 1.4; let k = 1;
+      for (const t of TW) { if (t.top < py - r) continue; const ex = Math.max(Math.abs(px - t.x) - t.half, 0), ez = Math.max(Math.abs(pz - t.z) - t.half, 0), d = Math.hypot(ex, ez);
+        if (d < r * 1.2) k = Math.min(k, Math.max(0, (d - r * 0.3) / (r * 0.9))); }   /* scaled radius k·r always stays short of the wall */
+      _m.makeScale(cl.s * ps * 1.4 * k + 1e-4, cl.s * ps * 0.75 * k + 1e-4, cl.s * ps * k + 1e-4); _m.setPosition(px, py, pz); m.setMatrixAt(idx, _m);
+    }
   }
   m.instanceMatrix.needsUpdate = true;
   const day = 1 - (S.night || 0); m.material.opacity = 0.35 + 0.57 * day; m.material.emissiveIntensity = 0.1 + 0.55 * day;
@@ -195,62 +267,103 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 // ---------- settings & adaptive graphics quality ----------
 const SETTINGS = Object.assign({ adv: {}, quality: 'auto', scale: 'auto', volume: 0.5, music: 0.35, amb: 0.6, sens: 1, fps: false, tpad: false }, (() => { try { return JSON.parse(localStorage.getItem('ct3_settings') || '{}'); } catch { return {}; } })());
 const saveSettings = () => { try { localStorage.setItem('ct3_settings', JSON.stringify(SETTINGS)); } catch {} };
-const QUALITY_IDS = { extreme: 4, ultra: 3, high: 2, medium: 1, low: 0 };
-let qualityLevel = SETTINGS.quality === 'auto' ? 2 : QUALITY_IDS[SETTINGS.quality] ?? 2;
-/* 🎛️ Advanced graphics (Menu → Settings): each one overrides the quality preset; 'auto' = what the preset picks */
-const ADV = () => (SETTINGS.adv ||= {});
-// How far things are drawn, per quality level (low, medium, high, ultra, extreme): machines + ore, full tower detail,
-// fog, and how many chunks the server streams around you (lite ring radius).
-const VIEW_TIERS = [
-  { machine: 36, shell: 80, line: 36, fogNear: 110, fogFar: 300, far: 5 },
-  { machine: 42, shell: 95, line: 42, fogNear: 125, fogFar: 340, far: 6 },
-  { machine: 48, shell: 110, line: 48, fogNear: 140, fogFar: 380, far: 6 },
-  { machine: 70, shell: 180, line: 60, fogNear: 180, fogFar: 480, far: 8 },
-  { machine: 90, shell: 240, line: 70, fogNear: 210, fogFar: 540, far: 8 },   /* was 120/320/90/240/620/10: twice the draw calls of Ultra for a little more horizon */
-];
-const VIEW_NOW = { far: 6 }; let AUTO_DPR = 1, COVER_LOD = 60;
-function applyDyn() { if (SETTINGS.scale !== 'auto') return; renderer.setPixelRatio(AUTO_DPR * perf.dyn); aoScale = Math.min(1, (devicePixelRatio || 1) / renderer.getPixelRatio()) * 0.5; syncSize(); }   /* ⚡ dynamic resolution step (no full applyQuality) */
+const QUALITY_IDS = { extreme: 4, ultra: 3, high: 2, medium: 1, low: 0, max: 4 };
+const QUALITY_NAMES = ['Low', 'Medium', 'High', 'Ultra', 'Extreme'];
+/* 🎛️ Graphics: a preset sets EVERY option below to its value (low → extreme); 🔥 Max pushes them all up; changing any one option
+   makes it Custom (SETTINGS.gfx, the full set). Auto picks a preset and steps it down while the game is slow. The 🎨 Look options
+   (SETTINGS.look: brightness, colour, field of view) are the player's own and no preset touches them. qualityLevel (0-4) is the
+   preset level things like the view-distance tiers and the auto stepping use (Custom keeps the level it came from). */
+const GFX_PRESETS = {
+  res:    [0.75, 0.9, 1, 1, 1.25],              /* render resolution x the screen's own pixels */
+  resCap: [1, 1.25, 1.5, 2, 2.5],               /* presets: at most this many pixels per CSS pixel (high-DPI screens) */
+  dyn:    [1, 1, 1, 1, 1],                      /* dynamic resolution: drop to 60% while slow */
+  view:   [0.75, 0.88, 1, 1.35, 1.6],           /* x the High view distance */
+  props:  [0.55, 0.78, 1, 1.22, 1.55],          /* x 45 m */
+  shadow: [0, 1024, 2048, 4096, 4096],          /* shadow map size, 0 = no shadows */
+  shdist: [45, 45, 45, 45, 90],                 /* metres around you */
+  soft:   [0, 0, 1, 1, 1],
+  shHz:   [20, 20, 30, 30, 30],                 /* shadow redraws a second (moving things) */
+  ao:     ['off', 'off', 'off', 'off', 'off'],  /* real-time ambient occlusion (baked AO is always on) */
+  aoFull: [0, 0, 0, 0, 0],
+  msaa:   [0, 2, 4, 4, 4],
+  detail: [0, 0.6, 1, 1, 1],                    /* surface detail textures */
+  sharp:  [0, 0, 0.35, 0.55, 0.55],
+  bloom:  [0, 0.42, 0.42, 0.42, 0.42],
+  clouds: [0, 1, 1, 1, 1],
+};
+const GFX_MAX = { res: 1.5, resCap: 4, dyn: 0, view: 2, props: 2, shadow: 8192, shdist: 150, soft: 1, shHz: 60, ao: 'high', aoFull: 1, msaa: 4, detail: 1.5, sharp: 0.55, bloom: 0.42, clouds: 1 };
+const presetGfx = (q) => Object.fromEntries(Object.entries(GFX_PRESETS).map(([k, a]) => [k, a[q]]));
+const gfx = () => (SETTINGS.quality === 'custom' && SETTINGS.gfx ? SETTINGS.gfx : SETTINGS.quality === 'max' ? GFX_MAX : presetGfx(qualityLevel));
+const LOOK = () => (SETTINGS.look ||= {});
+/* the resolution a set of options really renders at (x native), after a preset's high-DPI cap */
+const effRes = (g) => Math.min(4, (devicePixelRatio || 1) * g.res, g.resCap || 4) / (devicePixelRatio || 1);
+/* old saves (Advanced overrides on top of a preset): the same values become Custom; brightness / colour / FOV move to Look */
+(function migrateGfx() {
+  if (SETTINGS.gfxV) return; SETTINGS.gfxV = 1; const A = SETTINGS.adv || {}, L = LOOK(), set = (v) => v !== undefined && v !== 'auto' && v !== '';
+  if (set(A.exposure)) L.exposure = +A.exposure; if (set(A.grade)) L.grade = A.grade; if (set(A.fov)) L.fov = +A.fov;
+  const perfK = ['msaa', 'ao', 'aores', 'shadow', 'shdist', 'shtype', 'shrate', 'view', 'props', 'detail', 'sharp', 'bloom', 'clouds', 'dynres'];
+  if (perfK.some((k) => set(A[k])) || (SETTINGS.scale && SETTINGS.scale !== 'auto')) {
+    const q0 = SETTINGS.quality === 'auto' ? 2 : QUALITY_IDS[SETTINGS.quality] ?? 2, g = presetGfx(q0), num = (v, named) => (named && v in named ? named[v] : +v);
+    if (SETTINGS.scale && SETTINGS.scale !== 'auto') { g.res = +SETTINGS.scale; g.resCap = 4; }
+    if (set(A.msaa)) g.msaa = +A.msaa; if (set(A.ao)) g.ao = A.ao; if (A.aores === 'full') g.aoFull = 1; if (set(A.shadow)) g.shadow = +A.shadow; if (set(A.shdist)) g.shdist = +A.shdist;
+    if (set(A.shtype)) g.soft = A.shtype === 'soft' ? 1 : 0; if (set(A.shrate)) g.shHz = { every: 60, half: 30, third: 20 }[A.shrate] || g.shHz;
+    if (set(A.view)) g.view = +A.view; if (set(A.props)) g.props = +A.props; if (set(A.detail)) g.detail = +A.detail;
+    if (set(A.sharp)) g.sharp = num(A.sharp, { off: 0, low: 0.35, high: 0.55, max: 0.9 }); if (set(A.bloom)) g.bloom = num(A.bloom, { off: 0, soft: 0.25, strong: 0.75 });
+    if (A.clouds === 'off') g.clouds = 0; if (A.dynres === 'off') g.dyn = 0;
+    SETTINGS.gfx = g; SETTINGS.gfxBase = q0; SETTINGS.quality = 'custom';
+  }
+  delete SETTINGS.adv; delete SETTINGS.scale; saveSettings();
+})();
+let qualityLevel = SETTINGS.quality === 'auto' ? 2 : SETTINGS.quality === 'custom' ? SETTINGS.gfxBase ?? 2 : QUALITY_IDS[SETTINGS.quality] ?? 2;
+// How far things are drawn at the High preset's view distance (the View distance option scales it): machines + ore, full
+// tower detail, conveyor lines, fog, and how many chunks the server streams around you.
+const VIEW_BASE = { machine: 48, shell: 110, line: 48, fogNear: 140, fogFar: 380, far: 6 };
+const VIEW_NOW = { far: 6 }; let AUTO_DPR = 1, COVER_LOD = 60, GFX_NOW = presetGfx(2);
+function applyDyn() { if (!GFX_NOW.dyn) return; renderer.setPixelRatio(AUTO_DPR * perf.dyn); aoScale = Math.min(1, (devicePixelRatio || 1) / renderer.getPixelRatio()) * (GFX_NOW.aoFull ? 1 : 0.5); syncSize(); }   /* ⚡ dynamic resolution step (no full applyQuality) */
+let FOV_ADD = 0, PROP_K = 1, SHADOW_HZ = 30;   /* field of view (Look), prop draw distance, shadow refresh rate */
 function applyQuality(q) {
-  qualityLevel = q;
-  // Render scale: Extreme supersamples (renders at 1.5x the screen, e.g. 4K for a 1440p monitor, and scales down: the
-  // crispest image); Ultra renders at native res. Menu -> Render scale overrides it.
-  const dpr = devicePixelRatio || 1, auto0 = q === 4 ? Math.min(dpr, 2) : q === 3 ? Math.min(dpr, 2) : q === 2 ? Math.min(dpr, 1.5) : q === 1 ? 1 : 0.75;   // >1.5 costs a lot of fill rate on normal PCs
-  AUTO_DPR = auto0; const auto = auto0 * (perf.dyn || 1);   /* ⚡ dynamic resolution: trackPerf lowers perf.dyn (down to 60%) while frames are slow */
-  renderer.setPixelRatio(SETTINGS.scale === 'auto' ? auto : Math.min(3, dpr * Number(SETTINGS.scale)));
+  qualityLevel = q; const g = (GFX_NOW = gfx()), L = LOOK(), dpr = devicePixelRatio || 1;
+  AUTO_DPR = effRes(g) * dpr; renderer.setPixelRatio(AUTO_DPR * (g.dyn ? perf.dyn || 1 : 1));   /* ⚡ dynamic resolution: trackPerf lowers perf.dyn (down to 60%) while frames are slow */
   renderer.shadowMap.needsUpdate = true;
-  gradePass.uniforms.sharp.value = q >= 3 ? 0.55 : q === 2 ? 0.35 : 0;
-  renderer.shadowMap.enabled = q > 0; renderer.shadowMap.type = q >= 2 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-  const A = ADV(), sh0 = A.shadow === undefined || A.shadow === 'auto' ? null : +A.shadow;
-  sun.castShadow = sh0 === null ? q > 0 : sh0 > 0; renderer.shadowMap.enabled = sun.castShadow;
-  const ao = A.ao && A.ao !== 'auto' ? A.ao : 'off';   /* ⚡ baked AO decals (machines, wall feet) replace the real-time pass on every preset; Advanced can still turn GTAO on */
-  gtaoPass.enabled = ao !== 'off';
-  if (ao === 'high') { gtaoPass.updateGtaoMaterial({ radius: 0.8, samples: 16 }); gtaoPass.updatePdMaterial({ samples: 8, rings: 2 }); }   /* Extreme was 24 / 16 */
-  else if (ao === 'low') { gtaoPass.updateGtaoMaterial({ radius: 0.6, samples: 8 }); gtaoPass.updatePdMaterial({ samples: 6, rings: 2 }); }
-  bloomPass.enabled = A.bloom !== 'off'; bloomPass.strength = A.bloom === 'soft' ? 0.25 : 0.42;
-  { const ext = q === 4 ? 90 : 45; Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext }); sun.shadow.camera.updateProjectionMatrix(); }
-  // 8x MSAA on Extreme at native res; a supersampled frame is already smooth, so it keeps 4x
-  for (const rt of [composer.renderTarget1, composer.renderTarget2]) { const want = A.msaa && A.msaa !== 'auto' ? +A.msaa : 4;   /* 8x on Extreme cost a lot of bandwidth for no visible gain */ if (rt.samples !== want) { rt.samples = want; rt.dispose(); } }
-  { const k = A.view && A.view !== 'auto' ? +A.view : 1, v0 = VIEW_TIERS[q], v = { machine: v0.machine * k, shell: v0.shell * k, line: v0.line * k, fogNear: v0.fogNear * k, fogFar: v0.fogFar * k, far: Math.max(3, Math.min(10, Math.round(v0.far * k))) };
-    VIEW_NOW.far = v.far; COVER_LOD = Math.min(80, 40 + v.machine * 0.4); MACHINE_LOD = v.machine; SHELL_LOD = v.shell; LINE_VIS_DIST = v.line; FOG_NEAR = v.fogNear; FOG_FAR = v.fogFar; if (!S.map) { FOG_WORLD.near = FOG_NEAR; FOG_WORLD.far = FOG_FAR; } if (typeof send === 'function' && S.connected) send({ t: 'farView', r: v.far }); }
-  const size = sh0 ? sh0 : q === 4 ? 4096 : q === 3 ? 4096 : q === 2 ? 2048 : 1024;   /* Extreme was 8192 */
+  gradePass.uniforms.sharp.value = g.sharp;
+  { const c = { off: [1, 1, 0], soft: [1.12, 1.03, 0.14], vivid: [1.42, 1.12, 0.3] }[L.grade] || [1.24, 1.07, 0.24]; gradePass.uniforms.sat.value = c[0]; gradePass.uniforms.con.value = c[1]; gradePass.uniforms.vig.value = c[2]; }
+  renderer.toneMappingExposure = 1.12 * (L.exposure || 1);
+  sun.castShadow = g.shadow > 0; renderer.shadowMap.enabled = sun.castShadow; renderer.shadowMap.type = g.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  gtaoPass.enabled = g.ao !== 'off';   /* ⚡ baked AO decals (machines, wall feet) are always there; this is the real-time pass on top */
+  if (g.ao === 'ultra') { gtaoPass.updateGtaoMaterial({ radius: 1.0, samples: 32 }); gtaoPass.updatePdMaterial({ samples: 16, rings: 3 }); }
+  else if (g.ao === 'high') { gtaoPass.updateGtaoMaterial({ radius: 0.8, samples: 16 }); gtaoPass.updatePdMaterial({ samples: 8, rings: 2 }); }
+  else if (g.ao === 'low') { gtaoPass.updateGtaoMaterial({ radius: 0.6, samples: 8 }); gtaoPass.updatePdMaterial({ samples: 6, rings: 2 }); }
+  bloomPass.enabled = g.bloom > 0; bloomPass.strength = g.bloom;
+  Object.assign(sun.shadow.camera, { left: -g.shdist, right: g.shdist, top: g.shdist, bottom: -g.shdist }); sun.shadow.camera.updateProjectionMatrix();
+  for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== g.msaa) { rt.samples = g.msaa; rt.dispose(); }
+  { const k = g.view, B = VIEW_BASE; VIEW_NOW.far = Math.max(3, Math.min(16, Math.round(B.far * k))); MACHINE_LOD = B.machine * k; SHELL_LOD = B.shell * k; LINE_VIS_DIST = B.line * k;
+    FOG_FAR = Math.min(B.fogFar * k, 1250); FOG_NEAR = Math.min(B.fogNear * k, FOG_FAR * 0.45); ground.scale.setScalar(Math.max(1, (FOG_FAR + 150) * 2 / 600));   /* 🌫️ fog stays within twice the streamed radius (the ground goes on; distant buildings fade out before they stop) */
+    if (camera.far < FOG_FAR + 150 || camera.far > 1600) { camera.far = Math.max(1600, FOG_FAR + 150); camera.updateProjectionMatrix(); }
+    COVER_LOD = Math.min(80, 40 + MACHINE_LOD * 0.4); if (!S.map) { FOG_WORLD.near = FOG_NEAR; FOG_WORLD.far = FOG_FAR; } if (typeof send === 'function' && S.connected) send({ t: 'farView', r: VIEW_NOW.far }); }
+  const size = Math.min(renderer.capabilities.maxTextureSize || 8192, g.shadow || 1024);
   if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
-  aoScale = Math.min(1, (devicePixelRatio || 1) / renderer.getPixelRatio()) * 0.5;   /* ⚡ GTAO at half resolution (the denoise pass hides it) */
+  aoScale = Math.min(1, dpr / renderer.getPixelRatio()) * (g.aoFull ? 1 : 0.5);   /* ⚡ GTAO at half resolution unless "full" */
   syncSize();
-  DETAIL_STR.value = q === 0 ? 0 : q === 1 ? 0.6 : 1;
+  DETAIL_STR.value = g.detail; FOV_ADD = L.fov || 0; PROP_K = g.props; SHADOW_HZ = g.shHz;
+  if (!g.dyn && perf.dyn !== 1) { perf.dyn = 1; renderer.setPixelRatio(AUTO_DPR); }
 }
-const perf = { frames: 0, t: 0, fps: 60, lowFor: 0, highFor: 0, ups: 0, dyn: 1, dynLow: 0, dynHigh: 0 };
+const perf = { frames: 0, t: 0, fps: 60, lowFor: 0, highFor: 0, ups: 0, dyn: 1, dynLow: 0, dynHigh: 0, cpu: 0, cpuMs: 0 };
+/* 🖥️ the graphics chip the browser actually renders with (a laptop/PC with two GPUs can hand Chrome the weak built-in one, and with
+   hardware acceleration off it's a software renderer) */
+const GPU_NAME = (() => { try { const gl = renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); return String((x && gl.getParameter(x.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || '?').replace(/^ANGLE \((.*)\)$/, '$1').replace(/\s*,?\s*(Direct3D|D3D|vs_\d)\S*.*$/i, '').replace(/^(NVIDIA|AMD|Intel), /, '').replace(/ \(0x[0-9a-f]+\)/gi, ''); } catch { return '?'; } })();
+const GPU_WEAK = /swiftshader|llvmpipe|software|basic render|microsoft basic|intel\(r\) (u?hd|iris)|intel.*graphics|radeon\(tm\) graphics|amd radeon graphics|vega \d+ graphics/i.test(GPU_NAME);
 function trackPerf(dt) {
   perf.frames++; perf.t += dt;
   if (perf.t >= 1) {
-    perf.fps = perf.frames / perf.t; perf.frames = 0; perf.t = 0;
-    const f = document.getElementById('fps'); if (f) { f.classList.toggle('hidden', !SETTINGS.fps); f.textContent = `${Math.round(perf.fps)} FPS · ${['low', 'medium', 'high', 'ultra', 'extreme'][qualityLevel]}${perf.dyn < 1 ? ` · ${Math.round(perf.dyn * 100)}% res` : ''}`; }
+    const nF = perf.frames; perf.fps = perf.frames / perf.t; perf.frames = 0; perf.t = 0;
+    const f = document.getElementById('fps'); if (f) { f.classList.toggle('hidden', !SETTINGS.fps); perf.cpuMs = perf.cpu / Math.max(1, nF); perf.cpu = 0; f.textContent = `${Math.round(perf.fps)} FPS · ${perf.cpuMs.toFixed(1)} ms CPU · ${SETTINGS.quality === 'custom' ? 'custom' : SETTINGS.quality === 'max' ? 'max' : QUALITY_NAMES[qualityLevel].toLowerCase()}${perf.dyn < 1 ? ` · ${Math.round(perf.dyn * 100)}% res` : ''}`; }
     const goal = Math.min(60, +SETTINGS.fpsCap || 60), r = perf.fps / goal;   /* with a 30 FPS cap, 30 FPS is perfect */
-    if (SETTINGS.scale === 'auto' && S.connected && !document.hidden) {   /* ⚡ dynamic resolution: drop 10% after 2 slow seconds, climb back after 6 smooth ones */
+    if (GFX_NOW.dyn && S.connected && !document.hidden) {   /* ⚡ dynamic resolution: drop 10% after 2 slow seconds, climb back after 6 smooth ones */
       perf.dynLow = r < 0.85 ? perf.dynLow + 1 : 0; perf.dynHigh = r > 0.96 ? perf.dynHigh + 1 : 0;
       if (perf.dynLow >= 2 && perf.dyn > 0.6) { perf.dyn = Math.max(0.6, perf.dyn - 0.1); perf.dynLow = 0; applyDyn(); }
       else if (perf.dynHigh >= 6 && perf.dyn < 1) { perf.dyn = Math.min(1, perf.dyn + 0.1); perf.dynHigh = 0; applyDyn(); }
     }
-    if (SETTINGS.quality === 'auto' && S.connected && (SETTINGS.scale !== 'auto' || perf.dyn <= 0.6)) {   /* the preset only steps down once the resolution has nothing left to give */
+    if (SETTINGS.quality === 'auto' && S.connected && (!GFX_NOW.dyn || perf.dyn <= 0.6)) {   /* the preset only steps down once the resolution has nothing left to give */
       perf.lowFor = r < 0.7 ? perf.lowFor + 1 : 0;
       if (perf.lowFor >= 3 && qualityLevel > 0) { applyQuality(qualityLevel - 1); perf.lowFor = 0; perf.highFor = 0; }
       // a short hitch (loading a big area) shouldn't leave you on low graphics forever: try one step back up after
@@ -261,12 +374,13 @@ function trackPerf(dt) {
   }
 }
 
-// ---------- sound: effects + ambience (public/sfx.js) and music (public/music.js), all synthesised, no files ----------
+// ---------- sound: effects + ambience (public/sfx.js, synthesised) and music (public/music.js, CC0 loop files) ----------
 let actx = null;
 function audio() { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return null; } } if (actx.state === 'suspended') actx.resume(); return actx; }
 addEventListener('pointerdown', () => audio(), { once: true });
-// Background music: a composed soundtrack (public/music.js): a lo-fi day groove, a mellow night song and a dark mine song
-const music = createMusic({ ctx: () => actx, volume: () => SETTINGS.music, mood: () => (S.inMine || S.inBsm ? 'mine' : (S.night || 0) > 0.55 ? 'night' : 'day') });
+// 🎵 Background music: CC0 loops (public/music.js, public/music/), a playlist per place: day / night in the world, the mine, the Basement,
+// the farm, the casino, and up on the Sky Climb
+const music = createMusic({ ctx: () => actx, volume: () => SETTINGS.music, mood: () => (S.inPkr ? 'climb' : S.inBsm ? 'basement' : S.inMine ? 'mine' : S.inRanch ? 'farm' : S.inCas ? 'casino' : pkNear() && (S.pkz || 0) > 1.5 ? 'climb' : (S.night || 0) > 0.55 ? 'night' : 'day') });
 music.start();
 // Effects and ambience: layered synthesis, reverb that follows where you are, sounds placed in the world, footsteps.
 // Big stingers (level up, achievements, medals…) briefly duck the music.
@@ -345,6 +459,7 @@ const MEDAL_GEO = new THREE.OctahedronGeometry(0.7, 0), MEDAL_MAT = new THREE.Me
 const TOWER_GEO = Object.fromEntries(Object.entries(TOWER_GEO_RAW).map(([k, g]) => [k, k.startsWith('wall') ? g : bevelled(g)]));   // glass walls stay plain
 const TOWER_MATS = {
   glass: fresnelMat(new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.3, depthWrite: false }), 0.35),
+  glassTint: fresnelMat(new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.38, roughness: 0.05, metalness: 0.2, depthWrite: false }), 0.35),   /* towers wearing a 🪟 glass piece: the tint has to read from outside */
   glass0: fresnelMat(new THREE.MeshStandardMaterial({ color: 0xa5d8ff, transparent: true, opacity: 0.14, roughness: 0.05, metalness: 0.3, depthWrite: false }), 0.35),
   frame: detailMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.7 })),
   band: new THREE.MeshBasicMaterial({ color: 0xffffff }),
@@ -379,8 +494,28 @@ function flushInst(mesh, n) {
 // so big flat surfaces and machine bodies don't look like flat plastic. One shared shader program ('detail').
 const GLSL_VNOISE = 'float vnoise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(mix(hash13(i), hash13(i + vec3(1,0,0)), f.x), mix(hash13(i + vec3(0,1,0)), hash13(i + vec3(1,1,0)), f.x), f.y), mix(mix(hash13(i + vec3(0,0,1)), hash13(i + vec3(1,0,1)), f.x), mix(hash13(i + vec3(0,1,1)), hash13(i + vec3(1,1,1)), f.x), f.y), f.z); }\n';
 function detailMat(m) {
-  if (!m.normalMap) { m.normalMap = DETAIL_NORMAL; m.normalScale.set(0.22, 0.22); }
+  if (!m.normalMap) { m.normalMap = DETAIL_NORMAL; m.normalScale.set(0.09, 0.09);   /* the real surface textures carry the detail now (was 0.22: looked fuzzy up close) */ }
   m.onBeforeCompile = (sh) => {
+    /* 📷 surface texture (skipped when texDetail adds its own set): chosen by how metallic the material is */
+    const surf = !m.userData.noSurf, met = m.metalness >= 0.45, SD = DETAIL_SETS[met ? 'metal' : 'plaster'], sc = met ? 1 / 2.4 : 1 / 2.6, sBump = met ? 0.16 : 0.1, sColK = met ? 0.7 : 0.5;
+    if (surf) Object.assign(sh.uniforms, { uSMap: SD.map, uSNor: SD.nor, uSStr: DETAIL_STR });
+    const sHead = surf ? 'uniform sampler2D uSMap;\nuniform sampler2D uSNor;\nuniform float uSStr;\n' : '';
+    const sCol = surf ? `
+        vec3 sWN = (vec4(normalize(vNormal), 0.) * viewMatrix).xyz, sAb = abs(sWN);
+        int sAx = sAb.y > 0.6 ? 1 : (sAb.x > sAb.z ? 0 : 2);
+        vec2 sP = (sAx == 1 ? vWP.xz : (sAx == 0 ? vWP.zy : vWP.xy)) * ${sc.toFixed(4)};
+        float sFade = uSStr * (1. - smoothstep(10., 60., distance(vWP, cameraPosition)));
+        float sLum = dot(texture2D(uSMap, sP).rgb, vec3(0.2126, 0.7152, 0.0722)) / ${SD.avg.toFixed(3)};
+        diffuseColor.rgb *= mix(1., clamp(sLum, 0.72, 1.35), ${(SD.col * sColK).toFixed(2)} * sFade);` : '';
+    const sNor = surf ? `
+        if (sFade > 0.) {
+          vec3 tn = texture2D(uSNor, sP).xyz * 2. - 1., U, V, N;
+          if (sAx == 1) { U = vec3(1., 0., 0.); V = vec3(0., 0., 1.); N = vec3(0., sign(sWN.y), 0.); }
+          else if (sAx == 0) { U = vec3(0., 0., 1.); V = vec3(0., 1., 0.); N = vec3(sign(sWN.x), 0., 0.); }
+          else { U = vec3(1., 0., 0.); V = vec3(0., 1., 0.); N = vec3(0., 0., sign(sWN.z)); }
+          vec3 dn2 = normalize(U * tn.x * ${sBump.toFixed(2)} + V * tn.y * ${sBump.toFixed(2)} + N * tn.z);
+          normal = normalize(normal + ((viewMatrix * vec4(dn2, 0.)).xyz - (viewMatrix * vec4(N, 0.)).xyz) * sFade);
+        }` : '';
     sh.vertexShader = 'varying vec3 vWP;\nattribute float aBevel;\nvarying vec2 vBUv;\nvarying float vBev;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       vBUv = uv; vBev = aBevel;
       #ifdef USE_INSTANCING
@@ -388,10 +523,11 @@ function detailMat(m) {
       #else
         vWP = (modelMatrix * vec4(transformed, 1.)).xyz;
       #endif`);
-    sh.fragmentShader = 'varying vec3 vWP;\nvarying vec2 vBUv;\nvarying float vBev;\n' + GLSL_HASH + GLSL_VNOISE + sh.fragmentShader
+    sh.fragmentShader = 'varying vec3 vWP;\nvarying vec2 vBUv;\nvarying float vBev;\n' + sHead + GLSL_HASH + GLSL_VNOISE + sh.fragmentShader
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + sNor)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float dn = vnoise(vWP * 2.7) * 0.55 + vnoise(vWP * 9.0) * 0.3 + vnoise(vWP * 31.0) * 0.15;
-        diffuseColor.rgb *= 0.86 + dn * 0.26;
+        diffuseColor.rgb *= ${surf ? '0.92 + dn * 0.16' : '0.86 + dn * 0.26'};${sCol}
         if (vBev > 0.5) {   // bevel: a thin bright edge and a soft darker band just inside it, on every box face
           vec2 fw = max(fwidth(vBUv), vec2(1e-5)), dd = min(vBUv, 1. - vBUv) / fw; float e = min(dd.x, dd.y), far = smoothstep(0.06, 0.18, max(fw.x, fw.y));
           float hl = (1. - smoothstep(0.6, 2.2, e)) * (1. - far), band = (1. - smoothstep(2.2, 7.0, e)) * (1. - far);
@@ -400,7 +536,7 @@ function detailMat(m) {
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = clamp(roughnessFactor + (dn - 0.5) * 0.3, 0.04, 1.0);`);
   };
-  m.customProgramCacheKey = () => 'detail';
+  m.customProgramCacheKey = () => (m.userData.noSurf ? 'detail0' : 'detail-' + (m.metalness >= 0.45 ? 'm' : 'p'));
   return m;
 }
 // ---------- real surface textures (CC0, public/tex): luminance detail + normal maps, sampled in world space ----------
@@ -415,12 +551,19 @@ const DETAIL_SETS = {
   rock:     { map: { value: fileTex('tex/rock_diff.jpg', true) },     nor: { value: fileTex('tex/rock_nor.jpg') },     avg: 0.3,  scale: 1 / 4, col: 0.9,  bump: 1.0 },
   wood:     { map: { value: fileTex('tex/wood_diff.jpg', true) },     nor: { value: fileTex('tex/wood_nor.jpg') },     avg: 0.3,  scale: 1 / 2, col: 0.8,  bump: 0.7 },
   asphalt:  { map: { value: fileTex('tex/asphalt_diff.jpg', true) },  nor: { value: fileTex('tex/asphalt_nor.jpg') },  avg: 0.25, scale: 1 / 4, col: 0.9,  bump: 0.7 },
+  plaster:  { map: { value: fileTex('tex/plaster_diff.jpg', true) },  nor: { value: fileTex('tex/plaster_nor.jpg') },  avg: 0.378, scale: 1 / 3, col: 0.9, bump: 0.6 },
+  fabric:   { map: { value: fileTex('tex/fabric_diff.jpg', true) },   nor: { value: fileTex('tex/fabric_nor.jpg') },   avg: 0.067, scale: 1 / 1.5, col: 0.6, bump: 0.9 },
+  bark:     { map: { value: fileTex('tex/bark_diff.jpg', true) },     nor: { value: fileTex('tex/bark_nor.jpg') },     avg: 0.093, scale: 1 / 1.2, col: 0.8, bump: 1.0 },
+  soil:     { map: { value: fileTex('tex/soil_diff.jpg', true) },     nor: { value: fileTex('tex/soil_nor.jpg') },     avg: 0.054, scale: 1 / 2, col: 0.9, bump: 1.0 },
+  panels:   { map: { value: fileTex('tex/panels_diff.jpg', true) },   nor: { value: fileTex('tex/panels_nor.jpg') },   avg: 0.241, scale: 1 / 3, col: 0.9, bump: 0.9 },
+  steel:    { map: { value: fileTex('tex/steel_diff.jpg', true) },    nor: { value: fileTex('tex/steel_nor.jpg') },    avg: 0.03, scale: 1 / 1.5, col: 0.5, bump: 1.0 },
 };
 /* o.tri: also on walls and slopes (each face samples the texture along its own plane: triplanar by dominant axis).
    o.road: 1 = a north-south street runs through this chunk, 2 = east-west, 3 = both: the street gets asphalt, the
    sidewalks concrete (same bands as G.roadAt: road 10..22, walk 8..24 tiles inside the 32-tile chunk). */
 function texDetail(m, setName, o = {}) {
   const D = DETAIL_SETS[setName], A = DETAIL_SETS.asphalt, C = DETAIL_SETS.concrete, road = o.road | 0, tri = !!o.tri;
+  m.userData.noSurf = true;
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey && m.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? m.customProgramCacheKey() : '';
   const f4 = (v) => v.toFixed(4);
   m.onBeforeCompile = (sh, r) => {
@@ -648,6 +791,23 @@ function modelFor(k, lv, v = '') {
   parts = mergeModelParts(parts);   /* ⚡ one draw call per material instead of one per part (a belt was ~15) */
   _modelCache.set(key, parts); return parts;
 }
+/* 🏭 Kenney Factory Kit bodies (CC0, public/models/kenney-factory): when the parts arrive, the dropper becomes a tall square
+   hopper on legs, the Export Dock gets a round intake hopper and the Ore Upgrader a scanner arch over the belt. Everything
+   that tells machines apart (level band + gems from modelFor, the ore-colour plate, gear, lights, scan ring) stays. Until
+   then (or if loading fails) the old built-in models are used. */
+const KM = (s, x = 0, y = 0, z = 0, ry = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), Array.isArray(s) ? new THREE.Vector3(...s) : new THREE.Vector3(s, s, s));
+const moved = (p, m) => ({ ...p, m });
+loadKenney(['hopper-high-square', 'hopper-round', 'scanner-high']).then((K) => {
+  const ken = (n, m) => K.parts[n].map((g) => P(g, K.mat, m));
+  const D = MODELS.dropper, E = MODELS.export, U = MODELS.upgrader;
+  MODELS.dropper = [D[0], D[1], D[2], D[3], D[4], ...ken('hopper-high-square', KM(0.74, 0, 0.5, 0)),
+    moved(D[15], M4(0, 1.3, -0.43)), moved(D[16], M4(0, 1.3, -0.46, Math.PI / 2)), P(box(0.56, 0.04, 0.56), basicWhite, M4(0, 1.5, 0), { tint: true }),
+    D[18], moved(D[19], M4(0.43, 1.3, 0)), moved(D[20], M4(0, 1.72, 0))];
+  MODELS.export = [E[0], E[1], E[4], E[5], E[6], E[7], E[8], E[9], E[10], E[11], E[12], E[13], E[14], E[15], E[16], ...ken('hopper-round', KM(0.62, 0, 0.19, 0)), moved(E[17], M4(0, 1.05, 0))];
+  MODELS.upgrader = [U[0], ...ken('scanner-high', KM([1, 0.95, 0.58], 0, 0.1, 0)), U[12], U[13], U[14], U[15], moved(U[16], M4(0, 1.5, 0))];
+  _modelCache.clear();
+  for (const cv of S.chunks.values()) if (cv.data && cv.machines && cv.machines.length) cv.setData(cv.data);
+}).catch((e) => console.warn('Kenney machine parts did not load, keeping the built-in models', e));
 // ⚡ merge a model's parts that share a material and the same flags into one geometry (each part's matrix baked in).
 // Parts animated in their own frame (gear, pulse) stay separate; spin / scan / bob turn the whole machine, so they merge.
 function mergeModelParts(parts) {
@@ -766,9 +926,25 @@ const streetProps = createPropBatch(worldRoot, { shadow: false }), floorProps = 
 let streetAt = 0;
 function updateStreetProps(now) {
   if (now - streetAt < 600) return; streetAt = now;
-  const R = qualityLevel >= 4 ? 2 : 1, pcx = Math.floor(S.x / CH), pcy = Math.floor(S.y / CH), away = S.inMine || S.inBsm || S.inRanch || S.inCas || S.map;
+  const R = Math.min(5, Math.max(PROP_K >= 1.5 ? 2 : 1, Math.ceil((45 * PROP_K - 16) / CH))), pcx = Math.floor(S.x / CH), pcy = Math.floor(S.y / CH), away = S.inMine || S.inBsm || S.inRanch || S.inCas || S.map;
   for (const cv of S.chunks.values()) { const near = !away && cv.streetSpots && Math.max(Math.abs(cv.cx - pcx), Math.abs(cv.cy - pcy)) <= R;
     if (near && !streetProps.has(cv.k)) streetProps.set(cv.k, cv.streetSpots); else if (!near && streetProps.has(cv.k)) streetProps.delete(cv.k); }
+}
+// 🏭 A tower's yard (Kenney Factory Kit): warning lights by the door, a silo, machines, pipes and crates in the 4-tile margin
+// around the footprint. Decoration only (no collision).
+function yardSpots(F) {
+  const h = (i) => G.hash2(F.x0, F.y0 + i, 91), out = [];
+  out.push({ key: 'kLight', x: F.doorX0 - 0.7, y: 0, z: F.y1 + 0.7, ry: 0 }, { key: 'kLight', x: F.doorX1 + 0.7, y: 0, z: F.y1 + 0.7, ry: 0 });
+  out.push({ key: 'kSilo', x: F.x1 + 1.7, y: 0, z: F.y0 + 4, ry: h(1) * 6 }); if (h(2) > 0.4) out.push({ key: 'kSilo', x: F.x1 + 1.7, y: 0, z: F.y0 + 7, ry: h(3) * 6 });
+  out.push({ key: 'kMachineF', x: F.x1 + 1.8, y: 0, z: F.y0 + 13, ry: -Math.PI / 2 }, { key: 'kPipe', x: F.x1 + 0.8, y: 0, z: F.y0 + 10, ry: Math.PI / 2 });
+  out.push({ key: 'kBox', x: F.x1 + 1.4, y: 0, z: F.y0 + 19, ry: h(4) }, { key: 'kBoxS', x: F.x1 + 2.4, y: 0, z: F.y0 + 19.6, ry: h(5) * 3 });
+  out.push({ key: 'kMachineW', x: F.x0 - 1.8, y: 0, z: F.y0 + 8, ry: Math.PI / 2 }, { key: 'kHopper', x: F.x0 - 1.7, y: 0, z: F.y0 + 15, ry: 0 });
+  if (h(6) > 0.3) out.push({ key: 'kBox', x: F.x0 - 1.5, y: 0, z: F.y0 + 19.5, ry: h(7) }, { key: 'kBox', x: F.x0 - 1.5, y: 0.8, z: F.y0 + 19.5, ry: h(8) * 2 });
+  /* 📦 KayKit Resource Bits: fuel drums and building supplies along the sides, bushes by the front door (KayKit City Builder) */
+  out.push({ key: 'rFuel', x: F.x1 + 1.7, y: 0, z: F.y0 + 16.2, ry: h(9) * 6 }, { key: 'rPlanks', x: F.x0 - 1.7, y: 0, z: F.y0 + 11.6, ry: Math.PI / 2 });
+  out.push({ key: h(10) > 0.5 ? 'rBricks' : 'rParts', x: F.x0 - 1.7, y: 0, z: F.y0 + 4.2, ry: h(11) * 0.6 - 0.3 });
+  out.push({ key: 'ccBush', x: F.doorX0 - 1.7, y: 0, z: F.y1 + 0.75, ry: h(12) * 6 }, { key: 'ccBush', x: F.doorX1 + 1.7, y: 0, z: F.y1 + 0.75, ry: h(13) * 6 });
+  return out;
 }
 // Street furniture for a road chunk (world coords). Streets: road band 10..22, sidewalks 8..10 and 22..24 inside the chunk.
 function streetSpots(cv) {
@@ -783,11 +959,58 @@ function streetSpots(cv) {
       if (r < 0.28) { out.push({ key: 'bin', x, y: 0, z, ry }); if (r < 0.12) { const [x2, z2] = at(u + 0.75, w); out.push({ key: 'trashbag', x: x2, y: 0, z: z2, ry: r * 40 }); } }
       else if (r < 0.46) { const [x2, z2] = at(u, sd < 0 ? 7.6 : 24.4); out.push({ key: r < 0.37 ? 'utility' : 'utility2', x: x2, y: 0, z: z2, ry }); }
       else if (r < 0.62) out.push({ key: 'bench', x, y: 0, z, ry });
+      else if (r < 0.74) { const [x2, z2] = at(u, sd < 0 ? 9.55 : 22.45); out.push({ key: 'ccHydrant', x: x2, y: 0, z: z2, ry }); }   /* 🚒 KayKit City Builder hydrant at the kerb */
     }));
 
   };
   if (vert) street(false);
   if (hor) street(true);
+  /* street lights on alternating sides, a power pole line, signs at crossings, now and then a dumpster or roadworks */
+  const kit = (alongX) => {
+    const at = (u, w) => (alongX ? [ox + u, oz + w] : [ox + w, oz + u]), face = (sd) => (alongX ? (sd < 0 ? 0 : Math.PI) : (sd < 0 ? Math.PI / 2 : -Math.PI / 2));
+    const cross = alongX ? vert : hor, k = alongX ? 3 : 4;
+    for (const [u, sd] of cross ? [[6.5, -1], [25.5, 1]] : [[8, -1], [24, 1]]) { const [x, z] = at(u, sd < 0 ? 7.9 : 24.1); out.push({ key: h(k, u) < 0.5 ? 'kLamp' : 'kLamp2', x, y: 0, z, ry: face(sd) + Math.PI / 2 }); }
+    if (!cross) { const [x, z] = at(16, 25.6); out.push({ key: 'kPole', x, y: 0, z, ry: alongX ? 0 : Math.PI / 2 }); }
+    else { const [x, z] = at(7.2, 7.4); out.push({ key: h(k, 9) < 0.5 ? 'kSignStop' : 'kSignSt', x, y: 0, z, ry: face(-1) });
+      { const [tx, tz] = at(24.8, 7.4); out.push({ key: 'ccTraffic', x: tx, y: 0, z: tz, ry: face(-1) }); }   /* 🚦 traffic light on the far corner */
+      for (const [u, w] of alongX ? [[9.7, 9.7], [22.3, 22.3]] : [[9.7, 22.3], [22.3, 9.7]]) { const [bx, bz] = at(u, w); out.push({ key: 'dtBollard', x: bx, y: 0, z: bz, ry: 0 }); } }   /* bollards on the 4 kerb corners (each direction places 2 different ones) */
+    const r = h(k, 11);
+    if (r < 0.2) { const [x, z] = at(17, 24.6); out.push({ key: 'kDumpster', x, y: 0, z, ry: face(1) }); }
+    else if (r < 0.32 && !cross) { for (let i = 0; i < 3; i++) { const [x, z] = at(14 + i * 1.2, 11); out.push({ key: 'kCone', x, y: 0, z, ry: i }); } const [x, z] = at(13, 11.2); out.push({ key: 'kBarrier', x, y: 0, z, ry: face(-1) }); const [x2, z2] = at(11.6, 7.6); out.push({ key: 'kSignWarn', x: x2, y: 0, z: z2, ry: face(-1) }); }
+  };
+  if (vert) kit(false);
+  if (hor) kit(true);
+  /* 🚗 parked cars at the kerb (Kenney Car Kit), never inside a crossing */
+  const CARS = ['cSedan', 'cSedan', 'cSuv', 'cSuv', 'cTaxi', 'cVan', 'cHatch', 'cSedanS', 'cTruck', 'cPolice', 'cDelivery'];
+  const park = (alongX) => {
+    const at = (u, w) => (alongX ? [ox + u, oz + w] : [ox + w, oz + u]), cross = alongX ? vert : hor, k = alongX ? 5 : 6;
+    for (const [u, sd] of cross ? [[3.4, -1], [28.6, 1]] : [[4.5, -1], [12, 1], [19.5, -1], [27.5, 1]]) { if (h(k + 30, u * 3) > 0.42) continue;
+      const [x, z] = at(u, sd < 0 ? 11.4 : 20.6), car = CARS[Math.floor(h(k + 40, u * 5) * CARS.length)];
+      out.push({ key: car, x, y: 0, z, ry: (alongX ? Math.PI / 2 : 0) + (h(k + 50, u) < 0.5 ? 0 : Math.PI) + (h(k + 60, u) - 0.5) * 0.06 }); }
+  };
+  if (vert) park(false);
+  if (hor) park(true);
+  /* 🏭 an industrial lot in the grass beside the road (one per chunk at most) */
+  { const r = h(21, 5); const spots = []; for (const [lx, lz] of [[3.5, 3.5], [28.5, 3.5], [3.5, 28.5], [28.5, 28.5]]) spots.push([lx, lz]);
+    if (vert && !hor) spots.push([3.5, 16], [28.5, 16]); if (hor && !vert) spots.push([16, 3.5], [16, 28.5]);
+    /* 🏡 a house (Kenney City Kit Suburban) facing the road, with a tree and planters */
+    const HOUSES = ['hA', 'hC', 'hF', 'hH', 'hK', 'hO'];
+    const house = (lx, lz, i) => { const x = ox + lx, z = oz + lz, ry = vert ? (lx < 16 ? Math.PI / 2 : -Math.PI / 2) : (lz < 16 ? 0 : Math.PI), fx = Math.sin(ry), fz = Math.cos(ry);
+      out.push({ key: HOUSES[Math.floor(h(26, 9 + i) * HOUSES.length)], x: x - fx * 0.3, y: 0, z: z - fz * 0.3, ry });
+      const sx = fz, sz = -fx, side = h(27, 10 + i) < 0.5 ? -1 : 1;   /* a tree beside it, planters by the path */
+      out.push({ key: h(28, 11 + i) < 0.5 ? 'hTree' : 'hTreeS', x: x + sx * side * 3.4 + fx * 2.6, y: 0, z: z + sz * side * 3.4 + fz * 2.6, ry: h(29, i) * 6 });
+      if (h(30, 12 + i) < 0.6) out.push({ key: 'hPlanter', x: x + fx * 3.5 - sx * side * 1.6, y: 0, z: z + fz * 3.5 - sz * side * 1.6, ry }); };
+    const si = Math.floor(h(22, 6) * spots.length);
+    if (r < 0.75 && h(25, 9) < 0.5) { house(...spots[si], 0); if (h(31, 13) < 0.45) house(...spots[(si + 1) % spots.length], 1); }
+    else if (r < 0.75) { const [lx, lz] = spots[si], x = ox + lx, z = oz + lz, ry = Math.floor(h(23, 7) * 4) * Math.PI / 2, t = h(24, 8);
+      if (t < 0.16) out.push({ key: 'kWaterTower', x, y: 0, z, ry });
+      else if (t < 0.3) out.push({ key: 'kWindmill', x, y: 0, z, ry });
+      else if (t < 0.48) out.push({ key: 'kTankL', x: x - 1, y: 0, z, ry }, { key: 'kTank', x: x + 1.8, y: 0, z: z + 1.2, ry });
+      else if (t < 0.68) { const dx = Math.cos(ry) * 1.45, dz = -Math.sin(ry) * 1.45;   /* side by side along the containers' local X (2.78 m wide, 6.1 m long on local Z) in the stack's own frame: no overlap = no z-fighting */
+        out.push({ key: 'kCont1', x: x - dx, y: 0, z: z - dz, ry }, { key: 'kCont2', x: x + dx, y: 0, z: z + dz, ry }, { key: 'kCont3', x: x - dx, y: 2.62, z: z - dz, ry: ry + 0.08 }); }
+      else if (t < 0.8) out.push({ key: 'kSolar', x, y: 0, z, ry });
+      else if (t < 0.9) out.push({ key: 'kBldC', x, y: 0, z, ry }, { key: 'kChimney', x: x + 2.4, y: 0, z: z + 2.4, ry });
+      else out.push({ key: 'kBldF', x, y: 0, z, ry }); } }
   return out;
 }
 // Props on one tower floor (world coords): shelves on the side walls, crates, gas tanks, a hand truck, jerrycans, a power box,
@@ -803,14 +1026,24 @@ function floorSpots(F, f) {
   out.push({ key: 'handtruck', x: X(23.1), y, z: Z(1.1), ry: -0.7 });
   out.push({ key: 'jerrycan', x: X(23.6), y, z: Z(2.4), ry: -Math.PI / 2 }); if (r(12) > 0.5) out.push({ key: 'jerrycan', x: X(23.6), y, z: Z(2.85), ry: -Math.PI / 2 });
   out.push({ key: 'utility2', x: X(18.5), y, z: Z(0.3), ry: 0 });
+  out.push({ key: 'kMachine', x: X(21), y, z: Z(1.0), ry: 0 }, { key: 'kScreen', x: X(16), y, z: Z(0.55), ry: 0 }, { key: 'kLight', x: X(9.2), y, z: Z(0.4), ry: 0 });
+  if (r(21) > 0.5) out.push({ key: 'kBoxS', x: X(9.9), y, z: Z(0.6), ry: r(22) * 3 });
+  out.push({ key: 'toolchest', x: X(0.6), y, z: Z(10.5), ry: Math.PI / 2 }, { key: 'extinguisher', x: X(0.3), y, z: Z(3.4), ry: Math.PI / 2 }, { key: 'extinguisher', x: X(9.5), y, z: Z(23.75), ry: Math.PI });
+  if (r(17) > 0.35) out.push({ key: 'rack', x: X(23.5), y, z: Z(6.5), ry: -Math.PI / 2 });
+  out.push({ key: 'oiltin', x: X(23.55), y, z: Z(3.3), ry: r(18) * 6 }); if (r(19) > 0.5) out.push({ key: 'oiltin', x: X(23.5), y, z: Z(3.7), ry: r(20) * 6 });
+  /* 🛢️ KayKit Resource Bits: a fuel drum on the right wall, a pile of spare parts or a stack of iron bars on the left */
+  if (r(23) > 0.3) out.push({ key: 'rFuelB', x: X(23.5), y, z: Z(14.5), ry: r(24) * 6, h: 0.9 });
+  if (r(25) > 0.35) out.push({ key: r(26) > 0.5 ? 'rParts' : 'rIronStack', x: X(0.85), y, z: Z(18.6), ry: Math.PI / 2, h: r(26) > 0.5 ? 0.5 : 0.8 });
   if (f > 0 && r(13) > 0.5) out.push({ key: 'wetsign', x: X(11.4 + r(14) * 1.2), y, z: Z(6.5 + Math.floor(r(15) * 3) * 4), ry: r(16) * 6 });
   return out;
 }
-let floorPropsKey = '';
+let floorPropsKey = '', cullN = 0;
 function updatePropBatches() {
   const t = S.towerChunk && !S.inMine && !S.inBsm && !S.inRanch && !S.inCas && qualityLevel > 0 ? S.towerChunk : null, key = t ? t + '|' + S.f : '';
   if (key !== floorPropsKey) { floorPropsKey = key; if (!key) floorProps.delete('f'); else floorProps.set('f', floorSpots(G.footOf(G.parseCk(t)), S.f)); }
-  updateStreetProps(performance.now()); streetProps.update(); floorProps.update();
+  updateStreetProps(performance.now());
+  /* 👁️ props are only drawn near the camera (Low 25 m … Extreme 70 m; small ones at 55% of that) */
+  { const R = 45 * PROP_K; streetProps.update(camera.position, R); floorProps.update(camera.position, R); if (++cullN % 8 === 0) cullProps(camera.position, R); }   /* own counter: S.frameN only counts in the overworld, so the mine/Basement props never got re-culled */
 }
 for (const p of Object.values(itemPools)) worldRoot.attach(p);
 
@@ -838,7 +1071,7 @@ const TREE_GEO2 = (() => {   /* broad-leaf: a trunk with a fork and a cloud of r
     part(new THREE.IcosahedronGeometry(0.66, 1), -0.5, 2.6, -0.3, '#4a9a3a')]);   /* ~300 triangles: thousands of these are on screen */
   g.userData.keep = true; return g;
 })();
-const TREE_MAT = keep(swayMat(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.85 }), 0.022, 0));
+const TREE_MAT = keep(texDetail(swayMat(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.85 }), 0.022, 0), 'bark', { tri: true }));   /* 🌲 bark grain + bumps */
 // Ground texture: 8 px per tile. Wild land blends smoothly between biomes (bilinear across tile centres, including the
 // neighbouring chunks' edge tiles so there are no seams) with grass speckle; owned land is stone paving with grout lines.
 function paintGround(cv, d) {
@@ -908,9 +1141,8 @@ function groundCover(cv) {
   return out;
 }
 const depGeo = new THREE.DodecahedronGeometry(0.24), depMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.15 });
-const treeCrownTop = new THREE.ConeGeometry(0.72, 1.7, 7), treeMatCrown = keep(swayMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), 0.035, 1.2));
 const treeTrunk = cyl(0.16, 0.22, 1.1, 6), treeCrown = new THREE.ConeGeometry(1.0, 2.4, 7), treeMatT = std('#6b4423'), treeMatC = std('#2f7d32', { rough: 0.8 }), treeMatC2 = std('#a3b33a', { rough: 0.8 });
-for (const g of [...Object.values(TOWER_GEO), ...Object.values(ITEM_GEO), depGeo, treeTrunk, treeCrown, treeCrownTop]) keep(g);
+for (const g of [...Object.values(TOWER_GEO), ...Object.values(ITEM_GEO), depGeo, treeTrunk, treeCrown]) keep(g);
 for (const m of [...Object.values(TOWER_MATS), ...Object.values(FLOOR_MATS), ...BELT_MATS, basicWhite, depMat]) keep(m);
 // 🌑 baked ambient occlusion: soft dark decals under every machine and along the foot of every tower wall. They give the
 // grounded look of real-time AO (GTAO) for one draw call per tower, so the presets no longer need the GTAO pass (which
@@ -930,6 +1162,54 @@ function treeSet(k, cx, cy, data) {
   const rk = Math.floor(cx / TREE_REGION) + ',' + Math.floor(cy / TREE_REGION);
   if (data && (data[0].c.length || data[1].c.length)) treeByChunk.set(k, { rk, data }); else if (!treeByChunk.delete(k)) return;
   let r = treeRegs.get(rk); if (!r) treeRegs.set(rk, (r = { meshes: [] })); r.dirty = true; treeDirty = true;
+}
+/* 🌄 far landscape: past the chunks the server streams (16 at most), out to the fog. The terrain is the same deterministic world
+   (G.tileInfo biomes, G.roadAt roads), drawn cheaply: one vertex-coloured ground mesh per 8x8-chunk region (8 m cells, 2.5 cm
+   under chunk ground and above the big ground plane) and a third of the trees, through the same region tree batches. Only with View distance > 120%.
+   A chunk the server sends replaces its far version (its trees too: same treeSet key). */
+const FAR_REG = 8, FAR_CELL = 8, farRegs = new Map(); let farAt = 0;
+const FAR_MAT = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })), FAR_ROAD = new THREE.Color('#6b7280');
+function farChunkTrees(cx, cy) {
+  const spots = [];
+  for (let i = 0; i < 40; i += 3) {
+    const lx = Math.floor(G.hash2(cx, cy, 300 + i) * CH), ly = Math.floor(G.hash2(cx, cy, 500 + i) * CH), b = G.tileInfo(cx * CH + lx, cy * CH + ly).biome;
+    if (G.roadAt(cx, cy, lx, ly) || b === 2 || (b !== 1 && G.hash2(lx, ly, 9) > 0.35)) continue; spots.push([lx + 0.5, ly + 0.5, b]);
+  }
+  if (!spots.length) return null; const kinds = [[], []]; for (const sp of spots) kinds[G.hash2(sp[0] * 5, sp[1] * 11, 23) < (sp[2] === 1 ? 0.2 : 0.55) ? 1 : 0].push(sp);
+  return kinds.map((list, kd) => { const m = [], c = []; list.forEach(([x, z]) => { const r = G.hash2(x * 7, z * 3, 1), sc = (kd ? 0.7 : 0.75) + r * 0.8, k = 0.86 + G.hash2(x, z, 11) * 0.28; m.push(...M4(x + cx * CH, 0, z + cy * CH, 0, r * 6.28, 0, sc).elements); c.push(k * 0.96, k, k * 0.9); }); return { m, c }; });
+}
+function farGround(list) {
+  const pos = [], col = [], n = CH / FAR_CELL, c = new THREE.Color();
+  for (const [cx, cy] of list) {
+    const hub = G.isHubChunk(cx, cy), roadC = G.isRoadChunk(cx, cy);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const lx = i * FAR_CELL, ly = j * FAR_CELL, mid = FAR_CELL / 2;
+      let road = false; if (roadC) for (let q = 0; q < FAR_CELL && !road; q++) road = G.roadAt(cx, cy, lx + q, ly + mid) || G.roadAt(cx, cy, lx + mid, ly + q);
+      c.set(road ? FAR_ROAD : BIOME_COL[hub ? 4 : G.tileInfo(cx * CH + lx + mid, cy * CH + ly + mid).biome]);
+      const x0 = cx * CH + lx, z0 = cy * CH + ly, x1 = x0 + FAR_CELL, z1 = z0 + FAR_CELL;
+      pos.push(x0, -0.025, z0, x0, -0.025, z1, x1, -0.025, z0, x1, -0.025, z0, x0, -0.025, z1, x1, -0.025, z1); for (let v = 0; v < 6; v++) col.push(c.r, c.g, c.b);
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); g.computeBoundingSphere();
+  const m = new THREE.Mesh(g, FAR_MAT); m.receiveShadow = true; m.matrixAutoUpdate = false; m.userData.far = true; return m;
+}
+function dropFarRegion(r) { worldRoot.remove(r.mesh); r.mesh.geometry.dispose(); for (const k of r.keys) if (!S.chunks.has(k)) treeSet(k, null); }
+function updateFarTerrain(now) {
+  if (now - farAt < 700) return; farAt = now;
+  const on = GFX_NOW.view > 1.2 && !S.inMine && !S.inBsm && !S.inRanch && !S.inCas && !S.map && !S.f;
+  const want = new Map();
+  if (on) { const [pcx, pcy] = G.chunkOf(S.cam.tx, S.cam.ty), RF = Math.min(40, Math.ceil(FOG_FAR / CH) + 1);
+    for (let cy = pcy - RF; cy <= pcy + RF; cy++) for (let cx = pcx - RF; cx <= pcx + RF; cx++) { const k = G.ck(cx, cy); if (S.chunks.has(k)) continue;   /* queued chunks keep their far ground until they are built (it sits 2.5 cm under real ground) */
+      const rk = Math.floor(cx / FAR_REG) + ',' + Math.floor(cy / FAR_REG); let L = want.get(rk); if (!L) want.set(rk, (L = [])); L.push([cx, cy]); } }
+  for (const [rk, r] of farRegs) if (!want.has(rk)) { dropFarRegion(r); farRegs.delete(rk); }
+  let built = 0;
+  for (const [rk, list] of want) {
+    const sig = list.length + ':' + list[0] + ':' + list[list.length - 1] + ':' + list.reduce((a, [x, y]) => a + x * 31 + y * 17, 0); let r = farRegs.get(rk); if (r && r.sig === sig) continue;
+    if (built++ >= 6) { farAt = now - 600; continue; }   /* a few regions a tick: no hitch when it all appears */
+    const keys = list.map(([x, y]) => G.ck(x, y)); if (r) { worldRoot.remove(r.mesh); r.mesh.geometry.dispose(); for (const k of r.keys) if (!keys.includes(k) && !S.chunks.has(k)) treeSet(k, null); }
+    r = { sig, keys, mesh: farGround(list) }; worldRoot.add(r.mesh); r.mesh.updateMatrix(); farRegs.set(rk, r);
+    for (const [cx, cy] of list) treeSet(G.ck(cx, cy), farChunkTrees(cx, cy));
+  }
 }
 function treeRebuild() {
   if (!treeDirty) return; treeDirty = false;
@@ -1030,7 +1310,7 @@ class ChunkView {
     treeSet(this.k, this.cx, this.cy, treeData);
     // ground cover on wild land: bushes, grass tufts and a few flowers (cheap: no shadows; skipped on Low)
     this.cover = null; if (!d.owner && !d.lite && !G.isHubChunk(this.cx, this.cy) && qualityLevel > 0) { const gc = groundCover(this); if (gc.length) { this.dyn.add(...gc); this.cover = gc; this.coverOn = true; } }
-    this.streetSpots = !d.lite && qualityLevel > 0 && G.isRoadChunk(this.cx, this.cy) ? streetSpots(this) : null; streetProps.delete(this.k); streetAt = 0;
+    this.streetSpots = !d.lite && qualityLevel > 0 ? (G.isRoadChunk(this.cx, this.cy) ? streetSpots(this) : d.vault ? yardSpots(G.footOf([this.cx, this.cy])) : null) : null;   /* 🏭 towers get a factory yard */ streetProps.delete(this.k); streetAt = 0;
     // ownership border + label
     if (d.owner) {
       const edge = glow(d.owner.color, 1.6), strips = [];   // one merged mesh (it used to be four)
@@ -1071,15 +1351,7 @@ class ChunkView {
       this.parts.push({ mesh, part: { geo: AO_GEO, mat: AO_MAT, m: new THREE.Matrix4().makeTranslation(0, 0.025, 0) }, list, cum }); this.machineGroup.add(mesh);
     }
     this.buildLineVisuals(); this.vis = this.computeVis(); for (const e of this.parts) this.writeMatrices(e, performance.now() / 1000);
-    // a floating sign on every dropper: which ore it drops and what one is worth
-    this.oreSigns = [];
-    for (const m of this.machines) {
-      if (m.k !== 'dropper') continue;
-      const o = G.oreOfFloor(G.absF(this.owner && this.owner.asc, m.f)), it = G.ITEMS[o], sl = G.slotAt(G.footOf([this.cx, this.cy]), m.x, m.y);
-      const sg = cachedSprite(`${it.name} · ${fmt(it.price * G.lineValueMult(sl ? sl.slot : 0, m.f))} each`, { color: it.color === '#2d2d33' ? '#cbd5e1' : it.color, size: 40, scale: 0.34, bg: 'rgba(10,14,24,.7)' });
-      sg.position.set(m.x - this.ox + 0.5, (m.f || 0) * G.TOWER.FH + 2.0, m.y - this.oy + 0.5);
-      (this.floorGroups[m.f || 0] || this.dyn).add(sg); this.oreSigns.push(sg);
-    }
+    this.oreSigns = [];   /* no sign over the droppers: the line's console header says ore, value, Mk and income */
     this.machineMap = new Map(this.machines.map((m) => [m.x + ',' + m.y + ',' + (m.f || 0), m]));
     if (prev) for (const [key, m] of this.machineMap) {   // what's new or upgraded since the last update?
       const o = prev.get(key), h = (m.f || 0) * G.TOWER.FH + 0.45;
@@ -1126,16 +1398,16 @@ class ChunkView {
     const themeOf = (f) => G.ITEMS[G.oreOfFloor(G.absF(owner.asc, Math.floor(f / 5) * 5))].color;
     // tower cosmetics (Style menu): glass / neon trim / floor colours override the floor-set theme
     const tc = owner.tc || {}, TC = (s) => (tc[s] && G.COS[tc[s]]) || null, cG = TC('glass'), cT = TC('trim'), cF = TC('floor');
-    const glassCol = (f) => (cG ? _c.set(cG.col).lerp(THEME_GLASS, 0.35) : _c.set(themeOf(f)).lerp(THEME_GLASS, 0.6)), trimCol = (f) => (cT ? _c.set(cT.col) : _c.set(themeOf(f))), floorCol = (f) => (cF ? _c.set(cF.col).lerp(THEME_WHITE, cF.shine ? 0.25 : 0.45) : _c.set(themeOf(f)).lerp(THEME_WHITE, 0.72));
-    this.tcAnim = [cG && cG.anim && { names: ['wallN', 'wallS', 'wallEW'], c: cG, lerp: THEME_GLASS, k: 0.35 }, cT && cT.anim && { names: ['bandX', 'bandZ'], c: cT }, cF && cF.anim && { names: ['slab'], c: cF, lerp: THEME_WHITE, k: 0.3 }].filter(Boolean);
+    const glassCol = (f) => (cG ? tcPatCol(cG, f, floors, _c).lerp(THEME_GLASS, 0.12) : _c.set(themeOf(f)).lerp(THEME_GLASS, 0.6)), trimCol = (f) => (cT ? tcPatCol(cT, f, floors, _c) : _c.set(themeOf(f))), floorCol = (f) => (cF ? tcPatCol(cF, f, floors, _c).lerp(THEME_WHITE, cF.shine ? 0.25 : 0.45) : _c.set(themeOf(f)).lerp(THEME_WHITE, 0.72));
+    this.tcAnim = [cG && cG.anim && { names: ['wallN', 'wallS', 'wallEW'], c: cG, lerp: THEME_GLASS, k: 0.12 }, cT && cT.anim && { names: ['bandX', 'bandZ'], c: cT }, cF && cF.anim && { names: ['slab'], c: cF, lerp: THEME_WHITE, k: 0.3 }].filter(Boolean);
     const medTier = (f) => +((owner.med || '')[f] || 0), medalCol = (f) => _c.set(G.MEDALS[Math.max(0, medTier(f) - 1)].col);
     this.decorAnim = [];
     // per floor list of [geometry key, x, y, z, colour fn]
     const parts = {
       slab: { geo: TOWER_GEO.slab, mat: FLOOR_MATS.upper, per: [[cx, 0, cz]], from: 1, shadow: true, col: floorCol },
-      wallN: { geo: TOWER_GEO.wallX, mat: TOWER_MATS.glass, per: [[cx, 0.1 + H / 2, oz]], col: glassCol },
-      wallS: { geo: TOWER_GEO.wallX, mat: TOWER_MATS.glass, per: [[cx, 0.1 + H / 2, oz + N]], from: 1, col: glassCol },
-      wallEW: { geo: TOWER_GEO.wallZ, mat: TOWER_MATS.glass, per: [[ox, 0.1 + H / 2, cz], [ox + N, 0.1 + H / 2, cz]], col: glassCol },
+      wallN: { geo: TOWER_GEO.wallX, mat: cG ? TOWER_MATS.glassTint : TOWER_MATS.glass, per: [[cx, 0.1 + H / 2, oz]], col: glassCol },
+      wallS: { geo: TOWER_GEO.wallX, mat: cG ? TOWER_MATS.glassTint : TOWER_MATS.glass, per: [[cx, 0.1 + H / 2, oz + N]], from: 1, col: glassCol },
+      wallEW: { geo: TOWER_GEO.wallZ, mat: cG ? TOWER_MATS.glassTint : TOWER_MATS.glass, per: [[ox, 0.1 + H / 2, cz], [ox + N, 0.1 + H / 2, cz]], col: glassCol },
       post: { geo: TOWER_GEO.post, mat: frame, per: [[ox, FH / 2, oz], [ox + N, FH / 2, oz], [ox, FH / 2, oz + N], [ox + N, FH / 2, oz + N], [cx, FH / 2, oz], [cx, FH / 2, oz + N], [ox, FH / 2, cz], [ox + N, FH / 2, cz]], shadow: true },
       bandX: { geo: TOWER_GEO.bandX, mat: TOWER_MATS.band, per: [[cx, FH - 0.08, oz], [cx, FH - 0.08, oz + N]], col: trimCol },
       bandZ: { geo: TOWER_GEO.bandZ, mat: TOWER_MATS.band, per: [[ox, FH - 0.08, cz], [ox + N, FH - 0.08, cz]], col: trimCol },
@@ -1170,7 +1442,7 @@ class ChunkView {
     const head = new THREE.Mesh(box(dr - dl, 0.5, 0.3), trim); head.position.set(ox + (dl + dr) / 2, FH - 0.3, oz + N); g0.add(head);
     const mat = new THREE.Mesh(box(dr - dl, 0.04, 1.6), glowDecal(owner.color, 0.8)); mat.position.set(ox + (dl + dr) / 2, 0.13, oz + N + 0.4); g0.add(mat);
     const stars = !owner.asc ? '' : owner.asc <= 5 ? ' ' + '⭐'.repeat(owner.asc) : ` ⭐×${owner.asc}`;
-    const sign = textSprite(`${owner.name}'s Tower${stars}${owner.online ? '' : ' 💤'}`, { color: TC('sign') ? TC('sign').col : owner.color, size: 64, scale: 1.3, bg: TC('sign') ? 'rgba(10,10,20,.75)' : undefined }); sign.position.set(ox + (dl + dr) / 2, FH + 0.6, oz + N + 0.3); this.dyn.add(sign);
+    const cSg = TC('sign'), sign = textSprite(`${cSg && cSg.icon ? cSg.icon + ' ' : ''}${owner.name}'s Tower${stars}${owner.online ? '' : ' 💤'}`, { color: cSg ? cSg.col : owner.color, size: 64, scale: 1.3, bg: cSg ? (cSg.bg ? cSg.bg + 'd9' : 'rgba(10,10,20,.75)') : undefined }); sign.position.set(ox + (dl + dr) / 2, FH + 0.6, oz + N + 0.3); this.dyn.add(sign);
     // empty groups per floor for the machines (so upper floors can be cut away)
     for (let f = 0; f < floors; f++) { const g = new THREE.Group(); g.visible = false; this.floorGroups[f] = g; this.dyn.add(g); }
     // elevator shaft through every floor + roof
@@ -1180,12 +1452,17 @@ class ChunkView {
     const roof = new THREE.Mesh(box(N + 0.6, 0.35, N + 0.6), frame); roof.position.set(cx, floors * FH + 0.1, cz); roof.castShadow = true; roofG.add(roof);
     const topCol = G.ERA_SETS[setOf(floors - 1)].trim || owner.color;
     const cB = TC('beacon'), cR = TC('roof'), cBn = TC('banner'), cS = TC('sign');
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry((0.5 + Math.min(8, owner.asc || 0) * 0.25) * (cB ? cB.size || 1 : 1), 14, 10), glow(cB ? cB.col : topCol, 4)); beacon.position.set(cx, floors * FH + 1.2 + (cR ? 0 : 0), cz); beacon.userData.pulse = true; if (cB && cB.anim) beacon.userData.rainbow = true; roofG.add(beacon);
+    const beacon = makeBeacon(cB, (0.5 + Math.min(8, owner.asc || 0) * 0.25) * (cB ? cB.size || 1 : 1), cB ? cB.col : topCol); beacon.position.set(cx, floors * FH + 1.2, cz); beacon.userData.pulse = !(cB && cB.kind === 'skybeam'); roofG.add(beacon);
     if (cR) { roofG.add(makeRoof(cR, cx, floors * FH + 0.27, cz)); beacon.position.y += cR.kind === 3 ? 0 : 0.2; if (cR.kind !== 3 && cR.kind !== 6) beacon.position.x += 9; }
+    { const cL = TC('lights'); if (cL) roofG.add(makeLights(cL, cx, floors * FH + 0.28, cz, N)); }
     if (cBn && floors >= 2) for (const bx of [ox + 2.4, ox + N - 2.4]) {   // two banners hanging on the front, above the door
       const h = Math.min(9, floors * FH - 4), b = new THREE.Group(); b.position.set(bx, floors * FH - 0.6 - h / 2, oz + N + 0.24);
-      const main = new THREE.Mesh(box(1.5, h, 0.05), std(cBn.col, { rough: 0.8 })); b.add(main); if (cBn.anim) main.userData.rainbow = true;
-      for (const sx of [-0.8, 0.8]) { const e = new THREE.Mesh(box(0.12, h, 0.07), std(cBn.col2 || '#fbbf24', { metal: cBn.pat ? 0.8 : 0.1, rough: 0.4 })); e.position.x = sx; b.add(e); }
+      const bp = cBn.pat, royal = bp === 1 || bp === 'royal', cl = (c) => std(c, { rough: 0.8 });
+      if (bp === 'split') { for (const [sx, c] of [[-0.375, cBn.col], [0.375, cBn.col2]]) { const p = new THREE.Mesh(box(0.75, h, 0.05), cl(c)); p.position.x = sx; b.add(p); } }
+      else if (bp === 'stripes') { [cBn.col, cBn.col2, cBn.col].forEach((c, i) => { const p = new THREE.Mesh(box(1.5, h / 3, 0.05), cl(c)); p.position.y = h / 3 - (i * h) / 3; b.add(p); }); }
+      else { const main = new THREE.Mesh(box(1.5, h, 0.05), cl(cBn.col)); b.add(main); if (cBn.anim) main.userData.rainbow = true;
+        if (bp === 'emblem') { const e = new THREE.Mesh(cyl(0.5, 0.5, 0.06, 24), glow(cBn.col2, 1.4)); e.rotation.x = Math.PI / 2; e.position.set(0, h / 2 - 1.3, 0.065); b.add(e); } }
+      for (const sx of [-0.8, 0.8]) { const e = new THREE.Mesh(box(0.12, h, 0.07), std(royal ? '#fbbf24' : cBn.col3 || cBn.col2 || '#fbbf24', { metal: royal ? 0.8 : 0.1, rough: 0.4 })); e.position.x = sx; b.add(e); }
       const tip = new THREE.Mesh(new THREE.ConeGeometry(0.75, 0.9, 3), std(cBn.col, { rough: 0.8 })); tip.rotation.z = Math.PI; tip.position.y = -h / 2 - 0.4; tip.scale.z = 0.07; b.add(tip);
       this.dyn.add(b); this.signParts = (this.signParts || []).concat(b);
     }
@@ -1193,14 +1470,18 @@ class ChunkView {
   }
   // animated tower cosmetics: recolour the affected shell parts a few times a second; spin and recolour roof pieces
   tickTowerCos(t) {
-    if (this.roof) this.roof.traverse((o) => { const u = o.userData; if (u.spinY && o !== this.roof) o.rotation.y = t * u.spinY; if (u.spinX) o.rotation.x = t * u.spinX; if (u.spinZ) o.rotation.z = t * u.spinZ; if (u.blink) o.visible = Math.sin(t * 4) > -0.3; if (u.rainbow && ((t * 8) | 0) !== u.rt) { u.rt = (t * 8) | 0; o.material = glow(`hsl(${(Math.floor(t * 6) % 36) * 10}, 100%, 60%)`, 3); } });
+    if (this.roof) this.roof.traverse((o) => { const u = o.userData; if (u.spinYa) o.rotation.y = u.spinYa[0] + t * u.spinYa[1]; if (u.sweepX) o.rotation.x = u.sweepX[0] + u.sweepX[1] * Math.sin(t * u.sweepX[2] + u.sweepX[3]); if (u.flicker) o.scale.set(1 - Math.sin(t * 11 * u.flicker) * 0.08, 1 + Math.sin(t * 13 * u.flicker) * 0.18, 1 - Math.sin(t * 11 * u.flicker) * 0.08); if (u.beamRainbow !== undefined) o.material.color.setHSL((t * 0.12 + u.beamRainbow) % 1, 0.9, 0.6); if (u.spinY && o !== this.roof) o.rotation.y = t * u.spinY; if (u.spinX) o.rotation.x = t * u.spinX; if (u.spinZ) o.rotation.z = t * u.spinZ; if (u.blink) o.visible = Math.sin(t * 4) > -0.3; if (u.rainbow && ((t * 8) | 0) !== u.rt) { u.rt = (t * 8) | 0; o.material = glow(`hsl(${(Math.floor(t * 6) % 36) * 10}, 100%, 60%)`, 3); } });
     if (this.signParts) for (const b of this.signParts) for (const o of b.children) if (o.userData.rainbow && ((t * 8) | 0) !== o.userData.rt) { o.userData.rt = (t * 8) | 0; o.material = std(`hsl(${(Math.floor(t * 6) % 36) * 10}, 90%, 55%)`, { rough: 0.8 }); }
     if (!this.tcAnim || !this.tcAnim.length || !this.shell || ((t * 12) | 0) === this.tcTick) return; this.tcTick = (t * 12) | 0;
     for (const A of this.tcAnim) for (const e of this.shell) if (A.names.includes(e.name) && e.mesh.instanceColor) {
       const n = e.mesh.instanceColor.count;
       for (let i = 0; i < n; i++) {
         const f = e.from + Math.floor(i / e.per);
-        if (A.c.anim === 'rainbow') _c.setHSL((t * 0.08 + f * 0.035) % 1, 0.85, 0.6); else if (A.c.anim === 'galaxy') _c.set(A.c.col).lerp(_c2.set('#22d3ee'), 0.5 + 0.5 * Math.sin(t * 0.8 + f * 0.5)); else _c.set(A.c.col).multiplyScalar(0.55 + 0.45 * Math.sin(t * 2 + f * 0.35));
+        const P = A.c.pal || [A.c.col, A.c.col, A.c.col2 || A.c.col];
+        if (A.c.anim === 'wave') _c.set(P[0]).lerp(_c2.set(P[2]), 0.5 + 0.5 * Math.sin(t * 1.6 - f * 0.45));
+        else if (A.c.anim === 'chase') { const pos = ((t * 5) % ((this.floors || 1) + 6)) - 3; _c.set(P[0]).lerp(_c2.set(P[2]), Math.max(0, 1 - Math.abs(f - pos) / 2.5)); }
+        else if (A.c.anim === 'twinkle') _c.set(tcHash(f * 7.13 + Math.floor(t * 3 + f * 0.37)) > 0.72 ? P[2] : P[1]);
+        else if (A.c.anim === 'rainbow') _c.setHSL((t * 0.08 + f * 0.035) % 1, 0.85, 0.6); else if (A.c.anim === 'galaxy') _c.set(A.c.col).lerp(_c2.set('#22d3ee'), 0.5 + 0.5 * Math.sin(t * 0.8 + f * 0.5)); else _c.set(A.c.col).multiplyScalar(0.55 + 0.45 * Math.sin(t * 2 + f * 0.35));
         if (A.lerp) _c.lerp(A.lerp, A.k); e.mesh.setColorAt(i, _c);
       }
       e.mesh.instanceColor.needsUpdate = true;
@@ -1381,7 +1662,10 @@ function buildCapitalDecor(H, grp, PR) {
   const crates = []; for (const [x, z, ry] of stalls) for (const [lx, lz] of [[-1.9, 1.6], [1.9, 1.5], [2.2, 0.6]]) { const sy = 0.75 + rnd() * 0.5; crates.push(at(x, z, ry + rnd() * 0.5, lx, 0.3 * sy, lz, 0, 0, 1, sy, 1)); }   /* every crate a different height: no shared tops */
   /* 📦 real crates and barrels (public/models) around the stalls */
   { const v = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), e = new THREE.Euler();
-    crates.forEach((m, i) => { m.decompose(v, q, sc); e.setFromQuaternion(q); prop(grp, i % 3 === 2 ? 'crate2' : 'crate', v.x, 0, v.z, { ry: e.y, h: (i % 3 === 2 ? 0.7 : 0.6) * sc.y }); }); }
+    crates.forEach((m, i) => { m.decompose(v, q, sc); e.setFromQuaternion(q); prop(grp, i % 3 === 2 ? 'crate2' : 'crate', v.x, 0, v.z, { ry: e.y, h: (i % 3 === 2 ? 0.7 : 0.6) * sc.y }); });
+    /* 🧵 KayKit Resource Bits + Dungeon: bolts of cloth and a barrel stack beside every stall */
+    stalls.forEach(([x, z, ry], i) => { const W = (lx, lz) => [x + lx * Math.cos(ry) + lz * Math.sin(ry), z - lx * Math.sin(ry) + lz * Math.cos(ry)];
+      const [ax, az] = W(-2.9, 0.4), [bx, bz] = W(3.4, 1.4); prop(grp, i === 1 ? 'rGoldBig' : 'rCloth', ax, 0, az, { ry: ry + 0.2, h: i === 1 ? 0.9 : 0.85 }); prop(grp, 'kdBarrels', bx, 0, bz, { ry: ry - 0.3, h: 1.0 }); }); }
   /* 📌 a notice board by the contract spot: a roofed wooden board with pinned notes */
   { const bx = H.board.x, bz = H.board.y, ry = Math.atan2(cx - bx, cz - bz), wood = std('#8b5a2b', { rough: 0.8 });
     many(rbox(4.2, 2.4, 0.18, 0.06, 2), wood, [at(bx, bz, ry, 0, 2.1, 0)], { shadow: true });
@@ -1433,7 +1717,10 @@ function buildCapital(H, grp) {
   grp.add(scr, frame);
   updateWorksView();
 }
-const workFrac = (d) => { const st = d.stage; if (st >= G.WORK_STAGES) return 1; const prev = st ? G.WORK_TARGETS[st - 1] : 0, next = G.WORK_TARGETS[st]; return Math.max(0, Math.min(1, (d.pts - prev) / (next - prev))); };
+/* 🏗️ Works stages need floors built by the whole server (S.works.floors) */
+const workFloors = () => (S.works && S.works.floors) || 0;
+const workNext = (d) => G.workFloorTarget(d.id, Math.min(d.stage, G.WORK_STAGES - 1));
+const workFrac = (d) => { const st = d.stage; if (st >= G.WORK_STAGES) return 1; const prev = st ? G.workFloorTarget(d.id, st - 1) : 0, next = workNext(d); return Math.max(0, Math.min(1, (workFloors() - prev) / (next - prev))); };
 const ghostMat = (color) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false });
 // Rebuild one monument for its stage. Every model also shows the NEXT piece as a ghost that fills up with progress.
 function buildMonument(id, it, stage) {
@@ -1503,14 +1790,14 @@ function drawWorksBoard() {
   const bt = worksView.board; if (!bt || !S.works) return; const { g, c, t } = bt;
   g.fillStyle = '#0b1530'; g.fillRect(0, 0, c.width, c.height);
   g.textAlign = 'left'; g.font = '700 46px Fredoka, sans-serif'; g.fillStyle = '#fde68a'; g.fillText('🏛️ GREAT WORKS OF THE CAPITAL', 30, 62);
-  g.font = '500 24px Inter, sans-serif'; g.fillStyle = '#94a3b8'; g.fillText('Built by everyone. Every stage boosts the whole server. Press L to help.', 30, 100);
+  g.font = '500 24px Inter, sans-serif'; g.fillStyle = '#94a3b8'; g.fillText(`Every floor anyone builds counts: 🏗️ ${fmt(workFloors())} floors built on this server. Press L.`, 30, 100);
   S.works.works.forEach((d, i) => {
-    const w = WORK_DEF[d.id], y = 160 + i * 128, f = workFrac(d), next = G.WORK_TARGETS[Math.min(d.stage, G.WORK_STAGES - 1)];
+    const w = WORK_DEF[d.id], y = 160 + i * 128, f = workFrac(d), next = workNext(d);
     g.font = '700 36px Fredoka, sans-serif'; g.fillStyle = w.color; g.fillText(`${w.icon} ${w.name}`, 30, y);
     g.textAlign = 'right'; g.font = '600 28px Inter, sans-serif'; g.fillStyle = '#e2e8f0'; g.fillText(`Stage ${d.stage}/${G.WORK_STAGES} · ${w.buffText(d.stage)}`, c.width - 30, y); g.textAlign = 'left';
     g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(30, y + 18, c.width - 60, 26); g.fillStyle = w.color; g.fillRect(30, y + 18, (c.width - 60) * f, 26);
     g.font = '500 22px Inter, sans-serif'; g.fillStyle = '#cbd5e1';
-    g.fillText(`${fmt(d.pts)} / ${fmt(next)} pts · ${d.builders} builder${d.builders === 1 ? '' : 's'}${d.top.length ? ' · top: ' + d.top.slice(0, 3).map((q) => q.n).join(', ') : ''}`, 30, y + 74);
+    g.fillText(d.stage >= G.WORK_STAGES ? '✅ Complete!' : `🏗️ ${fmt(workFloors())} / ${fmt(next)} floors → stage ${d.stage + 1}`, 30, y + 74);
   });
   t.needsUpdate = true;
 }
@@ -2050,6 +2337,64 @@ function lookFor(id, v) {
 const myLook = () => (S.me ? { sk: S.me.cos.sk | 0, hs: S.me.cos.hs | 0, hc: S.me.cos.hc | 0, col: S.myColor || '#38bdf8', eq: S.me.cos.eq || {} } : null);
 const meteorMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.45), new THREE.MeshStandardMaterial({ color: 0xfff27a, emissive: 0xffc400, emissiveIntensity: 3 }), 40);
 meteorMesh.count = 0; meteorMesh.frustumCulled = false; worldRoot.add(meteorMesh);
+
+// ⚔️ RAIDS (rules shared/raid.js, server raid-server.js): laser doors, Collector Pad crates, Capital supply drops, zap beams.
+// S.raid = { ownerId: [crates on the pad, door level, door hp 0..1, home cx, home cy] } for towers near you; S.drops = supply drops.
+const RAIDV = { doors: new Map(), pads: new Map(), beams: [], zapAt: 0 };
+const RAID_PAD_GEO = new THREE.RingGeometry(0.85, 1.2, 32).rotateX(-Math.PI / 2);
+const raidCrateMesh = new THREE.InstancedMesh(box(0.5, 0.5, 0.5), std('#facc15', { emissive: '#b45309', ei: 0.6 }), 64); raidCrateMesh.count = 0; raidCrateMesh.frustumCulled = false; worldRoot.add(raidCrateMesh);
+const dropMesh = new THREE.InstancedMesh(box(0.9, 0.9, 0.9), std('#f97316', { emissive: '#c2410c', ei: 0.8 }), 4); dropMesh.count = 0; dropMesh.frustumCulled = false; worldRoot.add(dropMesh);
+const dropBeam = new THREE.InstancedMesh(cyl(0.18, 0.18, 1, 8, 1), new THREE.MeshBasicMaterial({ color: 0xfdba74, transparent: true, opacity: 0.35, depthWrite: false }), 4); dropBeam.count = 0; dropBeam.frustumCulled = false; worldRoot.add(dropBeam);
+for (let i = 0; i < 8; i++) { const b = new THREE.Mesh(box(0.06, 0.06, 1), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0, depthWrite: false })); b.visible = false; b.userData.life = 0; worldRoot.add(b); RAIDV.beams.push(b); }
+function raidBeam(m) {   /* server 'zap': a beam from the shooter to what they hit */
+  const o = m.from === S.myId ? { rx: S.x, ry: S.y } : S.players.get(m.from); if (!o) return;
+  const b = RAIDV.beams.find((x) => !x.visible) || RAIDV.beams[0], a = new THREE.Vector3(o.rx, 1.25, o.ry), z = new THREE.Vector3(m.x, m.z || 1.2, m.y);
+  b.position.copy(a).lerp(z, 0.5); b.scale.set(1, 1, Math.max(0.1, a.distanceTo(z))); b.lookAt(z); b.visible = true; b.userData.life = 0.18; b.material.opacity = 0.9;
+  if (dist(S.x, S.y, m.x, m.y) < 20) sfx('gun');
+}
+function raidZap() {
+  const R = S.me && S.me.raid; if (!R || !R.gun) { toast('⚡ Buy a Blaster in ⚔️ Raid (toolbar) to zap laser doors and raiders.'); return; }
+  if (S.f > 0 || S.inMine || S.inCas || S.inRanch || S.map) return;
+  const now = performance.now(); if (now - RAIDV.zapAt < RAID.ZAP_CD * 1000) return;
+  camera.getWorldDirection(v3); const fx = v3.x, fz = v3.z, fl = Math.hypot(fx, fz) || 1;
+  let best = null; const cand = (x, y, msg) => { const dx = x - S.x, dy = y - S.y, dd = Math.hypot(dx, dy); if (dd > RAID.ZAP_RANGE || dd < 0.2) return;
+    const ang = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dy * fz) / (dd * fl)))), sc = ang * (1 + dd / 20); if (ang < 0.45 && (!best || sc < best.sc)) best = { sc, msg }; };
+  for (const [id, b] of Object.entries(S.raid || {})) if (String(id) !== String(S.myId) && b[1] > 0 && b[2] > 0) { const F = G.footOf([b[3], b[4]]); cand((F.doorX0 + F.doorX1) / 2, F.y1, { t: 'zap', door: id }); }
+  const myF = S.me.home && G.footOf(S.me.home); if (myF) for (const [id, o] of S.players) if (G.inFoot(myF, o.rx, o.ry)) cand(o.rx, o.ry, { t: 'zap', id });
+  if (!best) { toast('⚡ Aim at a laser door, or at a raider inside your tower.'); return; }
+  RAIDV.zapAt = now; send(best.msg);
+}
+/* 🛸 Quaternius SciFi props for the loot: a chest per supply drop, a crate per crate on a Collector Pad (pooled; they move, so no distance cull).
+   Until a model has loaded the old box is drawn instead. */
+const RAID_PROPS = { drop: [], crate: [] };
+function raidProp(kind, i) { const L = RAID_PROPS[kind]; if (!L[i]) { const h = prop(worldRoot, kind === 'drop' ? 'sfChest' : 'sfCrate', 0, 0, 0, { h: kind === 'drop' ? 0.85 : 0.48 }); h.userData.noCull = true; h.visible = false; L[i] = h; } return L[i]; }
+function raidFrame(t, dt) {
+  const seen = new Set(), FH = G.TOWER.FH; let cn = 0, cp = 0;
+  for (const [id, b] of Object.entries(S.raid || {})) {
+    seen.add(id); const [n, lv, hp, hx, hy] = b, F = G.footOf([hx, hy]), pad = RAID.padOf(G.vaultOf([hx, hy]));
+    let pm = RAIDV.pads.get(id); if (!pm) { pm = new THREE.Mesh(RAID_PAD_GEO, Object.assign(decal(glow('#facc15', 0.9).clone()), { transparent: true, depthWrite: false })); pm.position.set(pad.x, 0.145, pad.y); worldRoot.add(pm); RAIDV.pads.set(id, pm); }
+    pm.material.opacity = n ? 0.6 + 0.3 * Math.sin(t * 5) : 0.35;
+    for (let i = 0; i < n && cn + cp < 64; i++) { const px = pad.x + (i % 2 ? 0.3 : -0.3), py = 0.4 + (i >= 2 ? 0.5 : 0), pz = pad.y + (i % 2 ? -0.1 : 0.15), h = raidProp('crate', cp);
+      if (h.children.length) { h.position.set(px, py - 0.25, pz); h.rotation.y = 0.3 * i; h.visible = true; cp++; continue; }
+      _m.makeRotationY(0.3 * i); _m.setPosition(px, py, pz); raidCrateMesh.setMatrixAt(cn++, _m); }
+    let dm = RAIDV.doors.get(id);
+    if (lv > 0 && hp > 0) {
+      if (!dm) { dm = new THREE.Mesh(box(F.doorX1 - F.doorX0, FH - 0.7, 0.05), new THREE.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide })); dm.position.set((F.doorX0 + F.doorX1) / 2, 0.15 + (FH - 0.7) / 2, F.y1); worldRoot.add(dm); RAIDV.doors.set(id, dm); }
+      dm.visible = true; dm.material.opacity = (0.18 + 0.32 * hp) * (0.85 + 0.15 * Math.sin(t * 9 + hx)); dm.material.color.setHSL(0.995, 1, 0.42 + 0.12 * hp);
+    } else if (dm) dm.visible = false;
+  }
+  for (const [id, m] of RAIDV.pads) if (!seen.has(id)) { worldRoot.remove(m); m.material.dispose(); RAIDV.pads.delete(id); }
+  for (const [id, m] of RAIDV.doors) if (!seen.has(id)) { worldRoot.remove(m); m.material.dispose(); RAIDV.doors.delete(id); }
+  flushInst(raidCrateMesh, cn); for (let i = cp; i < RAID_PROPS.crate.length; i++) RAID_PROPS.crate[i].visible = false;
+  let dn = 0, db = 0; for (const d of S.drops || []) { if (dn >= 4) break; const age = (d.age || 0) / 1000, fall = Math.max(0, 1 - age / RAID.DROP_LAND); d.age = (d.age || 0) + dt * 1000; const k = dn, h = raidProp('drop', k);
+    if (h.children.length) { h.position.set(d.x, fall * 50, d.y); h.rotation.y = fall * 6; h.visible = true; } else { _m.makeRotationY(fall * 6); _m.setPosition(d.x, 0.45 + fall * 50, d.y); dropMesh.setMatrixAt(db++, _m); h.visible = false; }
+    _m.makeScale(1, 60, 1); _m.setPosition(d.x, 30, d.y); dropBeam.setMatrixAt(k, _m); dn++; }
+  for (let i = dn; i < RAID_PROPS.drop.length; i++) RAID_PROPS.drop[i].visible = false;
+  flushInst(dropMesh, db); flushInst(dropBeam, dn);
+  for (const b of RAIDV.beams) if (b.visible) { b.userData.life -= dt; b.material.opacity = Math.max(0, b.userData.life / 0.18) * 0.9; if (b.userData.life <= 0) b.visible = false; }
+  const R = S.me && S.me.raid, hud = $('raidHud');
+  if (hud) { const txt = R && R.carry ? `💰 Stolen crate ($${fmt(R.carry)}): run out the front door!` : ''; if (hud.textContent !== txt) { hud.textContent = txt; hud.classList.toggle('hidden', !txt); } }
+}
 // =====================================================================
 // Prison mine (private instance, rendered far from the world)
 // =====================================================================
@@ -2142,12 +2487,6 @@ function tickProcFx(dt, t) {
   if (el2) { const show = S.inMine && cb.n >= 3 && left > 0; el2.classList.toggle('hidden', !show); if (show) { el2.querySelector('.cn').textContent = cb.n; el2.querySelector('.cm').textContent = '×' + cb.cm.toFixed(2); el2.querySelector('.cbar').style.width = Math.max(0, (left / win) * 100) + '%'; el2.classList.toggle('hot', cb.cm >= 1.3); } }
 }
 // throw a bomb at the block you're aiming at (Q: Mine Bomb, Shift+Q: Mega Bomb)
-function throwBomb(mega) {
-  if (!S.inMine || !S.me || !mining.aim) return toast(mining.aim ? 'Aim at a block first.' : 'Aim at a block, then press Q.', 'bad');
-  const B = S.me.mine.bombs || {}, kind = mega ? (B.mega > 0 ? 'mega' : null) : B.small > 0 ? 'small' : B.mega > 0 ? 'mega' : null;
-  if (!kind) return toast("No bombs! Buy some in the 🛠️ Workshop (mine panel) or find them in Miner's Crates.", 'bad');
-  const [x, y, z] = mining.aim; send({ t: 'bomb', kind, x, y, z }); sfx('jump');
-}
 const caveGrp = new THREE.Group(); mineRoot.add(caveGrp);   /* everything built around the pit: rebuilt when the mine changes size */
 function buildCave() { // the cavern around the pit (Mine 3.0): rock walls and a ceiling with stalactites, glowing crystals, timber supports,
   // a mine-cart track, a lava pool, a waterfall, props and the Workshop anvil. The rock takes each rank's colour (tickProcFx).
@@ -2233,10 +2572,31 @@ function buildCave() { // the cavern around the pit (Mine 3.0): rock walls and a
   /* 📦 real props (public/models): barrels of TNT, crates, a lantern and a sledgehammer by the Workshop */
   for (const [x, z, k] of [[MW + 7.5, cz - 2, 'tnt'], [MW + 7.5, cz + 2.2, 'tnt'], [-7.5, cz + 2.5, 'tnt'], [MW + 8.3, cz - 0.1, 'crate2']]) prop(caveGrp, k, x, MH, z, { ry: rnd() * 6.28 });
   for (const [x, z, k, h] of [[MW + 7, cz - 4, 'crate', 0.9], [-7, cz - 3, 'crate2', 1.0], [-8.2, cz - 1.8, 'crate', 0.7]]) prop(caveGrp, k, x, MH, z, { ry: rnd() * 6.28, h });
+  /* ⛏️ a miners' camp: a generator, an old tyre, a military crate with an ammo box on it */
+  prop(caveGrp, 'generator', MW + 7.6, MH, cz + 4.6, { ry: -1.2, h: 0.75 }); prop(caveGrp, 'tyre', MW + 8.6, MH, cz + 3.4, { ry: 0.4, h: 0.3 });
+  for (const [x, z, ry] of [[-6.2, cz - 6, 0], [MW + 6.2, cz - 6, 0], [-6.2, cz + 7, 0], [MW + 6.2, cz + 7, 0]]) prop(caveGrp, 'dSupport', x, MH, z, { ry });
+  prop(caveGrp, 'dChest', -8.4, MH, cz + 0.9, { ry: Math.PI / 2 }); prop(caveGrp, 'dBarrel', MW + 8.6, MH, cz + 1.4, {}); prop(caveGrp, 'dBarrel', MW + 8.2, MH, cz + 2.4, { ry: 1 });
+  prop(caveGrp, 'dBanner', -9.2, MH, cz - 4.6, { ry: Math.PI / 2 }); prop(caveGrp, 'dRocks', MW + 9, MH, cz - 5.5, { ry: 2 }); prop(caveGrp, 'dStones', -5.4, MH, cz + 5.8, {}); prop(caveGrp, 'dPot', -8.6, MH, cz + 2.2, {});
+  prop(caveGrp, 'mcrate', -7.6, MH, cz + 4.8, { ry: 0.3, h: 0.55 }); prop(caveGrp, 'ammo', -7.6, MH + 0.55, cz + 4.8, { ry: 1.1, h: 0.22 });
   prop(caveGrp, 'crate', -7, MH + 1.0, cz - 3, { ry: 0.6, h: 0.6 });   /* stacked on the big crate */
+  /* ⛺ Kenney Survival Kit: a tent with a camp fire and a bedroll, a smith's anvil bench, a woodpile, ore and a signpost */
+  prop(caveGrp, 'sTent', MW + 9.4, MH, cz + 7.4, { ry: -Math.PI / 2 }); prop(caveGrp, 'sFire', MW + 7.2, MH, cz + 7.6, {}); prop(caveGrp, 'sFireStand', MW + 7.2, MH, cz + 7.6, { ry: 0.3 });
+  prop(caveGrp, 'sBedroll', MW + 8.2, MH, cz + 9.3, { ry: 1.4 });
+  prop(caveGrp, 'sAnvil', -8.6, MH, cz - 0.9, { ry: Math.PI / 2 }); prop(caveGrp, 'sBench', -8.6, MH, cz + 6.6, { ry: Math.PI / 2 });
+  prop(caveGrp, 'sWood', -7.6, MH, cz + 7.9, { ry: 0.4 }); prop(caveGrp, 'sWood', -7.5, MH + 0.18, cz + 7.85, { ry: 0.2 }); prop(caveGrp, 'sStone', MW + 6.4, MH, cz + 9, { ry: 1 });
+  prop(caveGrp, 'sSign', -5.2, MH, cz - 7.4, { ry: 0.3 });
   prop(caveGrp, 'lantern', -7.2, MH + 1.6, cz - 3.1, { ry: 0.3 });
   prop(caveGrp, 'hammer', -5.6, MH + 0.95, cz + 0.55, { ry: 1.2, h: 0.85 });
   prop(caveGrp, 'lantern', MW + 5.5, MH + 1.02, cz + 0.4, { h: 0.45 });
+  /* 🪨 KayKit Resource Bits: ore piles and bar stacks around the camp */
+  prop(caveGrp, 'rIronOre', -9.3, MH, cz - 2.8, { ry: 0.6 }); prop(caveGrp, 'rGoldBars', -7.3, MH, cz + 0.9, { ry: 1.2 });
+  prop(caveGrp, 'rGoldOre', MW + 8.3, MH, cz - 7.1, { ry: 2 }); prop(caveGrp, 'rCopperOre', MW + 7.3, MH, cz - 7.5, { ry: 0.4 }); prop(caveGrp, 'rSilverStack', MW + 9.2, MH, cz - 7.3, { ry: 0.3 }); prop(caveGrp, 'rSilverOre', MW + 9.1, MH, cz - 3.6, { ry: 1.1 });
+  /* 🔥 KayKit Dungeon + RPG Tools: lit torches by the timber arches, a grindstone, an ale keg, spare tools, the house gold by the sell chest */
+  for (const x of [-5.6, MW + 5.6]) prop(caveGrp, 'kdTorch', x, MH, cz - 4.2, { h: 1.3 });
+  prop(caveGrp, 'tGrind', -8.7, MH, cz - 6.5, { ry: Math.PI / 2, h: 1.0 });
+  prop(caveGrp, 'kdKeg', -9.0, MH, cz + 3.7, { ry: Math.PI / 2, h: 1.15 });
+  prop(caveGrp, 'tShovel', -9.4, MH, cz - 1.5, { ry: 0.4 }); prop(caveGrp, 'tPick', MW + 9.3, MH, cz - 1.6, { ry: -0.5 });
+  prop(caveGrp, 'rGoldBig', MW + 5.6, MH, cz - 1.5, { ry: 0.2, h: 0.7 }); prop(caveGrp, 'kdCoinsM', MW + 6.3, MH, cz + 1.3, { ry: 1 });
 }
 // The cavern is ~500 static meshes: merge them into one mesh per material (and vertex layout) so it costs a handful of draw
 // calls instead of hundreds (each was drawn again for shadows and ambient occlusion: the mine on Ultra was draw-call bound).
@@ -2314,6 +2674,22 @@ const fpPick = new THREE.Group(), fpHead = new THREE.Mesh(box(0.4, 0.075, 0.075)
   tip1.position.set(0.23, 0.175, 0); tip2.position.set(-0.23, 0.175, 0); tip1.userData.tip = tip2.userData.tip = true;
   fpPick.add(handle, fpHead, tip1, tip2); fpPick.traverse((o) => { o.renderOrder = 10; }); }
 fpPick.scale.setScalar(0.75); fpPick.visible = false; camera.add(fpPick);
+/* ⛏️ Kenney Survival Kit pickaxe (plain one, the "upgraded" one from the Diamond Pickaxe on). The head is tinted with the
+   pickaxe's colour through vertex colours (handle stays white = untinted). Until it loads, the box pickaxe above is used. */
+const PICK_K = {};
+Promise.all([loadModel('kenney-survival/tool-pickaxe.glb'), loadModel('kenney-survival/tool-pickaxe-upgraded.glb')]).then(([a, b]) => { PICK_K.a = a; PICK_K.b = b; fpPickLv = -1; });
+function kenneyPick(lv) {
+  const src = lv >= 4 ? PICK_K.b || PICK_K.a : PICK_K.a; if (!src) return false;
+  if (PICK_K.mesh) { fpPick.remove(PICK_K.mesh); PICK_K.mesh.geometry.dispose(); PICK_K.mesh.material.dispose(); }
+  let sm = null; src.traverse((o) => { if (o.isMesh && !sm) sm = o; }); if (!sm) return false;
+  const geo = sm.geometry.clone(), pos = geo.attributes.position, tint = new THREE.Color(G.PICKAXES[lv].color), col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) { const head = pos.getY(i) > 0.165, c = head ? tint : null; col[i * 3] = c ? Math.min(1, c.r * 1.25) : 1; col[i * 3 + 1] = c ? Math.min(1, c.g * 1.25) : 1; col[i * 3 + 2] = c ? Math.min(1, c.b * 1.25) : 1; }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.userData.keep = false;
+  const mat = sm.material.clone(); mat.vertexColors = true; mat.userData.keep = false;
+  const m = new THREE.Mesh(geo, mat); m.scale.setScalar(2.4); m.position.y = -0.34; m.renderOrder = 10; PICK_K.mesh = m; fpPick.add(m);
+  for (const o of fpPick.children) if (o !== m && o !== fpFist) o.visible = false;
+  return true;
+}
 // First-person hand (bottom right): a sleeve in your colour and a skin-toned hand, flat-shaded like the pickaxe. It bobs
 // with your steps, lags a little behind mouse look, rises on a jump, dips on landing and pokes forward when you use
 // something (F, or pressing a button). In the mine a fist grips the pickaxe instead.
@@ -2467,156 +2843,120 @@ function enterMineView(on) {
 // =====================================================================
 // The Basement (a shooter side mode under your tower: Scrap, Clearance ranks, Combat level, Armory, Bestiary, Bounties)
 // =====================================================================
-const BSM_ORIGIN = new THREE.Vector3(4000, 0, -4000), BW = G.BSM.W, BD = G.BSM.D;
+const BSM_ORIGIN = new THREE.Vector3(4000, 0, -4000); let BW = G.BSM.W, BD = G.BSM.D;   /* the current room's size (rooms differ) */
 const bsmRoot = new THREE.Group(); bsmRoot.position.copy(BSM_ORIGIN); bsmRoot.visible = false; scene.add(bsmRoot);
 const BSM = { ents: new Map(), bolts: [], boltAt: 0, hp: 100, max: 100, x: BW / 2, y: G.BSM.spawn[1], depth: 1, clear: false, lastShot: 0, recoil: 0, hurt: 0, shake: 0, flash: 0, parts: [], tracers: [], gunId: null, banner: null, killed: new Set(), obs: [], mod: null, lay: 0, ads: 0, rec: 0, swX: 0, swY: 0, sx: 0, sy: 0, swap: 0, decals: [], boom: 0 };
-const BSM_THEMES = [
-  { name: 'Boiler Rooms', wall: '#57534e', trim: '#b45309', light: '#fcd34d', floor: '#3f3f46' },
-  { name: 'Flooded Pipes', wall: '#334155', trim: '#0e7490', light: '#67e8f9', floor: '#1f2937' },
-  { name: 'Furnace Halls', wall: '#4c1d1d', trim: '#dc2626', light: '#fb923c', floor: '#292524' },
-  { name: 'Rust Vaults', wall: '#44403c', trim: '#a16207', light: '#fde68a', floor: '#3b2f2a' },
-  { name: 'Spark Labs', wall: '#1e1b4b', trim: '#7c3aed', light: '#c4b5fd', floor: '#18181b' },
-];
-const bsmTheme = (d) => BSM_THEMES[Math.floor((d - 1) / 10) % BSM_THEMES.length];
+const bsmTheme = (d) => G.bsmZone(d);   /* Basement 2.0: the zone (shared/game.js BSM_ZONES) sets the look */
+const FOG_BSM = new THREE.Fog(0x1a1410, 22, 62);
+const BK = makeBsmKit({ std, glow, box, cyl });   /* public/bsm-models.js */
+const BSM_IDS = Object.keys(G.ENEMIES);
+/* 🗺️ the room shell (floor, outer walls, ceiling, lamps, pipes, corner crates, chest, hatch frame) is built per room size and
+   cached; materials, the hatch lid / ring, the floor sign and the two room lights are shared and moved to the current room */
 {
-  const st = new THREE.Group(), wallM = std('#57534e', { rough: 0.85 }).clone(), trimM = std('#b45309', { metal: 0.6, rough: 0.4 }).clone(), floorM = std('#3f3f46', { rough: 0.95 }).clone(), pipeM = std('#b87333', { metal: 0.8, rough: 0.35 }), darkM = std('#1c1917', { rough: 0.9 });
-  const lampM = glow('#fcd34d', 3).clone(), crateM = std('#78350f', { rough: 0.8 }), barrelM = std('#7f1d1d', { metal: 0.4, rough: 0.6 }), H = 4.6;
-  const add = (geo, mat, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; st.add(m); return m; };
-  add(box(BW + 1.2, 0.2, BD + 1.2), floorM, BW / 2, -0.1, BD / 2);
-  for (let i = 0; i <= BW; i += 3) add(box(0.06, 0.02, BD), darkM, i, 0.01 + 0.02, BD / 2);   /* floor seams sit 2 cm up */
-  add(box(BW + 1.2, 0.3, BD + 1.2), darkM, BW / 2, H + 0.15, BD / 2);
-  for (const [x, z, w, d] of [[BW / 2, -0.3, BW + 1.2, 0.6], [BW / 2, BD + 0.3, BW + 1.2, 0.6], [-0.3, BD / 2, 0.6, BD], [BW + 0.3, BD / 2, 0.6, BD]]) {
-    add(box(w, H, d), wallM, x, H / 2, z); add(box(w + 0.02, 0.35, d + 0.1), trimM, x, 0.18, z);
-  }
-  // pipes along every wall + some vertical ones
-  for (const y of [3.4, 3.8]) {
-    for (const z of [0.25, BD - 0.25]) { const p = add(cyl(0.12, 0.12, BW, 10), pipeM, BW / 2, y, z); p.rotation.z = Math.PI / 2; }
-    for (const x of [0.25, BW - 0.25]) { const p = add(cyl(0.12, 0.12, BD, 10), pipeM, x, y, BD / 2); p.rotation.x = Math.PI / 2; }
-  }
-  for (let i = 3; i < BW; i += 6) { add(cyl(0.1, 0.1, H, 8), pipeM, i, H / 2, 0.22); add(cyl(0.1, 0.1, H, 8), pipeM, i, H / 2, BD - 0.22); }
-  for (let i = 4; i < BD; i += 8) { add(cyl(0.1, 0.1, H, 8), pipeM, 0.22, H / 2, i); add(cyl(0.1, 0.1, H, 8), pipeM, BW - 0.22, H / 2, i); }
-  // ceiling lamps
-  for (const [x, z] of [[6, 6], [18, 6], [6, 18], [18, 18], [12, 12]]) { add(box(1.6, 0.12, 0.4), lampM, x, H - 0.08, z); add(box(1.8, 0.08, 0.5), darkM, x, H + 0.0, z); }
-  // crates and barrels in the corners (cover-free arena, just dressing)
-  for (const [x, z] of [[1.2, 1.2], [BW - 1.2, 1.2], [1.2, BD - 1.2], [BW - 1.2, BD - 1.2]]) { add(box(1.1, 1.1, 1.1), crateM, x, 0.55, z, 0.3); add(box(0.8, 0.8, 0.8), crateM, x + (x < BW / 2 ? 1.1 : -1.1), 0.4, z, -0.4); add(cyl(0.38, 0.38, 1.1, 14), barrelM, x, 0.55, z + (z < BD / 2 ? 1.2 : -1.2)); }
-  // the Scrap Crate chest by the arrival spot (open your Scrap Crates here, like the mine's chest)
-  { const cx = BW / 2 + 4.5, cz = BD - 0.75, wood = std('#7c2d12', { rough: 0.8 }), band = std('#a1a1aa', { metal: 0.8, rough: 0.35 });
-    add(box(1.5, 0.75, 0.85), wood, cx, 0.375, cz); add(box(1.56, 0.32, 0.9), wood, cx, 0.92, cz);
-    for (const x of [-0.55, 0.55]) add(box(0.1, 1.1, 0.92), band, cx + x, 0.55, cz);
-    add(box(0.22, 0.26, 0.06), glow('#fb923c', 3), cx, 0.72, cz - 0.46); BSM.chest = [cx, cz]; }
-  // the hatch frame (the lid and glow ring are separate: they open / light up)
-  const [hx, hz] = G.BSM.hatch; add(cyl(1.5, 1.6, 0.1, 32), trimM, hx, 0.05, hz);
-  bsmRoot.add(st);
-  const r = mergeStatic(st, () => false);
-  const lid = new THREE.Group(); lid.position.set(hx - 1.2, 0.12, hz); const lidM = new THREE.Mesh(cyl(1.2, 1.2, 0.08, 28), std('#52525b', { metal: 0.8, rough: 0.35 })); lidM.position.x = 1.2; lid.add(lidM);
-  const ringM = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.06, 8, 48), glow('#4ade80', 4).clone()); ringM.rotation.x = Math.PI / 2; ringM.position.set(hx, 0.16, hz); ringM.visible = false;
+  const wallM = texDetail(std('#6b6560', { rough: 0.85 }).clone(), 'panels', { tri: true }), trimM = std('#b45309', { metal: 0.6, rough: 0.4 }).clone(), floorM = texDetail(std('#55555e', { rough: 0.8, metal: 0.5 }).clone(), 'steel'), pipeM = std('#b87333', { metal: 0.8, rough: 0.35 }), darkM = std('#1c1917', { rough: 0.9 });
+  const lampM = glow('#fcd34d', 3).clone(), H = 4.6;
+  const lid = new THREE.Group(); const lidM = new THREE.Mesh(cyl(1.2, 1.2, 0.08, 28), std('#52525b', { metal: 0.8, rough: 0.35 })); lidM.position.x = 1.2; lid.add(lidM);
+  const ringM = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.06, 8, 48), glow('#4ade80', 4).clone()); ringM.rotation.x = Math.PI / 2; ringM.visible = false;
   // floor number painted on the north wall
   const cv2 = document.createElement('canvas'); cv2.width = 512; cv2.height = 256; const tex = new THREE.CanvasTexture(cv2); tex.colorSpace = THREE.SRGBColorSpace;
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(4, 2), new THREE.MeshBasicMaterial({ map: tex, transparent: true })); sign.position.set(hx, 2.6, 0.02 + 0.03);
-  const light1 = new THREE.PointLight(0xffd9a0, 20, 20, 1.3); light1.position.set(BW / 2, 3.8, BD / 3); const light2 = light1.clone(); light2.position.set(BW / 2, 3.8, (BD * 2) / 3);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(4, 2), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+  const light1 = new THREE.PointLight(0xffd9a0, 20, 20, 1.3), light2 = light1.clone();
   bsmRoot.add(lid, ringM, sign, light1, light2);
-  Object.assign(BSM, { wallM, trimM, floorM, lampM, lid, ring: ringM, signCv: cv2, signTex: tex, lights: [light1, light2] });
-  console.log(`basement: ${r.meshes} meshes merged into ${r.merged}`);
+  Object.assign(BSM, { wallM, trimM, floorM, lampM, lid, ring: ringM, signCv: cv2, signTex: tex, lights: [light1, light2], shells: new Map() });
+  function bsmBuildShell(W, D) {
+    const root = new THREE.Group(), st = new THREE.Group();
+    const add = (geo, mat, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; st.add(m); return m; };
+    add(box(W + 1.2, 0.2, D + 1.2), floorM, W / 2, -0.1, D / 2);
+    for (let i = 0; i <= W; i += 3) add(box(0.06, 0.02, D), darkM, i, 0.01 + 0.02, D / 2);   /* floor seams sit 2 cm up */
+    add(box(W + 1.2, 0.3, D + 1.2), darkM, W / 2, H + 0.15, D / 2);
+    for (const [x, z, w, d] of [[W / 2, -0.3, W + 1.2, 0.6], [W / 2, D + 0.3, W + 1.2, 0.6], [-0.3, D / 2, 0.6, D], [W + 0.3, D / 2, 0.6, D]]) {
+      add(box(w, H, d), wallM, x, H / 2, z); add(box(w + 0.02, 0.35, d + 0.1), trimM, x, 0.18, z);
+    }
+    // pipes along every wall + some vertical ones (their own group: only the industrial zones show them)
+    const pipesG = new THREE.Group(), addP = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; pipesG.add(m); return m; };
+    for (const y of [3.4, 3.8]) {
+      for (const z of [0.25, D - 0.25]) { const p = addP(cyl(0.12, 0.12, W, 10), pipeM, W / 2, y, z); p.rotation.z = Math.PI / 2; }
+      for (const x of [0.25, W - 0.25]) { const p = addP(cyl(0.12, 0.12, D, 10), pipeM, x, y, D / 2); p.rotation.x = Math.PI / 2; }
+    }
+    for (let i = 3; i < W; i += 6) { addP(cyl(0.1, 0.1, H, 8), pipeM, i, H / 2, 0.22); addP(cyl(0.1, 0.1, H, 8), pipeM, i, H / 2, D - 0.22); }
+    for (let i = 4; i < D; i += 8) { addP(cyl(0.1, 0.1, H, 8), pipeM, 0.22, H / 2, i); addP(cyl(0.1, 0.1, H, 8), pipeM, W - 0.22, H / 2, i); }
+    // ceiling lamps: a grid that fits the room
+    const nx = W > 26 ? 3 : 2, nz = D > 26 ? 3 : 2;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const x = (W * (i + 0.5)) / nx, z = (D * (j + 0.5)) / nz; add(box(1.6, 0.12, 0.4), lampM, x, H - 0.08, z); add(box(1.8, 0.08, 0.5), darkM, x, H + 0.0, z); }
+    // the Scrap Crate chest by the arrival spot (open your Scrap Crates here, like the mine's chest)
+    const cx = W / 2 + 4.5, cz = D - 0.75;
+    { const wood = std('#7c2d12', { rough: 0.8 }), band = std('#a1a1aa', { metal: 0.8, rough: 0.35 });
+      add(box(1.5, 0.75, 0.85), wood, cx, 0.375, cz); add(box(1.56, 0.32, 0.9), wood, cx, 0.92, cz);
+      for (const x of [-0.55, 0.55]) add(box(0.1, 1.1, 0.92), band, cx + x, 0.55, cz);
+      add(box(0.22, 0.26, 0.06), glow('#fb923c', 3), cx, 0.72, cz - 0.46); }
+    // the hatch frame (the lid and glow ring are shared: they open / light up)
+    add(cyl(1.5, 1.6, 0.1, 32), trimM, W / 2, 0.05, 2.2);
+    root.add(st, pipesG); const r = mergeStatic(st, () => false); mergeStatic(pipesG, () => false);
+    const cornerG = new THREE.Group(); root.add(cornerG);
+    /* 📦 corner dressing (Kenney Blaster Kit crates, Factory Kit boxes, Mini Dungeon barrels); decoration only */
+    for (const [x, z] of [[1.2, 1.2], [W - 1.2, 1.2], [1.2, D - 1.2], [W - 1.2, D - 1.2]]) { const sx = x < W / 2 ? 1 : -1, sz = z < D / 2 ? 1 : -1;
+      prop(cornerG, 'bCrateW', x + sx * 0.9, 0, z, { ry: sz > 0 ? 0 : Math.PI, h: 0.5 }); prop(cornerG, 'bCrateS', x + sx * 0.9, 0.48, z + sz * 0.1, { ry: sz > 0 ? 0.15 : Math.PI - 0.15, h: 0.42 });
+      prop(cornerG, 'kBox', x, 0, z + sz * 1.4, { ry: 0.3 }); prop(cornerG, 'dBarrel', x + sx * 0.1, 0, z + sz * 2.6, { ry: x }); prop(cornerG, 'dBarrel', x + sx * 1.1, 0, z + sz * 2.4, { ry: z });
+      prop(cornerG, 'bCrateM', x + sx * 2.6, 0, z - sz * 0.2, { ry: (sz > 0 ? 0 : Math.PI) + 0.1, h: 0.46 }); }
+    prop(cornerG, 'bTarget', W / 2 - 4.5, 1.7, 0.12, { ry: Math.PI / 2, h: 1.1 }); prop(cornerG, 'bTarget', W / 2 + 4.5, 1.7, 0.12, { ry: Math.PI / 2, h: 1.1 });
+    bsmRoot.add(root); console.log(`basement ${W}x${D}: ${r.meshes} meshes merged into ${r.merged}`);
+    return { root, pipesG, cornerG, chest: [cx, cz] };
+  }
+  // switch to the shell for a W x D room (building it the first time), and move the shared pieces into it
+  BSM.useRoom = (W, D) => {
+    BW = W; BD = D; const key = W + 'x' + D; let sh = BSM.shells.get(key); if (!sh) { sh = bsmBuildShell(W, D); BSM.shells.set(key, sh); }
+    for (const o of BSM.shells.values()) o.root.visible = o === sh;
+    BSM.shell = sh; BSM.pipesG = sh.pipesG; BSM.cornerG = sh.cornerG; BSM.chest = sh.chest; BSM.hatch = [W / 2, 2.2]; BSM.spawn = [W / 2, D - 3];
+    lid.position.set(W / 2 - 1.2, 0.12, 2.2); ringM.position.set(W / 2, 0.16, 2.2); sign.position.set(W / 2, 2.6, 0.05);
+    light1.position.set(W / 2, 3.8, D / 3); light2.position.set(W / 2, 3.8, (D * 2) / 3); light1.distance = light2.distance = Math.max(20, Math.max(W, D) * 0.85);
+  };
+  BSM.useRoom(BW, BD);
 }
-function bsmApplyTheme(d, boss) {
-  const T = bsmTheme(d); BSM.wallM.color.set(T.wall); BSM.trimM.color.set(T.trim); BSM.floorM.color.set(T.floor); BSM.lampM.color.set(T.light); BSM.lampM.emissive.set(T.light);
-  for (const l of BSM.lights) l.color.set(T.light);
+function bsmApplyTheme(d, boss, zi = G.bsmZoneIdx(d)) {
+  const T = G.BSM_ZONES[zi] || G.BSM_ZONES[0]; BSM.zone = zi;
+  BSM.wallM.color.set(T.wall); BSM.trimM.color.set(T.trim); BSM.floorM.color.set(T.floor); BSM.lampM.color.set(T.light); BSM.lampM.emissive.set(T.light);
+  for (const l of BSM.lights) l.color.set(T.light); FOG_BSM.color.set(T.fog);
+  BSM.pipesG.visible = zi === 0 || zi === 1 || zi === 6; BSM.cornerG.visible = zi === 0;
+  BSM.dress ||= new Map(); const dk = zi + '|' + BW + 'x' + BD; if (zi >= 0 && !BSM.dress.has(dk)) { const g = BK.dressZone(zi, BW, BD); BSM.dress.set(dk, g); bsmRoot.add(g); }   /* per zone AND room size */
+  for (const [k, g] of BSM.dress) g.visible = k === dk; BSM.curDress = BSM.dress.get(dk); BK.preloadZone(zi); if (zi < 9) BK.preloadZone(zi + 1);
   const c = BSM.signCv.getContext('2d'); c.clearRect(0, 0, 512, 256); c.font = '900 150px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
   c.fillStyle = 'rgba(0,0,0,.35)'; c.fillText('B' + d, 262, 118); c.fillStyle = G.bsmBossFloor(d) ? '#f87171' : T.light; c.fillText('B' + d, 256, 112);
-  c.font = '700 34px system-ui, sans-serif'; c.fillStyle = 'rgba(255,255,255,.75)'; c.fillText(G.bsmBossFloor(d) ? `⚠ ${G.ENEMIES[boss || G.bsmBoss(d)].name.toUpperCase()} ⚠` : T.name.toUpperCase(), 256, 220); BSM.signTex.needsUpdate = true;
+  c.font = '700 34px system-ui, sans-serif'; c.fillStyle = 'rgba(255,255,255,.75)'; c.fillText(G.bsmBossFloor(d) && boss ? `⚠ ${G.ENEMIES[boss].name.toUpperCase()} ⚠` : T.name.toUpperCase(), 256, 220); BSM.signTex.needsUpdate = true;
 }
 // ---- cover blocks for this floor's layout (pillars use the wall material, low cover is crates/barricades)
 const bsmCoverRoot = new THREE.Group(); bsmRoot.add(bsmCoverRoot);
 const coverM = std('#6b4f2e', { rough: 0.85 }).clone(), stripeM = std('#facc15', { rough: 0.6 });
-function bsmBuildCover(lay) {
+/* per-zone cover materials (bsm-models.js ZONE_LOOK) and floor hazard surfaces */
+const COVER_MATS = BK.ZONE_LOOK.map((L) => { const shiny = /neon|crystal|basalt|resin|ice/.test(L.cover);
+  return { tall: std(L.tall, { rough: L.cover === 'ice' ? 0.15 : 0.75, metal: L.cover === 'neon' ? 0.6 : 0.15 }), top: shiny ? glow(L.top, L.cover === 'ice' ? 0.8 : 1.5) : std(L.top, { rough: 0.5, metal: 0.4 }),
+    low: std(L.low, { rough: L.cover === 'ice' ? 0.15 : 0.8 }), stripe: shiny ? glow(L.stripe, 0.9) : std(L.stripe, { rough: 0.6 }) }; });
+const HAZ_MATS = {}; for (const [k, H] of Object.entries(G.BSM_HAZ)) HAZ_MATS[k] = decal(new THREE.MeshStandardMaterial({ color: H.color, emissive: H.color, emissiveIntensity: k === 'lava' ? 1.6 : k === 'acid' || k === 'void' ? 0.9 : 0.25, roughness: k === 'ice' || k === 'water' ? 0.08 : 0.5, metalness: 0.1, transparent: true, opacity: k === 'water' ? 0.72 : k === 'ice' ? 0.8 : 0.92, depthWrite: false }));
+function bsmBuildCover(room, zi = 0) {
   for (const o of [...bsmCoverRoot.children]) bsmCoverRoot.remove(o);
-  BSM.lay = lay || 0; BSM.obs = G.BSM_LAYOUTS[BSM.lay].obs;
+  const L = room && room.obs ? room : G.BSM_LAYOUTS[room || 0] || G.BSM_LAYOUTS[0]; BSM.obs = L.obs; BSM.haz = L.haz || []; BSM.roomName = L.name || '';
+  const CM = zi ? COVER_MATS[zi] : { tall: BSM.wallM, top: BSM.trimM, low: coverM, stripe: stripeM };
   for (const o of BSM.obs) {
     const w = o[2] - o[0], d = o[3] - o[1], h = o[4], tall = h > 2, cx = (o[0] + o[2]) / 2, cz = (o[1] + o[3]) / 2;
-    const m = new THREE.Mesh(box(w, h, d), tall ? BSM.wallM : coverM); m.position.set(cx, h / 2, cz); m.castShadow = m.receiveShadow = true; bsmCoverRoot.add(m);
-    const t = new THREE.Mesh(box(w + 0.06, 0.14, d + 0.06), tall ? BSM.trimM : stripeM); t.position.set(cx, tall ? 0.07 : h - 0.05, cz); bsmCoverRoot.add(t);   /* top sits 2 cm above the block */
+    if (h >= G.BSM_WALL - 0.05) { const m = new THREE.Mesh(box(w, h, d), BSM.wallM); m.position.set(cx, h / 2, cz); m.castShadow = m.receiveShadow = true; bsmCoverRoot.add(m);   /* room-shape wall up to the ceiling */
+      const t = new THREE.Mesh(box(w + 0.02, 0.35, d + 0.02), BSM.trimM); t.position.set(cx, 0.18, cz); bsmCoverRoot.add(t); continue; }
+    const m = new THREE.Mesh(box(w, h, d), tall ? CM.tall : CM.low); m.position.set(cx, h / 2, cz); m.castShadow = m.receiveShadow = true; bsmCoverRoot.add(m);
+    const t = new THREE.Mesh(box(w + 0.06, 0.14, d + 0.06), tall ? CM.top : CM.stripe); t.position.set(cx, tall ? 0.07 : h - 0.05, cz); bsmCoverRoot.add(t);   /* top sits 2 cm above the block */
+    if (tall && zi) { const t2 = new THREE.Mesh(box(w + 0.06, 0.1, d + 0.06), CM.top); t2.position.set(cx, h - 0.03, cz); bsmCoverRoot.add(t2); }
   }
+  for (const hz of BSM.haz) { const w = hz[2] - hz[0], d = hz[3] - hz[1], m = new THREE.Mesh(boxRaw(w, 0.02, d), HAZ_MATS[hz[4]]); m.position.set((hz[0] + hz[2]) / 2, 0.055, (hz[1] + hz[3]) / 2); m.receiveShadow = true; bsmCoverRoot.add(m); }
 }
 function bsmApplyMod(mod) {
   BSM.mod = mod || null; const dark = mod === 'dark';
   for (const l of BSM.lights) l.intensity = dark ? 3 : 20; BSM.lampM.emissiveIntensity = dark ? 0.3 : 3;
   hemi.intensity = dark ? 0.12 : 0.5; lantern.intensity = dark ? 7 : 3;
 }
-// ---- enemies: original low-poly scrap creatures
-const EM = {};
-const emat = (k, c, o) => (EM[k + c] ||= std(c, o));
+// ---- enemies: Basement 2.0 models live in public/bsm-models.js (BK.makeEnemy); here the health bar goes on top
 function makeEnemy(k) {
-  const g = new THREE.Group(), E = G.ENEMIES[k], A = { legs: [], spin: null, bob: null };
-  const part = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
-  if (k === 'rat') {
-    part(box(0.42, 0.3, 0.78), emat(k, '#8a5a2b', { rough: 0.7, metal: 0.3 }), 0, 0.32, 0); part(box(0.3, 0.26, 0.32), emat(k, '#6b4423', { rough: 0.7 }), 0, 0.38, 0.5);
-    for (const x of [-0.08, 0.08]) part(box(0.06, 0.06, 0.03), glow('#ef4444', 5), x, 0.44, 0.67);
-    for (const x of [-0.12, 0.12]) part(box(0.1, 0.14, 0.04), emat(k, '#6b4423', { rough: 0.7 }), x, 0.58, 0.44);
-    const tail = part(cyl(0.03, 0.015, 0.7, 6), emat(k, '#a1a1aa', { metal: 0.8, rough: 0.3 }), 0, 0.32, -0.7); tail.rotation.x = 1.2;
-    for (const [x, z] of [[-0.2, 0.25], [0.2, 0.25], [-0.2, -0.25], [0.2, -0.25]]) A.legs.push(part(box(0.08, 0.2, 0.08), emat(k, '#3f3f46', { metal: 0.6 }), x, 0.1, z));
-  } else if (k === 'crawler') {
-    part(box(0.95, 0.3, 0.95), emat(k, '#475569', { metal: 0.7, rough: 0.35 }), 0, 0.5, 0); part(box(0.6, 0.18, 0.6), emat(k, '#334155', { metal: 0.7 }), 0, 0.72, 0);
-    part(new THREE.SphereGeometry(0.16, 14, 10), glow('#22d3ee', 5), 0, 0.55, 0.5);
-    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + 0.5, L = new THREE.Group(); L.position.set(Math.cos(a) * 0.45, 0.5, Math.sin(a) * 0.45); L.rotation.y = -a; const seg = new THREE.Mesh(box(0.6, 0.07, 0.07), emat(k, '#94a3b8', { metal: 0.8 })); seg.position.x = 0.3; seg.rotation.z = -0.7; seg.castShadow = true; L.add(seg); g.add(L); A.legs.push(L); }
-  } else if (k === 'wisp') {
-    const core = part(new THREE.IcosahedronGeometry(0.34, 0), glow('#22d3ee', 6), 0, 1.4, 0); const inner = part(new THREE.SphereGeometry(0.15, 10, 8), glow('#ffffff', 6), 0, 1.4, 0);
-    const ring = part(new THREE.TorusGeometry(0.55, 0.03, 6, 32), glow('#67e8f9', 4), 0, 1.4, 0); A.spin = ring; A.bob = [core, inner, ring];
-  } else if (k === 'spitter') {
-    const skin = emat(k, '#4d7c0f', { rough: 0.55, metal: 0.2 }), dark = emat(k, '#1a2e05', { rough: 0.8 });
-    const body = part(new THREE.SphereGeometry(0.55, 16, 12), skin, 0, 0.62, 0); body.scale.set(1, 0.8, 1.1);
-    const tank = part(cyl(0.26, 0.26, 0.6, 12), glow('#84cc16', 2.5), 0, 0.95, -0.35); tank.rotation.x = 0.5;
-    const noz = part(cyl(0.09, 0.14, 0.45, 10), dark, 0, 0.7, 0.55); noz.rotation.x = Math.PI / 2;
-    part(new THREE.SphereGeometry(0.07, 8, 6), glow('#d9f99d', 6), 0, 0.7, 0.8);
-    for (const x of [-0.2, 0.2]) part(box(0.09, 0.07, 0.03), glow('#facc15', 6), x, 0.9, 0.5);
-    for (const [x, z] of [[-0.35, 0.2], [0.35, 0.2], [-0.35, -0.25], [0.35, -0.25]]) A.legs.push(part(box(0.14, 0.3, 0.14), dark, x, 0.15, z));
-  } else if (k === 'drone') {
-    const shell = emat(k, '#a16207', { metal: 0.8, rough: 0.3 }), dark = emat(k, '#27272a', { metal: 0.6 });
-    const hull = part(cyl(0.32, 0.4, 0.18, 16), shell, 0, 1.9, 0), dome = part(new THREE.SphereGeometry(0.22, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), dark, 0, 1.99, 0);
-    const eye = part(new THREE.SphereGeometry(0.1, 10, 8), glow('#fde047', 7), 0, 1.86, 0.33);
-    A.rotors = []; A.bob = [hull, dome, eye];
-    for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + Math.PI / 4, arm = part(box(0.5, 0.04, 0.06), dark, Math.cos(a) * 0.45, 1.93, Math.sin(a) * 0.45); arm.rotation.y = -a; A.bob.push(arm);
-      const rot = part(box(0.42, 0.015, 0.06), emat(k, '#d4d4d8', { metal: 0.5 }), Math.cos(a) * 0.68, 2.0, Math.sin(a) * 0.68); A.rotors.push(rot); A.bob.push(rot); }
-  } else if (k === 'bomber') {
-    const shell = emat(k, '#991b1b', { metal: 0.5, rough: 0.4 }), dark = emat(k, '#18181b', { metal: 0.6 });
-    part(new THREE.SphereGeometry(0.42, 16, 12), shell, 0, 0.55, 0); part(new THREE.TorusGeometry(0.43, 0.04, 6, 24), dark, 0, 0.55, 0).rotation.x = Math.PI / 2;
-    for (const x of [-0.13, 0.13]) part(box(0.1, 0.06, 0.03), glow('#fef08a', 6), x, 0.64, 0.4);
-    part(cyl(0.025, 0.025, 0.3, 6), dark, 0, 1.08, 0); const fz = part(new THREE.SphereGeometry(0.07, 8, 6), glow('#ef4444', 4).clone(), 0, 1.25, 0); A.fuse = fz;
-    for (const x of [-0.38, 0.38]) { const wh = part(cyl(0.16, 0.16, 0.08, 12), dark, x, 0.16, 0); wh.rotation.z = Math.PI / 2; A.legs.push(wh); }
-  } else if (k === 'knight') {
-    const plate = emat(k, '#64748b', { metal: 0.85, rough: 0.3 }), dark = emat(k, '#1e293b', { metal: 0.6 });
-    part(box(0.7, 0.8, 0.45), plate, 0, 1.25, 0); part(box(0.5, 0.42, 0.45), plate, 0, 1.86, 0); part(box(0.42, 0.06, 0.04), glow('#38bdf8', 6), 0, 1.9, 0.24);
-    for (const x of [-0.2, 0.2]) A.legs.push(part(box(0.22, 0.8, 0.26), dark, x, 0.42, 0));
-    const sh = part(box(1.0, 1.5, 0.1), emat(k, '#94a3b8', { metal: 0.9, rough: 0.25 }), 0, 1.15, 0.55); A.shield = sh;
-    A.shieldBits = [sh, part(box(0.12, 1.2, 0.02), glow('#38bdf8', 3), 0, 1.15, 0.61), part(box(0.8, 0.12, 0.02), glow('#38bdf8', 3), 0, 1.35, 0.61)];
-  } else if (k === 'queen') {
-    const gold = emat(k, '#ca8a04', { metal: 0.85, rough: 0.3 }), dark = emat(k, '#292524', { metal: 0.6 });
-    const b = part(new THREE.SphereGeometry(1.0, 20, 14), gold, 0, 1.5, 0); b.scale.set(1, 1.15, 1.25);
-    part(new THREE.SphereGeometry(0.55, 16, 12), dark, 0, 2.55, 0.35);
-    for (const x of [-0.22, 0.22]) part(new THREE.SphereGeometry(0.12, 10, 8), glow('#fde047', 7), x, 2.62, 0.82);
-    for (let i = 0; i < 5; i++) { const a = (i - 2) * 0.32, cn = part(new THREE.ConeGeometry(0.1, 0.45, 8), glow('#facc15', 3), Math.sin(a) * 0.42, 3.1, 0.3 + Math.cos(a) * 0.1); cn.rotation.z = -a * 0.6; }
-    A.wings = [];
-    for (const x of [-1, 1]) { const w = new THREE.Group(); w.position.set(x * 0.7, 2.1, -0.4); const pl = new THREE.Mesh(box(1.6, 0.04, 0.9), glow('#fef3c7', 1.2)); pl.position.x = x * 0.8; w.add(pl); g.add(w); A.wings.push(w); }
-    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2, L = part(box(0.14, 0.9, 0.14), dark, Math.cos(a) * 0.75, 0.45, Math.sin(a) * 0.75); A.legs.push(L); }
-    A.bob = [b];
-  } else {
-    const big = k === 'warden' ? 1.6 : 1, body = emat(k, k === 'warden' ? '#7f1d1d' : '#c2410c', { metal: 0.6, rough: 0.45 }), dark = emat(k, '#27272a', { metal: 0.6 });
-    const b = part(cyl(0.62 * big, 0.7 * big, 1.5 * big, 18), body, 0, 0.95 * big, 0);
-    part(new THREE.SphereGeometry(0.62 * big, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), body, 0, 1.7 * big, 0);
-    part(box(0.6 * big, 0.38 * big, 0.06), glow(k === 'warden' ? '#ef4444' : '#f97316', 5), 0, 1.0 * big, 0.66 * big);
-    part(box(0.7 * big, 0.06, 0.04), dark, 0, 1.12 * big, 0.68 * big + 0.03);
-    for (const x of [-0.18, 0.18]) part(box(0.1 * big, 0.08 * big, 0.04), glow(k === 'warden' ? '#fde047' : '#fde68a', 6), x * big, 1.62 * big, 0.55 * big);
-    for (const x of [-0.85, 0.85]) { const arm = part(box(0.3 * big, 0.9 * big, 0.3 * big), dark, x * big, 1.0 * big, 0.1); A.legs.push(arm); }
-    part(cyl(0.12 * big, 0.12 * big, 0.6 * big, 10), dark, 0.25 * big, 2.2 * big, -0.2 * big);
-    if (k === 'warden') for (const x of [-0.45, 0.45]) { const h = part(new THREE.ConeGeometry(0.16, 0.7, 10), emat(k, '#e7e5e4', { rough: 0.5 }), x * big, 2.15 * big, 0.1); h.rotation.z = -x * 0.8; }
-    A.bob = [b];
-  }
-  // health bar (faces the camera)
-  const hb = new THREE.Group(), top = { warden: 4.4, queen: 3.6, brute: 2.8, knight: 2.5, drone: 2.5, wisp: 2.0, spitter: 1.5, bomber: 1.5, crawler: 1.15 }[k] || 0.95, w = { rat: 0.5, crawler: 0.7, wisp: 0.6, brute: 1.1, warden: 2.2, queen: 2.2, spitter: 0.8, drone: 0.6, bomber: 0.6, knight: 1.0 }[k] || 0.7;
-  if (A.bob) for (const o of A.bob) o.userData.y0 = o.position.y; A.hover = k === 'wisp' || k === 'drone';
+  const m = BK.makeEnemy(k), E = G.ENEMIES[k], hb = new THREE.Group(), w = m.w;
   const back = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.04, 0.08), new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.75, depthWrite: false }));
   const fill = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.05), new THREE.MeshBasicMaterial({ color: E.boss ? 0xf43f5e : 0xef4444, depthWrite: false })); fill.position.z = 0.01;
-  hb.add(back, fill); hb.position.y = top; g.add(hb);
-  return { g, A, hb, fill, w, k, x: 0, y: 0, tx: 0, ty: 0, hp: 1, max: 1, pop: 0, base: 1 };
+  hb.add(back, fill); hb.position.y = m.top; m.g.add(hb);
+  return { g: m.g, A: m.A, hb, fill, w, k, x: 0, y: 0, tx: 0, ty: 0, hp: 1, max: 1, pop: 0, base: 1, fl: 0, fade: 1 };
 }
 // a golden elite: bigger, gold halo under it, gold health bar
 function makeElite(v) {
@@ -2626,7 +2966,7 @@ function makeElite(v) {
 // particles + bolts + tracers
 const bPartMesh = new THREE.InstancedMesh(box(0.06, 0.06, 0.06), std('#ffffff', { rough: 0.6 }), 400); bPartMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); bPartMesh.setColorAt(0, new THREE.Color()); bPartMesh.count = 0; bPartMesh.frustumCulled = false; bsmRoot.add(bPartMesh);
 const boltMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), 80); boltMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); boltMesh.setColorAt(0, new THREE.Color()); boltMesh.count = 0;
-const BOLT_COLS = ['#7dd3fc', '#a3e635', '#fde047'].map((x) => new THREE.Color(x).multiplyScalar(1.6));
+const BOLT_COLS = ['#7dd3fc', '#a3e635', '#fde047', '#e0f2fe', '#c084fc', '#fb923c', '#f472b6', '#f5f5f4'].map((x) => new THREE.Color(x).multiplyScalar(1.6));
 const boomLight = new THREE.PointLight(0xff8a3d, 0, 14, 1.4); bsmRoot.add(boomLight); boltMesh.frustumCulled = false; bsmRoot.add(boltMesh);
 for (let i = 0; i < 14; i++) { const t = new THREE.Mesh(box(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0, depthWrite: false })); t.visible = false; bsmRoot.add(t); BSM.tracers.push(t); }
 const scorchTex = canvasTex(64, 64, (g2, w, h) => { const gr = g2.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(10,8,6,.95)'); gr.addColorStop(0.45, 'rgba(25,20,15,.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g2.fillStyle = gr; g2.fillRect(0, 0, w, h); });
@@ -2638,6 +2978,125 @@ function bsmMark(x, y, z, n) {
   d.scale.setScalar(0.7 + Math.random() * 0.6); d.userData.t = 6; d.material.opacity = 0.85; d.visible = true;
 }
 function bsmBurst(x, y, z, color, n, sp = 3) { const c = new THREE.Color(color); for (let i = 0; i < n && BSM.parts.length < 400; i++) BSM.parts.push({ x, y, z, vx: (Math.random() - 0.5) * sp, vy: 1 + Math.random() * sp, vz: (Math.random() - 0.5) * sp, t: 0, c }); }
+// ===== Basement 2.0 telegraphs: the red circles / lanes / rings / beams the server resolves (bsmTel), puddles (bsmPool),
+// one-off effects (bsmFx), your rockets / saw blades / bomblets (the 'pj' list in 'bt'), flames, the boss bar.
+const telMat = (c, op) => decal(new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+Object.assign(BSM, { tels: new Map(), rings: [], pools: [], fxs: [], pjv: [], pj: [], dying: [], flames: [] });
+const bsmTelY = () => 0.09 + ((BSM.telN = ((BSM.telN || 0) + 1) % 30) * 0.003);   /* each telegraph a few mm apart: no z-fighting when they overlap */
+function bsmTelAdd(m) {
+  const now = performance.now(), g = new THREE.Group(), col = m.kind === 'blink' ? 0xa855f7 : m.kind === 'charge' ? 0xf97316 : 0xef4444, o = { ...m, t0: now, t1: now + m.ms, g };
+  if (m.k === 'circle') {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(m.r * 0.92, m.r, 48), telMat(col, 0.95)), fill = new THREE.Mesh(new THREE.CircleGeometry(m.r, 48), telMat(col, 0.35));
+    ring.rotation.x = fill.rotation.x = -Math.PI / 2; const y = bsmTelY(); fill.position.y = y; ring.position.y = y + 0.0015; g.add(ring, fill); o.fill = fill; g.position.set(m.x, 0, m.y);
+    if (m.kind === 'lob' || m.kind === 'meteor') { const ball = new THREE.Mesh(new THREE.SphereGeometry(m.kind === 'meteor' ? 0.45 : 0.22, 12, 8), glow(m.kind === 'meteor' ? '#f97316' : '#a3e635', 3)); bsmRoot.add(ball); o.ball = ball;
+      const v = BSM.ents.get(m.eid); o.from = m.kind === 'meteor' ? [m.x + 2.5, 9, m.y - 2] : v ? [v.x, Math.max(0.8, v.hb.position.y * 0.7), v.y] : [m.x, 6, m.y]; }
+    if (m.kind === 'leap') { const v = BSM.ents.get(m.eid); if (v) v.leap = { fx: v.x, fy: v.y, tx: m.x, ty: m.y, t0: now + m.ms * 0.5, t1: now + m.ms, h: G.ENEMIES[v.k].boss ? 3 : 1.6 }; }
+    if (m.kind === 'blink') { const v = BSM.ents.get(m.eid); if (v) bsmBurst(v.x, 1, v.y, '#a855f7', 14, 3); }
+    sfx(m.kind === 'nova' || m.kind === 'burrow' ? 'rumble' : 'warn');
+  } else if (m.k === 'line') {
+    const dx = m.x2 - m.x, dy = m.y2 - m.y, L = Math.hypot(dx, dy) || 0.1;
+    const edge = new THREE.Mesh(new THREE.PlaneGeometry(L, m.w), telMat(col, m.kind === 'beam' ? 0.2 : 0.3)), fill = new THREE.Mesh(new THREE.PlaneGeometry(1, m.w), telMat(col, 0.5));
+    edge.rotation.x = fill.rotation.x = -Math.PI / 2; const y = bsmTelY(); edge.position.set(L / 2, y, 0); fill.position.set(0, y + 0.0015, 0); fill.scale.x = 0.001; g.add(edge, fill);
+    g.position.set(m.x, 0, m.y); g.rotation.y = -Math.atan2(dy, dx); o.fill = fill; o.L = L;
+    if (m.kind === 'beam') { const dot = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), glow('#fecaca', 6)); dot.position.set(0.7, 1.3, 0); g.add(dot); o.dot = dot; }
+    sfx(m.kind === 'beam' ? 'charge' : 'warn');
+  } else if (m.k === 'ring') {
+    const pulse = new THREE.Mesh(new THREE.RingGeometry(0.6, 1.0, 40), telMat(0xf97316, 0.7)); pulse.rotation.x = -Math.PI / 2; pulse.position.y = bsmTelY(); g.add(pulse); o.pulse = pulse; g.position.set(m.x, 0, m.y);
+  } else if (m.k === 'sweep') {
+    o.beams = []; for (let j = 0; j < (m.beams || 1); j++) { const b = new THREE.Mesh(new THREE.BoxGeometry(m.len, 0.3, m.w), new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending })); b.geometry.translate(m.len / 2, 0, 0); b.position.y = 0.45; g.add(b); o.beams.push(b); }
+    g.position.set(m.x, 0, m.y); sfx('charge');
+  }
+  bsmRoot.add(g); BSM.tels.set(m.id, o);
+}
+function bsmRingMesh(x, y) { const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.5, 56, 1, true), new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })); m.position.set(x, 0.3, y); bsmRoot.add(m); return m; }
+function bsmFxRing(x, y, r, c, t = 0.45) { const m = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.05, r * 0.8), r, 40), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.16, y); bsmRoot.add(m); BSM.fxs.push({ m, t, t0: t, op: 0.9, grow: 1.2 }); }
+function bsmPoolAdd(m) {
+  const H = G.BSM_HAZ[m.c] || G.BSM_HAZ.acid, mesh = new THREE.Mesh(new THREE.CircleGeometry(m.r, 32), decal(new THREE.MeshBasicMaterial({ color: H.color, transparent: true, opacity: 0.8, depthWrite: false })));
+  mesh.rotation.x = -Math.PI / 2; mesh.position.set(m.x, 0.075 + (BSM.pools.length % 12) * 0.003, m.y); bsmRoot.add(mesh); BSM.pools.push({ m: mesh, until: performance.now() + m.ms });
+}
+function bsmFxMsg(m) {
+  const near = Math.max(0, 1 - Math.hypot(BSM.x - m.x, BSM.y - m.y) / 10);
+  if (m.k === 'slam') { bsmBurst(m.x, 0.3, m.y, '#a8a29e', 14 + Math.round(m.r * 5), 3 + m.r); bsmFxRing(m.x, m.y, m.r, 0xfca5a5); bsmMark(m.x, 0, m.y, 1); BSM.shake = Math.min(1, BSM.shake + near * 0.5); sfx('stomp', { vol: 0.5 + near * 0.5 }); }
+  else if (m.k === 'beam') { const dx = m.x2 - m.x, dy = m.y2 - m.y, L = Math.hypot(dx, dy) || 0.1, b = new THREE.Mesh(new THREE.BoxGeometry(L, 0.14, 0.14), new THREE.MeshBasicMaterial({ color: 0xffd1d1, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending }));
+    b.geometry.translate(L / 2, 0, 0); b.position.set(m.x, 1.3, m.y); b.rotation.y = -Math.atan2(dy, dx); bsmRoot.add(b); BSM.fxs.push({ m: b, t: 0.25, t0: 0.25, op: 1 }); bsmBurst(m.x2, 1.2, m.y2, '#fecaca', 8, 3); sfx('zap'); }
+  else if (m.k === 'summon') { bsmBurst(m.x, 0.5, m.y, '#a855f7', 30, 5); bsmFxRing(m.x, m.y, m.r, 0xa855f7, 0.7); }
+  else if (m.k === 'heal') { bsmFxRing(m.x, m.y, m.r, 0x4ade80, 0.6); bsmBurst(m.x, 1, m.y, '#4ade80', 12, 2); }
+  else if (m.k === 'pop') { bsmBurst(m.x, 0.3, m.y, '#78716c', 22, 4); sfx('break', { vol: 0.5 }); }
+  else if (m.k === 'implode') { bsmBurst(m.x, 1, m.y, '#e879f9', 30, 6); bsmFxRing(m.x, m.y, m.r, 0xe879f9, 0.35); }
+  else if (m.k === 'thud') { bsmBurst(m.x, 0.4, m.y, '#a8a29e', 16, 4); BSM.shake = Math.min(1, BSM.shake + near * 0.4); sfx('stomp', { vol: 0.3 + near * 0.5 }); }
+}
+function bsmTelClear() {
+  for (const o of BSM.tels.values()) { bsmRoot.remove(o.g); disposeTree(o.g); if (o.ball) { bsmRoot.remove(o.ball); disposeTree(o.ball); } } BSM.tels.clear();
+  for (const list of [BSM.rings, BSM.pools, BSM.fxs]) { for (const q of list) { bsmRoot.remove(q.m); disposeTree(q.m); } list.length = 0; }
+  for (const d of BSM.dying) { bsmRoot.remove(d.v.g); disposeTree(d.v.g); } BSM.dying.length = 0;
+  for (const f of BSM.flames) f.s.visible = false; BSM.pull = null;
+  for (const v of BSM.ents.values()) v.leap = null;
+}
+function bsmTelFrame(dt, now, t) {
+  for (const [id, o] of BSM.tels) {
+    const f = Math.min(1, (now - o.t0) / Math.max(1, o.t1 - o.t0));
+    if (o.k === 'circle') { if (o.kind !== 'blink') { o.fill.scale.setScalar(Math.max(0.001, f)); o.fill.material.opacity = 0.18 + 0.32 * f + (f > 0.75 ? Math.sin(t * 40) * 0.12 : 0); } else o.g.rotation.y = t * 4;
+      if (o.ball) { const p0 = o.from; o.ball.position.set(p0[0] + (o.x - p0[0]) * f, o.kind === 'lob' ? p0[1] * (1 - f) + Math.sin(f * Math.PI) * 3 : p0[1] * (1 - f * f), p0[2] + (o.y - p0[2]) * f); if (Math.random() < 0.6) BSM.parts.push({ x: o.ball.position.x, y: o.ball.position.y, z: o.ball.position.z, vx: 0, vy: 0.3, vz: 0, t: 0.45, c: new THREE.Color(o.kind === 'meteor' ? '#fb923c' : '#bef264') }); } }
+    else if (o.k === 'line') { o.fill.scale.x = Math.max(0.001, f * o.L); o.fill.position.x = (f * o.L) / 2; if (o.dot) o.dot.scale.setScalar(0.5 + f * 1.4 + Math.sin(t * 30) * 0.1); }
+    else if (o.k === 'ring') { o.pulse.scale.setScalar(0.5 + f * 0.9); o.pulse.material.opacity = 0.45 + Math.sin(t * 25) * 0.3; }
+    else if (o.k === 'sweep') { const act = now >= o.t1, a = o.a0 + (act ? (o.av * (now - o.t1)) / 1000 : 0);
+      o.beams.forEach((b, j) => { b.rotation.y = -(a + (j * Math.PI * 2) / o.beams.length); b.material.opacity = act ? 0.85 + Math.sin(t * 50) * 0.1 : 0.12 + 0.1 * Math.sin(t * 20); b.scale.y = act ? 1 : 0.25; });
+      if (act && Math.random() < 0.5) { const j = Math.floor(Math.random() * o.beams.length), aj = a + (j * Math.PI * 2) / o.beams.length, d = Math.random() * o.len; bsmBurst(o.x + Math.cos(aj) * d, 0.45, o.y + Math.sin(aj) * d, '#fecaca', 1, 1.5); } }
+    if (now >= (o.k === 'sweep' ? o.t1 + o.dur : o.t1)) {
+      if (o.k === 'ring') { BSM.rings.push({ v: o.v, max: o.max, t0: o.t1, m: bsmRingMesh(o.x, o.y) }); sfx('stomp', { vol: 0.6 }); }
+      bsmRoot.remove(o.g); disposeTree(o.g); if (o.ball) { bsmRoot.remove(o.ball); disposeTree(o.ball); } BSM.tels.delete(id);
+    }
+  }
+  for (let i = BSM.rings.length - 1; i >= 0; i--) { const w = BSM.rings[i], R = 0.4 + (w.v * (now - w.t0)) / 1000; w.m.scale.set(R, 1, R); w.m.material.opacity = 0.25 + 0.7 * Math.max(0, 1 - R / w.max); if (R > w.max) { bsmRoot.remove(w.m); disposeTree(w.m); BSM.rings.splice(i, 1); } }
+  for (let i = BSM.pools.length - 1; i >= 0; i--) { const q = BSM.pools[i], left = (q.until - now) / 1000; q.m.material.opacity = Math.max(0, Math.min(0.8, left)) * (0.8 + Math.sin(t * 3 + i) * 0.12); if (left <= 0) { bsmRoot.remove(q.m); disposeTree(q.m); BSM.pools.splice(i, 1); } }
+  for (let i = BSM.fxs.length - 1; i >= 0; i--) { const f = BSM.fxs[i]; f.t -= dt; f.m.material.opacity = Math.max(0, f.t / f.t0) * f.op; if (f.grow) f.m.scale.multiplyScalar(1 + dt * f.grow); if (f.t <= 0) { bsmRoot.remove(f.m); disposeTree(f.m); BSM.fxs.splice(i, 1); } }
+  const dz = BSM.curDress; if (dz && dz.userData.float) for (const [r0, y0, ph] of dz.userData.float) { r0.position.y = y0 + Math.sin(t * 0.8 + ph) * 0.25; r0.rotation.y = t * 0.3 + ph; }
+  if (BSM.gal) BSM.gal.userData.tick(dt, t);
+}
+// your rockets (0), saw blades (1) and bomblets (2), extrapolated between server updates; flames
+const PJ_GEO = [new THREE.CylinderGeometry(0.05, 0.07, 0.45, 8).rotateX(Math.PI / 2), new THREE.CylinderGeometry(0.3, 0.3, 0.04, 20), new THREE.SphereGeometry(0.1, 10, 8)];
+const PJ_MAT = [glow('#fca5a5', 2), std('#e4e4e7', { metal: 0.9, rough: 0.2 }), glow('#fda4af', 3)];
+function bsmPjFrame(dt, now, t) {
+  const list = BSM.pj || [], age = Math.min(0.15, (now - BSM.boltAt) / 1000);
+  while (BSM.pjv.length < list.length) { const g = new THREE.Group(); bsmRoot.add(g); BSM.pjv.push({ g, k: -1 }); }
+  BSM.pjv.forEach((v, i) => { const q = list[i]; if (!q) { v.g.visible = false; return; } v.g.visible = true;
+    if (v.k !== q[3]) { for (const c of [...v.g.children]) v.g.remove(c); v.k = q[3]; const m = new THREE.Mesh(PJ_GEO[q[3]], PJ_MAT[q[3]]); v.g.add(m); v.m = m;
+      if (q[3] === 1) for (let j = 0; j < 10; j++) { const a = (j / 10) * Math.PI * 2, tooth = new THREE.Mesh(box(0.09, 0.03, 0.08), PJ_MAT[1]); tooth.position.set(Math.cos(a) * 0.33, 0, Math.sin(a) * 0.33); tooth.rotation.y = -a; m.add(tooth); } }
+    v.g.position.set(q[0] + (q[4] || 0) * age, q[2] + (q[6] || 0) * age, q[1] + (q[5] || 0) * age);
+    if (q[3] === 0) { v.g.lookAt(v.g.position.x + (q[4] || 0), v.g.position.y + (q[6] || 0), v.g.position.z + (q[5] || 0)); if (Math.random() < 0.8) BSM.parts.push({ x: v.g.position.x, y: v.g.position.y, z: v.g.position.z, vx: 0, vy: 0.2, vz: 0, t: 0.45, c: new THREE.Color(Math.random() < 0.5 ? '#fb923c' : '#71717a') }); }
+    else if (q[3] === 1) { v.m.rotation.y = t * 30; if (Math.random() < 0.3) BSM.parts.push({ x: v.g.position.x, y: v.g.position.y, z: v.g.position.z, vx: (Math.random() - 0.5) * 3, vy: 1, vz: (Math.random() - 0.5) * 3, t: 0.5, c: new THREE.Color('#fde68a') }); }
+  });
+  for (const f of BSM.flames) { if (!f.s.visible) continue; f.t += dt; f.p.addScaledVector(f.v, dt); f.s.position.copy(f.p); const k = f.t / f.life; f.s.scale.setScalar(0.25 + k * 1.1); f.s.material.opacity = Math.max(0, 1 - k) * 0.9; if (k >= 1) f.s.visible = false; }
+}
+// 🔥 a puff of fire from the muzzle towards where the pellet lands
+function bsmFlame(p0, p1, color) {
+  BSM.flameMat ||= new THREE.SpriteMaterial({ map: flareTex, color: 0xffa040, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  for (let i = 0; i < 2; i++) {
+    let f = BSM.flames.find((x) => !x.s.visible); if (!f) { if (BSM.flames.length >= 70) return; const s = new THREE.Sprite(BSM.flameMat.clone()); bsmRoot.add(s); f = { s, p: new THREE.Vector3(), v: new THREE.Vector3() }; BSM.flames.push(f); }
+    const life = 0.22 + Math.random() * 0.12; f.p.copy(p0); f.v.copy(p1).sub(p0).multiplyScalar(1 / life).add(new THREE.Vector3((Math.random() - 0.5) * 1.5, Math.random() * 1.2, (Math.random() - 0.5) * 1.5));
+    f.t = 0; f.life = life; f.s.visible = true; f.s.material.color.set(Math.random() < 0.3 ? '#fde047' : color); f.s.position.copy(p0);
+  }
+}
+// player effects: slowed by bolts, wading through water
+const bsmHazHere = () => (!BSM.air && (BSM.z || 0) < 0.2 ? G.bsmHazAt(BSM.x, BSM.y, BSM.haz) : null);
+const bsmSlowF = (now) => (now < (BSM.slowUntil || 0) ? 1 - (BSM.slowK || 0) : 1) * (bsmHazHere() === 'water' ? 1 - G.BSM_HAZ.water.slow : 1);
+// the boss bar at the top of the screen
+function bsmBossHud() {
+  let boss = null; for (const v of BSM.ents.values()) if (G.ENEMIES[v.k].boss) { boss = v; break; }
+  const box0 = $('bsmBoss'); if (!boss) { if (!box0.classList.contains('hidden')) box0.classList.add('hidden'); return; } box0.classList.remove('hidden');
+  const E = G.ENEMIES[boss.k], f = Math.max(0, boss.hp / boss.max), ph = E.boss.phases.reduce((n, P, i) => (f <= P.hp ? i : n), 0), sh = !!(boss.fl & 128);
+  setText('bsmBossName', `${E.icon} ${E.name}`); setText('bsmBossPh', sh ? '🛡️ Shielded: kill its guards' : `Phase ${ph + 1}/${E.boss.phases.length} · ${fmt(boss.hp)} HP`);
+  $('bsmBossFill').style.width = (f * 100).toFixed(1) + '%'; box0.classList.toggle('shield', sh);
+}
+// debug hooks for scripts/shot-basement.js: every enemy model in a grid / a fixed camera
+function bsmGallery(on = true) {
+  if (BSM.gal) { bsmRoot.remove(BSM.gal); disposeTree(BSM.gal); BSM.gal = null; } BSM.camOv = null; if (!on) return;
+  const g = new THREE.Group(), ks = Object.keys(G.ENEMIES), per = 11; BSM.gal = g; bsmRoot.add(g);
+  ks.forEach((k, i) => { const m = BK.makeEnemy(k), E = G.ENEMIES[k], s = E.boss ? 0.42 : 1; m.g.scale.setScalar(s); m.g.position.set(1.6 + (i % per) * 2.1, 0, 3 + Math.floor(i / per) * 3.2); m.g.userData.A = m.A; g.add(m.g); });
+  g.userData.tick = (dt, t) => g.children.forEach((c, i) => c.userData.A && c.userData.A.tick && c.userData.A.tick(dt, t, { mv: i % 2 === 0, busy: i % 4 === 1 }));
+  BSM.camOv = [BW / 2, 4.3, BD - 0.7, -0.36, 0];
+}
+function bsmPose(yaw, look, high) { S.cam.yaw = yaw; S.cam.look = look; BSM.camOv = high ? [BW / 2, Math.min(4.35, high), BD - 0.7, -Math.atan2(Math.min(4.35, high) - 0.5, BD / 2 - 0.7), 0] : null; }
 // first-person guns
 const fpGun = new THREE.Group(); fpGun.visible = false; fpGun.scale.setScalar(0.42); camera.add(fpGun);
 const flareTex = canvasTex(128, 128, (g2, w, h) => { g2.translate(64, 64); const gr = g2.createRadialGradient(0, 0, 0, 0, 0, 60); gr.addColorStop(0, 'rgba(255,255,240,1)'); gr.addColorStop(0.25, 'rgba(255,210,120,.85)'); gr.addColorStop(1, 'rgba(255,120,30,0)'); g2.fillStyle = gr;
@@ -2654,9 +3113,11 @@ function rboxGeo(w, h, d, r = 0.012) {
   const geo = new THREE.ExtrudeGeometry(S0, { depth: Math.max(0.001, d - 2 * bv), bevelEnabled: true, bevelSize: bv, bevelThickness: bv, bevelSegments: 2, curveSegments: 5 }); geo.center(); geo.computeVertexNormals(); return geo;
 }
 function gunMat(color, o = {}) { return new THREE.MeshPhysicalMaterial({ color, metalness: o.metal ?? 0.85, roughness: o.rough ?? 0.3, clearcoat: o.cc ?? 0.5, clearcoatRoughness: 0.25, emissive: o.em || 0x000000, emissiveIntensity: o.ei ?? 1 }); }
+const BLASTER_OF = { pistol: 'a', smg: 'n', shotgun: 'o', rifle: 'h', plasma: 'p', rail: 'd', minigun: 'q', flamer: 'c', frost: 'i', swarm: 'k', saw: 'b', voidray: 'r' }, BLASTER_LEN = { pistol: 0.42, smg: 0.46, shotgun: 0.44, rifle: 0.54, plasma: 0.56, rail: 0.66, minigun: 0.52, flamer: 0.48, frost: 0.5, swarm: 0.5, saw: 0.46, voidray: 0.54 }, BLASTERS = {};
+loadBlasters(BLASTER_OF).then((K) => { Object.assign(BLASTERS, K); if (BSM.gunId) buildGun(BSM.gunId); });
 function buildGun(id) {
   for (const c of [...fpGun.children]) { fpGun.remove(c); if (c !== muzzle) disposeTree(c); }
-  const Gn = G.GUNS[id], metal = gunMat('#2a2e35'), dark = gunMat('#16181d', { metal: 0.7, rough: 0.45 }), mid = gunMat('#5b6472', { metal: 0.8, rough: 0.28 }), acc = gunMat(Gn.color, { metal: 0.55, rough: 0.3, cc: 0.8 }),
+  const Gn = G.gunDef(id, S.me && S.me.bsm) || G.GUNS[id], metal = gunMat('#2a2e35'), dark = gunMat('#16181d', { metal: 0.7, rough: 0.45 }), mid = gunMat('#5b6472', { metal: 0.8, rough: 0.28 }), acc = gunMat(Gn.color, { metal: 0.55, rough: 0.3, cc: 0.8 }),
     grip = gunMat('#1c1917', { metal: 0.1, rough: 0.85, cc: 0 }), wood = gunMat('#8a5326', { metal: 0.05, rough: 0.55, cc: 0.6 }), brass = gunMat('#c9a03c', { metal: 0.95, rough: 0.2 });
   const gl = glow(Gn.color, 3).clone(); fpGun.userData.glow = gl; fpGun.userData.spin = null; fpGun.userData.drum = null; fpGun.userData.core = null;
   const m = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, par = fpGun) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); par.add(o); return o; };
@@ -2664,7 +3125,14 @@ function buildGun(id) {
   const tube = (r, l, mat, x, y, z, par, seg = 24) => m(new THREE.CylinderGeometry(r, r, l, seg), mat, x, y, z - l / 2, Math.PI / 2, 0, 0, par);   /* from z back to z - l */
   const ring = (r, t, mat, x, y, z, par) => m(new THREE.TorusGeometry(r, t, 10, 28), mat, x, y, z, 0, 0, 0, par);
   const slide = new THREE.Group(); fpGun.add(slide); let len = 0.4, my = 0.03;
-  if (id === 'pistol') {   /* Iron Hand Revolver: long barrel with a full underlug, a six-shot cylinder that turns every shot, wooden grip */
+  const kb = BLASTERS[id];
+  if (kb) {   /* 🔫 Kenney Blaster Kit body (BLASTER_OF), already point down -z, scaled to the gun's length */
+    const bb = kb.userData.bb, s = (BLASTER_LEN[id] || 0.5) / (bb.max.z - bb.min.z), o = kb.clone(); o.scale.setScalar(s);
+    o.position.y = -((bb.min.y + bb.max.y) / 2) * s; fpGun.add(o); len = -bb.min.z * s; my = o.position.y + (bb.max.y - (bb.max.y - bb.min.y) * 0.3) * s;
+    if (id === 'plasma') fpGun.userData.core = m(new THREE.SphereGeometry(0.028, 20, 14), gl, 0.07, o.position.y + 0.02, -0.12);
+    if (Gn.vid || id !== 'pistol') { const sx = (bb.max.x - bb.min.x) * s / 2 + 0.004; for (const x of [-sx, sx]) m(new THREE.BoxGeometry(0.004, 0.012, len * 0.55), gl, x, o.position.y + (bb.max.y - (bb.max.y - bb.min.y) * 0.45) * s, -len * 0.45); }   /* accent strips in the gun's (or variant's) colour */
+    if (Gn.tier) { const T = G.GUN_TIERS[Gn.tier - 1]; m(new THREE.OctahedronGeometry(0.014), glow(T.color, 3.5), -((bb.max.x - bb.min.x) * s / 2 + 0.012), o.position.y + 0.01, -0.06); }   /* kill-tier gem */
+  } else if (id === 'pistol') {   /* Iron Hand Revolver: long barrel with a full underlug, a six-shot cylinder that turns every shot, wooden grip */
     len = 0.46; rb(0.05, 0.085, 0.15, metal, 0, 0.004, -0.04, 0, 0, 0, fpGun, 0.014);
     const drum = new THREE.Group(); drum.position.set(0, 0.012, -0.03); fpGun.add(drum); fpGun.userData.drum = drum;
     m(new THREE.CylinderGeometry(0.043, 0.043, 0.1, 6), mid, 0, 0, 0, Math.PI / 2, 0, 0, drum);
@@ -2717,55 +3185,71 @@ function buildGun(id) {
     fpGun.position.copy(p0); fpGun.rotation.copy(r0); fpGun.scale.copy(s0); if (par) par.add(fpGun);
     for (const o of fpGun.children) o.position.z += shift; fpGun.userData.shift = shift; len -= shift; }
   muzzle.position.set(0, my, -len - 0.02); fpGun.add(muzzle); fpGun.userData.len = len; fpGun.userData.slide = slide; fpGun.userData.slideZ = 0;
-  flareMat.color.set(id === 'plasma' ? '#a5f3fc' : id === 'smg' ? '#bae6fd' : id === 'rifle' ? '#fed7aa' : '#ffffff'); muzzleLight.color.set(id === 'plasma' ? '#22d3ee' : id === 'rifle' ? '#fb923c' : '#ffc870');
+  flareMat.color.set(id === 'plasma' ? '#a5f3fc' : id === 'smg' ? '#bae6fd' : id === 'rifle' ? '#fed7aa' : G.GUNS[id] && id !== 'pistol' && id !== 'shotgun' ? new THREE.Color(Gn.color).lerp(new THREE.Color('#ffffff'), 0.5) : '#ffffff'); muzzleLight.color.set(id === 'plasma' ? '#22d3ee' : id === 'rifle' ? '#fb923c' : id === 'pistol' || id === 'shotgun' || id === 'smg' ? '#ffc870' : Gn.color);
   fpGun.traverse((o) => { if (o.isMesh) { o.castShadow = false; if (o.renderOrder < 6) o.renderOrder = 5; } });
-  BSM.gunId = id; BSM.swap = 1;
+  BSM.gunId = id; BSM.gunKey = bsmGunKey(); BSM.swap = 1;
 }
+const bsmGunKey = () => { const b = S.me && S.me.bsm; return b ? b.gun + '|' + ((b.gv && b.gv[b.gun]) || '') + '|' + G.gunTier(b, b.gun) : ''; };
 function enterBsmView(on) {
   if (on && S.map) toggleMap(false);
   S.inBsm = on; bsmRoot.visible = on; if (on) { worldRoot.visible = false; mineRoot.visible = false; } else if (!S.inMine) worldRoot.visible = true;
   for (const v of playerViews.values()) v.g.visible = !on;
-  scene.fog = on ? FOG_MINE : S.inMine ? FOG_MINE : FOG_WORLD; sky.visible = !on && !S.inMine; hemi.intensity = on ? 0.5 : S.inMine ? 0.55 : 0.8; sun.intensity = on ? 0.25 : S.inMine ? 0.6 : 2.3;
+  scene.fog = on ? FOG_BSM : S.inMine ? FOG_MINE : FOG_WORLD; sky.visible = !on && !S.inMine; hemi.intensity = on ? 0.5 : S.inMine ? 0.55 : 0.8; sun.intensity = on ? 0.25 : S.inMine ? 0.6 : 2.3;
   $('bsmPanel').classList.toggle('hidden', !on); $('bsmBar').classList.toggle('hidden', !on); $('lb').classList.toggle('hidden', on || S.inMine); $('minimapWrap').classList.toggle('hidden', on || S.inMine);
   fpGun.visible = on; if (on) { fpHand.visible = false; fpPick.visible = false; } lantern.intensity = on ? 3 : S.inMine ? 9 : 0; lantern.visible = on || S.inMine; document.body.classList.toggle('bsm', on); if (!on) { BSM.ads = 0; S.mouse.ads = false; } setAutoFire(false);
-  if (!on) { for (const v of BSM.ents.values()) { bsmRoot.remove(v.g); disposeTree(v.g); } BSM.ents.clear(); BSM.bolts = []; S.bsmHint = null; }
+  if (!on) { for (const v of BSM.ents.values()) { bsmRoot.remove(v.g); disposeTree(v.g); } BSM.ents.clear(); BSM.bolts = []; S.bsmHint = null; bsmTelClear(); $('bsmBoss').classList.add('hidden'); }
 }
 function bsmBanner(text, sub, color = '#fde68a') { const b = $('bsmBanner'); b.innerHTML = ''; b.append(el('div', { class: 'bb1', style: `color:${color}` }, text), sub ? el('div', { class: 'bb2' }, sub) : ''); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
 function bsmMsg(m) {
   const now = performance.now();
-  if (m.t === 'bsmFloor') { BSM.depth = m.d; BSM.clear = false; BSM.x = m.x; BSM.y = m.y; BSM.z = 0; BSM.vz = 0; BSM.air = false; BSM.slide = null; S.cam.yaw = 0; S.cam.look = 0; BSM.rec = 0; bsmApplyTheme(m.d, m.boss); bsmBuildCover(m.lay); bsmApplyMod(m.mod); BSM.ring.visible = false; BSM.lid.rotation.z = 0; BSM.bolts = []; for (const d of BSM.decals) d.visible = false;
-    for (const v of BSM.ents.values()) { bsmRoot.remove(v.g); disposeTree(v.g); } BSM.ents.clear();
-    if (m.boss) { const E = G.ENEMIES[m.boss]; bsmBanner(`B${m.d} · BOSS FLOOR`, m.boss === 'queen' ? `${E.icon} The ${E.name} is down here. She calls in drones and fires rings of bolts.` : `${E.icon} The ${E.name} is down here. Dodge-roll (R) through its fire.`, '#f87171'); sfx('boss'); }
-    else { const MD = m.mod && G.BSM_MODS[m.mod]; bsmBanner(`B${m.d}`, `${bsmTheme(m.d).name} · ${G.BSM_LAYOUTS[BSM.lay].name}${MD ? ` · ${MD.icon} ${MD.name}: ${MD.desc}` : ''} · step forward or fire to start`, MD ? '#fbbf24' : '#fde68a'); sfx('elevator'); } }
+  if (m.t === 'bsmFloor') { BSM.depth = m.d; BSM.clear = false; BSM.replay = !!m.replay; BSM.back = m.back || 1; BSM.x = m.x; BSM.y = m.y; BSM.z = 0; BSM.vz = 0; BSM.air = false; BSM.slide = null; S.cam.yaw = 0; S.cam.look = 0; BSM.rec = 0; BSM.slowUntil = 0; BSM.ramp = 0;
+    const zi = m.zone ?? G.bsmZoneIdx(m.d), Z = G.BSM_ZONES[zi] || G.BSM_ZONES[0]; bsmTelClear(); if (m.room) BSM.useRoom(m.room.W, m.room.D); bsmApplyTheme(m.d, m.boss, zi); bsmBuildCover(m.room || m.lay, zi); bsmApplyMod(m.mod); BSM.ring.visible = false; BSM.lid.rotation.z = 0; BSM.bolts = []; BSM.pj = []; for (const d of BSM.decals) d.visible = false;
+    for (const v of BSM.ents.values()) { v.A.gone = true; bsmRoot.remove(v.g); disposeTree(v.g); } BSM.ents.clear();
+    const L = m.room || G.BSM_LAYOUTS[0], hz = [...new Set((L.haz || []).map((h) => h[4]))].map((k) => G.BSM_HAZ[k].name);
+    if (m.boss) { const E = G.ENEMIES[m.boss]; bsmBanner(`${E.icon} ${E.name.toUpperCase()}`, `B${m.d}${m.replay ? ' · 🔁 boss replay' : ''} · ${E.boss.title}. Watch the floor for red warnings!`, '#f87171'); sfx('boss'); }
+    else if ((m.d - 1) % 10 === 0) { const news = Object.values(G.ENEMIES).filter((E) => E.z === zi && !E.boss && !E.spawnOnly); bsmBanner(`${Z.icon} ${Z.name.toUpperCase()}`, `Zone ${zi + 1} · B${m.d}-B${m.d + 9} · ${Z.desc} · ${news.map((E) => E.icon + ' ' + E.name).join(' · ')}`, Z.light); sfx('elevator'); }
+    else { const MD = m.mod && G.BSM_MODS[m.mod]; bsmBanner(`B${m.d}`, `${Z.icon} ${Z.name} · ${L.name}${hz.length ? ' · ⚠️ ' + hz.join(', ') : ''}${MD ? ` · ${MD.icon} ${MD.name}: ${MD.desc}` : ''} · step forward or fire to start`, MD ? '#fbbf24' : Z.light); sfx('elevator'); } }
   else if (m.t === 'bt') {
     const seen = new Set();
-    for (const [id, ki, x, y, hp, max, fa, fl] of m.e) { seen.add(id); let v = BSM.ents.get(id); const k = Object.keys(G.ENEMIES)[ki];
+    for (const [id, ki, x, y, hp, max, fa, fl] of m.e) { const k = BSM_IDS[ki]; if (!k) continue; seen.add(id); let v = BSM.ents.get(id);
       if (!v) { v = makeEnemy(k); if (fl & 1) makeElite(v); v.x = v.tx = x; v.y = v.ty = y; v.g.position.set(x, 0, y); if (fa !== undefined) v.g.rotation.y = fa; bsmRoot.add(v.g); BSM.ents.set(id, v); bsmBurst(x, 0.4, y, '#a8a29e', 10, 2); }
-      v.tx = x; v.ty = y; if (hp < v.hp) v.pop = 1; v.hp = hp; v.max = max; v.fa = fa; v.fuse = !!(fl & 2);
-      if ((fl & 4) && v.A.shieldBits && !v.shieldGone) { v.shieldGone = true; for (const m of v.A.shieldBits) m.visible = false; bsmBurst(x, 1.2, y, '#94a3b8', 26, 4); sfx('clank'); } }   /* Plate Knight's shield broke */
-    for (const [id, v] of BSM.ents) if (!seen.has(id)) { const E = G.ENEMIES[v.k]; bsmBurst(v.x, 0.6, v.y, E.color, E.boss ? 60 : 18, E.boss ? 6 : 3.5); bsmRoot.remove(v.g); disposeTree(v.g); BSM.ents.delete(id); }
-    BSM.bolts = m.b; BSM.boltAt = now; BSM.hp = m.hp; BSM.max = m.mx;
-    for (const o of BSM.bolts) { let ts = 9; for (const ob of BSM.obs || []) if (ob[4] > 1.1) { const h = G.bsmRayBox(o[0], o[1], o[2] || 0, o[3] || 0, ob); if (h && h[0] < ts) ts = h[0]; } o[5] = ts; }   /* when the bolt reaches cover: stop drawing it there */
+      v.tx = x; v.ty = y; if (hp < v.hp) v.pop = 1; v.hp = hp; v.max = max; v.fa = fa; v.fuse = !!(fl & 2); v.fl = fl;
+      if ((fl & 4) && v.A.shieldBits && !v.shieldGone) { v.shieldGone = true; for (const sb of v.A.shieldBits) sb.visible = false; bsmBurst(x, 1.2, y, '#94a3b8', 26, 4); sfx('clank'); }   /* a front shield broke */
+      if (fl & 128) { if (!v.bubble) { const E = G.ENEMIES[k]; v.bubble = new THREE.Mesh(new THREE.SphereGeometry(E.r + 1, 28, 18), new THREE.MeshBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending })); v.bubble.position.y = (E.h[0] + E.h[1]) / 2; v.g.add(v.bubble); } v.bubble.visible = true; } else if (v.bubble) v.bubble.visible = false; }
+    for (const [id, v] of BSM.ents) if (!seen.has(id)) { const E = G.ENEMIES[v.k]; BSM.ents.delete(id); bsmBurst(v.x, 0.6, v.y, E.color, E.boss ? 60 : 18, E.boss ? 6 : 3.5);
+      const keep = v.fl & 32 ? 0 : v.A.die(); if (keep > 0) { v.hb.visible = false; if (v.bubble) v.bubble.visible = false; BSM.dying.push({ v, t: keep }); } else { v.A.gone = true; bsmRoot.remove(v.g); disposeTree(v.g); } }
+    BSM.bolts = m.b; BSM.boltAt = now; BSM.hp = m.hp; BSM.max = m.mx; BSM.pj = m.pj || [];
+    for (const o of BSM.bolts) { let ts = 9; for (const ob of BSM.obs || []) if (ob[4] > 1.1) { const h = G.bsmRayBox(o[0], o[1], o[2] || 0, o[3] || 0, ob); if (h && h[0] < ts) ts = h[0]; } o[6] = ts; }   /* when the bolt reaches cover: stop drawing it there */
     if (S.me && S.me.bsm) { const was = S.me.bsm.scrap; S.me.bsm.scrap = m.sc; S.me.bsm.xp = m.xp; if (modalKind === 'armory' && was !== m.sc && now - (BSM.armAt || 0) > 400) { BSM.armAt = now; liveRefresh(); } }
   }
   else if (m.t === 'bsmShot') {
     let kill = false, crt = false, blk = false;
+    if (m.rp !== undefined) BSM.ramp = m.rp;
     for (const [id, dmg, crit, dead, blocked] of m.h) { const v = BSM.ents.get(id); if (!v) continue; const top = v.hb.position.y * v.base;
-      addFloat(BSM_ORIGIN.x + v.x + (Math.random() - 0.5) * 0.6, top + 0.3 + Math.random() * 0.4, BSM_ORIGIN.z + v.y, blocked ? `🛡 ${fmt(dmg)}` : (crit ? 'CRIT ' : '') + fmt(dmg), blocked ? '#94a3b8' : crit ? '#fde047' : '#fca5a5');
+      if (blocked === 2) { if (performance.now() - (v.immAt || 0) > 500) { v.immAt = performance.now(); addFloat(BSM_ORIGIN.x + v.x, top + 0.4, BSM_ORIGIN.z + v.y, G.ENEMIES[v.k].boss ? '🛡️ SHIELDED' : 'IMMUNE', '#94a3b8'); } blk = true; continue; }
+      addFloat(BSM_ORIGIN.x + v.x + (Math.random() - 0.5) * 0.6, top + 0.3 + Math.random() * 0.4, BSM_ORIGIN.z + v.y, blocked === 3 ? '🔥 ' + fmt(dmg) : blocked ? `🛡 ${fmt(dmg)}` : (crit ? 'CRIT ' : '') + fmt(dmg), blocked === 3 ? '#fb923c' : blocked ? '#94a3b8' : crit ? '#fde047' : '#fca5a5');
+      if (blocked === 3) { if (dead) { kill = true; bsmBurst(v.x, 0.6, v.y, G.ENEMIES[v.k].color, 20, 4); } continue; }
       if (crit) crt = true; if (blocked) { blk = true; bsmBurst(v.x, 1.2, v.y, '#e2e8f0', 6, 3); }
       if (dead) { kill = true; bsmBurst(v.x, 0.6, v.y, G.ENEMIES[v.k].color, v.el ? 40 : 20, 4); } }
-    sfx(blk && !kill ? 'clank' : 'hitmark', { crit: crt }); if (kill) { sfx('kill'); sfx('break'); }
+    if (!m.dot) sfx(blk && !kill ? 'clank' : 'hitmark', { crit: crt }); if (kill) { sfx('kill'); sfx('break'); }
     { const ch = $('crosshair'); ch.classList.remove('hitm', 'killm'); void ch.offsetWidth; ch.classList.add(kill ? 'killm' : 'hitm'); }
     if (m.sc > 0) addFloat(camera.position.x, camera.position.y - 0.4, camera.position.z - 1.2, `+🔩 ${fmt(m.sc)}`, '#fbbf24');
   }
-  else if (m.t === 'bsmOuch') { BSM.hurt = 1; BSM.shake = Math.min(1, BSM.shake + 0.5); sfx('land'); }
+  else if (m.t === 'bsmOuch') { BSM.hurt = m.hz ? Math.max(BSM.hurt, 0.45) : 1; BSM.shake = Math.min(1, BSM.shake + (m.hz ? 0.08 : 0.5)); if (!m.hz || now - (BSM.hzSnd || 0) > 600) { BSM.hzSnd = now; sfx('land'); } }
   else if (m.t === 'bsmDodge') { addFloat(camera.position.x, camera.position.y, camera.position.z - 1.5, '✨ DODGED', '#a5f3fc'); }
-  else if (m.t === 'bsmClear') { BSM.clear = true; BSM.ring.visible = true; bsmBanner('FLOOR CLEAR', 'Walk onto the green hatch and press F to go deeper', '#4ade80'); sfx('win'); }
-  else if (m.t === 'bsmDown') { bsmBanner('KNOCKED OUT', `You fell on B${m.depth}. Back to checkpoint B${G.bsmCheckpoint(m.depth)}.`, '#f87171'); sfx('stomp'); }
+  else if (m.t === 'bsmClear') { BSM.clear = true; BSM.replay = !!m.replay; BSM.back = m.back || BSM.back; BSM.ring.visible = true; bsmTelClear(); bsmBanner(G.bsmBossFloor(m.d) ? 'BOSS DEFEATED' : 'FLOOR CLEAR', m.replay ? `Walk onto the green hatch and press F to go back to B${BSM.back}` : G.bsmBossFloor(m.d) ? `Next: ${G.bsmZone(m.d + 1).icon} ${G.bsmZone(m.d + 1).name}. Walk onto the green hatch and press F.` : 'Walk onto the green hatch and press F to go deeper', '#4ade80'); sfx('win'); }
+  else if (m.t === 'bsmTel') bsmTelAdd(m);
+  else if (m.t === 'bsmPool') bsmPoolAdd(m);
+  else if (m.t === 'bsmFx') bsmFxMsg(m);
+  else if (m.t === 'bsmPhase') { bsmBanner(m.down ? '🛡️ SHIELD DOWN' : `PHASE ${m.n + 1}`, m.text, m.down ? '#60a5fa' : '#f87171'); sfx(m.down ? 'break' : 'boss'); BSM.bossPh = m.n; }
+  else if (m.t === 'bsmPull') { BSM.pull = { x: m.x, y: m.y, str: m.str, until: now + m.ms }; sfx('rumble'); }
+  else if (m.t === 'bsmSlow') { if (now > (BSM.slowUntil || 0)) BSM.slowK = 0; BSM.slowK = Math.max(BSM.slowK || 0, m.k); BSM.slowUntil = Math.max(BSM.slowUntil || 0, now + m.ms); addFloat(camera.position.x, camera.position.y - 0.2, camera.position.z - 1.4, '🧊 Slowed', '#7dd3fc'); }
+  else if (m.t === 'bsmTier') { const T = G.GUN_TIERS[m.tier - 1]; bsmBanner(`${T.icon} ${T.name.toUpperCase()} ${G.GUNS[m.id].name.toUpperCase()}`, `${G.fmt(T.n)} kills · ${G.tierPerks(m.tier).join(' · ')}${m.tier >= G.GUN_TIERS.length ? ' · Mastery: ' + G.GUN_MASTERY[m.id].desc : ''}`, T.color); sfx('achievement'); }
+  else if (m.t === 'bsmDown') { bsmBanner('KNOCKED OUT', `You fell on B${m.depth}. Try the floor again!`, '#f87171'); sfx('stomp'); }
   else if (m.t === 'bsmPos') { BSM.x = m.x; BSM.y = m.y; }
   else if (m.t === 'bsmBoom') {
     if (m.n && BSM.nades) { const i = BSM.nades.findIndex((q) => q.id === m.n); if (i >= 0) { bsmRoot.remove(BSM.nades[i].g); BSM.nades.splice(i, 1); } bsmBurst(m.x, m.z || 0.6, m.y, '#fde68a', 30, 9); }
-    bsmBurst(m.x, 0.6, m.y, '#f97316', 50, 7); bsmBurst(m.x, 0.4, m.y, '#3f3f46', 25, 4); boomLight.position.set(m.x, 1.2, m.y); BSM.boom = 1; sfx('stomp');
+    bsmBurst(m.x, m.z || 0.6, m.y, m.c || '#f97316', m.sm ? 22 : 50, m.sm ? 5 : 7); bsmBurst(m.x, 0.4, m.y, '#3f3f46', m.sm ? 10 : 25, 4); boomLight.position.set(m.x, 1.2, m.y); BSM.boom = m.sm ? 0.6 : 1; sfx(m.sm ? 'break' : 'stomp');
     const d = Math.hypot(BSM.x - m.x, BSM.y - m.y); BSM.shake = Math.min(1, BSM.shake + Math.max(0, 1 - d / 9)); bsmMark(m.x, 0, m.y, 1); }
   else if (m.t === 'bsmGo') { bsmBanner('⚔️ FIGHT!', '', '#fca5a5'); }
   else if (m.t === 'bsmElite') { addFloat(camera.position.x, camera.position.y, camera.position.z - 1.5, '⭐ Elite down: x6 Scrap!', '#facc15'); sfx('lucky'); }
@@ -2782,51 +3266,57 @@ function bsmLaunchNade(id, yaw, pitch, Gn) {
 function bsmNadeFrame(dt) {
   const N = G.GUNS.rifle.nade; if (!BSM.nades) return;
   for (let i = BSM.nades.length - 1; i >= 0; i--) { const n = BSM.nades[i]; n.ttl -= dt;
-    if (!n.stop) { n.x += n.vx * dt; n.y += n.vy * dt; n.z += n.vz * dt; n.vz -= N.grav * dt; if (n.z <= N.r || G.bsmInObs(n.x, n.y, BSM.obs, n.z) || n.x < 0.2 || n.y < 0.2 || n.x > G.BSM.W - 0.2 || n.y > G.BSM.D - 0.2) n.stop = true; }
+    if (!n.stop) { n.x += n.vx * dt; n.y += n.vy * dt; n.z += n.vz * dt; n.vz -= N.grav * dt; if (n.z <= N.r || G.bsmInObs(n.x, n.y, BSM.obs, n.z) || n.x < 0.2 || n.y < 0.2 || n.x > BW - 0.2 || n.y > BD - 0.2) n.stop = true; }
     n.spin += dt * 14; n.g.position.set(n.x, Math.max(N.r, n.z), n.y); n.g.rotation.set(n.spin, n.spin * 0.6, 0);
     if (!n.stop && Math.random() < 0.8) BSM.parts.push({ x: n.x, y: n.z, z: n.y, vx: (Math.random() - 0.5) * 0.4, vy: 0.3, vz: (Math.random() - 0.5) * 0.4, t: 0, c: new THREE.Color(Math.random() < 0.5 ? '#fb923c' : '#52525b') });
     if (n.ttl <= 0) { bsmRoot.remove(n.g); BSM.nades.splice(i, 1); } }
 }
 function bsmFire(now) {
-  const b = S.me && S.me.bsm; if (!b) return; const Gn = G.GUNS[b.gun]; if (!Gn) return;
-  let spin = 0; if (Gn.rateMax) { const gap = (now - BSM.lastShot) / 1000; spin = BSM.spinGun === b.gun ? Math.max(0, (BSM.spin || 0) - Math.max(0, gap - 0.35) * 1.4) : 0; }
-  if (now - BSM.lastShot < 1000 / G.gunRate(b.gun, b.guns[b.gun], spin)) return;
-  if (Gn.rateMax) { BSM.spin = Math.min(1, spin + G.gunSpinUp(b.gun, b.guns[b.gun]) * Math.min(0.35, (now - BSM.lastShot) / 1000)); BSM.spinGun = b.gun; }
-  BSM.lastShot = now; BSM.recoil = GUN_PUNCH[b.gun] || 1; BSM.flash = 1; sfx('gun', { kind: b.gun, spin: BSM.spin || 0 }); if (fpGun.userData.drum) fpGun.userData.drumT = (fpGun.userData.drumT || 0) + Math.PI / 3;
-  const yaw = S.cam.yaw, pitch = S.cam.look, dirs = [], spread = G.gunSpread(b.gun, b.guns[b.gun]) * (1 - 0.6 * BSM.ads);
-  for (let k = 0; k < Gn.pellets; k++) dirs.push(k === 0 && Gn.pellets === 1 ? [yaw, pitch] : [yaw + (Math.random() - 0.5) * 2 * spread, pitch + (Math.random() - 0.5) * 2 * spread]);
+  const b = S.me && S.me.bsm; if (!b) return; const id = b.gun, D = G.gunDef(id, b); if (!D || b.guns[id] === undefined) return; const g = b.guns[id], L = G.gunLv(g);
+  let spin = 0; if (D.rateMax) { const gap = (now - BSM.lastShot) / 1000; spin = BSM.spinGun === id ? Math.max(0, (BSM.spin || 0) - Math.max(0, gap - 0.35) * 1.4) : 0; }
+  if (now - BSM.lastShot < 1000 / (G.gunRate(id, g, spin) * D.rateK)) return;
+  if (D.rateMax) { BSM.spin = Math.min(1, spin + G.gunSpinUp(id, g) * D.spinK * Math.min(0.35, (now - BSM.lastShot) / 1000)); BSM.spinGun = id; }
+  const beamy = id === 'flamer' || id === 'voidray' || id === 'frost';
+  BSM.lastShot = now; BSM.recoil = GUN_PUNCH[id] || 1; BSM.flash = beamy ? 0.55 : 1; sfx('gun', { kind: id, spin: BSM.spin || 0 }); if (fpGun.userData.drum) fpGun.userData.drumT = (fpGun.userData.drumT || 0) + Math.PI / 3;
+  const yaw = S.cam.yaw, pitch = S.cam.look, dirs = [], spread = G.gunSpread(id, g) * D.spreadK * (1 - 0.6 * BSM.ads);
+  for (let k = 0; k < D.pellets; k++) dirs.push(k === 0 && D.pellets === 1 ? [yaw, pitch] : [yaw + (Math.random() - 0.5) * 2 * spread, pitch + (Math.random() - 0.5) * 2 * spread]);
   // recoil: the view really kicks up (and a little sideways), then settles back by itself
-  { const kick = (GUN_KICK[b.gun] || 0.02) * (1 - 0.45 * BSM.ads); S.cam.look = Math.min(1.45, S.cam.look + kick); S.cam.yaw += (Math.random() - 0.5) * kick * (b.gun === 'smg' ? 0.25 : 0.6); BSM.rec += kick; }
-  muzzle.userData.front.rotation.z = Math.random() * 6.28; muzzle.userData.front.scale.setScalar(Gn.pellets > 1 ? 1.4 : b.gun === 'smg' ? 0.75 : 1);
-  if (b.gun !== 'plasma') { const ex = new THREE.Vector3(0.05, 0.06, -0.12); fpGun.localToWorld(ex); ex.sub(BSM_ORIGIN); const cy = Math.cos(S.cam.yaw), sy = Math.sin(S.cam.yaw);
-    BSM.parts.push({ x: ex.x, y: ex.y, z: ex.z, vx: cy * (1.6 + Math.random()) - sy * 0.3, vy: 2 + Math.random(), vz: -sy * (1.6 + Math.random()) - cy * 0.3, t: 0, c: new THREE.Color(b.gun === 'shotgun' ? '#dc2626' : '#d4a537') }); }
-  const nid = Gn.nade ? (BSM.nadeId = ((BSM.nadeId || 0) + 1) % 1e6) + 1 : undefined;
+  { const kick = (GUN_KICK[id] || 0.02) * (1 - 0.45 * BSM.ads); S.cam.look = Math.min(1.45, S.cam.look + kick); S.cam.yaw += (Math.random() - 0.5) * kick * (id === 'smg' || id === 'minigun' ? 0.25 : 0.6); BSM.rec += kick; }
+  muzzle.userData.front.rotation.z = Math.random() * 6.28; muzzle.userData.front.scale.setScalar(D.pellets > 1 && id !== 'flamer' ? 1.4 : id === 'smg' || id === 'minigun' || beamy ? 0.75 : 1);
+  if (id === 'pistol' || id === 'smg' || id === 'shotgun' || id === 'minigun' || id === 'rail') { const ex = new THREE.Vector3(0.05, 0.06, -0.12); fpGun.localToWorld(ex); ex.sub(BSM_ORIGIN); const cy = Math.cos(S.cam.yaw), sy = Math.sin(S.cam.yaw);
+    BSM.parts.push({ x: ex.x, y: ex.y, z: ex.z, vx: cy * (1.6 + Math.random()) - sy * 0.3, vy: 2 + Math.random(), vz: -sy * (1.6 + Math.random()) - cy * 0.3, t: 0, c: new THREE.Color(id === 'shotgun' ? '#dc2626' : '#d4a537') }); }
+  const nid = D.nade ? (BSM.nadeId = ((BSM.nadeId || 0) + 1) % 1e6) + 1 : undefined;
   send({ t: 'shoot', yaw: +yaw.toFixed(4), pitch: +pitch.toFixed(4), x: +BSM.x.toFixed(3), y: +BSM.y.toFixed(3), d: dirs.map(([a, p]) => [+a.toFixed(4), +p.toFixed(4)]), nid });
-  if (Gn.nade) { bsmLaunchNade(nid, yaw, pitch, Gn); return; }   /* the Boom Tube fires a grenade, not a ray */
+  if (D.nade) { bsmLaunchNade(nid, yaw, pitch, D); return; }   /* the Thumper fires a grenade, not a ray */
+  if (D.rockets || D.saw) { BSM.shake = Math.max(BSM.shake || 0, 0.3); return; }   /* rockets and blades: the server flies them, they come back in 'bt' */
   // tracers from the muzzle to exactly where each pellet lands (the same ray test the server uses, on what you see)
-  const mw = new THREE.Vector3(); muzzle.getWorldPosition(mw); const p0 = mw.sub(BSM_ORIGIN), seen = [...BSM.ents.values()].map((v) => ({ x: v.x, y: v.y, k: v.k, v }));
+  const mw = new THREE.Vector3(); muzzle.getWorldPosition(mw); const p0 = mw.sub(BSM_ORIGIN), seen = [...BSM.ents.values()].filter((v) => !(v.fl & 96)).map((v) => ({ x: v.x, y: v.y, k: v.k, v }));
+  const chainN = D.chain ? D.chain.n + D.chainAdd + (id === 'plasma' ? Math.floor(L.c / 4) : 0) : 0, beamW = id === 'voidray' ? 0.03 + Math.min(0.09, (BSM.ramp || 0) * 0.006) : id === 'frost' ? 0.045 : D.rail ? 0.065 : 0.022;
   let hitAny = false;
   for (const [a, pt] of dirs) {
-    const eye = G.BSM_EYE + (BSM.z || 0) - (BSM.crouch || 0), ray = G.bsmRay(BSM.x, BSM.y, a, pt, seen, Gn.range, eye, Gn.rail ? null : BSM.obs), first = ray.hits[0], t = Gn.rail ? ray.end : first ? first[0] : ray.end;
-    const p1 = new THREE.Vector3(BSM.x + ray.dx * t, eye + ray.tp * t, BSM.y + ray.dy * t);
-    if (Gn.rail) {   /* Rail Rifle: one beam through walls and everything in line, sparks along it, a jolt */
-      for (const [ht, he] of ray.hits) { hitAny = true; he.v.pop = 1; bsmBurst(BSM.x + ray.dx * ht, eye + ray.tp * ht, BSM.y + ray.dy * ht, G.ENEMIES[he.k].color, 9, 3.2); }
-      for (let q = 1; q <= 14; q++) { const qt = (t * q) / 15; bsmBurst(BSM.x + ray.dx * qt, eye + ray.tp * qt, BSM.y + ray.dy * qt, q % 2 ? '#c4b5fd' : '#ffffff', 2, 1.2); }
+    const eye = G.BSM_EYE + (BSM.z || 0) - (BSM.crouch || 0), ray = G.bsmRay(BSM.x, BSM.y, a, pt, seen, D.range, eye, D.rail ? null : BSM.obs, BW, BD), first = ray.hits[0], tt = D.rail ? ray.end : first ? first[0] : ray.end;
+    const p1 = new THREE.Vector3(BSM.x + ray.dx * tt, eye + ray.tp * tt, BSM.y + ray.dy * tt);
+    if (id === 'flamer') { bsmFlame(p0, p1, D.color); if (first) { hitAny = true; first[1].v.pop = 1; } continue; }   /* 🔥 no tracer: fire */
+    if (D.rail) {   /* Rail Lance: one beam through walls and everything in line, sparks along it, a jolt */
+      for (const [ht, he] of ray.hits) { hitAny = true; he.v.pop = 1; bsmBurst(BSM.x + ray.dx * ht, eye + ray.tp * ht, BSM.y + ray.dy * ht, D.slow ? '#bae6fd' : G.ENEMIES[he.k].color, 9, 3.2); }
+      for (let q = 1; q <= 14; q++) { const qt = (tt * q) / 15; bsmBurst(BSM.x + ray.dx * qt, eye + ray.tp * qt, BSM.y + ray.dy * qt, q % 2 ? D.color : '#ffffff', 2, 1.2); }
       BSM.shake = Math.max(BSM.shake || 0, 0.55);
-    } else if (first) { hitAny = true; first[1].v.pop = 1; bsmBurst(p1.x, p1.y, p1.z, G.ENEMIES[first[1].k].color, 5, 2.5);
-      if (Gn.chain) {   /* 🌩️ Storm Coil: zig-zag arcs to each enemy the bolt jumps to */
+    } else if (first) { hitAny = true; first[1].v.pop = 1; bsmBurst(p1.x, p1.y, p1.z, id === 'frost' ? '#e0f2fe' : G.ENEMIES[first[1].k].color, 5, 2.5);
+      if (D.splash) bsmBurst(p1.x, p1.y, p1.z, '#fbbf24', 8, 4);
+      if (chainN) {   /* lightning: zig-zag arcs to each enemy the bolt jumps to */
         const done = new Set([first[1]]); let from = first[1], fp = p1.clone();
-        for (let j = 0; j < G.gunChain(b.gun, b.guns[b.gun]); j++) {
-          let nx = null, nd = Gn.chain.r; for (const o of seen) { if (done.has(o)) continue; const dd = Math.hypot(o.x - from.x, o.y - from.y); if (dd < nd) { nd = dd; nx = o; } }
+        for (let j = 0; j < chainN; j++) {
+          let nx = null, nd = D.chain.r; for (const o of seen) { if (done.has(o)) continue; const dd = Math.hypot(o.x - from.x, o.y - from.y); if (dd < nd) { nd = dd; nx = o; } }
           if (!nx) break; done.add(nx); nx.v.pop = 1; const E2 = G.ENEMIES[nx.k], tp = new THREE.Vector3(nx.x, (E2.h[0] + E2.h[1]) / 2, nx.y);
-          let a0 = fp; for (let q = 1; q <= 3; q++) { const a1 = q === 3 ? tp : fp.clone().lerp(tp, q / 3).add(new THREE.Vector3((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5)); bsmArc(a0, a1, Gn.color); a0 = a1; }
+          let a0 = fp; for (let q = 1; q <= 3; q++) { const a1 = q === 3 ? tp : fp.clone().lerp(tp, q / 3).add(new THREE.Vector3((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5)); bsmArc(a0, a1, D.color); a0 = a1; }
           bsmBurst(tp.x, tp.y, tp.z, '#a5f3fc', 6, 2.6); from = nx; fp = tp;
         }
-      } } else { bsmBurst(p1.x, Math.max(0.05, p1.y), p1.z, '#fde68a', 5, 2.2); if (t < Gn.range - 0.01) bsmMark(p1.x, p1.y, p1.z, ray.n); }
+      } } else { bsmBurst(p1.x, Math.max(0.05, p1.y), p1.z, id === 'frost' ? '#e0f2fe' : '#fde68a', 5, 2.2); if (tt < D.range - 0.01 && !beamy) bsmMark(p1.x, p1.y, p1.z, ray.n); }
+    if (id === 'frost' && Math.random() < 0.7) { const q = Math.random(); BSM.parts.push({ x: p0.x + (p1.x - p0.x) * q, y: p0.y + (p1.y - p0.y) * q, z: p0.z + (p1.z - p0.z) * q, vx: 0, vy: 0.3, vz: 0, t: 0.3, c: new THREE.Color('#e0f2fe') }); }
     const tr = BSM.tracers.find((x) => !x.visible); if (!tr) continue;
     const mid = p0.clone().add(p1).multiplyScalar(0.5), len = p0.distanceTo(p1);
-    tr.position.copy(mid); tr.lookAt(p1.clone().add(BSM_ORIGIN)); tr.scale.set(Gn.rail ? 0.065 : 0.022, Gn.rail ? 0.065 : 0.022, len); tr.material.color.set(Gn.color); tr.material.opacity = 0.95; tr.visible = true; tr.userData.t = Gn.rail ? 0.32 : 0.07;
-    if (Gn.rail) { const core = BSM.tracers.find((x) => !x.visible); if (core) { core.position.copy(mid); core.lookAt(p1.clone().add(BSM_ORIGIN)); core.scale.set(0.025, 0.025, len); core.material.color.set('#ffffff'); core.material.opacity = 1; core.visible = true; core.userData.t = 0.22; } }
+    tr.position.copy(mid); tr.lookAt(p1.clone().add(BSM_ORIGIN)); tr.scale.set(beamW, beamW, len); tr.material.color.set(D.color); tr.material.opacity = 0.95; tr.visible = true; tr.userData.t = D.rail ? 0.32 : beamy ? 0.11 : 0.07;
+    if (D.rail || id === 'voidray') { const core = BSM.tracers.find((x) => !x.visible); if (core) { core.position.copy(mid); core.lookAt(p1.clone().add(BSM_ORIGIN)); core.scale.set(beamW * 0.4, beamW * 0.4, len); core.material.color.set('#ffffff'); core.material.opacity = 1; core.visible = true; core.userData.t = D.rail ? 0.22 : 0.1; } }
   }
   if (hitAny) { const ch = $('crosshair'); ch.classList.remove('hitm'); void ch.offsetWidth; ch.classList.add('hitm'); }
 }
@@ -2835,8 +3325,8 @@ function bsmArc(a, c, color) {
   const tr = BSM.tracers.find((x) => !x.visible); if (!tr) return; const len = a.distanceTo(c); if (len < 0.01) return;
   tr.position.copy(a).add(c).multiplyScalar(0.5); tr.lookAt(c.clone().add(BSM_ORIGIN)); tr.scale.set(0.03, 0.03, len); tr.material.color.set(color); tr.material.opacity = 1; tr.visible = true; tr.userData.t = 0.12;
 }
-const GUN_KICK = { pistol: 0.06, smg: 0.004, shotgun: 0.065, rifle: 0.075, plasma: 0.014 };   /* camera climb per shot */
-const GUN_PUNCH = { pistol: 1.4, smg: 0.25, shotgun: 1.3, rifle: 1.7, plasma: 0.7 };   /* per-shot visual jolt (gun, camera, crosshair); fast guns jolt less so they stay readable */
+const GUN_KICK = { pistol: 0.06, smg: 0.004, shotgun: 0.065, rifle: 0.075, plasma: 0.014, rail: 0.09, minigun: 0.003, flamer: 0.002, frost: 0.004, swarm: 0.05, saw: 0.04, voidray: 0.002 };   /* camera climb per shot */
+const GUN_PUNCH = { pistol: 1.4, smg: 0.25, shotgun: 1.3, rifle: 1.7, plasma: 0.7, rail: 1.9, minigun: 0.2, flamer: 0.12, frost: 0.25, swarm: 1.2, saw: 1.0, voidray: 0.12 };   /* per-shot visual jolt (gun, camera, crosshair); fast guns jolt less so they stay readable */
 // Auto-fire: shoot / mine without holding the button (T, or a click in Trackpad mode). Stops when you leave, open a menu or unlock the mouse.
 function setAutoFire(on) { S.tpHold = !!on; const ch = $('crosshair'); if (ch) ch.classList.toggle('auto', S.tpHold); }
 const holdFire = () => (S.mouse.down === 0 || S.tpHold) && !modalKind;
@@ -2855,22 +3345,23 @@ function bsmSlide() {
 function bsmGround(x, y, z) { let h = 0; for (const o of BSM.obs) if (z >= o[4] - 0.08 && o[4] > h && x > o[0] - 0.15 && x < o[2] + 0.15 && y > o[1] - 0.15 && y < o[3] + 0.15) h = o[4]; return h; }
 function updateBsm(dt, now, t) {
   const me = S.me, b = me && me.bsm; if (!b) return;   /* no camKeys here: Q / E switch guns in the Basement */
-  if (BSM.gunId !== b.gun) buildGun(b.gun);
+  if (BSM.gunId !== b.gun || BSM.gunKey !== bsmGunKey()) buildGun(b.gun);
   // movement (flat floor, same feel as the world: dodge roll on R)
   const V = S.vel || (S.vel = { x: 0, y: 0 }); let tvx = 0, tvy = 0;
   if (!modalKind && document.activeElement !== chatInput) {
     let f = 0, r = 0; [f, r] = moveFR();
-    if (f || r) { const yaw = S.cam.yaw; let vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r; const l = Math.hypot(vx, vz); const sp = G.bsmSpeed(b) * (S.keys.shift && !BSM.ads ? 1.3 : 1) * (1 - 0.3 * BSM.ads) * moveK(); tvx = (vx / l) * sp; tvy = (vz / l) * sp; }
+    if (f || r) { const yaw = S.cam.yaw; let vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r; const l = Math.hypot(vx, vz); const sp = G.bsmSpeed(b) * (S.keys.shift && !BSM.ads ? 1.3 : 1) * (1 - 0.3 * BSM.ads) * moveK() * bsmSlowF(now); tvx = (vx / l) * sp; tvy = (vz / l) * sp; }
   }
   if (BSM.slide && now >= BSM.slide.until) BSM.slide = null;
   if (BSM.slide) { const f = (BSM.slide.until - now) / G.BSM.slideMs; V.x = BSM.slide.vx * (0.55 + 0.45 * f); V.y = BSM.slide.vy * (0.55 + 0.45 * f); }
-  else { const acc = Math.min(1, dt * (BSM.air ? (BSM.hop ? 1.2 : 4) : 18)); const keep = BSM.air && Math.hypot(V.x, V.y) > Math.hypot(tvx, tvy); if (!keep || tvx || tvy) { V.x += (tvx - V.x) * acc; V.y += (tvy - V.y) * acc; } }
+  else { const onIce = !BSM.air && bsmHazHere() === 'ice', acc = Math.min(1, dt * (BSM.air ? (BSM.hop ? 1.2 : 4) : onIce ? 2.2 : 18)); const keep = BSM.air && Math.hypot(V.x, V.y) > Math.hypot(tvx, tvy); if (!keep || tvx || tvy) { V.x += (tvx - V.x) * acc; V.y += (tvy - V.y) * acc; } }
   BSM.z = BSM.z || 0; const ground = bsmGround(BSM.x, BSM.y, BSM.z);
   if (!BSM.air && BSM.z > ground + 0.01) { BSM.air = true; BSM.vz = 0; BSM.jumps = 1; }   /* walked off a crate */
   if (BSM.air) { BSM.vz -= G.BSM.gravity * dt; BSM.z += BSM.vz * dt; if (BSM.z <= ground) { const hard = -BSM.vz; BSM.z = ground; BSM.vz = 0; BSM.air = false; BSM.jumps = 0; BSM.hop = false; BSM.land = Math.min(1, hard / 10); if (hard > 4) sfx('land'); } }
   BSM.land = Math.max(0, (BSM.land || 0) - dt * 4); BSM.spin = Math.max(0, (BSM.spin || 0) - dt * 3);
   BSM.crouch = (BSM.crouch || 0) + ((BSM.slide ? 0.65 : 0) - (BSM.crouch || 0)) * Math.min(1, dt * 14);
   if (S.dash) { if (now < S.dash.until) { V.x = S.dash.vx; V.y = S.dash.vy; } else { S.dash = null; V.x *= 0.3; V.y *= 0.3; } }
+  if (BSM.pull && now < BSM.pull.until) { const dx = BSM.pull.x - BSM.x, dy = BSM.pull.y - BSM.y, d = Math.hypot(dx, dy) || 1; if (d > 1) { BSM.x += (dx / d) * BSM.pull.str * dt; BSM.y += (dy / d) * BSM.pull.str * dt; } if (Math.random() < 0.5) BSM.parts.push({ x: BSM.x + (Math.random() - 0.5) * 3, y: 0.3 + Math.random(), z: BSM.y + (Math.random() - 0.5) * 3, vx: dx / d * 3, vy: 0.5, vz: dy / d * 3, t: 0.3, c: new THREE.Color('#a855f7') }); }
   const pr = G.BSM.playerR; BSM.x = Math.max(pr, Math.min(BW - pr, BSM.x + V.x * dt)); BSM.y = Math.max(pr, Math.min(BD - pr, BSM.y + V.y * dt));
   [BSM.x, BSM.y] = G.bsmPush(BSM.x, BSM.y, pr, BSM.obs, BSM.z + 0.05);
   if (now - lastSend > 66 && (BSM.x !== lastSX || BSM.y !== lastSY || BSM.air || BSM.z !== BSM.lastSZ)) { lastSend = now; lastSX = BSM.x; lastSY = BSM.y; BSM.lastSZ = BSM.z; send({ t: 'bsmMove', x: +BSM.x.toFixed(3), y: +BSM.y.toFixed(3), z: +BSM.z.toFixed(2) }); }
@@ -2883,13 +3374,15 @@ function updateBsm(dt, now, t) {
   BSM.boom = Math.max(0, BSM.boom - dt * 4); boomLight.intensity = BSM.boom * 60;
   camera.position.set(BSM_ORIGIN.x + BSM.x, G.BSM_EYE + BSM.z - BSM.crouch - BSM.land * 0.12 + (BSM.air ? 0 : Math.abs(Math.sin(BSM.walk)) * 0.05 * Math.min(1, spd / 4)), BSM_ORIGIN.z + BSM.y);
   camera.rotation.set(S.cam.look + BSM.recoil * 0.02 + (Math.random() - 0.5) * BSM.shake * 0.03 - BSM.land * 0.04, S.cam.yaw + (Math.random() - 0.5) * BSM.shake * 0.03, (BSM.slide ? 0.06 : 0) + Math.sin(BSM.spin * Math.PI) * 0.05, 'YXZ');
+  if (BSM.camOv) { const o = BSM.camOv; camera.position.set(BSM_ORIGIN.x + o[0], o[1], BSM_ORIGIN.z + o[2]); camera.rotation.set(o[3], o[4], 0, 'YXZ'); }
   lantern.position.copy(camera.position); lantern.position.y += 0.9; if (myView) myView.g.visible = false;   /* above your head: it lights the room without blowing out the gun in your hands */
   sun.position.set(BSM_ORIGIN.x + BW / 2 + 8, 30, BSM_ORIGIN.z + BD / 2 + 8); sun.target.position.set(BSM_ORIGIN.x + BW / 2, 0, BSM_ORIGIN.z + BD / 2);
   { const ch = $('crosshair'), hide = !!modalKind; if (ch.classList.contains('hidden') !== hide) ch.classList.toggle('hidden', hide); }
   // shooting
   if (holdFire()) bsmFire(now);
-  bsmNadeFrame(dt);
-  { const Gn2 = G.GUNS[b.gun], hb = $('bbHeat'), now2 = performance.now(), sp = Gn2 && Gn2.rateMax && BSM.spinGun === b.gun ? Math.max(0, (BSM.spin || 0) - Math.max(0, (now2 - BSM.lastShot) / 1000 - 0.35) * 1.4) : 0;
+  bsmNadeFrame(dt); bsmTelFrame(dt, now, t); bsmPjFrame(dt, now, t);
+  if (HAZ_MATS.lava) { HAZ_MATS.lava.emissiveIntensity = 1.4 + Math.sin(t * 2.2) * 0.4; HAZ_MATS.void.emissiveIntensity = 0.8 + Math.sin(t * 1.4) * 0.3; HAZ_MATS.acid.emissiveIntensity = 0.8 + Math.sin(t * 3) * 0.2; }
+  { const Gn2 = G.gunDef(b.gun, b), hb = $('bbHeat'), now2 = performance.now(), sp = Gn2 && Gn2.rateMax && BSM.spinGun === b.gun ? Math.max(0, (BSM.spin || 0) - Math.max(0, (now2 - BSM.lastShot) / 1000 - 0.35) * 1.4) : 0;
     if (hb) { hb.classList.toggle('hidden', !(Gn2 && Gn2.rateMax)); hb.firstChild.style.width = Math.min(100, sp * 100) + '%'; hb.classList.toggle('ov', sp >= 0.99); }
     if (fpGun.userData.spin) fpGun.userData.spin.rotation.z += dt * (2 + sp * 38);
     if (fpGun.userData.drum) { const d = fpGun.userData.drum, tgt = fpGun.userData.drumT || 0; d.rotation.z += (tgt - d.rotation.z) * Math.min(1, dt * 14); } }
@@ -2906,27 +3399,33 @@ function updateBsm(dt, now, t) {
     fpGun.visible = !modalKind; }
   muzzle.visible = BSM.flash > 0.35; muzzle.scale.setScalar(0.45 + BSM.flash * 0.75); muzzleLight.intensity = BSM.flash * 34;
   for (const d of BSM.decals) if (d.visible) { d.userData.t -= dt; d.material.opacity = Math.min(0.85, d.userData.t / 2); if (d.userData.t <= 0) d.visible = false; }
-  { const ch = $('crosshair'), V2 = S.vel || { x: 0, y: 0 }, Gn = G.GUNS[b.gun], gap = 5 + (Gn ? G.gunSpread(b.gun, b.guns[b.gun]) : 0) * 260 * (1 - 0.6 * BSM.ads) + BSM.recoil * 9 + Math.min(8, Math.hypot(V2.x, V2.y) * 1.2) + (BSM.air ? 6 : 0);
+  { const ch = $('crosshair'), V2 = S.vel || { x: 0, y: 0 }, Gn = G.gunDef(b.gun, b), gap = 5 + (Gn ? G.gunSpread(b.gun, b.guns[b.gun]) * Gn.spreadK : 0) * 260 * (1 - 0.6 * BSM.ads) + BSM.recoil * 9 + Math.min(8, Math.hypot(V2.x, V2.y) * 1.2) + (BSM.air ? 6 : 0);
     ch.style.setProperty('--gap', gap.toFixed(1) + 'px'); ch.classList.toggle('ads', BSM.ads > 0.6); }
-  // enemies
+  // enemies (models and their own animation: public/bsm-models.js)
   for (const v of BSM.ents.values()) {
-    const k = Math.min(1, dt * 12); v.x += (v.tx - v.x) * k; v.y += (v.ty - v.y) * k; v.g.position.set(v.x, 0, v.y);
+    const ox = v.x, oy = v.y; let air = 0;
+    if (v.leap && now >= v.leap.t0) { const f = Math.min(1, (now - v.leap.t0) / Math.max(1, v.leap.t1 - v.leap.t0)); v.x = v.leap.fx + (v.leap.tx - v.leap.fx) * f; v.y = v.leap.fy + (v.leap.ty - v.leap.fy) * f; air = Math.sin(f * Math.PI) * v.leap.h; if (f >= 1) { v.leap = null; v.tx = v.x; v.ty = v.y; } }
+    else if (!v.leap) { const k = Math.min(1, dt * 12); v.x += (v.tx - v.x) * k; v.y += (v.ty - v.y) * k; }
+    v.g.position.set(v.x, air, v.y);
     const dx = BSM.x - v.x, dy = BSM.y - v.y; let want = v.fa !== undefined ? v.fa : Math.atan2(dx, dy), dr = want - v.g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); v.g.rotation.y += dr * Math.min(1, dt * 10);
-    const moving = Math.hypot(v.tx - v.x, v.ty - v.y) > 0.02, ph = t * (v.k === 'rat' ? 22 : 12) + v.x;
-    v.A.legs.forEach((L, i) => { if (v.k === 'crawler') L.rotation.z = moving ? Math.sin(ph + i * 1.7) * 0.35 : 0; else if (v.k === 'rat') L.position.y = 0.1 + (moving ? Math.max(0, Math.sin(ph + i * Math.PI / 2)) * 0.06 : 0); else L.rotation.x = Math.sin(t * 4 + i * Math.PI) * 0.4; });
-    if (v.A.spin) { v.A.spin.rotation.x = t * 3; v.A.spin.rotation.y = t * 2; }
-    if (v.A.hover && v.A.bob) { const off = Math.sin(t * 3 + v.x) * (v.k === 'drone' ? 0.12 : 0.15); for (const o of v.A.bob) o.position.y = o.userData.y0 + off; }
-    if (v.A.rotors) for (const r of v.A.rotors) r.rotation.y = t * 40;
-    if (v.A.wings) v.A.wings.forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * (0.25 + Math.sin(t * 9) * 0.35); });
-    if (v.A.fuse) { const on = v.fuse ? Math.sin(t * 40) > 0 : Math.sin(t * 5) > 0.6; v.A.fuse.material.emissiveIntensity = on ? 9 : 1.5; if (v.fuse) v.pop = Math.max(v.pop, 0.5 + Math.sin(t * 30) * 0.5); }
+    const fl = v.fl || 0, st = { mv: Math.hypot(v.x - ox, v.y - oy) / Math.max(dt, 1e-3) > 0.35 || !!v.leap, busy: !!(fl & 512), under: !!(fl & 32), faded: !!(fl & 64), dash: !!(fl & 256), fuse: !!(fl & 2), air };
+    if (v.A.tick) v.A.tick(dt, t, st);
+    v.g.visible = !st.under; if (st.under && Math.random() < 0.35) BSM.parts.push({ x: v.x + (Math.random() - 0.5) * 0.8, y: 0.1, z: v.y + (Math.random() - 0.5) * 0.8, vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 2, vz: (Math.random() - 0.5) * 2, t: 0.3, c: new THREE.Color('#78716c') });
+    if (v.A.fadeMats && v.A.fadeMats.length) { const want2 = st.faded ? 0.15 : 1; if (Math.abs(v.fade - want2) > 0.01) { v.fade += (want2 - v.fade) * Math.min(1, dt * 8); v.A.setFade(v.fade); } }
+    if ((fl & 8) && Math.random() < 0.5) BSM.parts.push({ x: v.x + (Math.random() - 0.5) * 0.6, y: 0.4 + Math.random() * Math.max(0.2, v.hb.position.y - 0.4), z: v.y + (Math.random() - 0.5) * 0.6, vx: 0, vy: 2, vz: 0, t: 0.35, c: new THREE.Color(Math.random() < 0.5 ? '#f97316' : '#fde047') });   /* burning */
+    if ((fl & 16) && Math.random() < 0.25) BSM.parts.push({ x: v.x + (Math.random() - 0.5) * 0.8, y: 0.2 + Math.random() * v.hb.position.y * 0.8, z: v.y + (Math.random() - 0.5) * 0.8, vx: 0, vy: 0.6, vz: 0, t: 0.4, c: new THREE.Color('#bae6fd') });   /* frozen */
+    if (st.dash && Math.random() < 0.8) BSM.parts.push({ x: v.x, y: 0.3, z: v.y, vx: Math.random() - 0.5, vy: 1, vz: Math.random() - 0.5, t: 0.45, c: new THREE.Color('#a8a29e') });
+    if (v.bubble && v.bubble.visible) { v.bubble.material.opacity = 0.14 + Math.sin(t * 4) * 0.06; v.bubble.rotation.y = t * 0.5; }
     if (v.A.halo) { v.A.halo.rotation.z = t * 2; v.A.halo.material.emissiveIntensity = 3 + Math.sin(t * 6) * 1.5; }
+    if (v.fuse) v.pop = Math.max(v.pop, 0.5 + Math.sin(t * 30) * 0.5);
     v.pop = Math.max(0, v.pop - dt * 8); v.g.scale.setScalar(v.base * (1 + v.pop * 0.08));
     const f = Math.max(0, v.hp / v.max); v.fill.scale.x = Math.max(0.001, f); v.fill.position.x = -(1 - f) * v.w / 2;
-    v.hb.quaternion.copy(camera.quaternion); v.hb.visible = f < 0.999 || G.ENEMIES[v.k].boss || v.el;
+    v.hb.quaternion.copy(camera.quaternion); v.hb.visible = !st.under && (f < 0.999 || !!v.el) && !G.ENEMIES[v.k].boss;
   }
+  for (let i = BSM.dying.length - 1; i >= 0; i--) { const d = BSM.dying[i]; d.t -= dt; if (d.v.A.tick) d.v.A.tick(dt, t, {}); if (d.t < 0.35) d.v.g.position.y -= dt * 1.5; if (d.t <= 0) { d.v.A.gone = true; bsmRoot.remove(d.v.g); disposeTree(d.v.g); BSM.dying.splice(i, 1); } }
   // bolts (extrapolated between updates)
   { const age = Math.min(0.15, (now - BSM.boltAt) / 1000); let n = 0;
-    for (const o of BSM.bolts) { if (age > o[5]) continue; _m.makeTranslation(o[0] + (o[2] || 0) * age, 1.1, o[1] + (o[3] || 0) * age); boltMesh.setColorAt(n, BOLT_COLS[o[4] || 0]); boltMesh.setMatrixAt(n++, _m); if (n >= 80) break; }
+    for (const o of BSM.bolts) { if (age > o[6]) continue; const bs = o[5] ? 2.2 + Math.sin(t * 12 + n) * 0.3 : 1; _m.makeScale(bs, bs, bs).setPosition(o[0] + (o[2] || 0) * age, 1.1, o[1] + (o[3] || 0) * age); boltMesh.setColorAt(n, BOLT_COLS[o[4] || 0] || BOLT_COLS[0]); boltMesh.setMatrixAt(n++, _m); if (n >= 80) break; }
     if (boltMesh.instanceColor) boltMesh.instanceColor.needsUpdate = true;
     flushInst(boltMesh, n); }
   // particles + tracers
@@ -2935,13 +3434,13 @@ function updateBsm(dt, now, t) {
   for (const tr of BSM.tracers) if (tr.visible) { tr.userData.t -= dt; tr.material.opacity = Math.max(0, tr.userData.t / 0.07) * 0.9; if (tr.userData.t <= 0) tr.visible = false; }
   // hatch
   if (BSM.clear) { BSM.lid.rotation.z = Math.min(1.9, BSM.lid.rotation.z + dt * 2.5); BSM.ring.material.emissiveIntensity = 3 + Math.sin(t * 5) * 2; }
-  const dh = Math.hypot(BSM.x - G.BSM.hatch[0], BSM.y - G.BSM.hatch[1]);
+  const dh = Math.hypot(BSM.x - BSM.hatch[0], BSM.y - BSM.hatch[1]);
   const dc = Math.hypot(BSM.x - BSM.chest[0], BSM.y - BSM.chest[1]), nk = (me.keys && me.keys.bsm) || 0;
-  S.interact = modalKind ? null : BSM.clear && dh < 2.6 ? { d: dh, text: `⬇️ Go down to B${BSM.depth + 1}`, act: () => send({ t: 'bsmDescend' }) } : dc < 2.2 ? { d: dc, text: `🔩 Open the Scrap Crate chest (${nk} key${nk === 1 ? '' : 's'})`, act: () => openModal('crates') } : null;
+  S.interact = modalKind ? null : BSM.clear && dh < 2.6 ? { d: dh, text: BSM.replay ? `↩️ Back to your saved floor B${BSM.back}` : `⬇️ Go down to B${BSM.depth + 1}`, act: () => send({ t: 'bsmDescend' }) } : dc < 2.2 ? { d: dc, text: `🔩 Open the Scrap Crate chest (${nk} key${nk === 1 ? '' : 's'})`, act: () => openModal('crates') } : null;
   // hurt vignette + HUD
   BSM.hurt = Math.max(0, BSM.hurt - dt * 2.5); $('bsmHurt').style.opacity = (BSM.hurt * 0.8 + (BSM.hp / BSM.max < 0.3 ? 0.25 + Math.sin(t * 6) * 0.1 : 0)).toFixed(3);
   if (Math.floor(now / 150) !== BSM.hudTick) { BSM.hudTick = Math.floor(now / 150); updateBsmHud(); }
-  setText('where', `The Basement · B${BSM.depth} (${bsmTheme(BSM.depth).name} · ${G.BSM_LAYOUTS[BSM.lay].name}${BSM.mod ? ' · ' + G.BSM_MODS[BSM.mod].icon + ' ' + G.BSM_MODS[BSM.mod].name : ''})`);
+  setText('where', `The Basement · B${BSM.depth}${BSM.replay ? ' 🔁' : ''} (${bsmTheme(BSM.depth).icon} ${bsmTheme(BSM.depth).name} · ${BSM.roomName || ''}${BSM.mod ? ' · ' + G.BSM_MODS[BSM.mod].icon + ' ' + G.BSM_MODS[BSM.mod].name : ''})`);
 }
 function updateBsmHud() {
   const me = S.me, b = me && me.bsm; if (!b) return; const run = b.run || {}, L = G.combatLevel(b.xp), x0 = G.SKILL_XP[L] || 0, x1 = G.SKILL_XP[L + 1] || x0 + 1;
@@ -2952,8 +3451,11 @@ function updateBsmHud() {
   setText('bpScrap', fmt(b.scrap)); setText('bpLvl', L); $('bpXpFill').style.width = Math.min(100, ((b.xp - x0) / (x1 - x0)) * 100) + '%';
   const nk = (Math.floor(b.best / 5) + 1) * 5; setText('bpNext', `new record B${nk}`); $('bpNextFill').style.width = ((b.best % 5) / 5) * 100 + '%';
   setText('bpRankup', `🎁 Crates (${(me.keys && me.keys.bsm) || 0})`);
-  const slots = $('bbGuns'), key = G.GUN_IDS.map((id) => (b.guns[id] !== undefined ? 1 : 0) + (b.gun === id ? 2 : 0)).join('');
-  if (slots.dataset.k !== key) { slots.dataset.k = key; slots.innerHTML = ''; G.GUN_IDS.forEach((id, i) => { const own = b.guns[id] !== undefined, Gn = G.GUNS[id]; slots.append(el('div', { class: 'gslot' + (own ? '' : ' locked') + (b.gun === id ? ' on' : ''), title: Gn.name + (own ? '' : ' (locked)') }, own ? Gn.icon : '🔒')); }); slots.prepend(el('div', { class: 'gkey' }, el('kbd', {}, 'Q'))); slots.append(el('div', { class: 'gkey' }, el('kbd', {}, 'E'))); }   /* Q / E cycle guns */
+  const own = G.GUN_IDS.filter((id) => b.guns[id] !== undefined), slots = $('bbGuns'), key = own.map((id) => id + (b.gun === id ? '*' : '') + ((b.gv && b.gv[id]) || '') + G.gunTier(b, id)).join(',');
+  if (slots.dataset.k !== key) { slots.dataset.k = key; slots.innerHTML = ''; own.forEach((id) => { const D = G.gunDef(id, b), T = D.tier ? G.GUN_TIERS[D.tier - 1] : null; slots.append(el('div', { class: 'gslot' + (b.gun === id ? ' on' : ''), title: D.name + (T ? ` · ${T.name}` : ''), style: T ? `box-shadow: inset 0 -3px 0 ${T.color}` : '' }, D.icon)); });
+    const locked = G.GUN_IDS.length - own.length; if (locked) slots.append(el('div', { class: 'gslot locked', title: `${locked} more guns in the 🔫 Armory` }, '🔒' + locked));
+    slots.prepend(el('div', { class: 'gkey' }, el('kbd', {}, 'Q'))); slots.append(el('div', { class: 'gkey' }, el('kbd', {}, 'E'))); }   /* Q / E cycle guns */
+  bsmBossHud();
 }
 $('bpArmory').onclick = () => openModal('armory');
 $('bpLeave').onclick = () => send({ t: 'leaveBsm' });
@@ -2968,17 +3470,33 @@ const casRoot = new THREE.Group(); casRoot.position.copy(CAS_ORIGIN); casRoot.vi
 const CAS = { x: 0, y: 6.5, built: false, pick: [], slots: [], wheel: null, coin: null, anim: null, pct: +(store.get('ct3_casPct') || 0.01) || 0.01, machine: 0, hudAt: 0, walk: 0 };
 const CAS_SYM_OPTS = { size: 96, scale: 0.55 };
 const WHEEL_COL = { 0: '#1f2937', 0.5: '#64748b', 1.2: '#16a34a', 2: '#2563eb', 3: '#9333ea', 6: '#eab308' };
+const SOIL_MAT = keep(texDetail(new THREE.MeshStandardMaterial({ color: '#8a6440', roughness: 1 }), 'soil', { tri: true }));   /* 🌾 tilled farm soil */
 function buildCasino() {
   if (CAS.built) return; CAS.built = true; const R = CAS_ROOM, add = (o) => { casRoot.add(o); return o; }, C = G.CASINO;
-  const floor = add(new THREE.Mesh(box(R.w, 0.2, R.d), std('#7f1d1d', { rough: 0.9 }))); floor.position.y = -0.1; floor.receiveShadow = true;
-  const wallM = std('#1c1917', { metal: 0.3, rough: 0.6 }), gold = glow('#facc15', 1.6);
+  const carpet = canvasTex(256, 256, (g, w) => { g.fillStyle = '#5c0b16'; g.fillRect(0, 0, w, w);
+    g.strokeStyle = '#b8862b'; g.lineWidth = 5; g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w, w / 2); g.lineTo(w / 2, w); g.lineTo(0, w / 2); g.closePath(); g.stroke();
+    g.strokeStyle = '#2b0409'; g.lineWidth = 2; for (const o of [12, -12]) { g.beginPath(); g.moveTo(w / 2, o > 0 ? o : w + o); g.lineTo(w - Math.abs(o), w / 2); g.stroke(); }
+    for (const [x, y, c, rr] of [[w / 2, w / 2, '#d4a537', 26], [w / 2, w / 2, '#0f5c5c', 17], [w / 2, w / 2, '#d4a537', 7], [0, 0, '#0f5c5c', 22], [w, 0, '#0f5c5c', 22], [0, w, '#0f5c5c', 22], [w, w, '#0f5c5c', 22], [0, 0, '#d4a537', 9], [w, 0, '#d4a537', 9], [0, w, '#d4a537', 9], [w, w, '#d4a537', 9]]) { g.fillStyle = c; g.beginPath(); g.arc(x, y, rr, 0, 7); g.fill(); }
+    for (const [x, y] of [[w / 2, 0], [0, w / 2], [w, w / 2], [w / 2, w]]) { g.fillStyle = '#9c1c2b'; g.beginPath(); g.arc(x, y, 12, 0, 7); g.fill(); } });
+  carpet.repeat.set(R.w / 2.5, R.d / 2.5);
+  const floor = add(new THREE.Mesh(box(R.w, 0.2, R.d), texDetail(new THREE.MeshStandardMaterial({ map: carpet, roughness: 0.97 }), 'fabric'))); floor.position.y = -0.1; floor.receiveShadow = true;   /* 🎰 patterned carpet */
+  const wallM = texDetail(new THREE.MeshStandardMaterial({ color: '#3b2216', roughness: 0.55 }), 'wood', { tri: true }), ceilM = new THREE.MeshStandardMaterial({ color: '#16110f', roughness: 0.7 }), gold = glow('#facc15', 1.6);   /* 🪵 dark wood panelling */
   for (const [x, z, w, d] of [[0, -R.d / 2, R.w, 0.4], [0, R.d / 2, R.w, 0.4], [-R.w / 2, 0, 0.4, R.d], [R.w / 2, 0, 0.4, R.d]]) { const m = add(new THREE.Mesh(box(w, 6.2, d), wallM)); m.position.set(x, 3.1, z); }
-  const ceil = add(new THREE.Mesh(box(R.w, 0.3, R.d), wallM)); ceil.position.y = 6.35;
+  const ceil = add(new THREE.Mesh(box(R.w, 0.3, R.d), ceilM)); ceil.position.y = 6.35;
   for (const z of [-R.d / 2 + 0.25, R.d / 2 - 0.25]) { const st = add(new THREE.Mesh(box(R.w - 1, 0.1, 0.06), gold)); st.position.set(0, 4.6, z); }
   for (const x of [-R.w / 2 + 0.25, R.w / 2 - 0.25]) { const st = add(new THREE.Mesh(box(0.06, 0.1, R.d - 1), gold)); st.position.set(x, 4.6, 0); }
-  { const rug = add(new THREE.Mesh(box(4, 0.04, R.d - 3), std('#b91c1c', { rough: 0.95 }))); rug.position.set(0, 0.02, 0.5); }
+  { const rug = add(new THREE.Mesh(box(4, 0.04, R.d - 3), texDetail(new THREE.MeshStandardMaterial({ color: '#8a1420', roughness: 0.95 }), 'fabric'))); rug.position.set(0, 0.02, 0.5); }
   for (const [x, z, col] of [[-6, -3, 0xfbbf24], [6, -3, 0xf472b6], [0, 4, 0xfde68a]]) { const l = add(new THREE.PointLight(col, 34, 26, 1.4)); l.position.set(x, 5.4, z); }
   const sign = cachedSprite('🎰 CASINO · the house has a small edge, bet what you can lose', { color: '#fde047', size: 46, scale: 0.75 }); sign.position.set(0, 5.4, R.d / 2 - 0.6); casRoot.add(sign);
+  /* 🛋️ real furniture (public/models): a lounge corner, a bar table with stools, plants in the corners */
+  for (const [x, z] of [[-10.1, -8.1], [10.1, -8.1], [-10.1, 8.1], [10.1, 8.1]]) prop(casRoot, 'plant', x, 0, z, { h: 1.3 });
+  prop(casRoot, 'sofa', 7.4, 0, 8.25, { ry: Math.PI }); prop(casRoot, 'armchair', 4.9, 0, 7.3, { ry: Math.PI * 0.75 }); prop(casRoot, 'armchair', 9.9, 0, 6.4, { ry: -Math.PI * 0.6 });
+  prop(casRoot, 'rtable', -7.6, 0, 7.4, { h: 0.95 }); prop(casRoot, 'register', -7.6, 0.95, 7.4, { ry: Math.PI, h: 0.32 }); prop(casRoot, 'rGoldStack', -7.95, 0.95, 7.05, { ry: 0.4, h: 0.3 });   /* the house's gold (KayKit Resource Bits) */
+  for (const [x, z] of [[-6.4, 7.4], [-8.8, 7.4], [-7.6, 6.2]]) prop(casRoot, 'barstool', x, 0, z, { h: 0.95 });
+  /* 🖼️ KayKit Furniture Bits along the back wall (behind the walk limit): a cabinet and a shelf with coin stacks, standing lamps */
+  prop(casRoot, 'fuCabinet', -7.8, 0, -8.35, { h: 1.5 }); prop(casRoot, 'fuShelf', 7.8, 0, -8.5, { h: 0.9 });
+  prop(casRoot, 'kdCoinsM', 7.2, 0.9, -8.5, { ry: 0.5, h: 0.25 }); prop(casRoot, 'kdCoins', 8.4, 0.9, -8.5, { ry: 2, h: 0.36 });
+  for (const x of [-6.0, 6.0]) prop(casRoot, 'fuLamp', x, 0, -8.4, { h: 1.85 });
   // three slot machines on the back wall
   for (let k = 0; k < 3; k++) {
     const x = (k - 1) * 4, z = -R.d / 2 + 1.1, body = add(new THREE.Mesh(box(1.8, 2.5, 1), std(['#b91c1c', '#7c3aed', '#0e7490'][k], { metal: 0.5, rough: 0.35 }))); body.position.set(x, 1.25, z); body.castShadow = true; body.userData.act = 'slots'; body.userData.k = k;
@@ -3062,6 +3580,7 @@ function casBet() { const me = S.me; if (!me) return 0; const mx = G.casinoMaxBe
 function enterCasView(on) {
   if (on && S.map) toggleMap(false);
   if (on && (S.inMine || S.inBsm)) send({ t: 'leaveMine' });
+  if (!!S.inCas !== !!on) send({ t: 'view', cas: !!on });   /* ⏱️ Playtime board: Casino time */
   S.inCas = on; casRoot.visible = on; worldRoot.visible = !on && !S.inMine && !S.inBsm;
   for (const v of playerViews.values()) v.g.visible = !on;
   $('casHud').classList.toggle('hidden', !on); $('lb').classList.toggle('hidden', on || S.inMine || S.inBsm); $('minimapWrap').classList.toggle('hidden', on || S.inMine || S.inBsm);
@@ -3126,6 +3645,16 @@ function buildRanch() {
     P('crate2', -5.6, -12, { ry: 0.4 }, 0.6); P('crate', -6.7, -12.3, { ry: 2, h: 0.55 }, 0.6); P('bucket', -4.7, -11.5, { ry: 1 });
     P('crate', 5.6, -12.2, { ry: 0.2 }, 0.7); P('crate', 5.6, -12.2, { y: 0.62, ry: 0.7, h: 0.5 }); P('crate2', 6.8, -11.9, { ry: -0.3 }, 0.6);
     P('bucket', 11.9, 5.1, { ry: 2 }, 0.35);
+    P('wbarrel', -7.9, -11.8, { ry: 0.5 }, 0.55); P('compost', 8.2, -12.1, { ry: 0.3 }, 0.7); P('ladder', -3.9, -12.9, { ry: 0.15, h: 2.6 });
+    P('wcan', 12.4, 6.0, { ry: 1.2 }); P('spade', 12.6, 4.2, { ry: 2.5 }); P('seedtray', 11.3, 3.4, { ry: 0.4 });
+    P('picnic', -14.5, D / 2 + 12, { ry: 0.6 }, 1.3);
+    P('rLogs', -12.6, -11.9, { ry: 0.1 }, 0.9); P('rPallet', 12.6, -11.9, { ry: -0.2 }, 0.9);   /* KayKit Resource Bits by the barn */
+    P('rPlanks', 3.4, -12.3, { ry: 0.05, h: 0.9 }, 0.8); P('tAxe', -13.7, -11.0, { ry: 0.5 }); P('tSaw', 3.0, -11.3, { ry: 1.2, h: 0.25 });   /* planks, an axe by the logs, a saw (KayKit Resource + RPG Tools) */
+    P('fuChair', -7.8, D / 2 + 8.5, { ry: -Math.PI / 2 }, 0.5); P('rJerry', 13.6, -11.6, { ry: 0.4 });   /* a chair at the camp fire (KayKit Furniture), fuel for the tractors */
+    /* 🌾 hay and pumpkins (Kenney Graveyard Kit) by the barn and the gate, the farm dog, cat and bunnies (Kenney Cube Pets) */
+    P('gHay', -9.6, -11.6, { ry: 0.1 }, 0.8); P('gHayB', -10.9, -11.9, { ry: -0.2 }, 0.8); P('gHay', -10.2, -11.7, { y: 0.88, ry: 1.5 }); P('gHayB', 10.4, -11.8, { ry: 0.3 }, 0.8);
+    P('gPumpkin', 6.2, D / 2 + 1.6, { ry: 0.5 }); P('gPumpkinT', 6.9, D / 2 + 1.9, { ry: 2 }); P('gPumpkin', -6.4, D / 2 + 1.7, { ry: 1.3 });
+    P('pDog', -2.2, -10.6, { ry: 0.6 }); P('pCat', 9.1, -11.2, { y: 0.92, ry: -0.8 }); P('pBunny', -13.8, 4.5, { ry: 2.2 }); P('pBunny', -13.2, 5.4, { ry: 0.9, h: 0.5 });
     P('firepit', -11, D / 2 + 8.5, {}, 1.3); P('bench', -11, D / 2 + 5.4, { ry: 0 }, 0.9); P('bench', -14.2, D / 2 + 8.5, { ry: Math.PI / 2 }, 0.9);
     P('planter', -3.6, D / 2 + 1.3, { ry: 0 }); P('planter', 3.6, D / 2 + 1.3, { ry: 0 });
     P('lantern', -2.6, D / 2 + 0.2, { h: 0.5 }); P('lantern', 2.6, D / 2 + 0.2, { h: 0.5 });
@@ -3186,6 +3715,47 @@ function enterRanchView(on) {
   if (on) { buildRanch(); RAN.x = 0; RAN.y = RAN.d / 2 + 6; S.cam.yaw = 0; S.cam.look = -0.1; fpHand.visible = false; fpPick.visible = false; fpGun.visible = false; RAN.sig = ''; FARM_V.shedK = ''; syncRanchCritters(); sfx('open'); ranchHudUpdate(true);
     FARM_V.sig = ''; syncFarm(true); const n = cachedSprite(`🌾 ${S.me.name}'s Farm`, { color: '#fef3c7', size: 44, scale: 0.6 }); RAN.sign.material = n.material; RAN.sign.scale.copy(n.scale); }
 }
+// ===================== 🎣 FISHING (public/fish.js does the work) =====================
+let _fishMode = null;
+const fishMode = () => _fishMode || (_fishMode = createFishMode({ S, send, el, fmt, toast, sfx, scene, camera, setFov, moveFR, moveK, footsteps, cachedSprite, disposeTree, $, openModal, renderModal, closeModal, modalOpen: () => !!modalKind, typing: () => document.activeElement === chatInput }));
+function fishApplyLook() { const L = fishMode().look(); scene.fog = new THREE.Fog(L.fog, 35, 120); scene.background = new THREE.Color(L.sky); sky.visible = false; hemi.intensity = L.lava ? 0.55 : 0.95; sun.intensity = L.lava ? 0.7 : 2.2; }
+function enterFishView(on) {
+  if (on && S.map) toggleMap(false);
+  if (on && S.inCas) enterCasView(false);
+  if (on && S.inRanch) enterRanchView(false);
+  S.inFish = on; fishMode().enter(on);
+  worldRoot.visible = !on && !S.inMine && !S.inBsm && !S.inRanch && !S.inCas;
+  for (const v of playerViews.values()) v.g.visible = !on;
+  $('lb').classList.toggle('hidden', on || S.inMine || S.inBsm); $('minimapWrap').classList.toggle('hidden', on || S.inMine || S.inBsm);
+  if (on) { fishApplyLook(); clouds.m.visible = false; fpHand.visible = false; fpPick.visible = false; fpGun.visible = false; lantern.visible = false; sfx('open'); }
+  else { scene.background = null; scene.fog = S.inBsm ? FOG_BSM : S.inMine ? FOG_MINE : FOG_WORLD; sky.visible = !S.inMine && !S.inBsm; hemi.intensity = S.inMine ? 0.55 : 0.8; sun.intensity = S.inMine ? 0.6 : 2.3; }
+}
+// ===================== 🏃 PARKOUR (public/parkour.js does the work) =====================
+let _pkMode = null;
+const pkMode = () => _pkMode || (_pkMode = createParkourMode({ S, send, el, fmt, toast, sfx, scene, camera, setFov, moveFR, moveK, footsteps, cachedSprite, disposeTree, $, openModal, renderModal, closeModal,
+  modalOpen: () => !!modalKind, modalKind: () => modalKind, typing: () => document.activeElement === chatInput, applyLook: () => pkApplyLook(),
+  drawMe: (x, y, z, dt, t, show, air, face) => { if (!myView) return; myView.g.visible = !!show; if (myView.label) myView.label.visible = !S.inPkr; if (show) myView.update(dt, t, x, y, { yOff: z + 0.02, ...myStyle(), self: true, jz: air, face }); } }));
+function pkApplyLook() { const L = pkMode().look(); scene.fog = new THREE.Fog(L.fog, 40, 190); scene.background = new THREE.Color(L.sky); sky.visible = false; hemi.intensity = L.dark ? 0.7 : 0.95; sun.intensity = L.dark ? 1.1 : 2.2; }
+function enterPkrView(on) {
+  if (on && S.map) toggleMap(false);
+  if (on && S.inCas) enterCasView(false);
+  if (on && S.inRanch) enterRanchView(false);
+  if (on && S.free) S.free = null;
+  S.inPkr = on; pkMode().enter(on);
+  worldRoot.visible = !on && !S.inMine && !S.inBsm && !S.inRanch && !S.inCas && !S.inFish;
+  for (const v of playerViews.values()) v.g.visible = !on;
+  $('lb').classList.toggle('hidden', on || S.inMine || S.inBsm); $('minimapWrap').classList.toggle('hidden', on || S.inMine || S.inBsm);
+  if (on) { pkApplyLook(); clouds.m.visible = false; fpHand.visible = false; fpPick.visible = false; fpGun.visible = false; lantern.visible = false; sfx('open'); }
+  else { scene.background = null; scene.fog = S.inBsm ? FOG_BSM : S.inMine ? FOG_MINE : FOG_WORLD; sky.visible = !S.inMine && !S.inBsm; hemi.intensity = S.inMine ? 0.55 : 0.8; sun.intensity = S.inMine ? 0.6 : 2.3; if (myView) myView.g.visible = false; }
+}
+function updatePkr(dt, now, t) {
+  pkMode().update(dt, now, t); fpHand.visible = false; fpPick.visible = false; fpGun.visible = false;
+  { const ch = $('crosshair'), hide = !!modalKind; if (ch.classList.contains('hidden') !== hide) ch.classList.toggle('hidden', hide); }
+}
+function updateFish(dt, now, t) {
+  fishMode().update(dt, now, t); if (myView) myView.g.visible = false;
+  { const ch = $('crosshair'), hide = !!modalKind; if (ch.classList.contains('hidden') !== hide) ch.classList.toggle('hidden', hide); }
+}
 let _ranchHud = null;
 function ranchHud() {
   if (_ranchHud) return _ranchHud;
@@ -3194,7 +3764,7 @@ function ranchHud() {
     el('div', { class: 'small', id: 'ranEra', style: 'color:#fde68a' }, ''), el('div', { class: 'small', id: 'ranInfo' }, ''), el('div', { class: 'small muted', style: 'margin-top:4px' }, 'Seed to plant:'), el('div', { id: 'ranSeeds', class: 'ran-seeds' }),
     el('div', { class: 'lh-btns' }, el('button', { class: 'btn', onclick: go('farm') }, '🌾 Farm'), el('button', { class: 'btn', onclick: go('tools') }, '🚜 Gear'), el('button', { class: 'btn', onclick: go('market') }, '🏪 Market'), el('button', { class: 'btn', onclick: go('workers') }, '👷 Workers'),
       el('button', { class: 'btn danger', onclick: () => action('ranch') }, '🚪 Leave (4)')),
-    el('div', { class: 'small muted' }, 'Click a plot to plant, water and harvest (equipment sweeps many). Click coops to collect. Eggs and cheap produce sell at the stand; load the rest at the dock and haul it to the Capital.'));
+    el('div', { class: 'small muted' }, 'Click a plot to plant, water and harvest (with a 🚜 tractor, just drive over them). Walk over eggs in the pens to pick them up, buy more animals at each pen’s 🪧 sign, and sell what you carry at the 🏪 stand. Load the rest at the dock and haul it to the Capital.'));
   document.body.append(_ranchHud); return _ranchHud;
 }
 function ranchHudUpdate(force) {
@@ -3204,7 +3774,7 @@ function ranchHudUpdate(force) {
   $('ranTreats').textContent = fmt(Math.floor(r.treats)) + ' Farm Coins';
   const hands = fm.hands || [], working = hands.filter((h) => h.job).length, V = F0.vehicleOf(fm), T = F0.toolOf(fm), era = F0.eraOf(fm), E = F0.ERAS[era];
   $('ranEra').textContent = `${E.icon} Era ${era}: ${E.name}`; $('ranEra').title = 'Next: ' + E.goal;
-  $('ranInfo').textContent = `🌾 Farm Lv ${fm.lv} (${Math.floor((fm.xp / F0.xpForLevel(fm.lv)) * 100)}%) · 🏚️ barn ${F0.countOf(fm.store)}/${F0.barnCap(fm)} · ${V.icon} cargo ${F0.countOf(fm.cargo)}/${V.cap} · ${T.icon} ${T.n}/click · 👷 ${working}/${hands.length}`;
+  $('ranInfo').textContent = `🌾 Farm Lv ${fm.lv} (${Math.floor((fm.xp / F0.xpForLevel(fm.lv)) * 100)}%) · 🏚️ barn ${F0.countOf(fm.store)}/${F0.barnCap(fm)} · ${V.icon} carrying ${F0.countOf(fm.cargo)}/${V.cap} · ${T.icon} ${T.n}/click · 👷 ${working}/${hands.length}`;
   const pick = farmSeed(), key = pick + '|' + fm.lv + '|' + Math.floor(r.treats);
   if (RAN.seedK !== key) { RAN.seedK = key; const box2 = $('ranSeeds'); box2.innerHTML = '';
     for (const C of F0.CROPS) { const open = fm.lv >= C.lv; box2.append(el('button', { class: 'btn' + (C.id === pick ? ' primary' : ''), disabled: !open, title: open ? `${C.name}: 🪙 ${C.seed} a seed · ${C.grow}s watered (×2 dry) · ${C.yield} × ${F0.GOODS[C.id].price}` : `Farm level ${C.lv}`,
@@ -3216,7 +3786,7 @@ function ranchClick() {
   const hit = raycaster.intersectObjects(targets, true).find((h) => !h.object.isSprite); if (!hit || hit.distance > 10) return;
   let o = hit.object; while (o && o.userData.act === undefined && o.userData.u === undefined && o.parent) o = o.parent;
   if (o.userData.u !== undefined) { const v = RAN.views.get(o.userData.u); if (v) { v.hop = 1; sfx('click'); } return ranchUI().openTab('workers'); }
-  if (o.userData.act) { const a = o.userData.act; sfx('click'); if (a.startsWith('plot:') || a.startsWith('coop:') || ['buyplot', 'buyslot', 'load', 'stand'].includes(a)) farmAct(a); else ranchUI().openTab(a === 'farm' ? 'farm' : a); }
+  if (o.userData.act) { const a = o.userData.act; sfx('click'); if (a.startsWith('plot:') || a.startsWith('coop:') || a.startsWith('addanimal:') || ['buyplot', 'load', 'stand'].includes(a)) farmAct(a); else ranchUI().openTab(a === 'farm' ? 'farm' : a); }
 }
 function updateRanch(dt, now, t) {
   const me = S.me; if (!me) return; const V = S.vel || (S.vel = { x: 0, y: 0 }); let tvx = 0, tvy = 0;
@@ -3235,7 +3805,7 @@ function updateRanch(dt, now, t) {
   const cab = farmCab(); if (cab) { cab.visible = !modalKind; cab.rotation.z = Math.sin(t * 30) * 0.004 * Math.min(1, spd); }
   setFov(74); camera.position.set(RAN_ORIGIN.x + RAN.x, (cab ? 2.05 : 1.65) + (cab ? Math.sin(t * 26) * 0.006 : Math.abs(Math.sin(RAN.walk)) * 0.04) * Math.min(1, spd / 4), RAN_ORIGIN.z + RAN.y); camera.rotation.set(S.cam.look, S.cam.yaw, 0, 'YXZ'); if (myView) myView.g.visible = false;
   { const ch = $('crosshair'), hide = !!modalKind; if (ch.classList.contains('hidden') !== hide) ch.classList.toggle('hidden', hide); }
-  syncRanchCritters(); ranchHudUpdate(); if (now - FARM_V.at > 250) { FARM_V.at = now; syncFarm(); } animateFarm(dt, t);
+  syncRanchCritters(); ranchHudUpdate(); if (now - FARM_V.at > 250) { FARM_V.at = now; syncFarm(); farmWalkOver(now, cab); } farmPickUp(now); animateFarm(dt, t);
   /* farmhands walk to a spot in their work area, stop and work a moment (a little bend), repeat; they keep clear of you */
   for (const v of RAN.views.values()) {
     if (v.wait > 0) v.wait -= dt;
@@ -3255,8 +3825,8 @@ function updateRanch(dt, now, t) {
 // =====================================================================
 const FARM_Z = { field: [-15.4, -11.2, -1.6, 1.0], coop: [3, -11.6, 15.8, -0.9], stand: [4.5, 14.5, 9, 18.5], driver: [-9.5, 15, -4.2, 18.8] };   /* x0, z0, x1, z1 (farmhand work zones) */
 const plotPos = (i) => [-14.4 + (i % 6) * 2.4, -10 + Math.floor(i / 6) * 2.4];
-const slotPos = (i) => [4.6 + (i % 4) * 3.4, -9.8 + Math.floor(i / 4) * 3.6];
-const FARM_V = { plots: [], slots: [], plotGhost: null, slotGhost: null, at: 0, sig: '', seed: null, standLbl: null, dockLbl: null, dockVeh: null };
+const slotPos = (i) => [[6.4, -8.9], [12.8, -8.9], [5.2, -3.4], [9.4, -3.4], [13.6, -3.4]][i] || [0, 0];   /* the animal areas' centres (FARM.PENS sizes) */
+const FARM_V = { plots: [], slots: [], picked: new Map(), plotGhost: null, at: 0, sig: '', seed: null, standLbl: null, dockLbl: null, dockVeh: null };
 /* merge a little group into one mesh per material, so 30 plots of wheat cost ~60 draw calls, not ~600 */
 function mergeByMat(g) {
   g.updateMatrixWorld(true); const by = new Map();
@@ -3300,6 +3870,21 @@ function animalMesh(id) {
     for (const s of [-1, 1]) add(S(0.025), sheep ? ranMat('#ffffff') : dark, 0.62 * big, 0.68 * big, s * 0.08); }
   const t = mergeByMat(g); _animTpl.set(id, t); return t.clone();
 }
+const penSpot = (i) => { const P = window.FARM.PENS[i] || window.FARM.PENS[0]; for (;;) { const x = -P.w / 2 + 0.4 + Math.random() * (P.w - 0.8), z = -P.d / 2 + 0.4 + Math.random() * (P.d - 0.8); if (!window.FARM.inHouse(i, x, z)) return [x, z]; } };   /* open ground (not the coop house) */
+/* the serials of the goods lying in pen S0 now: what the server last sent plus what was laid since (same clock as the server's coopSettle) */
+function penGoods(S0, now) {
+  const F0 = window.FARM; if (!S0 || !S0.a) return []; const have = (S0.eg || []).slice(), n = F0.coopCount(S0, now);
+  for (let s = S0.ls || 0; have.length < n; s++) have.push(s); return have;
+}
+const GOOD_GEO = {}, GOOD_MAT = {};
+function goodMesh(id) {   /* 🥚 eggs, 🪺 duck eggs, 🥛🍼 milk bottles, 🧶 wool tufts lying in the grass */
+  if (!GOOD_GEO[id]) {
+    if (id === 'egg' || id === 'duck_egg') { const g = new THREE.SphereGeometry(0.075, 12, 9); g.scale(1, 1.3, 1); g.translate(0, 0.098, 0); GOOD_GEO[id] = keep(g); GOOD_MAT[id] = keep(std(id === 'egg' ? '#fef3c7' : '#bae6fd', { rough: 0.45 })); }
+    else if (id === 'wool') { const g = new THREE.IcosahedronGeometry(0.13, 1); g.scale(1.2, 0.8, 1); g.translate(0, 0.1, 0); GOOD_GEO[id] = keep(g); GOOD_MAT[id] = keep(std('#f8fafc', { rough: 1 })); }
+    else { const g = new THREE.CylinderGeometry(0.06, 0.07, 0.22, 10); g.translate(0, 0.11, 0); GOOD_GEO[id] = keep(g); GOOD_MAT[id] = keep(std(id === 'milk' ? '#f8fafc' : '#fef9c3', { rough: 0.3 })); }
+  }
+  const m = new THREE.Mesh(GOOD_GEO[id], GOOD_MAT[id]); m.castShadow = true; return m;
+}
 const COOP_COL = { chicken: '#b91c1c', duck: '#1d4ed8', goat: '#a16207', cow: '#7f1d1d', sheep: '#15803d' };
 function buildFarmScene() {
   const add = (o, act) => { ranRoot.add(o); if (act) { o.userData.act = act; RAN.pick.push(o); } return o; };
@@ -3338,7 +3923,7 @@ function syncFarm(force) {
     if (!P) { if (v) { ranRoot.remove(v.g); FARM_V.plots[i] = null; } continue; }
     let w = v; if (!w) {
       const g = new THREE.Group(); g.position.set(x, 0, z); ranRoot.add(g);
-      const soil = new THREE.Mesh(box(2.05, 0.12, 2.05), std('#7c5a3a', { rough: 1 })); soil.position.y = 0.06; soil.receiveShadow = true; g.add(soil);
+      const soil = new THREE.Mesh(box(2.05, 0.12, 2.05), SOIL_MAT); soil.position.y = 0.06; soil.receiveShadow = true; g.add(soil);
       for (let k = 0; k < 3; k++) { const fur = new THREE.Mesh(box(1.8, 0.05, 0.12), std('#5b3f26', { rough: 1 })); fur.position.set(0, 0.137, -0.6 + k * 0.6); g.add(fur); }
       g.userData.act = 'plot:' + i; RAN.pick.push(g);
       w = FARM_V.plots[i] = { g, soil, crop: null, cid: null, ring: null, lbl: null };
@@ -3359,36 +3944,41 @@ function syncFarm(force) {
         const fr = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.05, 4, 1), glowDecal('#86efac', 1.2)); fr.rotation.set(-Math.PI / 2, 0, Math.PI / 4); fr.scale.setScalar(1.41); fr.position.y = 0.06; g.add(fr);
         const lb = cachedSprite(`🛒 New plot · 🪙 ${fmt(cost)}`, { color: '#86efac', size: 36, scale: 0.34 }); lb.position.y = 0.9; g.add(lb);
         g.userData.act = 'buyplot'; ranRoot.add(g); RAN.pick.push(g); FARM_V.plotGhost = g; } } }
-  /* coops */
-  for (let i = 0; i < F0.SLOTS_MAX; i++) {
-    const S0 = fm.slots[i], v = FARM_V.slots[i], [x, z] = slotPos(i);
-    if (!S0) { if (v) { ranRoot.remove(v.g); FARM_V.slots[i] = null; } continue; }
-    let w = v; if (!w) { const g = new THREE.Group(); g.position.set(x, 0, z); ranRoot.add(g); g.userData.act = 'coop:' + i; RAN.pick.push(g); w = FARM_V.slots[i] = { g, a: undefined, house: null, pets: [], lbl: null }; }
-    if (S0.a !== w.a) {
-      w.a = S0.a; if (w.house) w.g.remove(w.house); for (const p of w.pets) w.g.remove(p.m); w.pets = [];
-      const h = new THREE.Group();
-      if (S0.a) { const col = COOP_COL[S0.a] || '#b91c1c';
-        const walls = new THREE.Mesh(box(1.5, 1.0, 1.2), texDetail(new THREE.MeshStandardMaterial({ color: col, roughness: 0.75 }), 'wood', { tri: true })); walls.position.set(-0.7, 0.5, -0.7); walls.castShadow = true; h.add(walls);
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(1.15, 0.6, 4), std('#3f3f46', { rough: 0.7 })); roof.position.set(-0.7, 1.3, -0.7); roof.rotation.y = Math.PI / 4; roof.scale.set(1, 1, 0.85); h.add(roof);
-        const door = new THREE.Mesh(box(0.4, 0.55, 0.04), std('#1f2937')); door.position.set(-0.4, 0.3, -0.08); h.add(door);
-        for (const [px, pz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5], [0, 1.5], [0, -1.5], [-1.5, 0], [1.5, 0]]) { const p = new THREE.Mesh(box(0.08, 0.6, 0.08), std('#a16207', { rough: 0.9 })); p.position.set(px, 0.3, pz); h.add(p); }
-        for (const [px, pz, w2, d2] of [[0, -1.5, 3, 0.04], [0, 1.5, 3, 0.04], [-1.5, 0, 0.04, 3], [1.5, 0, 0.04, 3]]) { const rl = new THREE.Mesh(box(w2, 0.06, d2), std('#ca8a04', { rough: 0.9 })); rl.position.set(px, 0.45, pz); h.add(rl); }
-        const nPets = S0.a === 'cow' || S0.a === 'sheep' ? 2 : 3;
-        for (let k = 0; k < nPets; k++) { const m = animalMesh(S0.a); m.scale.setScalar(S0.a === 'chicken' || S0.a === 'duck' ? 1 : 0.8); w.g.add(m); w.pets.push({ m, x: 0.3 + k * 0.3, z: 0.2 + k * 0.25, tx: 0, tz: 0, wait: Math.random() * 2, ph: Math.random() * 6 }); }
-      } else {
-        const pad = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.35, 4, 1), glowDecal('#fbbf24', 1)); pad.rotation.set(-Math.PI / 2, 0, Math.PI / 4); pad.scale.setScalar(1.41); pad.position.y = 0.07; h.add(pad);
-      }
-      w.house = h; w.g.add(h);
+  /* 🐔 animal areas: one per kind (yard, pond, pen, pasture, field), fenced, with a house, the animals, what they laid lying around, a sign */
+  for (let i = 0; i < F0.ANIMALS.length; i++) {
+    const S0 = fm.slots[i] || {}, A = F0.ANIMALS[i], P = F0.PENS[i], [x, z] = slotPos(i), kNow = F0.animalsIn(S0), open = fm.lv >= A.lv;
+    let w = FARM_V.slots[i];
+    if (!w) { const g = new THREE.Group(); g.position.set(x, 0, z); ranRoot.add(g); g.userData.act = 'coop:' + i; RAN.pick.push(g);
+      /* the fence and the house never change: build them once */
+      const fence = std('#a16207', { rough: 0.9 }), rail = std('#ca8a04', { rough: 0.9 }), hw = P.w / 2, hd = P.d / 2;
+      for (const [sx, sz, len, alongX] of [[0, -hd, P.w, true], [0, hd, P.w, true], [-hw, 0, P.d, false], [hw, 0, P.d, false]]) {
+        const n = Math.max(2, Math.round(len / 1.2)); for (let q = 0; q <= n; q++) { const t = -len / 2 + (q * len) / n, p = new THREE.Mesh(box(0.08, 0.6, 0.08), fence); p.position.set(alongX ? t : sx, 0.3, alongX ? sz : t); g.add(p); }
+        const r = new THREE.Mesh(box(alongX ? len : 0.04, 0.06, alongX ? 0.04 : len), rail); r.position.set(sx, 0.45, sz); g.add(r); }
+      const col = COOP_COL[A.id] || '#b91c1c', walls = new THREE.Mesh(box(1.5, 1.0, 1.2), texDetail(new THREE.MeshStandardMaterial({ color: col, roughness: 0.75 }), 'wood', { tri: true })); walls.position.set(-hw + 0.95, 0.5, -hd + 0.8); walls.castShadow = true; g.add(walls);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(1.15, 0.6, 4), std('#3f3f46', { rough: 0.7 })); roof.position.set(-hw + 0.95, 1.3, -hd + 0.8); roof.rotation.y = Math.PI / 4; roof.scale.set(1, 1, 0.85); g.add(roof);
+      const door = new THREE.Mesh(box(0.4, 0.55, 0.04), std('#1f2937')); door.position.set(-hw + 1.25, 0.3, -hd + 1.42); g.add(door);
+      w = FARM_V.slots[i] = { g, i, k: 0, pets: [], lbl: null, eggs: new Map(), sign: null };
     }
-    const A = S0.a && F0.animalById(S0.a), n = A ? F0.coopCount(S0, now) : 0, txt = A ? `${A.icon} ${F0.GOODS[A.good].icon} ${n}/${A.cap}` : '🐣 Empty coop · buy animals (click)';
-    if (w.lblT !== txt) { w.lblT = txt; if (w.lbl) w.g.remove(w.lbl); w.lbl = cachedSprite(txt, { color: A ? (n >= A.cap ? '#fde047' : '#e2e8f0') : '#fbbf24', size: 36, scale: 0.34 }); w.lbl.position.set(0, 2.0, 0); w.g.add(w.lbl); }
+    /* the animals: one walking each (up to 12 small / 6 big ones shown) */
+    { const show = Math.min(kNow, A.id === 'cow' || A.id === 'sheep' || A.id === 'goat' ? 6 : 12);
+      while (w.pets.length > show) { const p = w.pets.pop(); w.g.remove(p.m); }
+      while (w.pets.length < show) { const m = animalMesh(A.id); m.scale.setScalar(A.id === 'chicken' || A.id === 'duck' ? 1 : 0.8); w.g.add(m); const [px, pz] = penSpot(i); w.pets.push({ m, x: px, z: pz, tx: px, tz: pz, wait: Math.random() * 2, ph: Math.random() * 6 }); }
+      w.k = kNow; }
+    /* 🥚 what the animals laid lies in the area until you walk over it (the server lays them on the same clock, so new ones show right away) */
+    { const live = new Set(penGoods(S0, now)); for (const [sr, m] of w.eggs) if (!live.has(sr) || FARM_V.picked.has(i + ':' + sr)) { w.g.remove(m); w.eggs.delete(sr); }
+      if (S0.a) for (const sr of live) if (!w.eggs.has(sr) && !FARM_V.picked.has(i + ':' + sr)) { const m = goodMesh(A.good), [ex, ez] = F0.eggPos(i, sr); m.position.set(ex, 0, ez); m.rotation.y = (sr * 2.39) % 6.28; w.g.add(m); w.eggs.set(sr, m); } }
+    /* 🪧 the sign at the front: one more animal (or what it takes to open the area) */
+    { const full = kNow >= F0.PEN_MAX, cost = F0.animalCost(A, kNow), key = `${kNow}|${open}|${full}`;
+      if (w.signK !== key) { w.signK = key; if (w.sign) { w.g.remove(w.sign); RAN.pick = RAN.pick.filter((o) => o !== w.sign); w.sign = null; }
+        const sg = new THREE.Group(); sg.position.set(P.w / 2 - 0.7, 0, P.d / 2 + 0.35); const post = new THREE.Mesh(box(0.08, 0.9, 0.08), std('#a16207', { rough: 0.9 })); post.position.y = 0.45;
+        const board = new THREE.Mesh(box(0.7, 0.36, 0.05), std(!open || full ? '#475569' : '#fbbf24', { rough: 0.6 })); board.position.y = 0.85; board.castShadow = true; sg.add(post, board);
+        const one = A.name.toLowerCase().replace(/s$/, ''), txt = !open ? `🔒 ${A.icon} ${A.name} · farm level ${A.lv}` : full ? `${A.icon} ${kNow}/${F0.PEN_MAX} · full` : kNow ? `${A.icon} +1 ${one} · 🪙 ${fmt(cost)}` : `${A.icon} Get your first ${one} · 🪙 ${fmt(cost)}`;
+        const lb = cachedSprite(txt, { color: !open || full ? '#94a3b8' : '#fde68a', size: 36, scale: 0.32, bg: 'rgba(0,0,0,.55)' }); lb.position.y = 1.3; sg.add(lb);
+        if (open && !full) { sg.userData.act = 'addanimal:' + i; RAN.pick.push(sg); } w.g.add(sg); w.sign = sg; } }
+    const n = S0.a ? F0.coopCount(S0, now) : 0, cap = S0.a ? F0.penCap(S0) : 0, AREA = ['Chicken yard', 'Duck pond', 'Goat pen', 'Cow pasture', 'Sheep field'][i] || A.name;
+    const txt = S0.a ? `${A.icon} ${AREA} · ${kNow} ${A.name.toLowerCase()} · ${F0.GOODS[A.good].icon} ${n}/${cap}` : `${A.icon} ${AREA}${open ? '' : ' · 🔒'}`;
+    if (w.lblT !== txt) { w.lblT = txt; if (w.lbl) w.g.remove(w.lbl); w.lbl = cachedSprite(txt, { color: S0.a ? (n >= cap ? '#fde047' : '#e2e8f0') : '#94a3b8', size: 36, scale: 0.34 }); w.lbl.position.set(-P.w / 2 + 0.95, 2.1, -P.d / 2 + 0.8); w.g.add(w.lbl); }
   }
-  { const n = fm.slots.length, cost = n < F0.SLOTS_MAX ? F0.slotCost(n) : 0, key = n + '|' + cost;
-    if (FARM_V.slotGhostK !== key) { FARM_V.slotGhostK = key; if (FARM_V.slotGhost) { ranRoot.remove(FARM_V.slotGhost); RAN.pick = RAN.pick.filter((o) => o !== FARM_V.slotGhost); FARM_V.slotGhost = null; }
-      if (n < F0.SLOTS_MAX) { const [x, z] = slotPos(n), g = new THREE.Group(); g.position.set(x, 0, z);
-        const fr = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.32, 4, 1), glowDecal('#86efac', 1.2)); fr.rotation.set(-Math.PI / 2, 0, Math.PI / 4); fr.scale.setScalar(1.41); fr.position.y = 0.065; g.add(fr);
-        const lb = cachedSprite(`🛒 New coop · 🪙 ${fmt(cost)}`, { color: '#86efac', size: 36, scale: 0.34 }); lb.position.y = 0.9; g.add(lb);
-        g.userData.act = 'buyslot'; ranRoot.add(g); RAN.pick.push(g); FARM_V.slotGhost = g; } } }
   /* the stand shows a few of your best goods; the dock shows your vehicle with its load */
   { const top = F0.STAND_GOODS.filter((id) => fm.store[id] > 0).sort((a, b) => F0.GOODS[b].price - F0.GOODS[a].price).slice(0, 4), key = top.join(',');
     if (FARM_V.standK !== key) { FARM_V.standK = key; for (const o of [...FARM_V.standGoods.children]) FARM_V.standGoods.remove(o);
@@ -3401,7 +3991,15 @@ function syncFarm(force) {
     const txt = `🚚 ${V.icon} ${V.name} · cargo ${load}/${V.cap} · click to load`; if (FARM_V.dockT !== txt) { FARM_V.dockT = txt; const n2 = cachedSprite(txt, { color: '#fde68a', size: 44, scale: 0.8 }); FARM_V.dockLbl.material = n2.material; FARM_V.dockLbl.scale.copy(n2.scale); } }
 }
 /* 🚜 field equipment models (k = TOOLS index): a hoe + can, a push seeder, then tractors; built facing +Z */
+/* 🚜 Kenney Car Kit tractors for the Small Tractor / Combine (+ its header bar) / Mega Tractor (the shovel tractor, bigger) */
+const TRACTOR_K = {}; Promise.all([loadModel('kenney-cars/tractor.glb'), loadModel('kenney-cars/tractor-shovel.glb')]).then(([a, b]) => { TRACTOR_K.a = a; TRACTOR_K.b = b; FARM_V.shedK = ''; });
 function toolMesh(k) {
+  if (k >= 3 && (k >= 5 ? TRACTOR_K.b : TRACTOR_K.a)) {
+    const src = k >= 5 ? TRACTOR_K.b : TRACTOR_K.a, g = new THREE.Group(), o = src.clone(), bb = src.userData.bb, s = (k >= 5 ? 3.3 : 2.4) / (bb.max.y - bb.min.y);
+    o.scale.setScalar(s); o.position.y = -bb.min.y * s; o.traverse((c) => { if (c.isMesh) c.castShadow = true; }); g.add(o);
+    if (k === 4) { const m = new THREE.Mesh(box(2.8, 0.5, 0.5), std('#facc15', { metal: 0.4, rough: 0.4 })); m.position.set(0, 0.5, bb.max.z * s + 0.35); g.add(m); }
+    return g;
+  }
   const g = new THREE.Group(), add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; g.add(m); return m; };
   const tire = std('#18181b', { rough: 0.8 }), hub = std('#facc15', { metal: 0.5, rough: 0.4 }), wood = std('#8b5a2b', { rough: 0.85 }), steel = std('#94a3b8', { metal: 0.8, rough: 0.35 });
   const wheel = (x, y, z, r, w) => { add(cyl(r, r, w, 18), tire, x, y, z, 0, 0, Math.PI / 2); add(cyl(r * 0.55, r * 0.55, w + 0.02, 12), hub, x, y, z, 0, 0, Math.PI / 2); };
@@ -3427,18 +4025,40 @@ const farmCab = () => { const fm = S.me && S.me.ranch && S.me.ranch.farm; if (!S
 /* the farm's moving bits: animals potter about their yards, ripe crops sway */
 function animateFarm(dt, t) {
   for (const w of FARM_V.slots) if (w) for (const p of w.pets) {
-    if (p.wait > 0) p.wait -= dt; else { const dx = p.tx - p.x, dz = p.tz - p.z, d = Math.hypot(dx, dz); if (d < 0.08) { p.wait = 1 + Math.random() * 3; p.tx = -0.2 + Math.random() * 1.5; p.tz = -0.2 + Math.random() * 1.5; } else { p.x += (dx / d) * dt * 0.5; p.z += (dz / d) * dt * 0.5; p.m.rotation.y = Math.atan2(-dz, dx); } }
+    if (p.wait > 0) p.wait -= dt; else { const dx = p.tx - p.x, dz = p.tz - p.z, d = Math.hypot(dx, dz); if (d < 0.08) { p.wait = 1 + Math.random() * 3; [p.tx, p.tz] = penSpot(w.i); } else { p.x += (dx / d) * dt * 0.5; p.z += (dz / d) * dt * 0.5; p.m.rotation.y = Math.atan2(-dz, dx); } }
     p.ph += dt * 6; p.m.position.set(p.x, p.wait > 0 ? 0 : Math.abs(Math.sin(p.ph)) * 0.05, p.z);
   }
   for (const w of FARM_V.plots) if (w && w.ring && w.crop) w.crop.rotation.z = Math.sin(t * 2 + w.g.position.x) * 0.04;
 }
 /* what clicking a plot / coop does, decided here and checked again by the server */
+/* 🧺 walking up to a coop picks up what it laid; 🚜 driving the tractor over a plot harvests it when ripe, plants your seed when
+   empty and waters it otherwise (each plot / coop at most once a second) */
+const farmTouched = new Map();
+function farmPickUp(now) {   /* 🧺 every frame: goods within reach of your feet are picked up, as many as your hands hold (the server checks each one) */
+  const fm = S.me && S.me.ranch && S.me.ranch.farm, F0 = window.FARM; if (!fm || modalKind) return;
+  for (const [k, at] of FARM_V.picked) if (now - at > 4000) FARM_V.picked.delete(k);   /* the server never confirmed it: show it again */
+  let pending = 0; for (const k of FARM_V.picked.keys()) { const [i, sr] = k.split(':').map(Number), S0 = fm.slots[i]; if (S0 && (S0.eg || []).includes(sr)) pending++; }
+  let free = F0.vehicleOf(fm).cap - F0.countOf(fm.cargo) - pending;
+  FARM_V.slots.forEach((w, i) => { if (!w || !w.eggs.size) return; const [x, z] = slotPos(i);
+    const P = window.FARM.PENS[i]; if (Math.abs(RAN.x - x) > P.w / 2 + 0.8 || Math.abs(RAN.y - z) > P.d / 2 + 0.8) return;
+    for (const [s, m] of w.eggs) if (Math.hypot(RAN.x - x - m.position.x, RAN.y - z - m.position.z) < 0.6) {
+      if (free <= 0) { if (now - (FARM_V.fullAt || 0) > 2500) { FARM_V.fullAt = now; toast('🧺 Your hands are full! Sell at the 🏪 stand (or load the 🚚 dock) to carry more.', 'err'); sfx('error'); } MODEBAR.flash = now; return; }
+      free--; FARM_V.picked.set(i + ':' + s, now); w.g.remove(m); w.eggs.delete(s); send({ t: 'farmPick', i, s }); sfx('cash'); } });
+}
+function farmWalkOver(now, cab) {
+  const fm = S.me && S.me.ranch && S.me.ranch.farm, F0 = window.FARM; if (!fm || !F0 || modalKind) return;
+  const once = (k) => { if (now - (farmTouched.get(k) || 0) < 1000) return false; farmTouched.set(k, now); return true; };
+  if (!cab) return;
+  fm.plots.forEach((P, i) => { const [x, z] = plotPos(i); if (Math.abs(RAN.x - x) > 1.15 || Math.abs(RAN.y - z) > 1.15 || !once('p' + i)) return;
+    if (!P.c) { const seed = farmSeed(); if (seed) send({ t: 'farmPlant', i, crop: seed, one: true }); }
+    else if (F0.progressAt(P, Date.now(), S.me.ranch) >= 1) send({ t: 'farmHarvest', i, one: true });
+    else if (!P.w) send({ t: 'farmWater', i, one: true }); });
+}
 function farmAct(act) {
   const r = S.me && S.me.ranch, fm = r && r.farm, F0 = window.FARM; if (!fm) return;
   if (act === 'buyplot') return send({ t: 'farmBuy', what: 'plot' });
-  if (act === 'buyslot') return send({ t: 'farmBuy', what: 'slot' });
   if (act === 'load') return send({ t: 'farmLoad' });
-  if (act === 'stand') return ranchUI().openTab('market');
+  if (act === 'stand') return send({ t: 'farmStand' });   /* 🏪 walk up and sell what you carry (and the barn) */
   if (act.startsWith('plot:')) {
     const i = +act.slice(5), P = fm.plots[i]; if (!P) return;
     if (!P.c) { const seed = farmSeed(); if (!seed) return toast('Pick a seed in the farm panel (top right).', 'err'); return send({ t: 'farmPlant', i, crop: seed }); }
@@ -3446,7 +4066,8 @@ function farmAct(act) {
     if (!P.w) return send({ t: 'farmWater', i });
     const left = (1 - prog) * F0.growSecs(P, r); return toast(`${F0.cropById(P.c).icon} ${Math.floor(prog * 100)}% grown · about ${left >= 60 ? Math.ceil(left / 60) + ' min' : Math.ceil(left) + ' s'} left`);
   }
-  if (act.startsWith('coop:')) { const i = +act.slice(5), S0 = fm.slots[i]; if (!S0) return; if (!S0.a) return ranchUI().openTab('farm'); return send({ t: 'farmCollect', i }); }
+  if (act.startsWith('coop:')) { const i = +act.slice(5), S0 = fm.slots[i]; if (!S0) return; if (!S0.a) return send({ t: 'farmBuy', what: 'animal', i }); const A = F0.animalById(S0.a); return toast(`${A.icon} Walk over the ${F0.GOODS[A.good].icon} in the pen to pick them up · the 🪧 sign adds another ${A.name.toLowerCase().replace(/s$/, '')}`); }
+  if (act.startsWith('addanimal:')) return send({ t: 'farmBuy', what: 'animal', i: +act.slice(10) });
 }
 /* the seed you plant with a click: your pick, or the best one you can afford */
 function farmSeed() {
@@ -3486,7 +4107,7 @@ let _haulChip = null, _haulAt = 0, _mktSign = null, _mktK = '';
 function updateHaulUi(now) {
   if (now - _haulAt < 500) return; _haulAt = now;
   const fm = S.me && S.me.ranch && S.me.ranch.farm, F0 = window.FARM; if (!fm || !F0) return;
-  const n = F0.countOf(fm.cargo), show = n > 0 && !S.inRanch;
+  const n = F0.countOf(fm.cargo), show = n > 0 && !S.inRanch && !S.inMine && !S.inBsm && !S.inCas && !S.f;   /* the haul banner is the world's: not inside other modes */
   if (!_haulChip) { _haulChip = el('div', { id: 'haulChip', class: 'panel hidden' }); document.body.append(_haulChip); }
   _haulChip.classList.toggle('hidden', !show);
   if (show) { const V = F0.vehicleOf(fm), worth = Object.entries(fm.cargo).reduce((a, [id, k]) => a + k * F0.GOODS[id].price * F0.demandOf(S.me.farmMkt, id), 0), M = G.hubSites(0, 0).market, d = Math.round(dist(S.x, S.y, M.x, M.y));
@@ -3679,6 +4300,15 @@ function auth(kind) {
 let authKind = 'login', typedLogin = null;
 $('authForm').addEventListener('submit', (e) => { e.preventDefault(); const k = e.submitter && e.submitter.id === 'signupBtn' ? 'signup' : 'login'; typedLogin = { user: $('userInput').value.trim(), pass: $('passInput').value }; auth(k); });
 $('signupBtn').onclick = () => { authKind = 'signup'; };
+/* 🔑 "Forgot your password?": username + recovery code + new password (server: onAuth 'recover') */
+const showRec = (on) => { $('authForm').classList.toggle('hidden', on); $('recForm').classList.toggle('hidden', !on); $('recStatus').textContent = ''; if (on) { $('recUser').value = $('userInput').value.trim(); ($('recUser').value ? $('recCode') : $('recUser')).focus(); } };
+$('forgotBtn').onclick = () => showRec(true); $('recBack').onclick = () => showRec(false);
+$('recForm').addEventListener('submit', (e) => {
+  e.preventDefault(); const user = $('recUser').value.trim(), code = $('recCode').value.trim(), pass = $('recPass').value;
+  if (!user || !code || !pass) { $('recStatus').textContent = 'Fill in all three.'; return; }
+  $('recStatus').textContent = '…'; typedLogin = { user, pass }; const msg = { t: 'recover', user, code, pass };
+  if (ws && ws.readyState === 1) send(msg); else { authPending = msg; connect(); }
+});
 /* after a successful typed login: ask the browser to store it (Chrome/Edge show their "Save password?" bubble) */
 function saveLogin() {
   const L = typedLogin; typedLogin = null; if (!L || !L.user || !L.pass) return;
@@ -3699,13 +4329,17 @@ connect(true);
 
 function handle(m) {
   if (m.t && m.t.startsWith('ranch')) { ranchUI().onMsg(m); return; }   /* 🌾 public/ranch.js */
+  if (m.t && m.t.startsWith('pkr')) { pkMode().onMsg(m); return; }   /* 🏃 public/parkour.js */
+  if (m.t === 'ft' || (m.t && m.t.startsWith('fish'))) { fishMode().onMsg(m); if (m.t === 'fishSpot' && S.inFish) fishApplyLook(); return; }   /* 🎣 public/fish.js */
   switch (m.t) {
-    case 'authErr': reconnecting = false; netNotice(null); if (!m.silent) $('loginStatus').textContent = m.text; else sess.del('ct3_token'); $('login').classList.remove('hidden'); break;
+    case 'authErr': reconnecting = false; netNotice(null); if (!m.silent) { $('loginStatus').textContent = m.text; $('recStatus').textContent = m.text; } else sess.del('ct3_token'); $('login').classList.remove('hidden'); break;
     case 'welcome': {
       if (clientVer && m.ver && m.ver !== clientVer) { netNotice('✨ Loading the new version…'); location.reload(); return; }   // reconnected to an updated server
       clientVer = m.ver || clientVer;
+      if (S.inCas) setTimeout(() => send({ t: 'view', cas: true }), 500);   /* reconnected inside the Casino */
       send({ t: 'farView', r: VIEW_NOW.far });   // how far this graphics setting wants to see
       if (reconnecting) { reconnecting = false; serverRestarting = false; netNotice(null); resetWorldView(); toast('Back online!', 'good'); }
+      if (m.pkDay) pkUseDay(m.pkDay, false);
       S.connected = true; S.myId = m.id; S.x = m.x; S.y = m.y; S.f = 0; S.towerChunk = null; S.cam.tx = S.x; S.cam.ty = S.y; S.districts = m.districts;
       sess.set('ct3_token', m.token); store.set('ct3_user', m.name); saveLogin();
       $('login').classList.add('hidden'); $('hud').classList.remove('hidden'); $('loginStatus').textContent = '';
@@ -3713,11 +4347,15 @@ function handle(m) {
       setEvent(m.event);
       if (!myView) myView = new PlayerView(m.name, m.color); S.myColor = m.color;
       if (m.bossOn) S.bossAlert = true;
+      S.recAt = m.recAt || 0; if (!$('recForm').classList.contains('hidden')) showRec(false);
+      if (!m.recAt && !m.isNew && !S.recNudged) { S.recNudged = true; setTimeout(() => { if (!S.recAt) toast('🔑 Make a recovery code so a forgotten password can never lock you out: Your Base → Account security.', 'info'); }, 9000); }
       if (m.pickPlot) openModal('plot');
       else if (m.isNew && !store.get('ct3_help')) { store.set('ct3_help', '1'); openModal('help'); }
       else if (m.offline || m.daily) { welcomeData = m; openModal('welcome'); }
       break;
     }
+    case 'recoveryCode': S.recAt = m.at || Date.now(); S.recCode = m; if (S.me && (!modalKind || modalKind === 'base')) openModal('reccode'); else S.recPending = true; break;
+    case 'passChanged': if (modalKind === 'base') renderModal(); break;
     case 'me': {
       if (S.inCas && (m.inMine || m.inBsm)) enterCasView(false);
       if (S.inRanch && (m.inMine || m.inBsm)) enterRanchView(false);
@@ -3727,6 +4365,8 @@ function handle(m) {
       if (!S.pollNudged && m.polls && m.polls.some((q) => !q.closed && q.mine === null) && (m.level || 1) >= 3) { S.pollNudged = true; setTimeout(() => toast('🗳️ There is a player poll open! Vote in 📰 News (or at the 🔮 Infuser in your mine).', 'good'), 6000); }
       if (!prev || prev.inMine !== m.inMine) enterMineView(m.inMine);
       if (!prev || !!prev.inBsm !== !!m.inBsm) enterBsmView(!!m.inBsm);
+      if (!!S.inFish !== !!m.inFish) enterFishView(!!m.inFish);
+      if (!!S.inPkr !== !!m.inPkr) enterPkrView(!!m.inPkr);
       updateHUD();
       { const ae = document.activeElement, editing = ae && ['SELECT', 'INPUT'].includes(ae.tagName) && $('modal').contains(ae);
         if (modalKind && !prev && !editing) renderModal();   // !prev: a menu opened before your data arrived (e.g. the plot picker) draws now
@@ -3782,7 +4422,7 @@ function handle(m) {
         if (!playerViews.has(p.id)) playerViews.set(p.id, new PlayerView(p.n, p.c));
       }
       for (const id of [...S.players.keys()]) if (!seen.has(id)) { S.players.delete(id); playerViews.get(id)?.dispose(); playerViews.delete(id); }
-      S.meteors = m.meteors; const now = performance.now(); S.shields = {}; for (const [id, ms] of Object.entries(m.shields)) S.shields[id] = now + ms;
+      S.meteors = m.meteors; S.raid = m.raid || {}; S.drops = m.drops || []; const now = performance.now(); S.shields = {}; for (const [id, ms] of Object.entries(m.shields)) S.shields[id] = now + ms;
       break;
     }
     case 'works': S.works = m; updateWorksView(); if (modalKind === 'works') liveRefresh(); break;
@@ -3791,7 +4431,8 @@ function handle(m) {
       if (site && !S.inMine && dist(S.x, S.y, site.x, site.y) < 90) { sfx('achievement'); for (let i = 0; i < 4; i++) setTimeout(() => burstWorld(site.x + (Math.random() - 0.5) * 8, site.y + (Math.random() - 0.5) * 8, WORK_DEF[m.id].color, 40, 6 + Math.random() * 8), i * 250); }
       break;
     }
-    case 'lb': S.lb = m; S.districts = m.districts; renderLB(); break;
+    case 'lb': S.lb = m; S.districts = m.districts; if (m.pkDay) pkUseDay(m.pkDay, false); renderLB(); break;
+    case 'pkDay': pkUseDay(m.d, true); break;
     case 'districts': S.districts = m.n; break;
     case 'chat': addChat(m); break;
     case 'look': looks.set(m.id, { v: m.v, look: m.look }); break;
@@ -3804,10 +4445,13 @@ function handle(m) {
       break;
     }
     case 'sfx': sfx(m.n || m.name); break;
+    case 'zap': raidBeam(m); break;
     case 'feedbackOk': feedbackDraft.text = ''; if (modalKind === 'feedback') closeModal(); break;
-    case 'toast': toast(m.text, m.kind); if (m.kind === 'alarm') { flashAlarm(); sfx('alarm'); } else if (m.kind === 'err') sfx('error'); else if (m.kind === 'good') sfx('notify'); break;
+    case 'toast': toast(m.text, m.kind); if (m.kind === 'alarm') { flashAlarm(); sfx('alarm'); } else if (m.kind === 'err') sfx('error'); else if (m.kind === 'good') sfx(/^⭐ Ascended/.test(m.text) ? 'prestige' : /^🛒 Bought/.test(m.text) ? 'buy' : 'notify'); break;
     case 'event': setEvent(m.event); break;
-    case 'tp': { const df = (m.f ?? S.f) !== S.f; if (m.z !== undefined || df || Math.hypot(m.x - S.x, m.y - S.y) > 3) { S.jz = +m.z || 0; S.air = false; S.jvz = 0; S.pkOn = -1; if (S.vel) S.vel.x = S.vel.y = 0; if (m.z !== undefined) { S.pkRun = null; sfx('quest'); } } S.x = m.x; S.y = m.y; S.f = m.f ?? S.f; if (df || Math.hypot(S.cam.tx - S.x, S.cam.ty - S.y) > 8) { S.cam.tx = S.x; S.cam.ty = S.y; } if (S.f > 0) S.towerChunk = G.ck(...G.chunkOf(S.x, S.y)); if (df) sfx('elevator'); if (m.ding) sfx('quest'); break; }
+    case 'tp': { const df = (m.f ?? S.f) !== S.f;
+      if (m.z === undefined && !df && !m.leftMine && (S.jz || 0) > 0.05 && pkNear()) { S.x = m.x; S.y = m.y; S.air = true; S.jvz = Math.min(0, S.jvz || 0); S.pkOn = -1; S.pkCarry = null; if (S.vel) S.vel.x = S.vel.y = 0; break; }   /* 🧗 a position fix on the Sky Climb keeps your height: you drop onto whatever platform is under you, not straight to the ground */
+      if (m.z !== undefined || df || Math.hypot(m.x - S.x, m.y - S.y) > 3) { S.jz = +m.z || 0; S.air = false; S.jvz = 0; S.pkOn = -1; if (S.vel) S.vel.x = S.vel.y = 0; if (m.z !== undefined) { S.pkRun = null; sfx('quest'); } } S.x = m.x; S.y = m.y; S.f = m.f ?? S.f; if (df || Math.hypot(S.cam.tx - S.x, S.cam.ty - S.y) > 8) { S.cam.tx = S.x; S.cam.ty = S.y; } if (S.f > 0) S.towerChunk = G.ck(...G.chunkOf(S.x, S.y)); if (df) sfx('elevator'); if (m.ding) sfx('quest'); break; }
     case 'fx': if (m.kind === 'collect') { sfx('collect'); addFloat(m.x, 3, m.y, m.text, '#fde047'); burstWorld(m.x, m.y, '#ffd23f', 50, 2); burstWorld(m.x, m.y, '#fde68a', 25, 3); } else if (m.kind === 'pickup') addFloat(m.x, 1.5, m.y, m.text, '#fff27a'); break;
     case 'mapInfo': if (m.plot) { plotData = m; if (modalKind === 'plot') drawPlotMap(); break; } mapData = m; if (modalKind === 'base') drawLandMap(); break;
     case 'mineState': { const nb = new Uint8Array(Uint8Array.from(atob(m.blocks), (c) => c.charCodeAt(0))); if (nb.length !== MW * MD * MH) resizeMine(Math.round(Math.sqrt(nb.length / MH))); if (nb.length !== MW * MD * MH) break; mineBlocks = nb; } rebuildMine(); mining.target = null; mining.pending = false; mining.opt = []; mining.inst = -1; break;
@@ -3850,7 +4494,8 @@ function handle(m) {
     case 'casinoRes': casResult(m); break;
     case 'crashGo': if (CAS.crash) { CAS.crash.run = { bet: m.bet, t0: performance.now() }; casCrashDraw(); sfx('reel'); } break;
     case 'bjState': casBjState(m); break;
-    case 'bt': case 'bsmFloor': case 'bsmShot': case 'bsmOuch': case 'bsmDodge': case 'bsmClear': case 'bsmDown': case 'bsmPos': case 'bsmKey': case 'bsmBoom': case 'bsmElite': case 'bsmGo': case 'mineRush': bsmMsg(m); break;
+    case 'bt': case 'bsmFloor': case 'bsmShot': case 'bsmOuch': case 'bsmDodge': case 'bsmClear': case 'bsmDown': case 'bsmPos': case 'bsmKey': case 'bsmBoom': case 'bsmElite': case 'bsmGo': case 'mineRush':
+    case 'bsmTel': case 'bsmPool': case 'bsmFx': case 'bsmPhase': case 'bsmPull': case 'bsmSlow': case 'bsmTier': bsmMsg(m); break;
     case 'bossAlert': if (m.on) { sfx('boss'); S.bossAlert = true; updateBossBar(); } break;
     case 'bossMe': S.bme = { ...m, at: performance.now() }; break;
     case 'bossKO': if (S.boss) addFloat(bossView.pos.x, 10.5, bossView.pos.y, `💀 ${m.n} knocked out · Titan +${fmt(m.heal)} HP`, '#f87171'); break;
@@ -3926,13 +4571,14 @@ function crateAllResult(sum) {
   // group identical rewards: "⚡ Overdrive (20m) x3"
   const counts = new Map(); for (const it of sum.items) { const e = counts.get(it.label) || { ...it, n: 0 }; e.n++; counts.set(it.label, e); }
   const parts = [...(sum.cash ? [{ label: `💵 $${fmt(sum.cash)}`, rarity: 'common', n: 1 }] : []), ...(sum.shards ? [{ label: `💠 ${fmt(sum.shards)} Shards`, rarity: 'common', n: 1 }] : []), ...(sum.mxp ? [{ label: `⛏️ ${fmt(sum.mxp)} Mining XP`, rarity: 'rare', n: 1 }] : []), ...(sum.scrap ? [{ label: `🔩 ${fmt(sum.scrap)} Scrap`, rarity: 'common', n: 1 }] : []), ...(sum.xp ? [{ label: `✨ ${fmt(sum.xp)} XP`, rarity: 'common', n: 1 }] : []), ...(sum.cxp ? [{ label: `⚔️ ${fmt(sum.cxp)} Combat XP`, rarity: 'uncommon', n: 1 }] : []), ...counts.values()];
-  sfx('level'); toast(`🎁 Opened ${sum.opened} crate${sum.opened > 1 ? 's' : ''}!`, 'good');
+  sfx('chest'); toast(`🎁 Opened ${sum.opened} crate${sum.opened > 1 ? 's' : ''}!`, 'good');
   if (!win) return;
   win.innerHTML = '';
   win.append(el('div', {}, `🎁 Opened ${sum.opened} crate${sum.opened > 1 ? 's' : ''}`), el('div', { class: 'crate-sum' }, ...parts.map((x) => el('span', { class: `reel-item ${x.rarity || 'common'}` }, x.label + (x.n > 1 ? ` ×${x.n}` : '')))));
   const strip = document.querySelector('.reel-strip'); if (strip) { strip.innerHTML = ''; strip.style.transform = ''; }
 }
 function crateResult(m) {
+  sfx('chest');
   const reel = document.querySelector('.reel-strip'); if (!reel) { toast(`${G.CRATES[m.kind].icon} ${m.reward.label}`, 'good'); return; }
   const fakeOf = () => { const e = G.rollPool(m.kind); return [e.n, e.r]; };
   reel.innerHTML = ''; const N = 40, WIN = 34, nearAt = Math.random() < 0.3 ? WIN + (Math.random() < 0.5 ? -1 : 1) : -1;   /* a near miss now and then, one side only */
@@ -3986,7 +4632,7 @@ function lerpItem(it, now) { const v = Math.min(1, (now - it.at) / (it.dur || G.
 // Fast conveyors move an item up to 4 tiles in the same server tick it was dropped, so walk back along the belt to the
 // dropper/upgrader it came from; otherwise it would pop into view halfway down the line.
 // ---------- 4. Export Docks: coins pop; drops, sales and belt rattle are heard by distance (public/sfx.js near sounds) ----------
-let MACHINE_LOD = 48, SHELL_LOD = 110, LINE_VIS_DIST = 48;   // set per quality level (VIEW_TIERS)
+let MACHINE_LOD = 48, SHELL_LOD = 110, LINE_VIS_DIST = 48;   // set by the View distance option (VIEW_BASE)
 // Far-away towers are one block with a window texture (lit at night), tinted per floor set
 const FAR_TEX = (() => { const t = canvasTex(32, 32, (g, w, h) => { g.fillStyle = '#1b2433'; g.fillRect(0, 0, w, h); g.fillStyle = '#9fc4e8'; g.fillRect(2, 6, w - 4, 20); g.fillStyle = '#e2e8f0'; g.fillRect(0, h - 3, w, 3); }); t.userData.keep = true; return t; })();
 const FAR_EMIS = (() => { const t = canvasTex(32, 32, (g, w, h) => { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffcf87'; for (let x = 3; x < w - 4; x += 7) g.fillRect(x, 9, 4, 13); }); t.userData.keep = true; return t; })();
@@ -4089,6 +4735,9 @@ function updateHUD() {
     if (row) { if (me.floors < cap) { const c = G.floorPrice(me, me.floors), have = 0, full = true; setText('nextFloor', `$${fmt(c)}${me.cash < c && me.income > 0 ? ' · ' + etaText((c - me.cash) / me.income) : ''}`); row.style.setProperty('--p', `${Math.round(Math.min(1, full ? me.cash / c : have / G.LINES.PER_FLOOR) * 100)}%`); row.classList.toggle('ready', full && me.cash >= c); setText('nextFloorLbl', full ? `🏗️ Floor ${me.floors + 1}` : `🔒 Floor ${me.floors + 1}`); row.title = full ? '' : `Complete floor ${me.floors}: every line needs a ${G.floorReqText(me.floors - 1)}`; } else { setText('nextFloor', 'Ascend!'); row.classList.add('ready'); setText('nextFloorLbl', '⭐ Set complete'); } } }
   setText('chipStars', `⭐ ${me.stars || 0}`); $('chipStars').classList.toggle('hidden', !(me.stars > 0) && !Object.keys(me.shop || {}).length);
   setText('chipRank', `⛏️ ${G.RANKS[me.mine.rank]}${me.mine.prestige ? ' P' + me.mine.prestige : ''} · +${Math.round((G.masteryMult(me.mine) - 1) * 100)}% tower`); $('chipRank').title = 'Mine Mastery: every mine rank and prestige boosts what your tower sells';
+  { const fl = (me.ranch && me.ranch.farm && me.ranch.farm.lv) || 1, ch = $('chipFarm'); if (ch) { ch.classList.toggle('hidden', fl < 2); setText(ch, `🌾 Lv ${fl} · +${Math.round((G.farmTowerMult(me) - 1) * 100)}% tower`); } }
+  { const r = me.pkr, ch = $('chipPkr'); if (ch) { const on = !!(r && (r.stars || r.end)); ch.classList.toggle('hidden', !on); if (on) setText(ch, `🏃 ⭐ ${r.stars} · +${Math.round((G.pkrTowerMult(me) - 1) * 100)}% tower`); } }
+  { const fx = (me.fish && me.fish.xp) || 0, ch = $('chipFish'); if (ch) { ch.classList.toggle('hidden', !fx); setText(ch, `🎣 Lv ${(me.fish && me.fish.lv) || 1} · +${Math.round((G.fishTowerMult(me) - 1) * 100)}% tower`); } }
   { const bb = me.bsm && me.bsm.best || 0, ch = $('chipBsm'); if (ch) { ch.classList.toggle('hidden', !bb); setText(ch, `🔫 B${bb} · +${Math.round((G.bsmTowerMult(me) - 1) * 100)}% tower`); } }
   $('lvlBadge').textContent = me.level; $('xpFill').style.width = `${Math.min(100, (me.xp / me.xpNext) * 100)}%`; $('xpText').textContent = `Level ${me.level} · ${fmt(me.xp)} / ${fmt(me.xpNext)} XP`;
   const keys = me.keys.common + me.keys.rare + me.keys.legendary;
@@ -4109,8 +4758,9 @@ function updateHUD() {
   // mine panel
   const M = me.mine, cap = G.bpCap(M), used = Object.values(M.bp).reduce((a, n) => a + n, 0);
   $('mpRank').textContent = G.RANKS[M.rank]; setText('mpTheme', `${G.mineTheme(M.rank).name} Mine`); $('mpPrestige').textContent = M.prestige ? `🌟 P${M.prestige} · ${G.prestigeTier(M.prestige)}` : 'Rank ' + G.RANKS[M.rank];
-  { const top = M.rank >= 25, need = top ? G.prestigeCost(M.prestige) : G.rankCost(M.rank, M.prestige), have = M.shards || 0;
-    setText('mpNextLbl', top ? '🌟 Prestige' : `⬆️ Rank ${G.RANKS[M.rank + 1]}`); setText('mpNextVal', `💠 ${fmt(have)} / ${fmt(need)}`); $('mpNextFill').style.width = Math.min(100, (have / need) * 100) + '%'; $('mpNextFill').classList.toggle('ready', have >= need); }
+  { const top = M.rank >= 25, need = top ? G.prestigeCost(M.prestige) : G.rankCost(M.rank, M.prestige), have = M.shards || 0, q = G.rankQuota(M.rank, M.prestige), rq = M.rq || 0;   /* Shards AND the ⛏️ rank quota (blocks mined at this rank) */
+    setText('mpNextLbl', top ? '🌟 Prestige' : `⬆️ Rank ${G.RANKS[M.rank + 1]}`); setText('mpNextVal', `💠 ${fmt(have)} / ${fmt(need)} · ⛏️ ${fmt(Math.min(rq, q))} / ${fmt(q)}`); $('mpNextVal').title = 'Ranking up needs the Shards AND that many blocks mined since your last rank-up (extra blocks carry over)';
+    $('mpNextFill').style.width = Math.min(100, Math.min(have / need, rq / q) * 100) + '%'; $('mpNextFill').classList.toggle('ready', G.rankReady(M)); }
   $('mpBpRow').classList.toggle('hidden', !!G.prisonLv(me, 'autosell')); $('mpSell').classList.toggle('hidden', !!G.prisonLv(me, 'autosell'));
   { const lv = G.skillLevel(M.xp || 0), a = G.SKILL_XP[lv], b = G.SKILL_XP[Math.min(G.MINING_MAX, lv + 1)]; setText('mpLevel', lv >= G.MINING_MAX ? `${lv} (max)` : `Lv ${lv}`); $('mpLevel').title = `${fmt(M.xp || 0)} / ${fmt(b)} XP`; $('mpLevelFill').style.width = lv >= G.MINING_MAX ? '100%' : `${Math.min(100, ((M.xp - a) / (b - a)) * 100)}%`; }
   $('mpBp').textContent = `${used}/${cap}`; $('mpBpFill').style.width = `${Math.min(100, (used / cap) * 100)}%`; setText('mpShards', fmt(M.shards || 0));
@@ -4118,21 +4768,23 @@ function updateHUD() {
   { const C = M.ctr && M.ctr.list, best = C && C.length ? C.reduce((a, x) => (x.prog / x.n > a.prog / a.n ? x : a)) : null; setText('mpCtr', best ? `${Math.min(100, Math.floor((best.prog / best.n) * 100))}% · ${C.length} open` : '—');
     const left = (S.mineRush || 0) - performance.now(); setText('mpRush', left > 0 ? `⚡ ${Math.ceil(left / 1000)} s!` : 'soon'); $('mpRush').classList.toggle('up', left > 0); }
   if (mineBlocks) { let left = 0; for (const v of mineBlocks) if (v) left++; const mined = 1 - left / mineBlocks.length, at = G.MINE.resetAt; setText('mpReset', `${Math.round(mined * 100)}%`); $('mpReset').title = `The mine refills at ${Math.round(at * 100)}% mined`; $('mpResetFill').style.width = Math.min(100, (mined / at) * 100) + '%'; }
-  $('mpMax').disabled = M.rank >= 25 || (M.shards || 0) < G.rankCost(M.rank, M.prestige);
-  $('mpRankup').textContent = M.rank >= 25 ? '🌟 Prestige' : `⬆️ Rank up`;
-  $('mpRankup').disabled = (M.shards || 0) < (M.rank >= 25 ? G.prestigeCost(M.prestige) : G.rankCost(M.rank, M.prestige));
+  $('mpMax').disabled = M.rank >= 25 || !G.rankReady(M);
+  { const b = $('mpRankup'), armed = b.dataset.arm && Date.now() - +b.dataset.arm < 4000; b.textContent = M.rank >= 25 ? (armed ? '⚠️ Again: back to rank A' : '🌟 Prestige') : `⬆️ Rank up`; }
+  $('mpRankup').disabled = !G.rankReady(M);
 }
 $('boostChips').addEventListener('click', (e) => { if (e.target.closest('[data-boosts]')) openModal('boosts'); });
 $('mpSell').onclick = () => send({ t: 'mineSell' });
 $('chipVault').onclick = () => { if (S.inMine) send({ t: 'leaveMine' }); else send({ t: 'travel', to: 'home' }); toast('💰 Walk up to the Tower Core in the middle of your ground floor and press F to collect.', 'info'); };
 $('nextFloorRow').onclick = () => openModal('tower');
-$('mpRankup').onclick = () => send({ t: S.me && S.me.mine.rank >= 25 ? 'prestige' : 'rankup' });
+$('mpRankup').onclick = () => { const b = $('mpRankup'), pr = S.me && S.me.mine.rank >= 25;   /* prestige sends you back to rank A: click twice */
+  if (!pr) return send({ t: 'rankup' }); if (b.dataset.arm && Date.now() - +b.dataset.arm < 4000) { delete b.dataset.arm; send({ t: 'prestige' }); return; }
+  b.dataset.arm = String(Date.now()); b.textContent = '⚠️ Again: back to rank A'; };
 $('mpLeave').onclick = () => send({ t: 'leaveMine' });
 $('mpEnchant').onclick = () => openModal('enchants');
 $('mpMax').onclick = () => { send({ t: 'rankupMax' }); $('mpMax').blur(); };
 for (const id of ['mpSell', 'mpRankup', 'mpLeave', 'mpEnchant', 'mpMax']) $(id).addEventListener('mouseup', (e) => e.currentTarget.blur());
 
-let lbTab = 'top', prestigeTab = 'tower';
+let lbTab = 'top', lbMin = false, prestigeTab = 'tower';
 const LB_TABS = {
   players:  { icon: '👥', title: 'Players',  by: 'online now, then level',          val: (r) => (r.on ? '🟢 online' : 'offline'),             cols: [['Level', (r) => 'Lv ' + (r.lv || 1)], ['Where', (r) => r.w || '—']], full: true },
   top:      { icon: '💰', title: 'Tycoons',  by: 'total earned',                    val: (r) => '$' + fmt(r.v),                                 cols: [['Level', (r) => 'Lv ' + (r.lv || 1)], ['🏙️ Floors', (r) => lbInfo(r.n) ? fmt(lbInfo(r.n)[1]) : '—'], ['💵 Cash', (r) => lbInfo(r.n) ? '$' + fmt(lbInfo(r.n)[3]) : '—'], ['Mine', (r) => r.m || '—']],
@@ -4140,6 +4792,10 @@ const LB_TABS = {
   miners:   { icon: '⛏️', title: 'Miners',   by: 'Mine Mastery (tower bonus)',      val: (r) => `+${fmt(Math.round((r.x - 1) * 100))}%`,     cols: [['Rank', (r) => r.r], ['Mining', (r) => 'Lv ' + (r.ml || 1)], ['Blocks', (r) => fmt(r.m || 0)]] },
   builders: { icon: '🏛️', title: 'Builders', by: 'Great Works points',              val: (r) => fmt(r.v),                                       cols: [['Title', (r) => r.r || '—'], ['🏙️', (r) => fmt((r.ws && r.ws.tower) || 0)], ['⛏️', (r) => fmt((r.ws && r.ws.mine) || 0)], ['🔫', (r) => fmt((r.ws && r.ws.bsm) || 0)]] },
   delvers:  { icon: '🔫', title: 'Delvers',  by: 'deepest Basement floor',          val: (r) => 'B' + r.v,                                      cols: [['Combat', (r) => 'Lv ' + (r.cl || 1)], ['Kills', (r) => fmt(r.k || 0)]] },
+  runners:  { icon: '🏃', title: 'Runners',  by: 'Parkour stars, then medals and the Endless Spire', val: (r) => '⭐ ' + fmt(r.v || 0), cols: [['🏅 Medals', (r) => fmt(r.md || 0)], ['🗼 Spire', (r) => Math.floor(r.h || 0) + ' m'], ['Tower', (r) => `+${Math.round(((r.x || 1) - 1) * 100)}%`]] },
+  anglers:  { icon: '🎣', title: 'Anglers',  by: 'Angler Mastery (tower bonus)',    val: (r) => `+${fmt(Math.round((r.x - 1) * 100))}%`,     cols: [['Fishing', (r) => 'Lv ' + (r.fl || 1)], ['Fish', (r) => fmt(r.fc || 0)], ['Creatures', (r) => fmt(r.kc || 0)], ['🏆 Tiers', (r) => fmt(r.tt || 0)]] },
+  climbers: { icon: '🧗', title: 'Climbers', by: 'Sky Climbs beaten (one course a day)', val: (r) => '🧗 ' + fmt(r.v || 0), cols: [["Today", (r) => (r.td ? '✅' : '—')], ["Today's best", (r) => (r.b ? (r.b / 1000).toFixed(1) + ' s' : '—')]] },
+  played:   { icon: '⏱️', title: 'Playtime', by: 'time spent online', val: (r) => playedFor(r.v || 0) },
   ranchers: { icon: '🌾', title: 'Farmers', by: 'Farm Coins earned (stand + Capital market)', val: (r) => '🪙 ' + fmt(r.v || 0), cols: [['Farm', (r) => 'Lv ' + (r.fl || 1)], ['Plots', (r) => fmt(r.pl || 0)], ['Coops', (r) => fmt(r.co || 0)], ['Ride', (r) => (window.FARM ? window.FARM.VEHICLES[r.vh || 0].icon : '')], ['Hauled', (r) => fmt(r.ha || 0)], ['Gear', (r) => (window.FARM ? window.FARM.TOOLS[r.tl || 0].icon : '')], ['Farmhands', (r) => `${r.w || 0}/${r.cr || 0}`]] },
 };
 const lbList = (lb, k) => (k === 'top' ? lb.top : lb[k]) || [];
@@ -4148,25 +4804,33 @@ const ago = (t) => { if (!t) return '—'; const m = Math.floor((Date.now() - t)
 const playedFor = (s) => (s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' m' : Math.floor(s / 60) + ' m');
 /* every stat we know about a player, for the Tab screen (👥 board columns and the details under a clicked row) */
 const LB_INFO_COLS = [['Level', (I) => 'Lv ' + I[0]], ['🏙️ Floors', (I) => fmt(I[1]) + (I[2] ? ` · 🔱${I[2]}` : '')], ['💵 Cash', (I) => '$' + fmt(I[3])], ['💰 Earned', (I) => '$' + fmt(I[4])],
-  ['⛏️ Mine', (I) => `${I[5]} · Lv ${I[6]}`], ['🔫 Basement', (I) => (I[7] ? 'B' + I[7] : 'none') + ` · ⚔️ Lv ${I[8]}`], ['🌾 Farm', (I) => (I[14] ? 'Lv ' + I[14] : 'none')], ['⏱️ Played', (I) => playedFor(I[9])], ['📍 Seen', (I) => I[10] || ago(I[11])]];
+  ['⛏️ Mine', (I) => `${I[5]} · Lv ${I[6]}`], ['🔫 Basement', (I) => (I[7] ? 'B' + I[7] : 'none') + ` · ⚔️ Lv ${I[8]}`], ['🌾 Farm', (I) => (I[14] ? 'Lv ' + I[14] : 'none')], ['🎣 Fishing', (I) => (I[16] ? 'Lv ' + I[16] : 'none')], ['🏃 Parkour', (I) => (I[17] ? '⭐ ' + I[17] : 'none')], ['🧗 Climbs', (I) => fmt(I[15] || 0)], ['⏱️ Played', (I) => playedFor(I[9])], ['📍 Seen', (I) => I[10] || ago(I[11])]];
 let lbOpen = null;   /* the player whose details are open on the Tab screen */
 const lbPos = (i) => (i < 3 ? ['🥇', '🥈', '🥉'][i] : String(i + 1));
 const lbWho = (r) => el('span', { class: 'lbname' }, el('span', { class: 'dot' + (r.on ? ' on' : '') }), el('b', { style: `color:${r.c}` }, r.n), r.tg ? el('span', { class: 'lbtag' }, r.tg) : null);
 // HUD: the top 5 of one board (plus you, if you're further down), one clean line each. Tab opens the full board.
 function renderLB() {
-  const lb = S.lb; if (!lb) return; const ol = $('lbList'); ol.innerHTML = '';
+  const lb = S.lb; if (!lb) return; if (!uiLoaded) uiRemember();   /* the board and fold you picked last time */
+  const ol = $('lbList'); ol.innerHTML = '';
   if (!LB_TABS[lbTab]) lbTab = 'top';
-  const tabs = $('lbTabs'); tabs.innerHTML = '';
-  for (const [k, T] of Object.entries(LB_TABS)) tabs.append(el('button', { class: 'lbtab' + (lbTab === k ? ' on' : ''), title: `Top ${T.title}: ${T.by}`, onclick: () => { lbTab = k; uiRemember(); renderLB(); sfx('click'); } }, lbTab === k ? `${T.icon} ${T.title}` : T.icon));
-  const T = LB_TABS[lbTab], list = lbTab === 'players' ? lbList(lb, 'players').filter((r) => r.on) : lbList(lb, lbTab), myName = S.me && S.me.name, mi = list.findIndex((r) => r.n === myName);   /* 👥 on the HUD: everyone online */
+  /* 🏆 one board at a time: ◀ ▶ (or the mouse wheel over the title) step through them, — folds the panel down to its title */
+  const keys = Object.keys(LB_TABS), idx = keys.indexOf(lbTab), go = (d) => { lbTab = keys[(idx + d + keys.length) % keys.length]; uiRemember(); renderLB(); sfx('click'); };
+  const T = LB_TABS[lbTab], tabs = $('lbTabs'); tabs.innerHTML = ''; $('lb').classList.toggle('min', lbMin);
+  const ttl = el('div', { class: 'lbttl', title: `${T.title}: ${T.by} · scroll or ◀ ▶ for the other boards` }, `${T.icon} ${T.title}`, el('small', {}, `${idx + 1}/${keys.length}`));
+  ttl.onwheel = (e) => { e.preventDefault(); go(e.deltaY > 0 ? 1 : -1); };
+  tabs.append(el('button', { class: 'lbnav', title: 'Previous board', onclick: () => go(-1) }, '◀'), ttl, el('button', { class: 'lbnav', title: 'Next board', onclick: () => go(1) }, '▶'),
+    el('button', { class: 'lbnav', title: lbMin ? 'Show the board' : 'Fold the board away', onclick: () => { lbMin = !lbMin; uiRemember(); renderLB(); sfx('click'); } }, lbMin ? '▾' : '—'));
+  $('lbBy').textContent = T.by;
+  const list = lbTab === 'players' ? lbList(lb, 'players').filter((r) => r.on) : lbList(lb, lbTab), myName = S.me && S.me.name, mi = list.findIndex((r) => r.n === myName);   /* 👥 on the HUD: everyone online */
   const row = (r, i) => el('li', { class: 'lbr' + (r.n === myName ? ' me' : '') + (i < 3 ? ' top' + (i + 1) : '') + (T.sub ? ' sub' : '') }, el('span', { class: 'lbpos' }, lbPos(i)),
     T.sub ? el('span', { class: 'lbwho2' }, lbWho(r), el('span', { class: 'lbsub' }, T.sub(r))) : lbWho(r), el('b', { class: 'lbval' }, T.val(r)));
-  const N = lbTab === 'players' ? 12 : 10;   /* 🏆 top 10 on the HUD */
+  const N = lbMin ? 0 : lbTab === 'players' ? 12 : 10;   /* 🏆 top 10 on the HUD (Tab: the full board) */
   list.slice(0, N).forEach((r, i) => ol.append(row(r, i)));
-  if (mi >= N) ol.append(el('li', { class: 'lbgap' }, '⋯'), row(list[mi], mi));
-  if (!list.length) ol.append(el('li', { class: 'lbempty' }, 'Nobody yet. Be the first!'));
-  $('online').textContent = `${T.by} · 🟢 ${lb.online} online · Tab: full board`;
-  if (modalKind === 'ranks') renderModal();
+  if (mi >= N && !lbMin) ol.append(el('li', { class: 'lbgap' }, '⋯'), row(list[mi], mi));
+  if (!list.length && !lbMin) ol.append(el('li', { class: 'lbempty' }, 'Nobody yet. Be the first!'));
+  $('online').textContent = `🟢 ${lb.online} online · Tab: every board`;
+  if (lbMin) ttl.append(el('small', { class: 'lbme' }, mi >= 0 ? ` · you #${mi + 1}` : ''));
+  if (modalKind === 'ranks') liveRefresh();   /* guarded: not while you scroll or hold the mouse (it used to snap the scrollbar back every 2 s) */
 }
 // Full leaderboard (Tab): every board, top 20, with the stats behind each rank
 let ranksTab = null;
@@ -4207,15 +4871,15 @@ function addFloat(x, h, y, text, color) { const d = document.createElement('div'
 // Modals
 // =====================================================================
 let modalKind = null, welcomeData = null, configTarget = null, mapData = null;
-const LIVE_MODALS = ['ranch', 'armory', 'prestige', 'works', 'enchants', 'base', 'travel', 'profile', 'tower', 'config', 'lines', 'medals', 'style', 'enchants'];
+const LIVE_MODALS = ['pkr', 'fish', 'raid', 'ranch', 'armory', 'prestige', 'works', 'enchants', 'base', 'travel', 'profile', 'tower', 'config', 'lines', 'medals', 'style', 'enchants'];
 const feedbackDraft = { cat: 'idea', text: '' };
 const ODDS_OPEN = new Set();   /* which crate odds lists are open (survives the menu re-rendering) */
 let armoryTab = 'guns', workshopTab = 'ench', profileTab = 'daily', guildForm = { name: '', tag: '' };
 // menu hotkeys (used inside menus too: same key closes, another key switches)
 // ---------- Hotkeys: ONE table drives the keys, the toolbar badges, the Menu key list and the help ----------
 // Menus are letters (mostly their first letter), places are numbers 1-5 (in the Basement Q / E switch guns), Tab = leaderboard, M = map.
-const KEY_MODAL = { j: 'goals', b: 'lines', v: 'tower', k: 'prestige', c: 'crates', g: 'style', p: 'profile', o: 'guild', l: 'works', tab: 'ranks' };
-const TRAVEL_KEYS = { '1': 'home', '2': 'mine', '3': 'basement', '4': 'ranch', '5': 'capital', '6': 'casino' };
+const KEY_MODAL = { i: 'fish', j: 'goals', b: 'lines', v: 'tower', k: 'prestige', c: 'crates', g: 'style', p: 'profile', o: 'guild', l: 'works', tab: 'ranks' };
+const TRAVEL_KEYS = { '1': 'home', '2': 'mine', '3': 'basement', '4': 'ranch', '5': 'capital', '6': 'casino', '7': 'fish', '8': 'pkr' };
 const KEY_GROUPS = [
   ['📋 Menus', [['J', '📜 Goals (objective & daily quests)'], ['B', '🛒 Lines'], ['V', '🏙️ Tower & medals'], ['K', '🌟 Perks (Prestige Shop)'], ['C', '🎁 Crates & boosts'], ['G', '🧍 Style'], ['P', '⭐ Profile & quests'], ['O', '🛡️ Guild'], ['L', '🏛️ Great Works'], ['Tab', '🏆 Leaderboard'], ['M', '🌍 World map'], ['Esc', 'close a menu']]],
   ['🧭 Go to', [['1 · H', '🏠 Your tower'], ['2', '⛏️ Mine'], ['3', '🔫 Basement'], ['4', '🐾 Ranch'], ['5', '👑 Capital'], ['6', '🎰 Casino']]],
@@ -4227,22 +4891,30 @@ const navTabs = (cur, list) => el('div', { class: 'lbtabs' }, ...list.map(([k, l
 // remembered per menu: scroll position (this session) and the tabs you were on (saved in the browser)
 const modalScroll = {}; let uiLoaded = false;
 function uiRemember() {
-  if (!uiLoaded) { uiLoaded = true; try { const u = JSON.parse(store.get('ct3_ui') || '{}'); if (u.p && u.p !== 'wardrobe') profileTab = u.p; if (u.pr) prestigeTab = u.pr; if (u.st) styleTab = u.st; if (u.ss) styleSlot = u.ss; if (u.ts) towerSlot = u.ts; if (u.tl !== undefined) towerShowLocked = u.tl; if (u.lb && LB_TABS[u.lb]) lbTab = u.lb; } catch {} return; }
-  store.set('ct3_ui', JSON.stringify({ p: profileTab, pr: prestigeTab, st: styleTab, ss: styleSlot, ts: towerSlot, tl: towerShowLocked, lb: lbTab }));
+  if (!uiLoaded) { uiLoaded = true; try { const u = JSON.parse(store.get('ct3_ui') || '{}'); if (u.p && u.p !== 'wardrobe') profileTab = u.p; if (u.pr) prestigeTab = u.pr; if (u.st) styleTab = u.st; if (u.ss) styleSlot = u.ss; if (u.ts) towerSlot = u.ts; if (u.tl !== undefined) towerShowLocked = u.tl; if (u.lb && LB_TABS[u.lb]) lbTab = u.lb; lbMin = !!u.lm; } catch {} return; }
+  store.set('ct3_ui', JSON.stringify({ p: profileTab, pr: prestigeTab, st: styleTab, ss: styleSlot, ts: towerSlot, tl: towerShowLocked, lb: lbTab, lm: lbMin }));
 }
 function openModal(kind, arg) {
+  if (modalKind === 'reccode' && kind !== 'reccode' && S.recCode) S.recPending = true;   /* 🔑 another menu pushed the unsaved code away: show it again after */
   const box = document.querySelector('#modal .modal-box'), switching = kind !== modalKind; if (modalKind && switching) modalScroll[modalKind] = box.scrollTop; if (kind === 'project') kind = 'works'; unlockLook(); if (!modalKind) sfx('open'); if (kind === 'lines' && modalKind !== 'lines') linesFloor = null; modalKind = kind; configTarget = arg || null; $('modal').classList.remove('hidden'); renderModal(); if (switching) box.scrollTop = modalScroll[kind] || 0; if (kind === 'base') requestMap(); }
-function closeModal() { if (modalKind) { sfx('close'); modalScroll[modalKind] = document.querySelector('#modal .modal-box').scrollTop; } modalKind = null; $('modal').classList.add('hidden'); }
+function closeModal() { if (modalKind === 'reccode' && S.recCode) toast('🔑 Didn’t save your recovery code? Your Base → Account security → "Show my new code again".', 'info'); if (modalKind) { sfx('close'); modalScroll[modalKind] = document.querySelector('#modal .modal-box').scrollTop; } modalKind = null; $('modal').classList.add('hidden'); }
 // Live menus follow your cash/levels, but rebuilding the whole panel on every 4 Hz update made them flicker, cost a
 // lot of frame time, and ate clicks (mouse down on a button, the panel is rebuilt, mouse up lands on a new button).
 // Now: at most ~1.5 refreshes a second, and never while a mouse button is held inside the panel.
-let modalPress = false, liveAt = 0, livePending = false;
+let modalPress = false, liveAt = 0, livePending = false, modalScrollAt = 0;
+{ const box = document.querySelector('#modal .modal-box'), mark = () => { modalScrollAt = performance.now(); };
+  box.addEventListener('wheel', mark, { passive: true }); box.addEventListener('scroll', mark, { passive: true, capture: true }); box.addEventListener('touchmove', mark, { passive: true }); }   /* capture: inner scroll boxes too */
+/* inner scroll boxes (the leaderboard table, odds lists, tab rows…) keep their position across a menu redraw: matched by class + order */
+/* both passes number the scrollable boxes of each class the same way (the n-th scrollable '.lbscroll' …) */
+const scrollables = (body) => { const out = [], seen = {}; for (const e of body.querySelectorAll('*')) { if (e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight) continue; const c = e.className || e.tagName; seen[c] = (seen[c] || 0) + 1; out.push([c + '#' + seen[c], e]); } return out; };
+function saveInnerScroll(body) { const out = new Map(); if (!body.firstChild) return out; for (const [k, e] of scrollables(body)) if (e.scrollLeft || e.scrollTop) out.set(k, [e.scrollLeft, e.scrollTop]); return out; }
+function restoreInnerScroll(body, saved) { if (!saved.size) return; for (const [k, e] of scrollables(body)) { const v = saved.get(k); if (v) { e.scrollLeft = v[0]; e.scrollTop = v[1]; } } }
 $('modal').addEventListener('pointerdown', () => { modalPress = true; });
 addEventListener('pointerup', () => { if (!modalPress) return; modalPress = false; if (livePending) setTimeout(liveRefresh, 60); });
 function liveRefresh() {
   if (!modalKind) { livePending = false; return; }
   const now = performance.now();
-  if (modalPress || now - liveAt < 650) { if (!livePending) { livePending = true; setTimeout(() => { livePending = false; liveRefresh(); }, 700); } return; }
+  if (modalPress || now - liveAt < 650 || now - modalScrollAt < 900) { if (!livePending) { livePending = true; setTimeout(() => { livePending = false; liveRefresh(); }, 700); } return; }
   liveAt = now; livePending = false; renderModal();
 }
 $('modal').addEventListener('mousedown', (e) => { if (e.target.id === 'modal') closeModal(); });
@@ -4365,6 +5037,20 @@ const nextCost = (q) => G.upgradeCost(q.k, G.levelOf(q), 0, S.me ? G.linePos(S.m
 // Cost to raise every not-yet-maxed machine in the list by one level
 const bulkCost = (list) => list.reduce((a, q) => a + (G.levelOf(q) < G.maxLevel(q.k) ? nextCost(q) : 0), 0);
 function upgradeTarget(m, n) { send({ t: 'upgrade', x: m.x, y: m.y, f: m.f || 0, n }); }
+/* lines that "Upgrade everything" would buy: every slot on each built floor that has no line yet (cost = filling them all; first = cheapest single line) */
+function emptyFloorLines() {
+  const me = S.me, F = G.footOf(me.home), ms = myTowerMachines(); let cost = 0, first = Infinity, floors = 0;
+  for (let f = 0; f < (me.floors || 1); f++) { if (G.usedSlots(ms, F, f).size) continue; floors++; for (let i = 0; i < G.LINES.PER_FLOOR; i++) { const c = G.lineCost(G.absF(me.asc || 0, f), i); cost += c; first = Math.min(first, c); } }
+  return { cost, first, floors };
+}
+/* every existing line's missing Ore Upgraders (the server buys them in "Upgrade everything" too) */
+function missingUpgraders() {
+  const me = S.me, F = G.footOf(me.home), ms = myTowerMachines(); let cost = 0, first = Infinity, n = 0;
+  for (let f = 0; f < (me.floors || 1); f++) for (const slot of G.usedSlots(ms, F, f)) { const S0 = G.LINE_SLOTS[slot]; if (!S0) continue; const y = F.y0 + S0.row, x0 = F.x0 + S0.x0;
+    const row = ms.filter((q) => (q.f || 0) === f && q.y === y && q.x >= x0 && q.x < x0 + G.LINES.LEN), at = (i) => row.find((q) => q.x === x0 + i);
+    let have = row.filter((q) => q.k === 'upgrader').length; for (const i of G.LINES.UPG_AT) if (at(i) && at(i).k === 'belt') { const c = G.addonCost(G.absF(me.asc || 0, f) + slot / 10, have++); cost += c; first = Math.min(first, c); n++; } }
+  return { cost, first, n };
+}
 function upgradeBtn(label, cost, onclick, primary) {
   const me = S.me; return el('button', { class: 'btn' + (primary ? ' primary' : ''), disabled: !(cost > 0) || me.cash < cost, onclick }, cost > 0 ? `${label}: $${fmt(cost)}` : label);
 }
@@ -4404,7 +5090,10 @@ function upgradeOverview() {
   wrap.append(el('h2', { style: 'margin-top:16px' }, '⬆️ Upgrades'),
     el('div', { class: 'small muted' }, `${all.length} upgradable machines · ${maxed} maxed. ${ok ? 'Cheapest upgrades first.' : 'Use the line consoles, or press U next to a machine.'}`),
     !ok ? el('div', { class: 'card', style: 'margin-top:8px;border-color:var(--gold)' }, el('div', { class: 'small' }, BULK_LOCK_TEXT)) : el('div', { class: 'btnrow' },
-      upgradeBtn('⬆️ Upgrade everything +1', total, () => send({ t: 'upgradeMany', scope: 'all' }), true),
+      (() => { const E = emptyFloorLines(), U = missingUpgraders(), up = Math.min(...all.filter((q) => G.levelOf(q) < G.maxLevel(q.k)).map(nextCost), Infinity), cost = total + E.cost + U.cost;   /* empty floors get lines, lines get their Ore Upgraders */
+        const extra = [E.floors ? `fill ${E.floors} empty floor${E.floors > 1 ? 's' : ''}` : '', U.n ? `${U.n} Ore Upgrader${U.n > 1 ? 's' : ''}` : ''].filter(Boolean).join(' + ');
+        return el('button', { class: 'btn primary', disabled: !(cost > 0) || me.cash < Math.min(up, E.first, U.first), title: 'Buys lines on empty floors, then every missing Ore Upgrader, then +1 level on everything (cheapest first, as far as your cash goes)', onclick: () => send({ t: 'upgradeMany', scope: 'all' }) },
+          `⬆️ Upgrade everything +1${extra ? ' + ' + extra : ''}${cost > 0 ? `: $${fmt(cost)}` : ''}`); })(),
       el('button', { class: 'btn', disabled: !total || me.cash < Math.min(...all.filter((q) => G.levelOf(q) < G.maxLevel(q.k)).map(nextCost), Infinity), onclick: () => send({ t: 'upgradeMany', scope: 'all', max: 1 }) }, '⏫ Spend it all on upgrades')));
   const grid = el('div', { class: 'grid' });
   for (const k of G.MACHINE_ORDER) {
@@ -4433,7 +5122,8 @@ function upgradeHovered(max) {
 // small, so a full floor of 10 lines stays readable. Click a button (crosshair, or the mouse while it's free);
 // hovering shows what it does. After the first Ascension the Upgrade Station on the north wall upgrades a whole floor.
 const btnRoot = new THREE.Group(); worldRoot.add(btnRoot);
-const BTN = { list: [], consoles: [], sig: null, hover: null };
+const BTN = { list: [], consoles: [], sig: null, hover: null, heads: [], headAt: 0 };
+const HOLD = { on: false, next: 0 };   /* 👆 hold click on a tower button: it keeps buying (slow; the Quick Fingers perk makes it faster) */
 const dome = (r) => { const g = new THREE.SphereGeometry(r, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1, 0.55, 1); g.userData.keep = true; return g; };
 const BTN_GEO = { cap: dome(0.16), rim: keep(cyl(0.21, 0.23, 0.06, 24)), capBig: dome(0.25), rimBig: keep(cyl(0.32, 0.35, 0.07, 28)),
   oct: keep(cyl(0.15, 0.165, 0.075, 8)), octBig: keep(cyl(0.23, 0.25, 0.09, 8)), sq: rbox(0.25, 0.075, 0.25, 0.035, 2), sqBig: rbox(0.38, 0.09, 0.38, 0.05, 2) };
@@ -4449,7 +5139,6 @@ const BTN_STYLE = {
   build:    { cap: 'sq', icon: () => [[box(0.13, 0.05, 0.13), ICON_MAT.sky, 0, 0.03, 0], [box(0.1, 0.05, 0.1), ICON_MAT.steel, 0, 0.085, 0], [box(0.07, 0.05, 0.07), ICON_MAT.sky, 0, 0.14, 0], [cyl(0.006, 0.006, 0.12, 4), ICON_MAT.orange, 0.05, 0.23, 0]] },
   all:      { cap: 'oct', icon: () => [[new THREE.ConeGeometry(0.06, 0.07, 4), ICON_MAT.gold, 0, 0.13, 0], [box(0.035, 0.08, 0.035), ICON_MAT.gold, 0, 0.055, 0]] },
 };
-const _iconCache = new Map();
 function buttonIcon(kind, big) {
   const st = BTN_STYLE[kind]; if (!st) return null; const g = new THREE.Group();
   for (const [geo, mat, x, y, z] of st.icon()) { const m = new THREE.Mesh(geo, keep(mat)); m.position.set(x, y, z); m.castShadow = true; g.add(m); }
@@ -4457,7 +5146,44 @@ function buttonIcon(kind, big) {
 }
 const deskMat = std('#1e293b', { metal: 0.6, rough: 0.4 }), panelMat = std('#334155', { metal: 0.7, rough: 0.3 }), rimMat = std('#cbd5e1', { metal: 0.8, rough: 0.25 }), stripMat = glow('#fde68a', 1.4);
 const plinthMat = std('#0f172a', { metal: 0.5, rough: 0.5 }), bezelMat = std('#0b1220', { metal: 0.4, rough: 0.6 }), edgeMat = glow('#38bdf8', 1.6);
-function clearButtons() { for (const c of BTN.consoles) { c.removeFromParent(); disposeTree(c); } BTN.consoles = []; BTN.list = []; BTN.hover = null; BTN.spins = []; }
+function clearButtons() { for (const c of BTN.consoles) { c.removeFromParent(); disposeTree(c); } BTN.consoles = []; BTN.list = []; BTN.hover = null; BTN.spins = []; BTN.heads = []; }
+/* 🏭 Kenney Factory Kit pedestals + buttons (CC0): the desk is a row of Kenney machine bodies, each button is a Kenney floor
+   button (its base ring in the kit's colours, its cap shape lit green / red / gold by the price as before), line desks get
+   a Kenney lever, the line-sale kiosk a traffic light and Build Floor orange warning posts. Until the parts arrive (or if
+   they fail) the built-in shapes are used. */
+let KBTN = null;
+/* every button is the same Kenney round push button; what it upgrades shows in its housing colour and the emblem on its cap
+   (the cap itself still lights green / red / gold for affordable / too expensive / maxed) */
+const BTN_KIND = { dropper: ['#f97316', '🏭'], upgrader: ['#a855f7', '✨'], addon: ['#06b6d4', '➕'], export: ['#fde047', '📦'], buy: ['#eab308', '🛒'], build: ['#3b82f6', '🏗️'], all: ['#facc15', '⬆️'] };
+const _btnKindMat = new Map();
+function btnKindMats(kind) {
+  let m = _btnKindMat.get(kind); if (m) return m;
+  const [col, icon] = BTN_KIND[kind] || BTN_KIND.dropper, cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const c = cv.getContext('2d'); c.fillStyle = 'rgba(15,23,42,.82)'; c.beginPath(); c.arc(64, 64, 60, 0, Math.PI * 2); c.fill();
+  c.lineWidth = 8; c.strokeStyle = col; c.stroke(); c.font = '72px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(icon, 64, 70);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.userData.keep = true;
+  m = { base: std(col, { metal: 0.45, rough: 0.4 }), emblem: decal(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })) };
+  m.base.userData.keep = true; m.emblem.userData.keep = true; _btnKindMat.set(kind, m); return m;
+}
+const EMBLEM_GEO = { small: keep(new THREE.CircleGeometry(0.105, 28)), big: keep(new THREE.CircleGeometry(0.16, 32)) };
+loadKenney(['machine', 'button-floor-round', 'button-floor-square', 'warning-traffic', 'warning-orange', 'lever-single']).then((K) => {
+  const geo = (list, sx, sy, sz, dy = 0) => list.map((g) => { const c = g.clone(); c.translate(0, dy, 0); c.scale(sx, sy, sz); c.userData.keep = true; return c; });
+  const btn = (n, sx, sy) => { const [base, cap] = K.parts[n]; return { base: geo([base], sx, sy, sx)[0], cap: geo([cap], sx, sy, sx, -cap.boundingBox.min.y)[0], baseH: 0.1 * sy, capH: (cap.boundingBox.max.y - cap.boundingBox.min.y) * sy }; };
+  for (const g of K.parts['button-floor-round'].concat(K.parts['button-floor-square'])) g.computeBoundingBox();
+  KBTN = { mat: K.mat, parts: K.parts,
+    round: btn('button-floor-round', 0.75, 0.85), roundBig: btn('button-floor-round', 1.15, 1.1),
+    sq: btn('button-floor-square', 0.23, 0.55), sqBig: btn('button-floor-square', 0.34, 0.75) };
+  BTN.sig = {};   /* rebuild the consoles with the new parts */
+}).catch((e) => console.warn('Kenney button parts did not load, keeping the built-in consoles', e));
+/* a Kenney part as a mesh in the kit material, fitted into a w x h x d box (bottom centre at x, y, z) */
+function kenPart(g, name, x, y, z, w, h, d, ry = 0) {
+  const geos = KBTN.parts[name]; let bb = KBTN.bb?.[name];
+  if (!bb) { bb = new THREE.Box3(); for (const q of geos) { q.computeBoundingBox(); bb.union(q.boundingBox); } (KBTN.bb ??= {})[name] = bb; }
+  const sz = bb.getSize(new THREE.Vector3()), turned = Math.abs(Math.sin(ry)) > 0.5, gx = turned ? sz.z : sz.x, gz = turned ? sz.x : sz.z;
+  const holder = new THREE.Group(); holder.position.set(x, y, z); holder.rotation.y = ry; holder.scale.set((turned ? d : w) / sz.x, h / sz.y, (turned ? w : d) / sz.z);
+  for (const q of geos) { const m = new THREE.Mesh(q, KBTN.mat); m.position.y = -bb.min.y; m.castShadow = m.receiveShadow = true; holder.add(m); }
+  g.add(holder); return holder;
+}
 // A desk with a tilted button panel. (x, z) is the desk's centre; it faces +z (south) unless face is given.
 const CON_MAT = { hazard: keep(HAZARD_MAT), vent: std('#0b1220', { metal: 0.3, rough: 0.7 }), pipe: std('#475569', { metal: 0.75, rough: 0.3 }), yellow: std('#eab308', { metal: 0.4, rough: 0.4 }),
   amber: glow('#f59e0b', 2.4), green: glow('#4ade80', 2.4), cyan: glow('#22d3ee', 2.2), blue: glow('#38bdf8', 0.9), steel: std('#94a3b8', { metal: 0.85, rough: 0.25 }) };
@@ -4466,7 +5192,17 @@ const CON_MAT = { hazard: keep(HAZARD_MAT), vent: std('#0b1220', { metal: 0.3, r
    Upgrade Station (glowing tech columns and a holo ring) */
 function consoleDecor(g, style, w, deskH, lamp) {
   const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; g.add(m); return m; };
-  if (style === 'line') {
+  if (KBTN && style === 'line') {
+    kenPart(g, 'lever-single', w / 2 + 0.2, 0, -0.05, 0.22, 0.42, 0.3, Math.PI / 2);
+    add(cyl(0.025, 0.025, 0.12, 8), CON_MAT.pipe, -w / 2 + 0.1, deskH + 0.06, -0.22);
+    add(new THREE.SphereGeometry(0.045, 10, 8), lamp === 'green' ? CON_MAT.green : CON_MAT.amber, -w / 2 + 0.1, deskH + 0.15, -0.22);
+  } else if (KBTN && style === 'buy') {
+    kenPart(g, 'warning-traffic', w / 2 + 0.18, 0, -0.2, 0.3, 1.55, 0.3);
+  } else if (KBTN && style === 'build') {
+    for (const sx of [-1, 1]) { kenPart(g, 'warning-orange', sx * (w / 2 + 0.22), 0, -0.12, 0.26, 1.55, 0.26); add(new THREE.SphereGeometry(0.09, 12, 8), CON_MAT.amber, sx * (w / 2 + 0.22), 1.64, -0.12); }
+    add(box(w * 0.8, 0.6, 0.04), CON_MAT.blue, 0, deskH + 0.55, -0.33);
+    for (let i = 0; i < 4; i++) add(box(w * 0.78, 0.012, 0.01), CON_MAT.steel, 0, deskH + 0.3 + i * 0.16, -0.305);
+  } else if (style === 'line') {
     for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) add(box(0.02, 0.05, 0.26), CON_MAT.vent, sx * (w / 2 + 0.006), 0.22 + i * 0.12, -0.05);
     add(cyl(0.035, 0.035, deskH - 0.2, 10), CON_MAT.pipe, w / 2 - 0.12, 0.07 + (deskH - 0.2) / 2, -0.3);
     add(new THREE.TorusGeometry(0.08, 0.035, 8, 12, Math.PI / 2), CON_MAT.pipe, w / 2 - 0.2, 0.115, -0.3, 0, 0, Math.PI);
@@ -4491,21 +5227,30 @@ function makeConsole({ x, z, y, header, buttons, big, face = 0, headerColor = '#
   // a plinth, the desk with glowing front edges and a lit strip, and a tilted panel with a dark bezel around the buttons
   const plinth = new THREE.Mesh(rbox(w + 0.14, 0.07, 0.58, 0.03, 2), plinthMat); plinth.position.set(0, 0.035, -0.05); plinth.receiveShadow = true;
   const desk = new THREE.Mesh(rbox(w, deskH - 0.07, 0.42, 0.08, 3), deskMat); desk.position.set(0, 0.07 + (deskH - 0.07) / 2, -0.05); desk.castShadow = desk.receiveShadow = true;
-  const strip = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, w * 0.8, 4, 10), stripMat); strip.rotation.z = Math.PI / 2; strip.position.set(0, deskH * 0.55, 0.168);
+  const strip = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, w * 0.8, 4, 10), stripMat); strip.rotation.z = Math.PI / 2; strip.position.set(0, deskH * (big || n <= 4 ? 0.3 : 0.55), 0.168);   /* low, under the price + stat labels (staggered 5+ button desks: between the two label rows) */
   const edges = [-1, 1].map((sx) => { const e = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, deskH - 0.2, 4, 8), edgeMat); e.position.set(sx * (w / 2 - 0.05), 0.07 + (deskH - 0.14) / 2, 0.16); return e; });
   const panel = new THREE.Group(); panel.position.set(0, deskH + 0.03, 0); panel.rotation.x = 0.5;   // tilted toward the player
   panel.add(new THREE.Mesh(rbox(w + 0.06, 0.05, 0.54, 0.024, 2), bezelMat)); { const face = new THREE.Mesh(rbox(w - 0.06, 0.06, 0.42, 0.028, 2), panelMat); face.position.y = 0.012; panel.add(face); }
   if (style === 'buy' || style === 'build') plinth.material = CON_MAT.hazard;
-  g.add(plinth, desk, strip, ...edges, panel); consoleDecor(g, style, w, deskH, lamp);
-  if (header) { const hs = cachedSprite(header, { color: headerColor, size: 40, scale: big ? 0.55 : 0.36 }); hs.position.set(0, deskH + (big ? 1.0 : 0.74), -0.05); g.add(hs); }
+  if (KBTN) {   /* a row of Kenney machine bodies (turned so their long side runs along the desk) instead of the rounded box */
+    const n = Math.max(1, Math.round(w / 1.0)), tw = w / n;
+    for (let i = 0; i < n; i++) kenPart(g, 'machine', -w / 2 + tw * (i + 0.5), 0.07, -0.05, tw, deskH - 0.07, 0.42, Math.PI / 2);
+    g.add(plinth, strip, panel);
+  } else g.add(plinth, desk, strip, ...edges, panel);
+  consoleDecor(g, style, w, deskH, lamp);
+  if (header) { const hs = cachedSprite(header, { color: headerColor, size: 40, scale: big ? 0.55 : 0.36 }); hs.position.set(0, deskH + (big ? 1.0 : 0.74), -0.05); g.add(hs); g.userData.head = { hs, color: headerColor, scale: big ? 0.55 : 0.36 }; }
   buttons.forEach((b, i) => {
-    const bx = -((n - 1) * gap) / 2 + i * gap, capY = big ? 0.115 : 0.09;
-    const bs = BTN_STYLE[b.kind] || BTN_STYLE.dropper, cg = bs.cap === 'cap' ? (big ? BTN_GEO.capBig : BTN_GEO.cap) : BTN_GEO[bs.cap + (big ? 'Big' : '')];
+    const bs = BTN_STYLE[b.kind] || BTN_STYLE.dropper, kb = KBTN && KBTN['round' + (big ? 'Big' : '')];
+    const bx = -((n - 1) * gap) / 2 + i * gap, capY = kb ? 0.035 + kb.baseH : big ? 0.115 : 0.09;
+    const cg = kb ? kb.cap : bs.cap === 'cap' ? (big ? BTN_GEO.capBig : BTN_GEO.cap) : BTN_GEO[bs.cap + (big ? 'Big' : '')];
     const cap = new THREE.Mesh(cg, new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 0.9, roughness: 0.35, metalness: bs.cap === 'cap' ? 0 : 0.2 }));
-    const rim = new THREE.Mesh(big ? BTN_GEO.rimBig : BTN_GEO.rim, rimMat); rim.position.set(bx, 0.045, 0); cap.position.set(bx, capY, 0); panel.add(rim, cap);
+    const rim = kb ? new THREE.Mesh(kb.base, btnKindMats(b.kind).base) : new THREE.Mesh(big ? BTN_GEO.rimBig : BTN_GEO.rim, rimMat); rim.position.set(bx, kb ? 0.035 : 0.045, 0); rim.castShadow = !!kb; cap.position.set(bx, capY, 0); panel.add(rim, cap);
+    if (kb) { const em = new THREE.Mesh(EMBLEM_GEO[big ? 'big' : 'small'], btnKindMats(b.kind).emblem); em.rotation.x = -Math.PI / 2; em.position.y = kb.capH + 0.02; em.renderOrder = 2; cap.add(em); }
     const ic = buttonIcon(b.kind, big); if (ic) { ic.position.set(bx, 0.05, big ? -0.2 : -0.16); ic.rotation.x = -0.5; panel.add(ic); }
-    const label = cachedSprite(b.label, { color: '#fff', size: 40, scale: big ? 0.4 : 0.26, bg: 'rgba(0,0,0,.55)' });
-    label.position.set(bx, deskH + (big ? 0.55 : 0.38) + (n > 4 && !big ? (i % 2) * 0.13 : 0), 0.1); g.add(label);
+    /* just the price, on the desk front right below its button (the button's colour + emblem say what it upgrades) */
+    const label = cachedSprite(priceTag(b.cost), { color: !(b.cost > 0) ? '#fde68a' : '#fff', size: 40, scale: big ? 0.4 : 0.26, bg: 'rgba(0,0,0,.55)' });
+    const ly = deskH - (big ? 0.2 : 0.11) - (n > 4 && !big ? (i % 2) * 0.36 : 0);   /* price + stat stay clear of the glowing strip */ label.position.set(bx, ly, 0.3); g.add(label);
+    if (b.stat && b.cost > 0) { const st = cachedSprite(b.stat, { color: '#86efac', size: 40, scale: big ? 0.26 : 0.15, bg: 'rgba(0,0,0,.78)' }); st.position.set(bx, ly - (big ? 0.22 : 0.145), 0.3); g.add(st); }   /* what the press changes, under the price */
     const wp = new THREE.Vector3(bx, 0, 0).applyEuler(g.rotation).add(g.position);
     const bt = { g, cap, capY, label, cost: b.cost, action: b.action, info: b.info, title: b.title, machine: b.machine, big: !!big, press: 0, x: wp.x, z: wp.z, hit: [cap] };
     cap.userData.btn = bt; BTN.list.push(bt);
@@ -4521,20 +5266,22 @@ const GHOST_MAT = keep(decal(new THREE.MeshBasicMaterial({ color: 0x4ade80, tran
 function rebuildButtons(home, f) {
   clearButtons(); if (!home || !home.foot) return;
   const y0 = f * G.TOWER.FH + 0.1, F = home.foot, all = home.machines;
-  const place = (S0, buttons, header, opts = {}) => { const w = consoleWidth(buttons.length); makeConsole({ x: F.x0 + S0.x0 + 0.1 + w / 2, z: F.y0 + S0.row + 1.45, y: y0, header, buttons, ...opts }); };
+  const place = (S0, buttons, header, opts = {}) => { const w = consoleWidth(buttons.length); return makeConsole({ x: F.x0 + S0.x0 + 0.1 + w / 2, z: F.y0 + S0.row + 1.45, y: y0, header, buttons, ...opts }); };
   for (let slot = 0; slot < G.LINES.PER_FLOOR; slot++) {
     const L = lineInfo(all, F, f, slot); if (!L) continue;
     const S0 = G.LINE_SLOTS[slot], d = L.dropper, dl = G.levelOf(d), dMax = dl >= G.maxLevel('dropper'), dc = dMax ? 0 : nextCost(d), buttons = [];
-    buttons.push({ kind: 'dropper', label: `🏭 ${priceTag(dc)}`, cost: dc, machine: d, title: 'Dropper', action: () => upgradeTarget(d, 1),
+    buttons.push({ kind: 'dropper', label: `🏭 ${priceTag(dc)}`, cost: dc, machine: d, title: 'Dropper', stat: dMax ? '' : `${G.TOWER.tiers[dl].rate} → ${G.TOWER.tiers[dl + 1].rate} ore/s`, action: () => upgradeTarget(d, 1),
       info: upInfo(`Dropper ${G.tierName('dropper', dl)}${dMax ? '' : ' → ' + G.tierName('dropper', dl + 1)}`, G.tierStat('dropper', dl), dMax ? '' : G.tierStat('dropper', dl + 1), dMax) });
     for (const u of L.ups) {
       const ul = G.levelOf(u), uMax = ul >= G.maxLevel('upgrader'), uc = uMax ? 0 : nextCost(u);
-      buttons.push({ kind: 'upgrader', label: `✨ ${priceTag(uc)}`, cost: uc, machine: u, title: 'Ore Upgrader', action: () => upgradeTarget(u, 1), info: upInfo('Ore Upgrader', `ore value ×${G.upgraderMult(ul)}`, `×${G.upgraderMult(ul + 1)}`, uMax) });
+      buttons.push({ kind: 'upgrader', label: `✨ ${priceTag(uc)}`, cost: uc, machine: u, title: 'Ore Upgrader', stat: `×${G.upgraderMult(ul)} → ×${G.upgraderMult(ul + 1)}`, action: () => upgradeTarget(u, 1), info: upInfo('Ore Upgrader', `ore value ×${G.upgraderMult(ul)}`, `×${G.upgraderMult(ul + 1)}`, uMax) });
     }
-    if (L.freeAddon) { const ac = G.addonCost(G.absF(S.me.asc, f) + slot / 10, L.ups.length); buttons.push({ kind: 'addon', label: `➕ ${priceTag(ac)}`, cost: ac, title: 'Add an Ore Upgrader', action: () => send({ t: 'buyAddon', f, slot }), info: `Add an Ore Upgrader to this line (${L.ups.length + 1}/${G.LINES.UPG_AT.length})<br><span class="muted">ore riding through is worth ×${G.upgraderMult(0)} or more</span>` }); }
-    if (L.exp) { const el_ = G.levelOf(L.exp), eMax = el_ >= G.maxLevel('export'), ec = eMax ? 0 : nextCost(L.exp); buttons.push({ kind: 'export', label: `📦 ${priceTag(ec)}`, cost: ec, machine: L.exp, title: 'Export Dock', action: () => upgradeTarget(L.exp, 1), info: upInfo('Export Dock', G.tierStat('export', el_) || '+0% bonus cash per item', G.tierStat('export', el_ + 1), eMax) }); }
+    if (L.freeAddon) { const ac = G.addonCost(G.absF(S.me.asc, f) + slot / 10, L.ups.length); buttons.push({ kind: 'addon', label: `➕ ${priceTag(ac)}`, cost: ac, title: 'Add an Ore Upgrader', stat: '+1 upgrader', action: () => send({ t: 'buyAddon', f, slot }), info: `Add an Ore Upgrader to this line (${L.ups.length + 1}/${G.LINES.UPG_AT.length})<br><span class="muted">ore riding through is worth ×${G.upgraderMult(0)} or more</span>` }); }
+    if (L.exp) { const el_ = G.levelOf(L.exp), eMax = el_ >= G.maxLevel('export'), ec = eMax ? 0 : nextCost(L.exp); buttons.push({ kind: 'export', label: `📦 ${priceTag(ec)}`, cost: ec, machine: L.exp, title: 'Export Dock', stat: `+${Math.round(G.exportBonus(el_) * 100)}% → +${Math.round(G.exportBonus(el_ + 1) * 100)}%`, action: () => upgradeTarget(L.exp, 1), info: upInfo('Export Dock', G.tierStat('export', el_) || '+0% bonus cash per item', G.tierStat('export', el_ + 1), eMax) }); }
     const LP = G.lineProgress(all, F, f, slot), lpct = Math.round((LP.pts / LP.max) * 100), todo = lpct >= 100 ? '✅ maxed' : `· ${lpct}% upgraded`;
-    place(S0, buttons, `Line ${slot + 1} · ${G.ITEMS[G.oreOfFloor(G.absF(S.me.asc, d.f))].name} ${fmt(G.ITEMS[G.oreOfFloor(G.absF(S.me.asc, d.f))].price * G.lineValueMult(slot, d.f))} · ${G.tierName('dropper', dl)} ${todo}`, { headerColor: lpct >= 100 ? '#86efac' : undefined, lamp: lpct >= 100 ? 'green' : 'amber' });
+    const it = G.ITEMS[G.oreOfFloor(G.absF(S.me.asc, d.f))], text = (v) => `${G.tierName('dropper', dl)} · ${it.name} ${fmt(it.price * G.lineValueMult(slot, d.f))} · ${v == null ? '$…' : '$' + fmt(v)}/s ${todo}`, txt = text(lineIps(f, slot));
+    const cg = place(S0, buttons, txt, { headerColor: lpct >= 100 ? '#86efac' : undefined, lamp: lpct >= 100 ? 'green' : 'amber' });
+    if (cg.userData.head) BTN.heads.push({ ...cg.userData.head, f, slot, text, txt });   /* 💵 income per second, kept live by updateButtons */
   }
   // 🛒 the next free line slot: a ghost outline on the floor and a console to buy it
   const used = G.usedSlots(all, F, f);
@@ -4542,14 +5289,14 @@ function rebuildButtons(home, f) {
     let slot = 0; while (used.has(slot)) slot++;
     const S0 = G.LINE_SLOTS[slot], cost = G.lineCost(G.absF(S.me.asc, f), used.size);
     const ghost = new THREE.Mesh(box(G.LINES.LEN, 0.04, 0.9), GHOST_MAT); ghost.position.set(F.x0 + S0.x0 + G.LINES.LEN / 2, y0 + 0.03, F.y0 + S0.row + 0.5); btnRoot.add(ghost); BTN.consoles.push(ghost);
-    place(S0, [{ kind: 'buy', label: `🛒 ${priceTag(cost)}`, cost, title: 'Buy a conveyor line', action: () => send({ t: 'buyLine', f, slot }), info: `Buy conveyor line ${used.size + 1} of ${G.LINES.PER_FLOOR} on this floor<br><span class="muted">Dropper → conveyors → Export Dock</span>` }], `🛒 Line ${used.size + 1}/${G.LINES.PER_FLOOR} for sale`, { headerColor: '#86efac', style: 'buy' });
+    place(S0, [{ kind: 'buy', label: `🛒 ${priceTag(cost)}`, cost, title: 'Buy a conveyor line', stat: '+1 line', action: () => send({ t: 'buyLine', f, slot }), info: `Buy conveyor line ${used.size + 1} of ${G.LINES.PER_FLOOR} on this floor<br><span class="muted">Dropper → conveyors → Export Dock</span>` }], `🛒 Line ${used.size + 1}/${G.LINES.PER_FLOOR} for sale`, { headerColor: '#86efac', style: 'buy' });
   }
   // 🏗️ your top floor: a console that builds the next floor (or tells you to Ascend when the set is full)
   if (f === S.me.floors - 1) {
     const cap = G.maxFloorsFor(S.me.asc), bx = F.x0 + 5.6, bz = F.y0 + 0.75;
     if (S.me.floors < cap) {
       const cost = G.floorPrice(S.me, S.me.floors), nf = S.me.floors + 1, ore = G.oreOfFloor(G.absF(S.me.asc, S.me.floors));
-      makeConsole({ x: bx, z: bz, y: y0, big: true, style: 'build', headerColor: '#86efac', header: `🏗️ BUILD FLOOR ${nf}`, buttons: [{ kind: 'build', label: `🏗️ ${priceTag(cost)}`, cost, title: `Build floor ${nf}`, action: () => send({ t: 'buildFloor', n: 1 }),
+      makeConsole({ x: bx, z: bz, y: y0, big: true, style: 'build', headerColor: '#86efac', header: `🏗️ BUILD FLOOR ${nf}`, buttons: [{ kind: 'build', label: `🏗️ ${priceTag(cost)}`, cost, title: `Build floor ${nf}`, stat: ore !== G.oreOfFloor(G.absF(S.me.asc, S.me.floors - 1)) ? `+10 slots · 💎 ${G.ITEMS[ore].name}` : '+10 line slots', action: () => send({ t: 'buildFloor', n: 1 }),
         info: `Floor ${nf}: 10 more line slots${ore !== G.oreOfFloor(G.absF(S.me.asc, S.me.floors - 1)) ? `<br><span class="up">💎 New ore: ${G.ITEMS[ore].name} (${fmt(G.orePriceAt(S.me.asc, S.me.floors))} each)</span>` : `<br><span class="muted">drops ${G.ITEMS[ore].name}</span>`}` }] });
     } else { const t = cachedSprite('⭐ Floor set complete! Ascend in the Tower panel (V)', { color: '#fde68a', size: 44, scale: 0.6 }); t.position.set(bx, y0 + 2.2, F.y0 + 0.4); btnRoot.add(t); BTN.consoles.push(t); }
   }
@@ -4561,10 +5308,10 @@ function rebuildButtons(home, f) {
     return;
   }
   const ICON = { dropper: '🏭', upgrader: '✨', export: '📦' }, everything = bulkCost(mine);
-  const buttons = [{ kind: 'all', label: `⬆ All ${priceTag(everything)}`, cost: everything, title: 'Upgrade everything', action: () => send({ t: 'upgradeMany', scope: 'all', f }), info: `Every machine on floor ${f + 1} goes up one level<br><span class="muted">cheapest first, as far as your cash goes</span>` }];
+  const buttons = [{ kind: 'all', label: `⬆ All ${priceTag(everything)}`, cost: everything, title: 'Upgrade everything', stat: 'every machine +1 level', action: () => send({ t: 'upgradeMany', scope: 'all', f }), info: `Every machine on floor ${f + 1} goes up one level<br><span class="muted">cheapest first, as far as your cash goes</span>` }];
   for (const k of ['dropper', 'upgrader', 'export']) {
     const list = mine.filter((q) => q.k === k); if (!list.length) continue; const cost = bulkCost(list), lowest = Math.min(...list.map(G.levelOf));
-    buttons.push({ kind: k === 'export' ? 'export' : k, label: `${ICON[k]} ${priceTag(cost)}`, cost, title: `All ${G.MACHINES[k].name}s`, action: () => send({ t: 'upgradeMany', scope: 'kind', k, f }), info: `All ${list.length} ${G.MACHINES[k].name}s on this floor +1 level<br><span class="muted">lowest is ${G.tierName(k, lowest)}: ${G.tierStat(k, lowest)}</span>` });
+    buttons.push({ kind: k === 'export' ? 'export' : k, label: `${ICON[k]} ${priceTag(cost)}`, cost, title: `All ${G.MACHINES[k].name}s`, stat: `${list.length} × +1 level`, action: () => send({ t: 'upgradeMany', scope: 'kind', k, f }), info: `All ${list.length} ${G.MACHINES[k].name}s on this floor +1 level<br><span class="muted">lowest is ${G.tierName(k, lowest)}: ${G.tierStat(k, lowest)}</span>` });
   }
   makeConsole({ x: sx, z: sz, y: y0, big: true, style: 'station', header: `🔧 UPGRADE STATION · floor ${f + 1}`, buttons });
 }
@@ -4593,20 +5340,29 @@ function updateButtons(dt) {
   if (sig !== BTN.sig || S.f !== BTN.f || bulkUnlocked() !== BTN.bulk || (S.me && S.me.asc) !== BTN.asc || (S.me && S.me.floors) !== BTN.floors || (S.me && S.me.topLines) !== BTN.top || (S.me && S.me.topReady) !== BTN.ready) { BTN.top = S.me && S.me.topLines; BTN.ready = S.me && S.me.topReady; BTN.sig = sig; BTN.f = S.f; BTN.bulk = bulkUnlocked(); BTN.asc = S.me && S.me.asc; BTN.floors = S.me && S.me.floors; if (inside) { rebuildButtons(home, S.f); const r = mergeStatic(btnRoot, (o) => !!o.userData.btn || o.material === GHOST_MAT); BTN.consoles.push(...r.made); } else clearButtons(); }   /* ~150 console meshes -> a few draws */
   btnRoot.visible = !!inside;
   const locked = aimLocked();
-  if (!inside) { $('btnInfo').classList.add('hidden'); $('crosshair').classList.remove('hot'); if (cv.style.cursor) cv.style.cursor = ''; return; }
+  if (!inside) { HOLD.on = false; $('btnInfo').classList.add('hidden'); $('crosshair').classList.remove('hot'); if (cv.style.cursor) cv.style.cursor = ''; return; }
   // locked: what the crosshair points at · free mouse: what the cursor is over (one cursor either way)
   BTN.hover = !firstPerson() || modalKind ? null : locked ? buttonAt(0, 0) : buttonAt((S.mouse.x / innerWidth) * 2 - 1, -(S.mouse.y / innerHeight) * 2 + 1);
+  if (BTN.heads.length && performance.now() - BTN.headAt > 1000) {   /* 💵 line headers: refresh each line's $/s (asks the server every few s) */
+    BTN.headAt = performance.now(); wantLineIncome();
+    for (const h of BTN.heads) { const t = h.text(lineIps(h.f, h.slot)); if (t === h.txt) continue; h.txt = t; const n = cachedSprite(t, { color: h.color, size: 40, scale: h.scale }); h.hs.material = n.material; h.hs.scale.copy(n.scale); }
+  }
+  if (HOLD.on) {   /* keep pressing what's under the cursor / crosshair; stop quietly when you can't afford it, it's maxed or you look away */
+    const hb = BTN.hover, now = performance.now(); if (hb) HOLD.lost = 0; else HOLD.lost ||= now;   /* a rebuilt console can miss the ray for a frame: only let go after 250 ms off the button */
+    if (modalKind || (!hb && now - HOLD.lost > 250)) HOLD.on = false;
+    else if (hb && now >= HOLD.next) { if (hb.cost > 0 && me.cash >= hb.cost) { pressButton(hb); HOLD.next = performance.now() + 1000 * G.holdBuyGap(G.shopLv(me, 'holdBuy')); } else HOLD.on = false; }   /* wall clock, so low fps doesn't slow it */
+  }
   const want = BTN.hover && !locked ? 'pointer' : ''; if (cv.style.cursor !== want) cv.style.cursor = want;
   const pulse = Math.sin(performance.now() / 250) * 0.25;
   if (BTN.spins) for (const r of BTN.spins) { r.rotation.z += dt * 1.2; r.position.y += Math.sin(performance.now() / 600) * 0.0008; }
   for (const b of BTN.list) {
     const ok = b.cost > 0 && me.cash >= b.cost, col = !(b.cost > 0) ? 0xfacc15 : ok ? 0x22c55e : 0xef4444;
     b.cap.material.color.setHex(col); b.cap.material.emissive.setHex(col); b.cap.material.emissiveIntensity = (b === BTN.hover ? 2.2 : 0.8) + (ok ? pulse : 0);
-    b.press = Math.max(0, b.press - dt); b.cap.position.y = b.capY - (b.press > 0 ? 0.05 : 0); b.cap.scale.setScalar(b === BTN.hover ? 1.18 : 1);
+    b.press = Math.max(0, b.press - dt); b.cap.position.y = b.capY - (b.press > 0 ? (KBTN ? 0.03 : 0.05) : 0); b.cap.scale.setScalar(b === BTN.hover ? 1.18 : 1);
   }
   $('crosshair').classList.toggle('hot', !!BTN.hover);
   const bi = $('btnInfo'), hb = BTN.hover;
-  if (hb) {
+  if (hb && false) {   /* the hover tooltip is off: price + stat change are written on the desk under each button */
     const ok = hb.cost > 0 && me.cash >= hb.cost, key = hb.info + ok + hb.cost;
     if (bi.dataset.k !== key) { bi.dataset.k = key; bi.innerHTML = `<b>${hb.title}</b><br>${hb.info}<div class="${!(hb.cost > 0) || ok ? 'up' : 'down'}">${!(hb.cost > 0) ? '⭐ Maxed' : ok ? `Click to buy · $${fmt(hb.cost)}` : `Need $${fmt(hb.cost)}`}</div>`; }
     bi.classList.toggle('free', !locked); if (!locked) { bi.style.left = S.mouse.x + 'px'; bi.style.top = S.mouse.y + 22 + 'px'; } else { bi.style.left = ''; bi.style.top = ''; }
@@ -4744,8 +5500,8 @@ function styleTools(extra) {
 const chip = (label, on, toggle) => el('button', { class: 'chipbtn' + (on ? ' on' : ''), onclick: () => { toggle(); renderModal(); } }, label);
 const matchSearch = (it) => !styleSearch || (it.name + ' ' + it.rarity + ' ' + (it.kind || '') + ' ' + (it.style || '')).toLowerCase().includes(styleSearch.toLowerCase());
 function cosSwatch(c) {
-  const bg = c.col === 'rainbow' || c.anim === 'rainbow' ? 'linear-gradient(90deg,#f43f5e,#f59e0b,#22c55e,#3b82f6,#a855f7)' : c.col2 ? `linear-gradient(135deg,${c.col} 55%,${c.col2} 55%)` : (c.col || 'rgba(255,255,255,.08)');
-  return el('span', { class: 'cswatch', style: `background:${bg}` }, c.col ? '' : G.SLOT_INFO[c.slot][0]);
+  const bg = c.col === 'rainbow' || c.anim === 'rainbow' ? 'linear-gradient(90deg,#f43f5e,#f59e0b,#22c55e,#3b82f6,#a855f7)' : c.pal ? `linear-gradient(135deg,${c.pal[0]},${c.pal[1]},${c.pal[2]})` : c.col2 ? `linear-gradient(135deg,${c.col} 55%,${c.col2} 55%)` : (c.col || 'rgba(255,255,255,.08)');
+  return el('span', { class: 'cswatch', style: `background:${bg}` }, c.icon || (c.col && !c.pal ? '' : G.SLOT_INFO[c.slot][0]));
 }
 // ---------- live 3D preview in the Style menu ----------
 // A tiny second renderer (created on first use) shows your character turning slowly. The canvas is re-appended on every
@@ -4810,13 +5566,13 @@ function renderStyle(body, me) {
       const mil = it.mil !== undefined, unl = mil && G.msDone(me, it.mil);
       grid.append(el('div', { class: 'coscard' + (cur === it.id ? ' on' : have ? '' : unl ? ' buy' : ' locked'), style: `--rc:${R.col}`, onclick: have ? () => send({ t: 'equip', slot: styleSlot, id: it.id }) : unl ? () => send({ t: 'claimCos', id: it.id }) : null },
         cosSwatch(it), el('div', { class: 't' }, it.name), el('div', { class: 'small', style: `color:${R.col}` }, R.name),
-        el('div', { class: 'small muted' }, cur === it.id ? '✓ Wearing' : have ? 'Click to wear' : mil ? (unl ? '🏅 Unlocked: click to claim' : `🏅 ${G.MILESTONES[it.mil].text}`) : lvl ? `Level ${lvl[0]}` : '🎁 Crates')));
+        el('div', { class: 'small muted' }, cur === it.id ? '✓ Wearing' : have ? 'Click to wear' : it.pk ? `🏃 Parkour shop · 🪙 ${fmt(it.pk)}${it.pkStars ? ` · ⭐ ${it.pkStars}` : ''}` : mil ? (unl ? '🏅 Unlocked!' : `🏅 ${G.MILESTONES[it.mil].text}`) : lvl ? `Level ${lvl[0]}` : '🎁 Crates')));
     }
     right.append(grid, el('div', { class: 'small muted', style: 'margin-top:6px' }, 'Cosmetics drop from crates (C) and 🏅 milestone rewards unlock as you progress in every mode. 🧤 Hands and 🌈 Mythic items are very rare.'));
     body.append(el('div', { class: 'style-layout' }, stylePreviewPanel(), right));
   } else {
     const tc = me.tcos || { own: [], eq: {} }, own = new Set(tc.own), done = G.msCount(me), nextM = G.MILESTONES.find((m, i) => !G.msDone(me, i));
-    body.append(el('h2', {}, '🏙️ Tower cosmetics'), el('div', { class: 'small muted' }, `Pieces unlock for free at 🏅 milestones from every mode: ${done}/${G.MILESTONES.length} reached${nextM ? ` · next: ${nextM.text}` : ''}. 🌈 Animated pieces come from crates and the top milestones.`));
+    body.append(el('h2', {}, '🏙️ Tower cosmetics'), el('div', { class: 'small muted' }, `Pieces unlock by themselves at 🏅 milestones from every mode: ${done}/${G.MILESTONES.length} reached${nextM ? ` · next: ${nextM.text}` : ''}. 🌈 Animated pieces come from crates and the top milestones.`));
     const bar = tabs(G.TOWER_SLOTS, towerSlot, own, (s) => { towerSlot = s; });
     body.append(bar, styleTools([chip('Show locked', towerShowLocked, () => { towerShowLocked = !towerShowLocked; }), chip('Unlocked', towerBuyable, () => { towerBuyable = !towerBuyable; })]));
     const cur = tc.eq[towerSlot] || null, open = (it) => own.has(it.id) || G.cosUnlocked(me, it);
@@ -4825,7 +5581,7 @@ function renderStyle(body, me) {
     grid.append(el('div', { class: 'coscard' + (!cur ? ' on' : ''), onclick: () => send({ t: 'equip', slot: towerSlot, id: null }) }, el('div', { class: 't' }, 'Default'), el('div', { class: 'small muted' }, 'Your floor-set colours')));
     for (const it of list) {
       const have = own.has(it.id), mi = G.cosMilestone(it), unl = mi >= 0 && G.msDone(me, mi), R = G.COS_RARITY[it.rarity];
-      const status = cur === it.id ? '✓ On your tower' : have ? 'Click to use' : it.exclusive ? '🎁 Crate exclusive' : unl ? '🏅 Unlocked: click to claim' : `🔒 ${G.MILESTONES[mi].text}`;
+      const status = cur === it.id ? '✓ On your tower' : have ? 'Click to use' : it.exclusive ? '🎁 Crate exclusive' : unl ? '🏅 Unlocked!' : `🔒 ${G.MILESTONES[mi].text}`;
       grid.append(el('div', { class: 'coscard' + (cur === it.id ? ' on' : have ? '' : unl ? ' buy' : ' locked'), style: `--rc:${R.col}`,
         onclick: have ? () => send({ t: 'equip', slot: towerSlot, id: it.id }) : unl ? () => send({ t: 'claimCos', id: it.id }) : null },
         cosSwatch(it), el('div', { class: 't' }, it.name), el('div', { class: 'small', style: `color:${R.col}` }, R.name), el('div', { class: 'small' + (have || unl ? '' : ' muted') }, status)));
@@ -4833,7 +5589,47 @@ function renderStyle(body, me) {
     body.append(grid);
   }
 }
-// tower rooftop pieces (kind 0-9 from the shop, 10-11 crate exclusives)
+// 🏙️ tower pieces v2: per-floor colour patterns, beacon shapes and searchlights (G tower items with pat / pal / kind)
+const tcPal = (c) => c.pal || [c.col, c.col, c.col2 || c.col];
+function tcPatCol(c, f, floors, out) {
+  const p = tcPal(c);
+  if (c.pat === 'fade') { const t = floors > 1 ? f / (floors - 1) : 0; return t < 0.5 ? out.set(p[0]).lerp(_c2.set(p[1]), t * 2) : out.set(p[1]).lerp(_c2.set(p[2]), (t - 0.5) * 2); }
+  if (c.pat === 'stripes') return out.set(f % 2 ? p[0] : p[1]);
+  if (c.pat === 'bands') return out.set(p[Math.floor(f / 5) % 3]);
+  return out.set(p[1] || c.col);
+}
+const tcHash = (x) => { const s = Math.sin(x * 12.9898) * 43758.5453; return s - Math.floor(s); };
+const beamMat = (col, op = 0.24) => new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+const BEAM_GEO = keep(new THREE.CylinderGeometry(0.25, 3.4, 44, 16, 1, true).translate(0, 22, 0));
+function makeBeacon(c, r, col) {
+  const k = (c && c.kind) || 'orb', P = c && c.pal ? c.pal : [col, col, col], g = new THREE.Group(), gl = glow(col, 4);
+  const add = (geo, mat, x = 0, y = 0, z = 0, par = g) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); par.add(m); return m; };
+  if (k === 'cube') { const m = add(box(r * 1.5, r * 1.5, r * 1.5), gl); m.rotation.x = 0.62; m.userData.spinY = 1.2; }
+  else if (k === 'diamond') { const m = add(new THREE.OctahedronGeometry(r * 1.2), gl); m.scale.y = 1.5; m.userData.spinY = 1; }
+  else if (k === 'crystal') { add(new THREE.IcosahedronGeometry(r * 1.1, 0), gl).userData.spinY = 0.7; const o = new THREE.Group(); o.userData.spinY = -1.1; g.add(o); for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2; add(new THREE.OctahedronGeometry(r * 0.35), glow(P[2], 4), Math.cos(a) * r * 2, 0, Math.sin(a) * r * 2, o); } }
+  else if (k === 'halo') { add(new THREE.SphereGeometry(r * 0.8, 14, 10), gl); for (const [rx, sp] of [[1.2, 1.5], [-0.9, -1.1]]) { const ring = add(new THREE.TorusGeometry(r * 1.7, r * 0.1, 8, 36), glow(P[2], 3)); ring.rotation.x = rx; ring.userData.spinY = sp; } }
+  else if (k === 'twin') { const o = new THREE.Group(); o.userData.spinY = 2; g.add(o); add(new THREE.SphereGeometry(r * 0.7, 14, 10), gl, r * 1.5, 0, 0, o); add(new THREE.SphereGeometry(r * 0.7, 14, 10), glow(P[2], 4), -r * 1.5, 0, 0, o); }
+  else if (k === 'flame') { add(new THREE.ConeGeometry(r * 0.95, r * 2.8, 10), gl, 0, r * 0.8, 0).userData.flicker = 1; add(new THREE.ConeGeometry(r * 0.5, r * 1.7, 8), glow(P[2], 5), 0, r * 0.45, 0).userData.flicker = 1.3; }
+  else if (k === 'skybeam') { add(new THREE.SphereGeometry(r * 0.8, 14, 10), gl); add(new THREE.CylinderGeometry(r * 0.3, r * 0.55, 70, 12, 1, true), beamMat(col, 0.28), 0, 35, 0); }
+  else add(new THREE.SphereGeometry(r, 14, 10), gl);
+  if (c && c.anim === 'rainbow') g.traverse((o) => { if (o.isMesh) o.userData.rainbow = true; });
+  return g;
+}
+/* 🔦 searchlights on the four roof corners: up / sweep / cross / spin / party */
+function makeLights(c, x, y, z, N) {
+  const g = new THREE.Group(), k = c.kind || 'up', P = tcPal(c), h = N / 2 - 0.7; g.position.set(x, y, z);
+  [[-h, -h], [h, -h], [h, h], [-h, h]].forEach(([px, pz], i) => {
+    const out = Math.atan2(px, pz), col = k === 'party' ? P[i % 3] : k === 'cross' ? (i % 2 ? P[2] : P[1]) : P[1];
+    const base = new THREE.Mesh(cyl(0.35, 0.45, 0.5, 10), std('#334155', { metal: 0.7, rough: 0.35 })); base.position.set(px, 0.25, pz); g.add(base);
+    const piv = new THREE.Group(); piv.position.set(px, 0.55, pz); piv.rotation.order = 'YXZ'; g.add(piv);
+    const tilt = k === 'cross' ? -0.45 : k === 'spin' ? 0.7 : 0.18, sp = k === 'party' ? 1.7 : k === 'spin' ? 0.8 : 0;
+    piv.rotation.set(tilt, out, 0); piv.userData.spinYa = sp ? [out, sp * (i % 2 ? -1 : 1)] : null;
+    if (k === 'sweep' || k === 'cross' || k === 'party') piv.userData.sweepX = [tilt, k === 'cross' ? 0.25 : 0.4, k === 'party' ? 1.9 : 0.8, i * 1.7];
+    const beam = new THREE.Mesh(BEAM_GEO, beamMat(col)); beam.userData.beamRainbow = c.anim === 'rainbow' ? i * 0.25 : undefined; piv.add(beam);
+  });
+  return g;
+}
+// tower rooftop pieces (kind 0-9 classic, 10-11 crate exclusives, 12-21 v2 shapes)
 function makeRoof(c, x, y, z) {
   const g = new THREE.Group(), m = std(c.col, { metal: 0.75, rough: 0.3 }), add = (geo, mat, px, py, pz, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(px, py, pz); o.rotation.set(rx, ry, rz); o.castShadow = true; g.add(o); return o; };
   g.position.set(x, y, z);
@@ -4850,6 +5646,29 @@ function makeRoof(c, x, y, z) {
     case 9: add(cyl(0.6, 1.6, 10, 4), m, 0, 5, 0, 0, Math.PI / 4); add(new THREE.ConeGeometry(0.85, 1.4, 4), glow(c.col, 1), 0, 10.7, 0, 0, Math.PI / 4); break;
     case 10: for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; add(new THREE.ConeGeometry(0.6, 3, 4), glow('#22d3ee', 2.5), Math.cos(a) * 4, 1.5, Math.sin(a) * 4).userData.rainbow = true; } add(new THREE.TorusGeometry(4, 0.2, 8, 40), glow('#22d3ee', 2.5), 0, 0.3, 0, Math.PI / 2).userData.rainbow = true; g.userData.spinY = 0.4; break;
     case 11: add(new THREE.SphereGeometry(1.8, 24, 16), std('#020617', { rough: 0.2 }), 0, 4, 0); { const d = add(new THREE.TorusGeometry(3.4, 0.5, 8, 48), glow('#7c3aed', 3), 0, 4, 0, 1.3); d.userData.spinZ = 1.5; } break;
+    case 12: { const acc = glow(c.col2 || '#fde68a', 2.2); add(cyl(4.2, 4.6, 1.4, 24), m, 0, 0.7, 0); for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; add(new THREE.ConeGeometry(0.55, 2.2, 6), m, Math.cos(a) * 4.1, 2.5, Math.sin(a) * 4.1); add(new THREE.SphereGeometry(0.35, 10, 8), acc, Math.cos(a) * 4.1, 3.75, Math.sin(a) * 4.1); } add(new THREE.OctahedronGeometry(1.1), acc, 0, 2.6, 0).userData.spinY = 0.8; break; }   /* 👑 Crown */
+    case 13: { const white = std('#f8fafc', { rough: 0.5 }), red = std('#dc2626', { rough: 0.5 }); add(cyl(1.4, 2, 8, 16), white, 0, 4, 0); for (const y of [1.5, 4.5]) { const r = (yy) => 2 - (yy / 8) * 0.6 + 0.04; add(cyl(r(y + 0.6), r(y - 0.6), 1.2, 16), red, 0, y, 0); }
+      add(cyl(1.1, 1.1, 1.4, 12), glow(c.col2 || '#fde68a', 2.2), 0, 8.7, 0); add(new THREE.ConeGeometry(1.5, 1.4, 12), m, 0, 10.1, 0);
+      const bm = new THREE.Group(); bm.position.y = 8.7; bm.userData.spinY = 1.2; g.add(bm); const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 1.8, 20, 10, 1, true), beamMat(c.col2 || '#fde68a', 0.22)); beam.rotation.z = Math.PI / 2; beam.position.x = 10.6; bm.add(beam); break; }   /* 🗼 Lighthouse */
+    case 14: { const wall = std('#7f1d1d', { rough: 0.6 }); for (let i = 0; i < 3; i++) { const s = 7 - i * 2; add(box(s * 0.75, 1.2, s * 0.75), wall, 0, i * 2.4 + 0.6, 0); add(new THREE.ConeGeometry(s, 1.4, 4), m, 0, i * 2.4 + 1.9, 0, 0, Math.PI / 4); }
+      add(cyl(0.12, 0.2, 2.5, 8), m, 0, 8.6, 0); add(new THREE.SphereGeometry(0.4, 12, 8), glow(c.col2 || '#fde68a', 2.5), 0, 10, 0); break; }   /* 🏯 Pagoda */
+    case 15: { const white = std('#f8fafc', { metal: 0.3, rough: 0.4 }); add(cyl(1.3, 1.3, 7, 16), white, 0, 4.5, 0); add(new THREE.ConeGeometry(1.3, 3, 16), m, 0, 9.5, 0);
+      for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; add(box(0.15, 2.2, 1.4), m, Math.cos(a) * 1.75, 1.9, Math.sin(a) * 1.75, 0, -a); }
+      add(cyl(0.45, 0.45, 0.12, 16), glow(c.col2 || '#22d3ee', 2), 0, 6, 1.31, Math.PI / 2); add(new THREE.ConeGeometry(0.9, 1.6, 12), glow('#f97316', 3), 0, 0.4, 0, Math.PI).userData.flicker = 1.5; break; }   /* 🚀 Rocket */
+    case 16: { for (const s of [-1, 1]) for (let i = -3; i <= 3; i++) { add(box(1.6, 1.4, 0.8), m, i * 3.3, 0.7, s * 11.6); add(box(0.8, 1.4, 1.6), m, s * 11.6, 0.7, i * 3.3); }
+      for (const [px, pz] of [[-10.6, -10.6], [10.6, -10.6], [10.6, 10.6], [-10.6, 10.6]]) { add(cyl(1.4, 1.5, 4, 12), m, px, 2, pz); add(new THREE.ConeGeometry(1.9, 2.6, 12), std(c.col2 || '#1d4ed8', { rough: 0.6 }), px, 5.3, pz); }
+      add(box(4, 3, 4), m, 0, 1.5, 0); add(cyl(0.08, 0.08, 3, 6), m, 0, 4.5, 0); add(box(1.6, 0.9, 0.05), std(c.col2 || '#dc2626', { rough: 0.8 }), 0.8, 5.5, 0); break; }   /* 🏰 Castle */
+    case 17: { for (const z of [-1.3, 1.3]) for (const s of [-1, 1]) add(box(0.3, 7.4, 0.3), m, s * 1.6, 3.5, z, 0, 0, s * 0.22);
+      const w = new THREE.Group(); w.position.y = 7.2; w.userData.spinZ = 0.35; g.add(w); const acc = glow(c.col2 || '#f472b6', 1.8);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(5, 0.16, 8, 48), m); w.add(rim);
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2, sp = new THREE.Mesh(box(0.1, 10, 0.1), m); sp.rotation.z = a; w.add(sp); const cab = new THREE.Mesh(box(0.9, 0.9, 1.2), acc); cab.position.set(Math.cos(a) * 5, Math.sin(a) * 5, 0); w.add(cab); } break; }   /* 🎡 Ferris Wheel */
+    case 18: { add(cyl(0.6, 1.2, 1.6, 12), m, 0, 0.8, 0); add(new THREE.SphereGeometry(3, 20, 14), new THREE.MeshStandardMaterial({ color: c.col, metalness: 0.7, roughness: 0.3, wireframe: true }), 0, 4.6, 0).userData.spinY = 0.25;
+      add(new THREE.SphereGeometry(2.2, 18, 12), glow(c.col2 || '#22d3ee', 1.2), 0, 4.6, 0); const ring = add(new THREE.TorusGeometry(4.1, 0.15, 8, 48), glow(c.col2 || '#22d3ee', 2.4), 0, 4.6, 0); ring.rotation.x = 1.2; ring.userData.spinY = 0.6; break; }   /* 🌐 Globe */
+    case 19: { for (const [px, pz] of [[-1.6, -1.6], [1.6, -1.6], [1.6, 1.6], [-1.6, 1.6]]) add(cyl(0.15, 0.15, 5, 6), m, px, 2.5, pz); add(cyl(2.6, 2.6, 3, 20), m, 0, 6.5, 0);
+      add(new THREE.ConeGeometry(2.8, 1.6, 20), m, 0, 8.8, 0); add(new THREE.TorusGeometry(2.66, 0.1, 6, 36), glow(c.col2 || '#38bdf8', 2), 0, 6.5, 0, Math.PI / 2); break; }   /* 🛢️ Water Tower */
+    case 20: { const acc = glow(c.col2 || '#a855f7', 2.2); add(cyl(2, 2.6, 1.2, 8), m, 0, 0.6, 0); const gem = add(new THREE.OctahedronGeometry(2.4), acc, 0, 4.8, 0); gem.scale.y = 1.4; gem.userData.spinY = 0.5;
+      const o = new THREE.Group(); o.position.y = 4.8; o.userData.spinY = -0.8; g.add(o); for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2, s = new THREE.Mesh(new THREE.OctahedronGeometry(0.6), acc); s.position.set(Math.cos(a) * 4, 0, Math.sin(a) * 4); o.add(s); } break; }   /* 💎 Giant Gem */
+    case 21: add(cyl(0.12, 0.18, 12, 8), m, 0, 6, 0); add(new THREE.SphereGeometry(0.35, 12, 8), m, 0, 12.2, 0); add(box(4, 2.4, 0.06), std(c.col2 || '#dc2626', { rough: 0.8 }), 2.15, 10.6, 0); add(box(4, 0.5, 0.1), std('#f8fafc', { rough: 0.8 }), 2.15, 10.6, 0); break;   /* 🚩 Flagpole */
   }
   return g;
 }
@@ -4888,7 +5707,7 @@ function renderStats(body, me) {
   body.append(list, el('div', { class: 'small muted' }, 'Bars: each line on that floor (hover for its $/s and ore/s). Includes running boosts and events.'));
 }
 function renderModal() {
-  const body = $('modalBody'), me = S.me, boxEl = body.parentElement, scroll = boxEl.scrollTop, K = modalKind;
+  const body = $('modalBody'), me = S.me, boxEl = body.parentElement, scroll = boxEl.scrollTop, K = modalKind, innerScroll = saveInnerScroll(body);
   uiRemember(); boxEl.dataset.kind = K || '';
   if (K === 'base' && body.querySelector('canvas.landmap')) { refreshBaseText(); return; }
   if (K === 'lines' && me && G.shopLv(me, 'linesMenu') && LM.root && body.contains(LM.root) && LM.f === lmFloor()) { wantLineIncome(); updateLines(); return; }
@@ -4901,9 +5720,10 @@ function renderModal() {
         card('🌟 Perks & medals', 'Spend ⭐ Stars on permanent perks (K). Fully upgraded floors earn medals (V → Medals): each one is +0.5% ore value forever.'),
         card('⚡ Tower Core', 'The reactor on your ground floor stores what you earn offline (F to collect). Its Overdrive lever doubles your tower for 2 minutes.'),
         card('⛏️ Mine (2)', 'Mine blocks for 💠 Shards, rank A → Z, prestige for 🔶 tokens and perks. Your mine starts 12 × 12 and grows as you rank up and prestige. Mine Mastery raises what your tower sells, forever.'),
-        card('🔫 Basement (3)', 'A shooter under your tower. Clear floors for 🔩 Scrap to unlock and upgrade 5 guns: Revolver, SMG, Shotgun, Launcher and the 🌩️ Storm Coil (built from Warden parts). Your deepest floor boosts your tower.'),
+        card('🔫 Basement (3)', 'A shooter under your tower: 10 zones with their own enemies and a unique boss every 10th floor. Clear floors for 🔩 Scrap to unlock and upgrade 12 guns, rank them up with kills and unlock variants from bosses. Your deepest floor boosts your tower.'),
         card('🌾 Farm (4)', 'Walk into your own farm: plant and harvest, collect eggs, sell cheap goods at your stand or haul the rest to the Capital market. Buy tractors and trucks, then hire farmhands and drivers to run it for you.'),
         card('🎰 Casino (6)', 'Slots, the wheel, roulette and Crash. Just for fun: bet cash you can spare.'),
+        card('🏃 Parkour (8)', 'Run 40 courses in 5 worlds (3 ⭐ each: finish, beat the star time, find the 3 💎 gems), race the time trials for medals and climb the Endless Spire. Beat levels to learn moves (double jump, wall jump, dash, glide, grapple); spend 🪙 Run Coins on upgrades and parkour-only cosmetics. Stars, medals and your Spire height lift your tower sales.'),
         card('🏡 Your plot', 'Towers stand in blocks of 4 between streets. Move yours any time (free, every 10 minutes): Menu → Account → Move my tower.'),
         card('👑 Capital (5)', 'Great Works (L) the whole server builds for permanent buffs, and the Scrap Titan World Boss every 10–16 minutes (F hits, R dodges).'),
         card('🎁 Rewards', 'Levels, daily quests and achievements (P) pay crate keys. Open them in Crates (C); boosts wait in its Boosts tab.')),
@@ -4926,7 +5746,7 @@ function renderModal() {
     const TABS = {
       tower: { label: '🏙️ Tower', cur: '⭐', curName: 'Prestige Stars', have: me.stars || 0, how: `Earn ⭐ by Ascending your tower (next Ascension: ⭐ ${G.ascendStars(me.asc || 0)}).`, list: G.PRESTIGE_SHOP.map((d) => ({ ...d, lv: G.shopLv(me, d.id), text: d.desc(G.shopLv(me, d.id)) })), buy: (d) => send({ t: 'buyPerk', id: d.id }) },
       mine: { label: '⛏️ Mine', cur: '🔶', curName: 'Prison Tokens', have: M.ptok || 0, how: `Earn 🔶 by prestiging your mine at rank Z (you're at ${G.RANKS[M.rank]}${M.prestige ? ' · P' + M.prestige : ''}).`, list: G.PRISON_SHOP.map((d) => ({ ...d, lv: G.prisonLv(me, d.id), text: d.desc(G.prisonLv(me, d.id)) })), buy: (d) => send({ t: 'buyPrisonPerk', id: d.id }) },
-      bsm: { label: '🔫 Basement', cur: '🔥', curName: 'Boss Cores', have: b.cores || 0, how: `Earn 🔥 the first time you beat each boss (every 10th floor; your best is B${b.best || 0}).`, list: G.BSM_SHOP.map((d) => ({ ...d, lv: G.bsmLv(b, d.id), text: d.desc(G.bsmLv(b, d.id)) })), buy: (d) => send({ t: 'buyBsmPerk', id: d.id }) },
+      bsm: { label: '🔫 Basement', cur: '🔥', curName: 'Boss Cores', have: b.cores || 0, how: `Earn 🔥 ${G.BSM_CORES.n} for every new ${G.BSM_CORES.every}-floor record (B5, B10, B15...; your best is B${b.best || 0}).`, list: G.BSM_SHOP.map((d) => ({ ...d, lv: G.bsmLv(b, d.id), text: d.desc(G.bsmLv(b, d.id)) })), buy: (d) => send({ t: 'buyBsmPerk', id: d.id }) },
     };
     if (!TABS[prestigeTab]) prestigeTab = 'tower';
     body.append(el('div', { class: 'lbtabs' }, ...Object.entries(TABS).map(([k, T]) => el('button', { class: 'lbtab' + (prestigeTab === k ? ' on' : ''), onclick: () => { prestigeTab = k; uiRemember(); renderModal(); sfx('click'); } }, T.label))));
@@ -4942,7 +5762,7 @@ function renderModal() {
     body.append(el('div', { class: 'perk-head' }, el('h2', {}, `🌟 Perks · ${T.label}`), el('div', { class: 'perk-cur' }, `${T.cur} ${fmt(T.have)}`, el('span', { class: 'small muted' }, ` ${T.curName}`))),
       el('div', { class: 'small muted' }, T.how), perkGrid(T.list, T.have, T.cur, T.buy));
   } else if (K === 'lines') {
-    if (!G.shopLv(me, 'linesMenu')) { body.append(el('h2', {}, '📋 Lines Menu'), el('div', { class: 'notice' }, 'Run your lines with the consoles on each floor of your tower. The 📋 Lines Menu perk (⭐ 1 in Perks, K) lets you manage every line from anywhere.'), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => openModal('prestige') }, '🌟 Open Perks'))); }
+    if (!G.shopLv(me, 'linesMenu')) { body.append(el('h2', {}, '📋 Lines Menu'), el('div', { class: 'notice' }, `Run your lines with the consoles on each floor of your tower. The 📋 Lines Menu perk (⭐ ${G.PRESTIGE_SHOP.find((d) => d.id === 'linesMenu').cost(0)} in Perks, K) lets you manage every line from anywhere.`), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => openModal('prestige') }, '🌟 Open Perks'))); }
     else renderLines(body);
   } else if (K === 'plot') {
     const moving = !me.pickPlot;
@@ -4969,6 +5789,18 @@ function renderModal() {
     body.append(el('h3', {}, 'Land'), el('div', { class: 'small muted', id: 'landInfo' }));
     const cv = el('canvas', { class: 'landmap', width: 500, height: 500 }); body.append(cv);
     body.append(el('div', { class: 'small muted' }, 'Map of the area around you. White outline = your tower. Sand = the Capital. Grey = streets.'));
+    { /* 🔑 Account security: recovery code + change password (both ask for the current password) */
+      const pw = (ph, ac) => el('input', { class: 'txt', type: 'password', maxlength: 64, placeholder: ph, autocomplete: ac });
+      const cur1 = pw('Current password', 'current-password'), cur2 = pw('Current password', 'current-password'), np = pw('New password (6+)', 'new-password');
+      const has = !!S.recAt, when = has ? new Date(S.recAt).toLocaleDateString() : '';
+      body.append(el('h3', {}, '🔒 Account security'),
+        el('div', { class: 'card' }, el('div', { class: 't' }, has ? `🔑 Recovery code: ✅ set up (${when})` : '🔑 Recovery code: ⚠️ not set up yet'),
+          el('div', { class: 'small muted' }, has ? 'Lost it? Make a new one: the old code stops working.' : 'Make one now: it is the only way back in if you forget your password.'),
+          S.recCode ? el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => openModal('reccode') }, '👀 Show my new code again')) : null,
+          el('div', { class: 'acct-row' }, cur1, el('button', { class: 'btn' + (has ? '' : ' primary'), onclick: () => { if (!cur1.value) return toast('Type your current password first.', 'err'); send({ t: 'newRecovery', pass: cur1.value }); cur1.value = ''; } }, has ? 'Make a new code' : 'Make my code'))),
+        el('div', { class: 'card' }, el('div', { class: 't' }, '🔒 Change password'),
+          el('div', { class: 'acct-row' }, cur2, np, el('button', { class: 'btn', onclick: () => { if (!cur2.value || np.value.length < 6) return toast('Type your current password and a new one (6+ characters).', 'err'); send({ t: 'changePass', pass: cur2.value, newPass: np.value }); cur2.value = ''; np.value = ''; } }, 'Change'))));
+    }
     body.append(el('div', { class: 'btnrow' }, el('button', { class: 'btn danger', onclick: () => { send({ t: 'logout', token: sess.get('ct3_token') }); sess.del('ct3_token'); location.reload(); } }, '⎋ Log out')));
     refreshBaseText(); drawLandMap();
   } else if (K === 'travel') {
@@ -4978,7 +5810,8 @@ function renderModal() {
     grid.append(place('2', '⛏️ Mine', `Your private mine: ${G.RANKS[me.mine.rank]} rank, ${G.mineSize ? G.mineSize(me.mine) + ' × ' + G.mineSize(me.mine) : ''} blocks`, 'mine'),
       place('3', '🔫 Basement', `The shooter under your tower: floor B${(me.bsm && me.bsm.cur) || 1}, best B${(me.bsm && me.bsm.best) || 0}`, 'basement'),
       place('4', '🌾 Farm', me.ranchOpen ? 'Grow, haul to the Capital, mechanize, then automate' : '🚧 Still being built', 'ranch', me.ranchOpen ? 'Go' : 'Soon'),
-      place('6', '🎰 Casino', 'Slots, the wheel, roulette and Crash', 'casino'));
+      place('6', '🎰 Casino', 'Slots, the wheel, roulette and Crash', 'casino'),
+      place('8', '🏃 Parkour', `Courses, time trials and the Endless Spire: ⭐ ${(me.pkr && me.pkr.stars) || 0} / 120 stars`, 'pkr'));
     grid.prepend(el('div', { class: 'card' }, el('div', { class: 't' }, '🏠 Home ', el('kbd', {}, '1')), el('div', { class: 'small muted' }, 'Your tower'), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { send({ t: 'travel', to: 'home' }); closeModal(); } }, 'Go'))),
       el('div', { class: 'card' }, el('div', { class: 't' }, `👑 ${G.districtName(0)} `, el('kbd', {}, '5')), el('div', { class: 'small muted' }, 'Great Works, the World Boss and everyone else'), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { send({ t: 'travel', to: 0 }); closeModal(); } }, 'Travel'))));
     body.append(grid);
@@ -4986,20 +5819,23 @@ function renderModal() {
     const Wk = S.works; if (!Wk) return;
     const mine = me.pledge;
     body.append(el('h2', {}, '🏛️ Great Works of the Capital'),
-      el('div', { class: 'small muted' }, `The whole server builds these together (${G.WORK_STAGES} stages each). Pick one and set how much of your profit it gets: every stage boosts everyone forever and pays every helper a crate key. Playing any mode helps too: mined blocks and Basement kills add points to your Work.`),
+      el('div', { class: 'small muted' }, `The whole server builds these together (${G.WORK_STAGES} stages each) with floors: every tower floor anyone builds counts for all three Works, the Sky Spire first, the Railway and the Star Forge later. Every stage boosts everyone forever and pays every floor builder a crate key. Points (your profit share, mined blocks, Basement kills) raise your builder rank.`),
+      el('div', { class: 'card', style: 'margin:8px 0' }, el('div', { class: 't' }, `🏗️ ${fmt(workFloors())} floors built on this server`),
+        el('div', { class: 'small' }, `You: floor ${me.floors} now · ${fmt(G.floorsBuiltOf(me))} floors built in total (Ascensions keep it)`),
+        Wk.floorTop && Wk.floorTop.length ? el('div', { class: 'small muted' }, 'Top builders: ' + Wk.floorTop.map((q) => `${q.n} (${fmt(q.v)})`).join(', ')) : ''),
       worksShareSlider(me));
     const eff = Wk.effects, RK = G.CONTRIB_RANKS, r = me.contribRank, nr = RK[r + 1];
     body.append(el('div', { class: 'small' }, `World buffs now: +${Math.round(eff.sell * 100)}% ore value · +${Math.round(eff.drill * 100)}% dropper speed · +${Math.round(eff.gild * 100)}% gilded-ore chance`),
       el('div', { class: 'small' }, 'Your builder rank: ', el('b', {}, r >= 0 ? RK[r].name : 'none yet'), ` · ${fmt(me.contrib)} points${nr ? ` · next: ${nr.name} at ${fmt(nr.pts)} (+1 ${G.CRATES[nr.key].name} key)` : ''}`));
     const grid = el('div', { class: 'grid works' });
     for (const w of G.WORKS) {
-      const d = Wk.works.find((x) => x.id === w.id), st = d.stage, done = st >= G.WORK_STAGES, f = workFrac(d), next = G.WORK_TARGETS[Math.min(st, G.WORK_STAGES - 1)], mineW = mine === w.id;
+      const d = Wk.works.find((x) => x.id === w.id), st = d.stage, done = st >= G.WORK_STAGES, f = workFrac(d), next = workNext(d), mineW = mine === w.id;
       grid.append(el('div', { class: 'card' + (mineW ? ' sel' : '') }, el('div', { class: 't', style: `color:${w.color}` }, `${w.icon} ${w.name}`),
         el('div', { class: 'small' }, `Stage ${st}/${G.WORK_STAGES} · now ${w.buffText(st)} for everyone`),
         el('div', { class: 'bar' }, el('div', { style: `width:${f * 100}%;background:${w.color}` })),
-        el('div', { class: 'small muted' }, done ? '✅ Complete!' : `${fmt(d.pts)} / ${fmt(next)} points → stage ${st + 1}: ${w.buffText(st + 1)}`),
+        el('div', { class: 'small muted' }, done ? '✅ Complete!' : `🏗️ ${fmt(workFloors())} / ${fmt(next)} floors → stage ${st + 1}: ${w.buffText(st + 1)}`),
         el('div', { class: 'small muted' }, `${d.builders} builder${d.builders === 1 ? '' : 's'} · you: ${fmt(me.myWorks[w.id] || 0)} pts${d.top.length ? ' · top: ' + d.top.slice(0, 3).map((q) => `${q.n} (${fmt(q.v)})`).join(', ') : ''}`),
-        el('div', { class: 'btnrow' }, mineW ? el('span', { class: 'small up' }, '🏗️ Your tower is building this') : el('button', { class: 'btn primary', disabled: done, onclick: () => send({ t: 'pledge', work: w.id }) }, '🏗️ Build this one'))));
+        el('div', { class: 'btnrow' }, mineW ? el('span', { class: 'small up' }, '🏗️ Your points go here') : el('button', { class: 'btn primary', disabled: done, onclick: () => send({ t: 'pledge', work: w.id }) }, '🏗️ Give my points here'))));
     }
     const today = me.workToday || 0;
     body.append(grid, el('div', { class: 'small', style: 'margin-top:8px' }, `Today: ${fmt(today)} / ${fmt(G.WORK_DAILY_FULL)} full-value points${today >= G.WORK_DAILY_FULL ? ` · extra points count ${G.WORK_OVER_CAP * 100}% until tomorrow` : ''}`),
@@ -5008,21 +5844,37 @@ function renderModal() {
   } else if (K === 'armory') {
     const b = me.bsm, sc = b.scrap;
     if (armoryTab === 'clear') armoryTab = 'guns';
-    body.append(el('div', { class: 'lbtabs' }, ...[['guns', '🔫 Guns'], ['perks', '🧰 Perks'], ['floors', '🗺️ Floors'], ['best', '📖 Bestiary'], ['bty', '📜 Bounties'], ['top', '🏆 Top Delvers']].map(([k, label]) => el('button', { class: 'lbtab' + (armoryTab === k ? ' on' : ''), onclick: () => { armoryTab = k; renderModal(); } }, label))));
+    body.append(el('div', { class: 'lbtabs' }, ...[['guns', '🔫 Guns'], ['vars', '🎨 Variants'], ['perks', '🧰 Perks'], ['floors', '🗺️ Floors & bosses'], ['best', '📖 Bestiary'], ['bty', '📜 Bounties'], ['top', '🏆 Top Delvers']].map(([k, label]) => el('button', { class: 'lbtab' + (armoryTab === k ? ' on' : ''), onclick: () => { armoryTab = k; renderModal(); } }, label))));
     body.append(el('h2', {}, '🔫 The Armory'), el('div', {}, '🔩 Scrap: ', el('b', {}, fmt(sc)), el('span', { class: 'small muted' }, ` · Combat level ${G.combatLevel(b.xp)} (+${Math.round((G.bsmDmgBonus(b) - 1) * 100)}% damage) · floor B${b.cur || 1} · best B${b.best} (tower sales +${Math.round((G.bsmTowerMult(me) - 1) * 100)}%) · 🔩 Scrap Crate keys: ${(me.keys && me.keys.bsm) || 0}`)));
     if (armoryTab === 'guns') {
-      body.append(el('div', { class: 'grid' }, ...G.GUN_IDS.map((id, i) => { const Gn = G.GUNS[id], own = b.guns[id] !== undefined, L = G.gunLv(b.guns[id]), dps = G.gunDmg(id, L) * Gn.pellets * G.gunRate(id, L, Gn.rateMax ? 0.75 : 0) * G.bsmDmgBonus(b) * (1 + G.bsmCrit(L, id) * (G.bsmCritMult(b) - 1));
-        const track = (k) => { const M = G.gunMod(id, k), lv = L[k], maxed = lv >= M.max, cost = maxed ? 0 : G.modCost(id, k, lv);
-          return el('div', { class: 'row', style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px' }, el('span', { class: 'small', title: M.desc }, `${M.icon} ${M.name} ${lv}/${M.max}`),
-            el('button', { class: 'btn primary', style: 'padding:3px 10px', disabled: maxed || sc < cost, onclick: () => send({ t: 'bsmUpGun', id, mod: k }) }, maxed ? 'MAX' : `🔩 ${fmt(cost)}`)); };
-        return el('div', { class: 'card' + (b.gun === id ? ' done' : '') }, el('div', { class: 't' }, `${Gn.icon} ${Gn.name}`),
-          el('div', { class: 'small muted' }, `${Gn.role ? Gn.role + ' · ' : ''}${fmt(G.gunDmg(id, L))} dmg${Gn.pellets > 1 ? ' x' + Gn.pellets : ''} · ${Gn.rateMax ? `${G.gunRate(id, L, 0).toFixed(0)}→${G.gunRate(id, L, 1).toFixed(0)}` : G.gunRate(id, L).toFixed(1)}/s · crit ${Math.round(G.bsmCrit(L, id) * 100)}%${Gn.nade ? ` · blast ${G.gunBlast(id, L).toFixed(1)} m` : ` · range ${Gn.range} m`}${Gn.chain ? ` · ${G.gunChain(id, L)} jumps` : ''} · ~${fmt(dps)} DPS`),
-          el('div', { class: 'small muted' }, `⚖️ Fully maxed: ~${fmt(G.gunDps(id, { d: 50, r: 20, c: 20 }, b))} DPS to one target${Gn.nade ? ' (every enemy in the blast)' : Gn.chain ? ` + ${G.gunChain(id, L)} jumps` : Gn.pierce > 1 ? ' (through 2 enemies)' : Gn.pellets > 1 ? ' (point blank)' : ''}`),
-          ...(own ? [track('d'), track('r'), track('c'), el('div', { class: 'btnrow' }, el('button', { class: 'btn', disabled: b.gun === id, onclick: () => send({ t: 'bsmGun', id }) }, b.gun === id ? '✅ Equipped' : 'Equip'))]
+      body.append(el('div', { class: 'notice' }, `🏅 Every gun counts its own kills: ${G.GUN_TIERS.map((T) => T.icon + ' ' + fmt(T.n)).join(' · ')}. Each tier gives that gun +10% damage and +10 more Damage levels to buy (Silver also +5% fire rate, Diamond +5% crit, Mythic its Mastery). 🎨 Variants unlock in their own tab.`));
+      body.append(el('div', { class: 'grid' }, ...G.GUN_IDS.map((id) => { const Gn = G.GUNS[id], D = G.gunDef(id, b), own = b.guns[id] !== undefined, L = G.gunLv(b.guns[id]), kills = G.gunKills(b, id), t = D.tier, T = t ? G.GUN_TIERS[t - 1] : null, N = G.GUN_TIERS[t];
+        const track = (k) => { const M = G.gunMod(id, k), lv = L[k], cap = G.gunCap(b, id, k), maxed = lv >= cap, cost = maxed ? 0 : G.modCost(id, k, lv), more = k === 'd' && t < G.GUN_TIERS.length;
+          return el('div', { class: 'row', style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px' }, el('span', { class: 'small', title: M.desc }, `${M.icon} ${M.name} ${lv}/${cap}`),
+            el('button', { class: 'btn primary', style: 'padding:3px 10px', disabled: maxed || sc < cost, title: maxed && more ? 'Reach the next kill tier with this gun for +10 Damage levels' : '', onclick: () => send({ t: 'bsmUpGun', id, mod: k }) }, maxed ? (more ? '🔒 next tier' : 'MAX') : `🔩 ${fmt(cost)}`)); };
+        const vars = G.VARIANT_IDS.filter((v) => G.GUN_VARIANTS[v].base === id && b.vars && b.vars[v]);
+        const stats = `${fmt(G.gunDmg(id, L) * D.dmgK)} dmg${D.pellets > 1 ? ' x' + D.pellets : ''}${D.rockets ? ` x${D.rockets + (id === 'swarm' ? Math.floor(L.c / 5) : 0)} rockets` : ''} · ${D.rateMax ? `${(G.gunRate(id, L, 0) * D.rateK).toFixed(0)}→${(G.gunRate(id, L, 1) * D.rateK).toFixed(0)}` : (G.gunRate(id, L) * D.rateK).toFixed(1)}/s · crit ${Math.round(Math.min(1, G.bsmCrit(L, id) + D.critAdd) * 100)}%${D.nade ? ` · blast ${(G.gunBlast(id, L) * D.blastK).toFixed(1)} m` : ` · range ${D.range} m`}${D.chain ? ` · ${D.chain.n + D.chainAdd + (id === 'plasma' ? Math.floor(L.c / 4) : 0)} jumps` : ''} · ~${fmt(G.gunDps(id, L, b))} DPS`;
+        const tierRow = own ? [el('div', { class: 'small', style: `color:${T ? T.color : '#94a3b8'};font-weight:700` }, `${T ? T.icon + ' ' + T.name : '⬜ No tier yet'} · ${fmt(kills)} kills${N ? ` · ${N.icon} ${N.name} at ${fmt(N.n)}` : ` · 🌈 Mastery: ${G.GUN_MASTERY[id].desc}`}`),
+          N ? el('div', { class: 'bar' }, el('div', { style: `width:${Math.min(100, ((kills - (T ? T.n : 0)) / (N.n - (T ? T.n : 0))) * 100)}%;background:${N.color}` })) : null] : [];
+        const varRow = vars.length ? el('div', { class: 'btnrow', style: 'flex-wrap:wrap;gap:4px' }, el('button', { class: 'btn' + (!D.vid ? ' primary' : ''), style: 'padding:3px 8px', onclick: () => send({ t: 'bsmVar', id, v: null }) }, `${Gn.icon} Standard`),
+          ...vars.map((v) => el('button', { class: 'btn' + (D.vid === v ? ' primary' : ''), style: 'padding:3px 8px', onclick: () => send({ t: 'bsmVar', id, v }) }, `${G.GUN_VARIANTS[v].icon} ${G.GUN_VARIANTS[v].name}`))) : null;
+        return el('div', { class: 'card' + (b.gun === id ? ' done' : ''), style: D.vid ? `border-color:${D.color}` : '' }, el('div', { class: 't' }, `${D.icon} ${D.name}`), ...tierRow,
+          el('div', { class: 'small muted' }, `${Gn.role ? Gn.role + ' · ' : ''}${stats}`), D.vdesc ? el('div', { class: 'small', style: `color:${D.color}` }, `🎨 ${D.vdesc}`) : null,
+          el('div', { class: 'small muted' }, `⚖️ Fully maxed (Damage ${G.gunCap(b, id, 'd')}): ~${fmt(G.gunDps(id, { d: G.gunCap(b, id, 'd'), r: 20, c: 20 }, b))} DPS`),
+          ...(own ? [track('d'), track('r'), track('c'), varRow, el('div', { class: 'btnrow' }, el('button', { class: 'btn', disabled: b.gun === id, onclick: () => send({ t: 'bsmGun', id }) }, b.gun === id ? '✅ Equipped' : 'Equip'))]
             : Gn.wonder ? (() => { const have = G.wonderParts(b), all = have.length >= G.WONDER_PARTS.length;
-              return [el('div', { class: 'small', style: 'margin-top:4px' }, '🧩 Wonder parts (beat each Warden once):'), ...G.WONDER_PARTS.map((w) => el('div', { class: 'small' + (have.includes(w) ? '' : ' muted') }, `${have.includes(w) ? '✅' : '⬜'} ${w.icon} ${w.name}: B${w.d} Warden`)),
+              return [el('div', { class: 'small', style: 'margin-top:4px' }, '🧩 Wonder parts (beat each boss once):'), ...G.WONDER_PARTS.map((w) => el('div', { class: 'small' + (have.includes(w) ? '' : ' muted') }, `${have.includes(w) ? '✅' : '⬜'} ${w.icon} ${w.name}: B${w.d} ${G.ENEMIES[G.bsmBoss(w.d)].name}`)),
                 el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: !all || sc < Gn.unlock, onclick: () => send({ t: 'bsmBuyGun', id }) }, all ? `🛠️ Build 🔩 ${fmt(Gn.unlock)}` : `🔒 ${have.length}/${G.WONDER_PARTS.length} parts`))]; })()
             : [el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: b.best < Gn.depth || sc < Gn.unlock, onclick: () => send({ t: 'bsmBuyGun', id }) }, b.best < Gn.depth ? `🔒 Reach B${Gn.depth}` : `Unlock 🔩 ${fmt(Gn.unlock)}`))])); })));
+    } else if (armoryTab === 'vars') {
+      body.append(el('div', { class: 'notice' }, `🎨 Gun variants: reworked versions of your guns with a new trick and a new look. Two open up each time you beat the boss on ${G.VARIANT_FLOORS.map((d) => 'B' + d).join(', ')}. A variant keeps the gun's upgrades and kill tier; switch back and forth any time, here or on the gun's card.`));
+      for (const f of G.VARIANT_FLOORS) { const open = b.best >= f, boss = G.ENEMIES[G.bsmBoss(f)];
+        body.append(el('h3', { style: 'margin:12px 0 4px' }, `${open ? '🔓' : '🔒'} B${f} · ${boss.icon} ${boss.name}`), el('div', { class: 'grid' }, ...G.VARIANT_IDS.filter((v) => G.GUN_VARIANTS[v].floor === f).map((v) => {
+          const V = G.GUN_VARIANTS[v], have = b.vars && b.vars[v], base = b.guns[V.base] !== undefined, cost = G.variantCost(v), on = b.gv && b.gv[V.base] === v;
+          return el('div', { class: 'card' + (on ? ' done' : ''), style: `border-color:${V.color}${open ? '' : ';opacity:.6'}` }, el('div', { class: 't', style: `color:${V.color}` }, `${V.icon} ${V.name}`), el('div', { class: 'small muted' }, `Variant of the ${G.GUNS[V.base].icon} ${G.GUNS[V.base].name}`), el('div', { class: 'small' }, V.desc),
+            el('div', { class: 'btnrow' }, have ? el('button', { class: 'btn' + (on ? '' : ' primary'), disabled: on, onclick: () => send({ t: 'bsmVar', id: V.base, v }) }, on ? '✅ Equipped' : 'Equip')
+              : el('button', { class: 'btn primary', disabled: !open || !base || sc < cost, onclick: () => send({ t: 'bsmBuyVar', v }) }, !open ? `🔒 Beat B${f}` : !base ? `🔒 Unlock the ${G.GUNS[V.base].name}` : `Unlock 🔩 ${fmt(cost)}`))); })));
+      }
     } else if (armoryTab === 'perks') {
       body.append(el('div', { class: 'grid' }, ...Object.entries(G.PERKS).map(([k, P]) => { const lv = b.perks[k] || 0, maxed = lv >= P.max, cst = maxed ? 0 : G.perkCost(k, lv);
         return el('div', { class: 'card' + (maxed ? ' done' : '') }, el('div', { class: 't' }, `${P.icon} ${P.name} ${lv}/${P.max}`), el('div', { class: 'small muted' }, P.desc), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: maxed || sc < cst, onclick: () => send({ t: 'bsmPerk', k }) }, maxed ? 'MAX' : `🔩 ${fmt(cst)}`))); })),
@@ -5031,10 +5883,16 @@ function renderModal() {
       const top = G.bsmMaxFloor(b), picks = []; for (let d = 1; d <= top; d += 5) picks.push(d);   /* unlocked checkpoints: B1, B6, B11… */
       const cur = b.cur || 1; if (!picks.includes(cur)) picks.push(cur); picks.sort((x, y) => x - y);
       const go = (d) => { send({ t: 'bsmGoto', d }); if (!S.inBsm) send({ t: 'enterBsm' }); closeModal(); };
-      body.append(el('div', { class: 'notice' }, `🗺️ Continue from your saved floor (B${b.cur || 1}) or restart from any checkpoint you've unlocked. A new checkpoint opens every 5 floors.`),
-        el('div', { class: 'grid' }, ...picks.map((d) => el('div', { class: 'card' + (d === (b.cur || 1) ? ' done' : '') }, el('div', { class: 't' }, `${d === (b.cur || 1) ? '💾' : '🚩'} B${d}${d === (b.cur || 1) ? ' · saved' : ' · checkpoint'}`),
-          el('div', { class: 'small muted' }, `x${G.bsmScrapMult(d).toFixed(1)} Scrap per kill`),
-          el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => go(d) }, S.inBsm && BSM.depth === d ? 'Restart' : 'Go'))))));
+      body.append(el('div', { class: 'notice' }, `🗺️ Continue from your saved floor (B${cur}) or restart from any checkpoint you've unlocked. A new checkpoint opens every 5 floors; a new zone every 10.`),
+        el('div', { class: 'grid' }, ...picks.map((d) => { const Z = G.bsmZone(d); return el('div', { class: 'card' + (d === cur ? ' done' : '') }, el('div', { class: 't' }, `${d === cur ? '💾' : '🚩'} B${d}${d === cur ? ' · saved' : ' · checkpoint'}`),
+          el('div', { class: 'small muted' }, `${Z.icon} ${Z.name} · x${G.bsmScrapMult(d).toFixed(1)} Scrap per kill`),
+          el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => go(d) }, S.inBsm && BSM.depth === d ? 'Restart' : 'Go'))); })));
+      const bosses = []; for (let d = 10; d <= Math.max(100, Math.ceil((b.best + 1) / 10) * 10); d += 10) bosses.push(d);
+      body.append(el('h3', { style: 'margin:14px 0 4px' }, '⚔️ Boss fights'), el('div', { class: 'small muted' }, 'Replay any boss you have beaten. Your saved floor stays where it is: the hatch takes you back to it afterwards. Each boss drops its 🔩 Scrap Crate key once a day.'),
+        el('div', { class: 'grid' }, ...bosses.map((d) => { const E = G.ENEMIES[G.bsmBoss(d)], Z = G.bsmZone(d), won = d <= b.best, lp = G.bsmLoop(d);
+          return el('div', { class: 'card', style: `border-color:${Z.trim}${won ? '' : ';opacity:.6'}` }, el('div', { class: 't' }, `${won ? E.icon : '❔'} ${won || d <= b.best + 10 ? E.name : 'Unknown boss'}`), el('div', { class: 'small muted' }, `B${d} · ${Z.icon} ${Z.name}${lp ? ` · round ${lp + 1} (tougher)` : ''}`),
+            won || d <= b.best + 10 ? el('div', { class: 'small' }, E.boss.title) : null,
+            el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: !won, onclick: () => go(d) }, won ? (S.inBsm && BSM.depth === d ? '🔁 Restart' : '🔁 Replay') : `🔒 Reach B${d}`))); })));
     } else if (armoryTab === 'top') {
       const L = (S.lb && S.lb.delvers) || [], myName = S.me && S.me.name, mine = L.findIndex((r) => r.n === myName);
       body.append(el('div', { class: 'notice' }, `🏆 The deepest delvers in the world (deepest floor, then kills). Your best: B${b.best}${mine >= 0 ? ` · you're #${mine + 1}!` : ''}`),
@@ -5043,11 +5901,12 @@ function renderModal() {
           el('span', { class: 'lbname' }, el('span', { class: 'dot' + (r.on ? ' on' : '') }), r.tg ? el('span', { class: 'lbtag' }, `[${r.tg}]`) : null, el('b', { style: `color:${r.c}` }, r.n), el('span', { class: 'lbsub' }, `${fmt(r.k || 0)} kills · tower +${Math.round(((r.x || 1) - 1) * 100)}%`)),
           el('b', { class: 'lbval' }, `B${r.v}`))) : [el('li', { class: 'lbempty' }, 'Nobody yet. Clear a floor to get on the board!')])));
     } else if (armoryTab === 'best') {
-      body.append(el('div', { class: 'notice' }, `📖 Every enemy type has kill milestones (${G.BEST_TIERS.map(fmt).join(' / ')}). Each tier: +5% damage against that type, +5% Scrap from it, and a one-time Scrap reward.`),
-        el('div', { class: 'grid' }, ...Object.entries(G.ENEMIES).map(([k, E]) => { const n = b.kills[k] || 0, tier = G.bestTier(n), nxt = G.BEST_TIERS[tier];
-          return el('div', { class: 'card' + (tier >= G.BEST_TIERS.length ? ' done' : '') }, el('div', { class: 't' }, `${E.icon} ${E.name} · tier ${tier}/${G.BEST_TIERS.length}`),
-            el('div', { class: 'small muted' }, n ? `${fmt(n)} defeated${nxt ? ` · next tier at ${fmt(nxt)} (+🔩 ${fmt(G.bestReward(tier + 1))})` : ' · complete!'}` : `Not met yet · first seen from B${E.from}`),
-            el('div', { class: 'bar' }, el('div', { style: `width:${nxt ? Math.min(100, (n / nxt) * 100) : 100}%` }))); })));
+      body.append(el('div', { class: 'notice' }, `📖 Every enemy type has kill milestones (${G.BEST_TIERS.map(fmt).join(' / ')}). Each tier: +5% damage against that type, +5% Scrap from it, and a one-time Scrap reward.`));
+      G.BSM_ZONES.forEach((Z, zi) => { const list = Object.entries(G.ENEMIES).filter(([, E]) => E.z === zi), seenZ = b.best >= zi * 10;
+        body.append(el('h3', { style: 'margin:12px 0 4px' }, `${Z.icon} ${Z.name} · B${zi * 10 + 1}-B${zi * 10 + 10}`), el('div', { class: 'grid' }, ...list.map(([k, E]) => { const n = b.kills[k] || 0, tier = G.bestTier(n), nxt = G.BEST_TIERS[tier], known = n > 0 || seenZ;
+          return el('div', { class: 'card' + (tier >= G.BEST_TIERS.length ? ' done' : ''), style: known ? '' : 'opacity:.55' }, el('div', { class: 't' }, `${known ? E.icon : '❔'} ${known ? E.name : '???'}${E.boss ? ' 👑' : ''} · tier ${tier}/${G.BEST_TIERS.length}`),
+            el('div', { class: 'small muted' }, n ? `${fmt(n)} defeated${nxt ? ` · next tier at ${fmt(nxt)} (+🔩 ${fmt(G.bestReward(tier + 1))})` : ' · complete!'}` : `Not met yet · ${E.spawnOnly ? 'splits off a bigger enemy' : E.boss ? `boss of B${E.from}` : `first seen on B${E.from}`}`),
+            el('div', { class: 'bar' }, el('div', { style: `width:${nxt ? Math.min(100, (n / nxt) * 100) : 100}%` }))); }))); });
     } else {
       const L = (b.bty && b.bty.list) || [];
       body.append(el('div', { class: 'notice' }, `📜 Three new Bounties every day. Each pays 🔩 ${fmt(G.bountyReward(b.best) * 3)} Scrap (grows with your best floor); finish all three for a 💎 Rare key.`),
@@ -5056,6 +5915,10 @@ function renderModal() {
     body.append(el('div', { class: 'btnrow', style: 'margin-top:10px' }, S.inBsm ? el('button', { class: 'btn danger', onclick: () => { closeModal(); send({ t: 'leaveBsm' }); } }, '🚪 Leave the Basement') : el('button', { class: 'btn primary', onclick: () => { closeModal(); send({ t: 'enterBsm' }); } }, '🔫 Go down to the Basement (3)')));
   } else if (K === 'ranch') {
     ranchUI().renderModal(body, me);   /* public/ranch.js */
+  } else if (K === 'fish') {
+    fishMode().renderModal(body, me);   /* 🎣 public/fish.js */
+  } else if (K === 'pkr') {
+    pkMode().renderModal(body, me);   /* 🏃 public/parkour.js */
   } else if (K === 'enchants') {
     // 🛠️ Mine Workshop: enchants (core + procs + late), contracts, pickaxes & gear
     if (workshopTab === 'bots' || workshopTab === 'bombs') workshopTab = 'ctr';
@@ -5119,6 +5982,7 @@ function renderModal() {
     const drops = (S.chunks.get(G.ck(me.home[0], me.home[1]))?.machines || []).filter((m) => m.k === 'dropper');
     const byOre = {}; for (const d of drops) { const o = G.oreOfFloor(G.absF(me.asc, d.f)); byOre[o] = (byOre[o] || 0) + G.TOWER.tiers[G.levelOf(d)].rate; }
     body.append(navTabs('tower', [['tower', '🏙️ Tower'], ['medals', '🏅 Medals']]), el('h2', {}, `🏙️ Your Tower: ${me.floors} floor${me.floors > 1 ? 's' : ''}`),
+      el('div', { class: 'small' }, `🏗️ ${fmt(G.floorsBuiltOf(me))} floors built in total (all runs, Ascensions keep it) · they count for the Great Works (L)`),
       el('div', { class: 'small muted' }, `Each floor drops a ${G.ORE_STEP}x richer ore than the one below.`),
       drops.length ? el('div', { class: 'grid' }, ...Object.keys(byOre).map((o) => el('div', { class: 'card' }, el('div', { class: 't' }, swatch(o), G.ITEMS[o].name), el('div', { class: 'small' }, `${byOre[o].toFixed(2)} ore/s · $${fmt(G.ITEMS[o].price)} base each`)))) : el('div', { class: 'small muted' }, 'No lines yet. Buy one at the 🛒 console on your floor.'),
       el('div', { class: 'small muted', style: 'margin-top:6px' }, `${drops.length} lines · ⭐ ${me.stars || 0} Prestige Stars (perks: K)`));
@@ -5133,7 +5997,7 @@ function renderModal() {
       body.append(el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: !full || me.cash < fc, onclick: () => send({ t: 'buildFloor', n: 1 }) }, full ? `🏗️ Build floor ${me.floors + 1}: $${fmt(fc)}` : `🔒 Floor ${me.floors + 1}: $${fmt(fc)}`)));
     } else if (asc < G.TOWER.MAX_ASC) {
       const nx = G.ERA_SETS[asc + 1];
-      const btn = el('button', { class: 'btn primary', onclick: () => { if (btn.dataset.arm) { send({ t: 'ascend' }); closeModal(); } else { btn.dataset.arm = '1'; btn.textContent = '⚠️ Click again: this resets your cash and machines'; } } }, `⭐ Ascend to ${nx.name}`);
+      const btn = el('button', { class: 'btn primary', onclick: () => { if (btn.dataset.arm) { send({ t: 'ascend' }); closeModal(); } else { btn.dataset.arm = '1'; btn.textContent = '⚠️ Click again: this resets your cash, vault and machines'; } } }, `⭐ Ascend to ${nx.name}`);
       body.append(el('div', { class: 'card', style: `margin-top:10px;border-color:${nx.trim}` }, el('div', { class: 't' }, `⭐ Floor set complete! Ascend to ${nx.name}`),
         el('div', { class: 'small' }, `Your tower starts again at floor 1 with the next set's richer ores, and the next run is ${G.maxFloorsFor(asc + 1)} floors tall. Cash and lines reset; perks, stars and the mine stay. You earn ⭐ ${G.ascendStars(asc)} Prestige Stars, all ore sells for +${Math.round((G.ascSellMult(asc + 1) - 1) * 100)}% forever, the new floors drop ${nx.name} ores, and a free starter line waits on floor 1.`),
         el('div', { class: 'btnrow' }, btn)));
@@ -5220,7 +6084,7 @@ function renderModal() {
     for (const [k, c] of Object.entries(G.CRATES)) {
       if (c.closed) continue;
       grid.append(el('div', { class: 'card', style: `border-color:${c.color}` }, el('div', { class: 't' }, `${c.icon} ${c.name}`), el('div', { class: 'small muted', id: 'keys_' + k }, `Keys: ${me.keys[k] || 0}`),
-        el('div', { class: 'small muted' }, k === 'titan' ? 'From the World Boss: big cash, Boost Packs, Stars, Boss Cores, tokens, legendary keys' : k === 'builder' ? 'From Great Works: cash, tower boosts, Works points, sometimes a Star' : k === 'daily' ? 'From your daily quests: a bit of every mode, plus mode keys' : k === 'mythic' ? 'The rarest: epic+ cosmetics, 3 Stars / tokens / Boss Cores, MEGA jackpots' : k === 'bsm' ? 'Basement: Scrap, Combat XP, free gun & perk upgrades, Basement boosts' : k === 'mine' ? "Shards for your next rank, Mining XP, bombs, mine boosts, rare Mother Lode & Prison Token" : k === 'legendary' ? 'Epic, legendary & 🌈 mythic cosmetics, 3x-long boosts, Boost Packs, Jackpots' : k === 'rare' ? 'Rare & epic cosmetics, 2x-long boosts, cash bundles' : 'Cash, boosts, XP, Shards, keys, common cosmetics'),
+        el('div', { class: 'small muted' }, k === 'farm' ? 'From farm level-ups and big hauls to the Capital market: Farm Coins, instant harvests, full coops, free animals, farm XP' : k === 'titan' ? 'From the World Boss: big cash, Boost Packs, Stars, Boss Cores, tokens, legendary keys' : k === 'builder' ? 'From Great Works: cash, tower boosts, Works points, sometimes a Star' : k === 'daily' ? 'From your daily quests: a bit of every mode, plus mode keys' : k === 'mythic' ? 'The rarest: epic+ cosmetics, 3 Stars / tokens / Boss Cores, MEGA jackpots' : k === 'bsm' ? 'Basement: Scrap, Combat XP, free gun & perk upgrades, Basement boosts' : k === 'mine' ? "Shards for your next rank, Mining XP, bombs, mine boosts, rare Mother Lode & Prison Token" : k === 'legendary' ? 'Epic, legendary & 🌈 mythic cosmetics, 3x-long boosts, Boost Packs, Jackpots' : k === 'rare' ? 'Rare & epic cosmetics, 2x-long boosts, cash bundles' : 'Cash, boosts, XP, Shards, keys, common cosmetics'),
         (() => { const d = el('details', { class: 'odds' }); d.open = ODDS_OPEN.has(k); d.ontoggle = () => { if (d.open) ODDS_OPEN.add(k); else ODDS_OPEN.delete(k); }; d.append(el('summary', {}, `📜 All ${G.poolOdds(k).length} rewards & odds`), el('div', { class: 'odds-list' }, ...G.poolOdds(k).sort((a, b2) => b2.pct - a.pct).map((e) => el('div', { class: 'odds-row ' + e.r }, el('span', {}, e.n), el('b', {}, e.pct >= 1 ? e.pct.toFixed(1) + '%' : e.pct.toFixed(2) + '%'))))); return d; })(),
         el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', id: 'open_' + k, disabled: !(me.keys[k] > 0), onclick: () => { if (crateSpin) return; send({ t: 'openCrate', kind: k }); setTimeout(() => { const b = document.getElementById('open_' + k); if (b) b.textContent = `Open (${Math.max(0, (S.me.keys[k] || 0))} left)`; }, 300); } }, `Open (${me.keys[k] || 0})`))));
     }
@@ -5245,6 +6109,18 @@ function renderModal() {
       el('td', {}, me.guild ? '' : el('button', { class: 'btn', disabled: g.members >= G.GUILD.max, onclick: () => send({ t: 'guildJoin', id: g.id }) }, 'Join'))));
     if (!guildData || !guildData.list.length) tb.append(el('tr', {}, el('td', { colspan: 5, class: 'muted' }, 'No guilds yet. Found the first one!')));
     body.append(tb);
+  } else if (K === 'reccode') {   /* 🔑 a recovery code, shown once (the server only keeps a scrambled copy) */
+    const R = S.recCode || {}, code = R.code || '';
+    const why = R.why === 'recovered' ? 'Your password was changed and every other device was logged out. Your old recovery code is used up: this is your new one.'
+      : R.why === 'new' ? 'Your old recovery code no longer works: this one replaces it.'
+      : 'Welcome! If you ever forget your password, this code lets you set a new one (login screen → "Forgot your password?").';
+    const fileName = `crazy-tycoon-recovery-${S.me.name}.txt`;
+    body.append(el('h2', {}, '🔑 Your recovery code'), el('p', {}, why), el('div', { class: 'rec-code' }, code),
+      el('p', { class: 'small muted' }, '⚠️ Save it now (write it down, screenshot it, or save the file). It is shown only this once: the game keeps just a scrambled copy and nobody can look it up later. Don\'t share it: anyone with it can change your password.'),
+      el('div', { class: 'btnrow' },
+        el('button', { class: 'btn', onclick: () => { (navigator.clipboard ? navigator.clipboard.writeText(code) : Promise.reject()).then(() => toast('📋 Copied', 'good'), () => toast('Select the code and copy it by hand.', 'err')); } }, '📋 Copy'),
+        el('button', { class: 'btn', onclick: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`Crazy Tycoon World recovery code\nUsername: ${S.me.name}\nCode: ${code}\n\nLogin screen -> "Forgot your password?" -> username + this code + a new password.\nUsing it makes a new code; this one then stops working.\n`], { type: 'text/plain' })); a.download = fileName; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); } }, '💾 Save as file'),
+        el('button', { class: 'btn primary', onclick: () => { S.recCode = null; closeModal(); } }, '✅ I saved it')));
   } else if (K === 'menu') {
     body.append(el('h2', {}, '⚙️ Menu'));
     // a labelled slider row that shows its value as you drag
@@ -5254,30 +6130,61 @@ function renderModal() {
       return el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, label), r, v);
     };
     const pct = (x) => `${Math.round(x * 100)}%`;
-    const q = el('select', { class: 'txt set-select' }); for (const [v, l] of [['auto', 'Auto'], ['extreme', 'Extreme (high-end GPUs: max detail + view distance)'], ['ultra', 'Ultra (ambient occlusion, sharp shadows: strong PCs)'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low (fastest)']]) { const o = el('option', { value: v }, l); if (SETTINGS.quality === v) o.selected = true; q.append(o); }
-    q.onchange = () => { SETTINGS.quality = q.value; saveSettings(); applyQuality(q.value === 'auto' ? 2 : QUALITY_IDS[q.value]); };
-    const rs = el('select', { class: 'txt set-select' }); for (const [v, l] of [['auto', 'Auto (native, lowers itself while the game is slow)'], ['2', '200% (supersampled)'], ['1.5', '150% (supersampled)'], ['1.25', '125%'], ['1', '100% (native)'], ['0.75', '75% (faster)']]) { const o = el('option', { value: v }, l); if (String(SETTINGS.scale) === v) o.selected = true; rs.append(o); }
-    rs.onchange = () => { SETTINGS.scale = rs.value; saveSettings(); applyQuality(qualityLevel); };
     const fpsCb = el('input', { type: 'checkbox' }); fpsCb.checked = SETTINGS.fps; fpsCb.onchange = () => { SETTINGS.fps = fpsCb.checked; saveSettings(); };
     const tpCb = el('input', { type: 'checkbox' }); tpCb.checked = !!SETTINGS.tpad; tpCb.onchange = () => { SETTINGS.tpad = tpCb.checked; SETTINGS.tpadAsked = true; saveSettings(); setAutoFire(false); S.mouse.ads = false; renderModal(); };
-    const section = (title, ...rows) => el('div', { class: 'set-sec' }, el('div', { class: 'set-title' }, title), ...rows);
-    body.append(el('div', { class: 'set-grid' },
-      section('🖥️ Graphics',
-        el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, 'Quality'), q, el('span', { class: 'set-val muted' }, `${Math.round(perf.fps)} FPS`)),
-        el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, 'Render scale'), rs, el('span', { class: 'set-val muted' }, `${Math.round(innerWidth * renderer.getPixelRatio())}×${Math.round(innerHeight * renderer.getPixelRatio())}`)),
-        el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, 'FPS counter'), el('label', { class: 'toggle' }, fpsCb, 'Show'), el('span')),
-        (() => { const c = el('select', { class: 'txt set-select' }); for (const [v, l] of [['0', 'Off (as fast as the screen)'], ['120', '120 FPS'], ['60', '60 FPS'], ['30', '30 FPS (saves battery)']]) { const o = el('option', { value: v }, l); if (String(SETTINGS.fpsCap || 0) === v) o.selected = true; c.append(o); }
-          c.onchange = () => { SETTINGS.fpsCap = +c.value; saveSettings(); perf.lowFor = perf.dynLow = 0; }; return el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, 'FPS limit'), c, el('span')); })(),
-        el('div', { class: 'set-sub' }, '🎛️ Advanced (overrides the quality preset; Auto = what the preset picks)'),
-        ...[['msaa', 'Anti-aliasing (MSAA)', [['auto', 'Auto'], ['0', 'Off'], ['2', '2×'], ['4', '4×'], ['8', '8×']]],
-          ['ao', 'Ambient occlusion', [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low (8 samples)'], ['high', 'High (16 samples)']]],
-          ['shadow', 'Shadow resolution', [['auto', 'Auto'], ['0', 'Off'], ['1024', '1024'], ['2048', '2048'], ['4096', '4096'], ['8192', '8192 (very heavy)']]],
-          ['view', 'View distance', [['auto', 'Auto'], ['0.6', '60%'], ['0.8', '80%'], ['1', '100%'], ['1.25', '125%'], ['1.5', '150% (heavy)']]],
-          ['bloom', 'Bloom glow', [['auto', 'Normal'], ['soft', 'Soft'], ['off', 'Off']]]].map(([k, label, opts]) => {
-          const sel = el('select', { class: 'txt set-select' }); for (const [v, l] of opts) { const o = el('option', { value: v }, l); if ((ADV()[k] || 'auto') === v) o.selected = true; sel.append(o); }
-          sel.onchange = () => { ADV()[k] = sel.value; saveSettings(); applyQuality(qualityLevel); };
-          return el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, label), sel, el('span')); }),
-        el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, ''), el('button', { class: 'btn', onclick: () => { SETTINGS.adv = {}; saveSettings(); applyQuality(qualityLevel); renderModal(); } }, '↺ Reset advanced'), el('span'))),
+    const SEC_IC = { Graphics: 'graphics', Look: 'look', Display: 'display', Audio: 'audio', Keys: 'keys', Controls: 'controls' };   /* outline icons (Icon collection pack) replace the emoji */
+    const section = (title, ...rows) => { const w = title.split(' ').slice(1).join(' '), ic = SEC_IC[w]; return el('div', { class: 'set-sec' }, el('div', { class: 'set-title' }, ...(ic ? [el('img', { class: 'set-ic', src: `ui/icons/o-${ic}.png`, alt: '', draggable: 'false' }), w] : [title])), ...rows); };
+    /* ---------- 🖥️ graphics: a preset sets every option; changing one makes it Custom; Look is yours ---------- */
+    const g = gfx(), L = LOOK(), mode = SETTINGS.quality, dpr = devicePixelRatio || 1;
+    const px = (r) => `${Math.round(innerWidth * dpr * r)}×${Math.round(innerHeight * dpr * r)}`;
+    const toCustom = (k, v) => { const c = { ...gfx() }; if (mode !== 'custom') { c.res = +effRes(c).toFixed(2); c.resCap = 4; SETTINGS.gfxBase = qualityLevel; } c[k] = v; SETTINGS.gfx = c; SETTINGS.quality = 'custom'; saveSettings(); applyQuality(qualityLevel); renderModal(); };
+    const usePreset = (id) => { SETTINGS.quality = id; saveSettings(); perf.dyn = 1; perf.ups = 0; applyQuality(id === 'auto' ? 2 : id === 'custom' ? SETTINGS.gfxBase ?? qualityLevel : QUALITY_IDS[id]); renderModal(); };
+    const row = (label, ctl, val, tip) => el('div', { class: 'set-row', title: tip || '' }, el('span', { class: 'set-lbl' }, label), ctl, val || el('span'));
+    const sel = (label, k, opts, tip) => { const c = el('select', { class: 'txt set-select' }); for (const [v, l] of opts) { const o = el('option', { value: String(v) }, l); if (String(g[k]) === String(v)) o.selected = true; c.append(o); }
+      c.onchange = () => toCustom(k, typeof opts[0][0] === 'number' ? +c.value : c.value); return row(label, c, null, tip); };
+    const tog = (label, k, on, tip) => { const c = el('input', { type: 'checkbox' }); c.checked = !!g[k]; c.onchange = () => toCustom(k, c.checked ? 1 : 0); return row(label, el('label', { class: 'toggle' }, c, on || 'On'), null, tip); };
+    const rng = (label, k, min, max, step, fmtV, tip, v0 = g[k], set = (v) => toCustom(k, v)) => { const v = el('span', { class: 'set-val' }, fmtV(v0)), r = el('input', { type: 'range', min, max, step, class: 'set-range' }); r.value = v0;
+      r.oninput = () => { v.textContent = fmtV(+r.value); }; r.onchange = () => set(+r.value); return row(label, r, v, tip); };
+    const pctF = (x) => Math.round(x * 100) + '%';
+    const presets = [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra'], ['extreme', 'Extreme'], ['max', '🔥 Max'], ...(SETTINGS.gfx ? [['custom', '✏️ Custom']] : [])];
+    const status = mode === 'auto' ? `Auto: running the ${QUALITY_NAMES[qualityLevel]} preset. It lowers the resolution, then the preset, while the game is slow.`
+      : mode === 'custom' ? 'Custom: your own mix of the options below. Pick a preset to start again from it.'
+      : mode === 'max' ? '🔥 Max: everything turned up past Extreme. Needs a strong graphics card.' : `${QUALITY_NAMES[qualityLevel]} preset.`;
+    const gfxSec = section('🖥️ Graphics',
+      el('div', { class: 'gfx-presets' }, ...presets.map(([id, l]) => el('button', { class: 'gfx-pre' + (mode === id ? ' on' : ''), onclick: () => usePreset(id) }, l))),
+      el('div', { class: 'gfx-status' }, status, el('br'), el('span', { class: 'muted' }, 'Changing any option below switches to Custom.')),
+      el('div', { class: 'gfx-live' + (GPU_WEAK ? ' warn' : '') }, `${Math.round(perf.fps)} FPS · rendering ${px(renderer.getPixelRatio() / dpr)} · ${GPU_NAME}`, GPU_WEAK ? el('div', { class: 'small' }, '⚠️ That isn’t a gaming graphics card. Windows Settings → Display → Graphics → your browser → High performance, and turn on hardware acceleration in the browser.') : null),
+      el('div', { class: 'set-sub' }, 'Resolution'),
+      rng('Render resolution', 'res', 0.5, 3, 0.05, (x) => `${pctF(x)} · ${px(x)}`, 'How many pixels are drawn, compared with your screen. Over 100% is supersampling (sharper, much heavier).', effRes(g)),
+      tog('Dynamic resolution', 'dyn', 'Lower it while slow', 'Drops the resolution (down to 60%) while the game runs slow, and brings it back when it is smooth.'),
+      el('div', { class: 'set-sub' }, 'Distance'),
+      rng('View distance', 'view', 0.5, 5, 0.05, (x) => `${pctF(x)} · ${Math.round(Math.min(380 * x, 1250))} m`, 'How far the world is drawn (100% = High). Over 120%, a lighter far landscape fills in past the chunks the server sends (~512 m) out to the fog. Up to 500% (~1.25 km): heavy.'),
+      rng('Prop distance', 'props', 0.5, 3, 0.05, (x) => `${pctF(x)} · ${Math.round(45 * x)} m`, 'How far small props (cars, crates, plants) are drawn.'),
+      el('div', { class: 'set-sub' }, 'Shadows'),
+      sel('Shadow quality', 'shadow', [[0, 'Off'], [1024, 'Low (1K)'], [2048, 'Medium (2K)'], [4096, 'High (4K)'], [8192, 'Very high (8K, heavy)'], [16384, 'Extreme (16K, very heavy)']], 'Sharpness of shadows (the shadow map size).'),
+      rng('Shadow distance', 'shdist', 20, 300, 5, (x) => x + ' m', 'How far around you things cast shadows. Longer = blurrier unless the quality goes up too.'),
+      tog('Soft shadow edges', 'soft'),
+      sel('Shadow updates', 'shHz', [[20, '20 a second'], [30, '30 a second'], [60, '60 a second (smoothest)']], 'How often moving things’ shadows are redrawn.'),
+      el('div', { class: 'set-sub' }, 'Effects'),
+      sel('Anti-aliasing', 'msaa', [[0, 'Off'], [2, '2× MSAA'], [4, '4× MSAA'], [8, '8× MSAA (heavy)']], 'Smooths jagged edges.'),
+      sel('Ambient occlusion', 'ao', [['off', 'Off (baked shading only)'], ['low', 'Low'], ['high', 'High (heavy)'], ['ultra', 'Ultra (very heavy)']], 'Real-time contact shadows in corners and under things, on top of the baked shading.'),
+      tog('Full-res ambient occlusion', 'aoFull', 'On', 'Sharper ambient occlusion at a big cost (only matters when it is on).'),
+      rng('Surface detail', 'detail', 0, 2, 0.05, pctF, 'Strength of the fine surface textures (bricks, wood grain, metal).'),
+      rng('Sharpening', 'sharp', 0, 1.2, 0.05, pctF, 'Crisper image after anti-aliasing.'),
+      rng('Bloom glow', 'bloom', 0, 1.5, 0.05, (x) => (x <= 0 ? 'Off' : pctF(x / 0.42)), 'Glow around bright lights.'),
+      tog('Clouds', 'clouds'));
+    const setLook = (k, v) => { L[k] = v; saveSettings(); applyQuality(qualityLevel); };
+    const lookSec = section('🎨 Look',
+      el('div', { class: 'small muted', style: 'margin:-2px 0 6px' }, 'Yours to set: presets never change these.'),
+      rng('Brightness', 'exposure', 0.6, 1.6, 0.01, pctF, null, L.exposure || 1, (v) => setLook('exposure', v)),
+      (() => { const c = el('select', { class: 'txt set-select' }); for (const [v, l] of [['', 'Normal'], ['vivid', 'Vivid'], ['soft', 'Soft'], ['off', 'Plain (no grading)']]) { const o = el('option', { value: v }, l); if ((L.grade || '') === v) o.selected = true; c.append(o); } c.onchange = () => setLook('grade', c.value || undefined); return row('Colour', c); })(),
+      rng('Field of view', 'fov', -10, 30, 1, (v) => (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v) + '°', null, L.fov || 0, (v) => setLook('fov', v)),
+      row('', el('button', { class: 'btn', onclick: () => { SETTINGS.look = {}; saveSettings(); applyQuality(qualityLevel); renderModal(); } }, '↺ Default look')));
+    const displaySec = section('📊 Display',
+      row('FPS counter', el('label', { class: 'toggle' }, fpsCb, 'Show')),
+      (() => { const c = el('select', { class: 'txt set-select' }); for (const [v, l] of [['0', 'Off (as fast as the screen)'], ['240', '240 FPS'], ['165', '165 FPS'], ['144', '144 FPS'], ['120', '120 FPS'], ['60', '60 FPS'], ['30', '30 FPS (saves battery)']]) { const o = el('option', { value: v }, l); if (String(SETTINGS.fpsCap || 0) === v) o.selected = true; c.append(o); }
+        c.onchange = () => { SETTINGS.fpsCap = +c.value; saveSettings(); perf.lowFor = perf.dynLow = 0; }; return row('FPS limit', c); })());
+    body.append(el('div', { class: 'set-grid' }, gfxSec, el('div', {}, lookSec, displaySec),
       section('🔊 Audio',
         slider('Sound effects', 0, 1, 0.05, SETTINGS.volume, pct, (x) => { SETTINGS.volume = x; saveSettings(); sfx('click'); }),
         slider('Music', 0, 1, 0.05, SETTINGS.music, pct, (x) => { SETTINGS.music = x; saveSettings(); }),
@@ -5292,16 +6199,31 @@ function renderModal() {
           ? 'On: in the Basement and the mine a click starts / stops shooting and mining (no holding), a two-finger click toggles aiming, two-finger scroll looks around (and pans the map), pinch zooms the map. Q / E also turn (in the Basement they switch guns).'
           : 'For laptops: no holding the button down. A click starts / stops shooting and mining, a two-finger click toggles aiming, two-finger scroll looks around. Without it you can still press T for auto-fire and Q / E to turn (Basement: switch guns).'))));
     body.append(el('div', { class: 'set-actions' },
-      el('button', { class: 'btn primary', onclick: () => openModal('feedback') }, '💌 Send feedback'),
-      el('button', { class: 'btn', onclick: () => openModal('news') }, '📰 What\'s new'),
-      el('button', { class: 'btn', onclick: () => openModal('help') }, '❔ How to play'),
-      el('button', { class: 'btn', onclick: () => openModal('base') }, '🏰 Account, land & logout')));
+      ...[['feedback', 'feedback', 'Send feedback', ' primary'], ['news', 'news', "What's new", ''], ['help', 'help', 'How to play', ''], ['base', 'account', 'Account, land & logout', '']].map(([m, ic, l, c]) =>   /* tile icons: Tycoon UI Icons pack */
+        el('button', { class: 'btn ic-btn' + c, onclick: () => openModal(m) }, el('img', { class: 'tile-ic', src: `ui/icons/t-${ic}.png`, alt: '', draggable: 'false' }), l))));
+  } else if (K === 'raid') {
+    const R = me.raid || {}, RD = window.RAID, nD = RD.DOORS[R.door + 1], nG = RD.GUNS[R.gun + 1];
+    body.append(el('h2', {}, '⚔️ Raids & base defence'), el('div', { class: 'small muted' }, `While you're online your tower drops a 💰 Cash Crate on its Collector Pad (the gold ring in front of your Tower Core) every ${RD.CRATE_EVERY / 60} min, worth ${RD.CRATE_SECS} s of production. Walk onto the pad to bank them. Other players can sneak in, grab one and run it out your front door. Your banked cash is never at risk, and crates go into your vault when you log off. Raids unlock at level ${RD.RAID_LV}; guildmates are friends.`));
+    if (!R.ok) body.append(el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, `🔒 Reach level ${RD.RAID_LV} to raid and defend`), el('div', { class: 'small muted' }, 'Until then nobody can steal from you either. Crates still drop for you to bank.')));
+    const buyCard = (icon, title, cur, next, cost, what, desc) => el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, `${icon} ${title}: ${cur}`), el('div', { class: 'small muted' }, desc),
+      next ? el('button', { class: 'btn primary', style: 'margin-top:8px', disabled: !R.ok || me.cash < cost, onclick: () => send({ t: 'raidBuy', what }) }, `Buy ${next} · $${fmt(cost)}`) : el('div', { class: 'small', style: 'margin-top:6px' }, '✅ Maxed out'));
+    body.append(el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, `💰 Collector Pad: ${R.crates || 0} / ${RD.CRATE_MAX} crates ($${fmt(R.crateV || 0)})`), el('div', { class: 'small muted' }, R.crates >= RD.CRATE_MAX ? 'Full! Bank them before the next one is wasted.' : `Next crate in ${Math.ceil((R.nextCrate || 0) / 1000)} s.`)),
+      buyCard('🚪', 'Laser Door', R.door ? `${RD.DOORS[R.door].n} (${Math.round(R.doorHp)} / ${R.doorMax} hp)` : 'none', nD && nD.n + ` (${nD.hp} hp)`, R.doorCost, 'door', 'Blocks your front door for everyone but you and your guild. Raiders have to shoot it down; it comes back at full hp 20 s after it breaks and heals 12 s after the last hit.'),
+      buyCard('⚡', 'Blaster', R.gun ? `${RD.GUNS[R.gun].n} (${RD.GUNS[R.gun].dmg} damage)` : 'none', nG && nG.n + ` (${nG.dmg} damage)`, R.gunCost, 'gun', `Q (⚡ on touch) zaps what you aim at within ${RD.ZAP_RANGE} tiles: a rival's laser door, or a raider inside your tower (${RD.KO_HITS} hits knock them out and the crate goes back).`),
+      el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, '📦 Supply Drops'), el('div', { class: 'small muted' }, `Every few minutes a Supply Drop falls into the Capital (orange on the map). First one there gets ${RD.DROP_SECS} s of their production, sometimes a key.`)),
+      el('div', { class: 'small muted', style: 'margin-top:10px' }, `Your raids: ${R.steals || 0} crates stolen ($${fmt(R.stolen || 0)}) · lost $${fmt(R.lost || 0)} · ${R.kos || 0} raiders knocked out · ${R.drops || 0} supply drops`));
   } else if (K === 'news') {
     store.set('ct3_news', G.CHANGELOG[0].id);
     body.append(el('h2', {}, "📰 What's new"), el('div', { class: 'small muted' }, 'The latest updates, newest first. Ideas or bugs? The 💌 Feedback button sends them straight to us.'), ...pollCards(me));
     for (const e of G.CHANGELOG) body.append(el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, `${e.title}`, el('span', { class: 'small muted', style: 'margin-left:8px' }, e.date)), el('ul', { class: 'news-list' }, ...e.items.map((x) => el('li', {}, x)))));
   } else if (K === 'feedback') {
     body.append(el('h2', {}, '💌 Send feedback'), el('div', { class: 'small muted' }, 'Found a bug, have an idea, or think something is too slow or too fast? Tell us! Every message is read.'));
+    const played = (S.me.stats && S.me.stats.playtime) || 0, need = G.FEEDBACK_MIN_PLAY || 0;
+    if (played < need) {   /* 💌 the server also refuses feedback before 15 minutes of playtime */
+      const left = Math.ceil((need - played) / 60);
+      body.append(el('div', { class: 'card' }, el('div', { class: 't' }, '⏱️ Play a little first'), el('div', { class: 'small' }, `You can send feedback once you have played for ${Math.round(need / 60)} minutes. About ${left} minute${left === 1 ? '' : 's'} to go: have a look around, then tell us what you think!`), el('div', { class: 'bar' }, el('div', { style: `width:${Math.min(100, played / need * 100).toFixed(1)}%` }))),
+        el('div', { class: 'btnrow' }, el('button', { class: 'btn', onclick: () => openModal('menu') }, '◀ Back')));
+    } else {
     let cat = feedbackDraft.cat;
     const chips = el('div', { class: 'fb-cats' });
     const drawChips = () => { chips.innerHTML = ''; for (const [k, l] of [['bug', '🐞 Bug'], ['idea', '💡 Idea'], ['balance', '⚖️ Balance'], ['other', '💬 Other']]) chips.append(el('button', { class: 'btn fb-cat' + (cat === k ? ' on' : ''), onclick: () => { cat = feedbackDraft.cat = k; drawChips(); } }, l)); };
@@ -5313,6 +6235,7 @@ function renderModal() {
     const sendBtn = el('button', { class: 'btn primary', onclick: () => { if (ta.value.trim().length < 5) { toast('Write a little more so we know what you mean.', 'bad'); return; } send({ t: 'feedback', cat, text: ta.value }); sendBtn.disabled = true; } }, 'Send');
     body.append(chips, ta, el('div', { class: 'btnrow', style: 'justify-content:space-between;align-items:center' }, count, el('div', { class: 'btnrow' }, el('button', { class: 'btn', onclick: () => openModal('menu') }, '◀ Back'), sendBtn)));
     setTimeout(() => ta.focus(), 50);
+    }
   } else if (K === 'config') {
     // re-read the machine from the latest chunk data so upgrades show up straight away
     const target = configTarget ? myMachineAt(configTarget.x, configTarget.y, configTarget.f || 0) || configTarget : null;
@@ -5325,7 +6248,7 @@ function renderModal() {
     } else if (target.k === 'upgrader') body.append(el('div', { class: 'small muted', style: 'margin-top:8px' }, `Ore riding through gets its value multiplied. Each ore can be boosted by up to ${G.UPGRADER_MAX_PASSES} upgraders. Boosted ore glows gold.`));
     else if (target.k === 'belt') body.append(el('div', { class: 'small muted', style: 'margin-top:8px' }, 'Conveyors speed up by themselves: whenever you upgrade this line\'s dropper, its belts get as fast as it needs.'));
   }
-  boxEl.scrollTop = scroll;
+  boxEl.scrollTop = scroll; restoreInnerScroll(body, innerScroll);
 }
 function refreshBaseText() {
   const me = S.me, info = $('baseInfo'); if (!info) return;
@@ -5339,6 +6262,8 @@ function refreshBaseText() {
 function action(a) {
   if (S.inCas && ['home', 'mine', 'basement', 'capital', 'map', 'ranch'].includes(a)) enterCasView(false);
   if (S.inRanch && ['home', 'mine', 'basement', 'capital', 'map', 'casino'].includes(a)) enterRanchView(false);
+  if (S.inFish && a === 'casino') send({ t: 'fishLeave' });
+  if (S.inPkr && (a === 'casino' || a === 'ranch')) send({ t: 'pkrLeave' });
   if (a === 'feedback') openModal('feedback');
   else if (a === 'news') openModal('news');
   else if (a === 'build') openModal('lines');
@@ -5346,6 +6271,8 @@ function action(a) {
   else if (a === 'home') send({ t: 'travel', to: 'home' });
   else if (a === 'mine') send(S.inMine ? { t: 'leaveMine' } : { t: 'enterMine' });
   else if (a === 'basement') send(S.inBsm ? { t: 'leaveBsm' } : { t: 'enterBsm' });
+  else if (a === 'fish') { if (S.inCas) enterCasView(false); if (S.inRanch) enterRanchView(false); send(S.inFish ? { t: 'fishLeave' } : { t: 'fishEnter' }); }
+  else if (a === 'pkr') { if (S.inMine || S.inBsm) { toast('Leave the mine or the Basement first.'); return; } if (S.inCas) enterCasView(false); if (S.inRanch) enterRanchView(false); send(S.inPkr ? { t: 'pkrLeave' } : { t: 'pkrEnter' }); }
   else if (a === 'guild') { send({ t: 'guildList' }); openModal('guild'); }
   else if (a === 'capital') send({ t: 'travel', to: 0 });
   else if (a === 'casino') enterCasView(!S.inCas);
@@ -5355,16 +6282,17 @@ function action(a) {
   sfx('click');
 }
 for (const b of document.querySelectorAll('#toolbar button')) b.onclick = () => { action(b.dataset.act); b.blur(); };
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('.lbtab:not(.on), .tabs .btn:not(.on)'); if (b) sfx('tab'); }, true);   /* menu tabs: the pack's tab sound (plays before the button's own click) */
 const chatInput = $('chatInput');
 addEventListener('keydown', (e) => {
-  if (['userInput', 'passInput'].includes(document.activeElement.id)) return;
+  if (['userInput', 'passInput', 'recUser', 'recCode', 'recPass'].includes(document.activeElement.id)) return;
   if (document.activeElement === chatInput) { if (e.key === 'Enter') { if (chatInput.value.trim()) send({ t: 'chat', text: chatInput.value }); chatInput.value = ''; chatInput.blur(); } else if (e.key === 'Escape') chatInput.blur(); return; }
   if (!S.connected) return;
   const k = e.key.toLowerCase();
   if (e.key === 'Enter') { unlockLook(); chatInput.focus(); e.preventDefault(); return; }
   if (e.key === 'Escape') { if (modalKind) closeModal(); else if (S.map) toggleMap(false); return; }
-  if (k === 'n' && !e.repeat && !S.inMine && !S.inBsm && !modalKind && !S.map) { if (S.free) { S.free = null; toast('🎥 Free camera off'); } else { S.free = { x: camera.position.x, y: camera.position.y, z: camera.position.z }; toast('🎥 Free camera: WASD to fly, Space up, Shift down, N to come back.', 'good'); } return; }
-  if (e.key === 'F5') { e.preventDefault(); if (!S.inMine && !S.inBsm && !modalKind) setThird(S.tpd ? 0 : 6); return; }   /* 📷 third person */
+  if (k === 'n' && !e.repeat && !S.inMine && !S.inBsm && !S.inFish && !S.inPkr && !modalKind && !S.map) { if (S.free) { S.free = null; toast('🎥 Free camera off'); } else { S.free = { x: camera.position.x, y: camera.position.y, z: camera.position.z }; toast('🎥 Free camera: WASD to fly, Space up, Shift down, N to come back.', 'good'); } return; }
+  if (e.key === 'F5') { e.preventDefault(); if (!S.inMine && !S.inBsm && !S.inFish && !modalKind) setThird(S.tpd ? 0 : 6); return; }   /* 📷 third person */
   if (modalKind) {
     const km = KEY_MODAL[k], ae = document.activeElement, typing = ae && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName);
     if (modalKind === 'lines' && LM.root && !typing && ['arrowleft', 'arrowright', '[', ']', 'pageup', 'pagedown'].includes(k)) { e.preventDefault(); lmGo(LM.f + (['arrowright', ']', 'pageup'].includes(k) ? 1 : -1)); return; }
@@ -5378,6 +6306,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'r' && S.inMine) { MINE_SPAWN(); toast('Back at the top of your mine.'); }
   else if (k === 'r' && !e.repeat) dodgeRoll();
   else if (S.inBsm && (k === 'q' || k === 'e')) { if (!e.repeat) bsmCycleGun(k === 'e' ? 1 : -1); }
+  else if (k === 'q' && !S.inMine) raidZap();   /* ⚡ raid blaster */
   else if (k === 't' && (S.inBsm || S.inMine) && !e.repeat) { setAutoFire(!S.tpHold); toast(S.tpHold ? (S.inBsm ? '🔥 Auto-fire on (T again to stop)' : '⛏️ Auto-mine on (T again to stop)') : 'Auto-fire off'); }
   else if ((e.key === 'PageUp' || k === ']' || e.key === 'PageDown' || k === '[') && S.towerChunk && S.me && S.towerChunk === G.ck(S.me.home[0], S.me.home[1])) { const up = e.key === 'PageUp' || k === ']'; const nf = Math.max(0, Math.min(S.me.floors - 1, S.f + (up ? 1 : -1))); if (nf !== S.f) send({ t: 'elevator', f: nf }); }
   else if (k === 'h') action('home');
@@ -5418,10 +6347,12 @@ cv.addEventListener('mousemove', (e) => {
 cv.addEventListener('mousedown', (e) => {
   if (S.inCas && !S.map && e.button === 0) { if (document.pointerLockElement !== cv && !TOUCH) { cv.requestPointerLock?.(); return; } casClick(); return; }
   if (S.inRanch && !S.map && e.button === 0) { if (document.pointerLockElement !== cv && !TOUCH) { cv.requestPointerLock?.(); return; } ranchClick(); return; }
+  if (S.inPkr && !S.map && (e.button === 0 || e.button === 2)) { e.preventDefault(); if (document.pointerLockElement !== cv && !TOUCH) { cv.requestPointerLock?.(); return; } pkMode().click(e.button); return; }   /* 🏃 dash, 🪝 grapple */
+  if (S.inFish && !S.map && (e.button === 0 || e.button === 2)) { e.preventDefault(); if (document.pointerLockElement !== cv && !TOUCH) { cv.requestPointerLock?.(); return; } fishMode().click(e.button); return; }   /* 🎣 cast / reel, 🔱 harpoon */
   if (S.map) { if (e.button === 0) S.mouse.down = 0; else S.mouse.rdrag = true; S.mouse.x = e.clientX; S.mouse.y = e.clientY; e.preventDefault(); return; }
   if (e.button === 0 && !S.inMine) {
     const locked = document.pointerLockElement === cv, b = locked ? buttonAt(0, 0) : buttonAt((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
-    if (b && pressButton(b)) { S.mouse.down = -1; return; }
+    if (b && pressButton(b)) { S.mouse.down = -1; HOLD.on = true; HOLD.next = performance.now() + 1000 * Math.max(0.45, G.holdBuyGap(G.shopLv(S.me, 'holdBuy'))); return; }
   }
   if (SETTINGS.tpad && (S.inBsm || S.inMine) && document.pointerLockElement === cv) {
     if (e.button === 0) { setAutoFire(!S.tpHold); return; }
@@ -5437,7 +6368,8 @@ cv.addEventListener('mousedown', (e) => {
   if (e.button === 2 || e.button === 1) { S.mouse.rdrag = true; e.preventDefault(); return; }
   S.mouse.down = e.button;
 });
-addEventListener('mouseup', (e) => { if (e.button === 2 && !SETTINGS.tpad) S.mouse.ads = false; S.mouse.down = -1; S.mouse.rdrag = false; });
+addEventListener('blur', () => { HOLD.on = false; });
+addEventListener('mouseup', (e) => { if (e.button === 0) HOLD.on = false; if (e.button === 2 && !SETTINGS.tpad) S.mouse.ads = false; S.mouse.down = -1; S.mouse.rdrag = false; });
 // ---------- 📱 touch controls: thumb down anywhere on the left = a floating analog stick, drag anywhere else looks,
 // tap presses what you tap (console buttons, casino tables, ranch things), pinch zooms, buttons on the right ----------
 if (TOUCH) {
@@ -5447,9 +6379,9 @@ if (TOUCH) {
   const zone = el('div', { class: 'tc-zone' }), stick = el('div', { class: 'tc-stick' }, el('div', { class: 'tc-knob' })), knob = stick.firstChild;
   const B = (id, label, title) => el('button', { class: 'tc-btn', id, title }, label);
   const bJump = B('tcJump', '⤒', 'Jump'), bUse = B('tcUse', '✋', 'Use'), bFire = B('tcFire', '🔥', 'Fire / mine (hold, drag to aim)'), bAim = B('tcAim', '🎯', 'Aim'), bPrev = B('tcPrev', '◀', 'Previous gun'), bNext = B('tcNext', '▶', 'Next gun'), bAuto = B('tcAuto', 'A', 'Auto-fire / mine'), bRoll = B('tcRoll', '🌀', 'Dodge-roll'), bSlide = B('tcSlide', '⬇', 'Slide');
-  const bNuke = B('tcNuke', '☢️', 'Nuke (spends Mana)'), bCam = B('tcCam', '📷', 'First / third person'), bTop = B('tcTop', '⏫', 'Back to the top of the mine'), bUp = B('tcUp', '▲', 'Floor up'), bDown = B('tcDown', '▼', 'Floor down');
-  const bMenu = el('button', { class: 'tc-menu', title: 'Menus' }, '☰'), bChat = el('button', { class: 'tc-chat', title: 'Chat' }, '💬'), bFull = el('button', { class: 'tc-full', title: 'Full screen' }, '⛶');
-  ui.append(zone, stick, el('div', { class: 'tc-acts' }, bAuto, bAim, bPrev, bNext, bSlide, bRoll, bNuke, bUse, bJump, bFire), el('div', { class: 'tc-side' }, bCam, bTop, bUp, bDown), bMenu, bChat, bFull);
+  const bNuke = B('tcNuke', '☢️', 'Nuke (spends Mana)'), bCam = B('tcCam', '📷', 'First / third person'), bTop = B('tcTop', '⏫', 'Back to the top of the mine'), bUp = B('tcUp', '▲', 'Floor up'), bDown = B('tcDown', '▼', 'Floor down'), bZap = B('tcZap', '⚡', 'Zap (raid blaster)');
+  const bMenu = el('button', { class: 'tc-menu', title: 'Menus' }, el('img', { class: 'gl', src: 'ui/icons/g-menu.png', alt: '☰', draggable: 'false' })), bChat = el('button', { class: 'tc-chat', title: 'Chat' }, el('img', { class: 'gl', src: 'ui/icons/g-chat.png', alt: '💬', draggable: 'false' })), bFull = el('button', { class: 'tc-full', title: 'Full screen' }, '⛶');
+  ui.append(zone, stick, el('div', { class: 'tc-acts' }, bAuto, bAim, bPrev, bNext, bSlide, bRoll, bNuke, bZap, bUse, bJump, bFire), el('div', { class: 'tc-side' }, bCam, bTop, bUp, bDown), bMenu, bChat, bFull);
   // the toolbar becomes a pop-up grid
   bMenu.onclick = () => { document.body.classList.toggle('tb-open'); sfx('click'); };
   // ⛶ full screen hides the browser's URL bar (Android / iPad). iPhones can't: there, Share → Add to Home Screen opens the game without it.
@@ -5470,12 +6402,15 @@ if (TOUCH) {
     const end = (e) => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === id) { id = null; btn.classList.remove('on'); if (up) up(); } };
     btn.addEventListener('touchend', end, { passive: false }); btn.addEventListener('touchcancel', end); };
   press(bJump, () => { if (S.inBsm) bsmJump(); else worldJump(); });
+  press(bZap, () => raidZap());
   press(bUse, () => { if (S.interact) { S.interact.act(); handPoke(); } else { const b = buttonAt(0, 0); if (b) pressButton(b); } });
   press(bFire, () => { S.mouse.down = 0; }, () => { S.mouse.down = -1; }, true);
   press(bAim, () => { S.mouse.ads = !S.mouse.ads; bAim.classList.toggle('lit', S.mouse.ads); }, null, true);
   press(bPrev, () => bsmCycleGun(-1)); press(bNext, () => bsmCycleGun(1));
   press(bAuto, () => { setAutoFire(!S.tpHold); bAuto.classList.toggle('lit', !!S.tpHold); });
   press(bRoll, () => dodgeRoll()); press(bSlide, () => bsmSlide());
+  /* the 'F ...' prompt (collect the Tower Core, enter the mine, open a chest...) is a button on touch screens too */
+  $('prompt').addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); if (S.interact) { buzz(); S.interact.act(); handPoke(); } }, { passive: false });
   press(bNuke, () => throwNuke());
   press(bCam, () => { setThird(S.tpd ? 0 : 6); });
   press(bTop, () => { MINE_SPAWN(); toast('Back at the top of your mine.'); });
@@ -5521,8 +6456,8 @@ if (TOUCH) {
     const hide = !!modalKind || !S.connected; ui.classList.toggle('hidden', hide); if (hide && sid !== null) stickOff();
     const nukeOn = !!(mine && M && P0 && P0.tLv(M, 'nuke') > 0), myTower = !!(world && S.me && S.me.floors > 1 && S.towerChunk && S.towerChunk === G.ck(S.me.home[0], S.me.home[1]));
     bFire.textContent = mine ? '⛏️' : '🔥';
-    for (const [b, on] of [[bFire, act], [bAuto, act], [bAim, bsm], [bPrev, bsm], [bNext, bsm], [bSlide, bsm], [bRoll, !mine], [bUse, !bsm], [bNuke, nukeOn], [bTop, mine], [bCam, world && !S.free], [bUp, myTower && S.f < S.me.floors - 1], [bDown, myTower && S.f > 0]]) b.classList.toggle('hidden', !on);
-    bNuke.classList.toggle('ready', nukeOn && (M.mana || 0) >= P0.NUKE_COST); bCam.classList.toggle('lit', !!S.tpd); bAuto.classList.toggle('lit', !!S.tpHold);
+    for (const [b, on] of [[bFire, act], [bAuto, act], [bAim, bsm], [bPrev, bsm], [bNext, bsm], [bSlide, bsm], [bRoll, !mine], [bUse, !bsm], [bNuke, nukeOn], [bZap, world && !S.f && !!(S.me && S.me.raid && S.me.raid.gun)], [bTop, mine], [bCam, world && !S.free], [bUp, myTower && S.f < S.me.floors - 1], [bDown, myTower && S.f > 0]]) b.classList.toggle('hidden', !on);
+    bNuke.classList.toggle('ready', nukeOn && (M.mana || 0) >= P0.NUKE_COST); bCam.classList.toggle('lit', !!S.tpd); bAuto.classList.toggle('lit', !!S.tpHold); bUse.classList.toggle('lit', !!S.interact);
     ui.classList.toggle('map', !!S.map); }, 200);
 }
 let tpadHints = 0;
@@ -5604,21 +6539,23 @@ function findInteract() {
 // =====================================================================
 // Main loop
 // =====================================================================
-let lastSend = 0, lastSX = 0, lastSY = 0, lastT = performance.now();
+let lastSend = 0, lastSX = 0, lastSY = 0, lastT = performance.now(), shadowAt = 0;
 const camTarget = new THREE.Vector3(), v3 = new THREE.Vector3();
-let lastDraw = 0, shadowN = 0; const _sunAt = new THREE.Vector3(1e9, 0, 0);
+let lastDraw = 0; const _sunAt = new THREE.Vector3(1e9, 0, 0);
 function frame(now) {
   requestAnimationFrame(frame);
   { const cap = +SETTINGS.fpsCap || 0; if (cap && now - lastDraw < 1000 / cap - 1.5) return; lastDraw = now; }   /* ⚡ FPS cap (Settings): skip frames, saves battery and heat */
-  const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; const t = now / 1000; SHADER_TIME.value = t;
+  const _t0 = performance.now(), dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; const t = now / 1000; SHADER_TIME.value = t;
   if (S.connected) { updatePropBatches(); updateHaulUi(now); }
+  if (S.recPending && S.me && !modalKind) { S.recPending = false; openModal('reccode'); }   /* 🔑 show a new recovery code once nothing else is open */
   if (MOMO.hud && (!S.inMine || S.inBsm || !S.connected) && !MOMO.hud.classList.contains('hidden')) MOMO.hud.classList.add('hidden');   /* the Momentum HUD only updates inside the mine: hide it on the way out */
-  if (S.connected) { if (S.inBsm) updateBsm(dt, now, t); else if (S.inCas) updateCas(dt, now, t); else if (S.inRanch) updateRanch(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else updateWorld(dt, now, t); updateCommon(dt, now, t); pumpChunkQueue(6); treeRebuild(); tickCrate(dt); tickAudio(now); }
+  if (S.connected) { if (S.inBsm) updateBsm(dt, now, t); else if (S.inPkr) updatePkr(dt, now, t); else if (S.inFish) updateFish(dt, now, t); else if (S.inCas) updateCas(dt, now, t); else if (S.inRanch) updateRanch(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else updateWorld(dt, now, t); updateCommon(dt, now, t); pumpChunkQueue(6); updateFarTerrain(now); treeRebuild(); tickCrate(dt); tickAudio(now); }
   trackPerf(dt);
   stylePreviewTick(dt, t);
-  if (sun.castShadow) { const every = qualityLevel >= 2 ? 2 : 3;   /* ⚡ cached shadows: redraw when the sun box moved, else every 2nd / 3rd frame for moving players and machines */
-    if (++shadowN >= every || _sunAt.distanceToSquared(sun.position) > 1e-6) { shadowN = 0; _sunAt.copy(sun.position); renderer.shadowMap.needsUpdate = true; } }
+  if (sun.castShadow) { const hz = SHADOW_HZ;   /* ⚡ cached shadows: redraw when the sun box moved, else 20-60 times a SECOND for moving players and machines (per frame cost 120-240 redraws/s on fast screens) */
+    if (now - shadowAt >= 1000 / hz - 1 || _sunAt.distanceToSquared(sun.position) > 1e-6) { shadowAt = now; _sunAt.copy(sun.position); renderer.shadowMap.needsUpdate = true; } }
   if (qualityLevel > 0) composer.render(); else renderer.render(scene, camera);
+  perf.cpu += performance.now() - _t0;   /* 📊 time the game's own code + draw submission took this frame (the FPS counter shows the average) */
 }
 function dailyGrid(me) {   /* the daily quest cards, shown in 📜 Goals (J) and ⭐ Profile (P) */
   const list = el('div', { class: 'grid' });
@@ -5664,10 +6601,10 @@ function dayNight(now) {
   for (const fm of [FLOOR_MATS.ground, FLOOR_MATS.upper]) fm.emissiveIntensity = (1 - day) * 0.42;
   CEIL_MAT.emissiveIntensity = 1.1 + (1 - day) * 0.9;
   const lamp = _lampMat || (_lampMat = matCache.get(LAMP_KEY)); if (lamp) lamp.emissiveIntensity = 1.5 + (1 - day) * 4;
-  S.night = 1 - day; skyMat.uniforms.sunAmt.value = day; refreshSkyEnv(now); skyMat.uniforms.sunCol.value.set(0xfff2d0).lerp(_c2.set(0xff9a5a), dusk * 0.8);
+  S.night = 1 - day; skyMat.uniforms.sunAmt.value = day; { const wn = 1 - day, wd = Math.min(1 - wn, dusk), wa = Math.max(0, 1 - wn - wd); skyMat.uniforms.wSky.value.set(wa, wd, wn); } refreshSkyEnv(now); skyMat.uniforms.sunCol.value.set(0xfff2d0).lerp(_c2.set(0xff9a5a), dusk * 0.8);
   // stars come out, tower windows glow warm and the neon reads from far away
   stars.material.opacity = Math.max(0, S.night - 0.35) * 1.5 * (0.85 + 0.15 * Math.sin(now / 900)); stars.visible = stars.material.opacity > 0.02 && !S.inMine;
-  for (const gm of [TOWER_MATS.glass, TOWER_MATS.glass0]) { gm.emissive.set(0xffc26b); gm.emissiveIntensity = S.night * 0.55; }
+  for (const gm of [TOWER_MATS.glass, TOWER_MATS.glass0, TOWER_MATS.glassTint]) { gm.emissive.set(0xffc26b); gm.emissiveIntensity = S.night * 0.55; } TOWER_MATS.glassTint.emissiveIntensity = S.night * 0.08;   /* tinted glass keeps its colours at night */
   for (const fm of _farMats.values()) fm.emissiveIntensity = 0.15 + S.night * 1.1;
 }
 // Basement: Q = previous gun, E = next gun (only guns you own; wraps around)
@@ -5725,11 +6662,12 @@ function mouseLook(mx, my) { if (S.inBsm) { BSM.swX += mx; BSM.swY += my; const 
   S.cam.yaw -= mx * 0.0025 * SETTINGS.sens; S.cam.look = Math.max(-1.45, Math.min(1.45, S.cam.look - my * 0.0025 * SETTINGS.sens)); }
 document.addEventListener('pointerlockchange', () => { const on = document.pointerLockElement === cv; document.body.classList.toggle('looking', on); if (!on) { setAutoFire(false); if (SETTINGS.tpad) S.mouse.ads = false; } });
 const EYE = 1.45;
-function setFov(f) { const near = S.inMine || S.inBsm ? NEAR_MINE : NEAR_WORLD; if (camera.fov !== f || camera.near !== near) { camera.fov = f; camera.near = near; camera.updateProjectionMatrix(); } }
+function setFov(f) { if (f >= 60) f += FOV_ADD; const near = S.inMine || S.inBsm ? NEAR_MINE : NEAR_WORLD; if (camera.fov !== f || camera.near !== near) { camera.fov = f; camera.near = near; camera.updateProjectionMatrix(); } }
 // Space jumps; a second Space in mid-air ragdolls you (everyone nearby sees it)
 function worldJump() {
   if (S.free || S.inMine || !S.connected || S.map || modalKind || S.rag || (S.me && S.me.stunLeft > 0)) return;
   if (!S.air) { S.air = true; S.jvz = 7.2; S.jz = (S.jz || 0) + 0.001; S.jumps = 1; sfx('jump'); send({ t: 'jump' }); hand.jump = 1; }
+  else if (S.jumps === 1 && pkNear() && S.jvz <= 0 && performance.now() - (S.offAt || 0) < 180) { S.jvz = 7.2; S.jumps = 1; S.offAt = 0; sfx('jump'); send({ t: 'jump' }); hand.jump = 1; }   /* 🧗 coyote time: you just stepped off an edge, the jump still counts */
   else if (S.jumps === 1 && !pkNear()) { S.jumps = 2; startMyRagdoll(); }
 }
 function startMyRagdoll() {
@@ -5765,14 +6703,21 @@ function placeCamera(target, pitch) {
   camera.lookAt(target);
 }
 // 🧗 Sky Climb: floating platforms in the Capital (built once; sliders, lifts and ghost tiles move every frame in pkTick)
-let pkBuilt = false, pkSentAt = 0; const pkDyn = [];
+let pkBuilt = false, pkSentAt = 0, pkGroup = null; const pkDyn = [];
+/* 🧗 the server says which day's course is live: swap the shared course and rebuild the platforms (you drop onto whatever is under you) */
+function pkUseDay(d, announce) {
+  if (!G.pkSetDay(d)) return;
+  if (pkGroup) { pkGroup.removeFromParent(); disposeTree(pkGroup); pkGroup = null; } pkDyn.length = 0; pkBuilt = false;
+  S.pkCpBest = 0; S.pkRun = null; S.pkCarry = null; if (S.pkOn >= 0) { S.pkOn = -1; if ((S.jz || 0) > 0) { S.air = true; S.jvz = 0; } }
+  if (announce) toast(`🧗 A new Sky Climb today: ${G.PARKOUR.SECS.join(' → ')}`, 'good');
+}
 const pkTime = () => Date.now() / 1000;   /* everyone's course moves on the wall clock, so players see the same sliders */
 const pkNear = () => S.f === 0 && !S.inMine && !S.inBsm && Math.hypot(S.x - G.PARKOUR.ax, S.y - G.PARKOUR.ay) < 16;
 function buildParkour() {
-  pkBuilt = true; const g = new THREE.Group(), K = G.PARKOUR, N = K.P.length;
-  const SEC_COL = ['#38bdf8', '#a78bfa', '#f472b6', '#e2e8f0', '#fb923c', '#4ade80'];
+  pkBuilt = true; const g = new THREE.Group(), K = G.PARKOUR, N = K.P.length; pkGroup = g;
+  const SEC_COL = Object.fromEntries(G.PK_SECTIONS.map((x) => [x.id, x.col]));   /* each kind of section keeps its colour, whatever the day's order */
   K.P.forEach((q, i) => {
-    const col = q.cp ? '#2dd4bf' : i === N - 1 ? '#fde047' : SEC_COL[q.sec] || '#38bdf8';
+    const col = q.cp ? '#2dd4bf' : i === N - 1 ? '#fde047' : SEC_COL[q.kind] || '#38bdf8';
     let mat = std(q.cp ? '#134e4a' : '#334155', { metal: 0.5, rough: 0.4 }), rimMat = glow(col, 2.2);
     if (q.bl) { mat = keep(mat.clone()); mat.transparent = true; rimMat = keep(rimMat.clone()); rimMat.transparent = true; }
     const slab = new THREE.Mesh(box(q.sx, G.PK.T, q.sy), mat), rim = new THREE.Mesh(box(q.sx + 0.08, 0.08, q.sy + 0.08), rimMat);
@@ -5784,7 +6729,8 @@ function buildParkour() {
   });
   const T = K.top, cup = new THREE.Mesh(new THREE.OctahedronGeometry(0.55), glow('#fde047', 4)); cup.position.set(T.x, T.h + 1.4, T.y); g.add(cup); K.cup = cup;
   const pole = new THREE.Mesh(cyl(G.PK.POLE * 0.8, G.PK.POLE, T.h + 3, 12), std('#1e293b', { metal: 0.6 })); pole.position.set(K.ax, (T.h + 3) / 2, K.ay); pole.castShadow = true; g.add(pole);
-  const s0 = cachedSprite('🧗 SKY CLIMB · 6 sections · 🏆 daily reward · ⏱️ timed', { color: '#fde68a', size: 44, scale: 0.6 }); s0.position.set(K.start.x, K.start.h + 2.2, K.start.y); g.add(s0);
+  const s0 = cachedSprite('🧗 SKY CLIMB · a new course every day · 🏆 daily reward · ⏱️ timed', { color: '#fde68a', size: 44, scale: 0.6 }); s0.position.set(K.start.x, K.start.h + 2.6, K.start.y); g.add(s0);
+  const ic = Object.fromEntries(G.PK_SECTIONS.map((x) => [x.id, x.icon])), s2 = cachedSprite('Today: ' + K.order.map((id, i) => `${ic[id]} ${K.SECS[i]}`).join(' → '), { color: '#e2e8f0', size: 40, scale: 0.5 }); s2.position.set(K.start.x, K.start.h + 2.0, K.start.y); g.add(s2);
   const s1 = cachedSprite('🏆 TOP · daily reward', { color: '#fde047', size: 44, scale: 0.55 }); s1.position.set(T.x, T.h + 2.6, T.y); g.add(s1);
   scene.add(g);
 }
@@ -5825,7 +6771,9 @@ function updateWorld(dt, now, t) {
     if (S.dash) { if (performance.now() < S.dash.until) { V.x = S.dash.vx; V.y = S.dash.vy; } else { S.dash = null; V.x *= 0.3; V.y *= 0.3; } }
     if (Math.abs(V.x) + Math.abs(V.y) > 0.02) {
       const ox = S.x, oy = S.y, nx = S.x + V.x * dt, ny = S.y + V.y * dt;
-      if (!blocked(nx, S.y, now) && !pkBlk(nx, S.y)) S.x = nx; else V.x = 0; if (!blocked(S.x, ny, now) && !pkBlk(S.x, ny)) S.y = ny; else V.y = 0;
+      const pkOk = (x, y) => { if (!pkBlk(x, y)) return true; const st = G.pkStep(x, y, S.jz || 0, pkT); if (!st) return false;   /* 🧗 a ledge just above your feet: pull yourself up onto it */
+        S.jz = st.h; S.air = false; S.jvz = 0; S.jumps = 0; S.pkOn = st.i; return true; };
+      if (!blocked(nx, S.y, now) && pkOk(nx, S.y)) S.x = nx; else V.x = 0; if (!blocked(S.x, ny, now) && pkOk(S.x, ny)) S.y = ny; else V.y = 0;
       if (!S.air) footsteps(Math.hypot(S.x - ox, S.y - oy), sprint > 1);
     }
   }
@@ -5835,7 +6783,8 @@ function updateWorld(dt, now, t) {
     if (S.jz <= sp.h) { const hard = -S.jvz; S.jz = sp.h; S.jvz = 0; S.air = false; S.jumps = 0; S.pkOn = sp.i; S.landKick = Math.min(1, hard / 9); if (hard > 3) sfx('land'); } }
   else if (climb || (S.jz || 0) > 0) { const q = S.pkOn >= 0 && G.PARKOUR.P[S.pkOn], zp = Math.max((S.jz || 0) + 0.12, q && q.mv ? G.pkAt(q, pkT).h + 0.01 : 0);   /* a lift that moved a lot since last frame (low fps) still holds you */
     const sp = climb ? G.pkSupport(S.x, S.y, zp, pkT) : { i: -1, h: 0 };
-    if (sp.i < 0 && (S.jz || 0) > 0.01) { S.air = true; S.jvz = 0; S.jumps = 1; S.pkOn = -1; }   /* walked off, or the tile faded */
+    const drop = (S.jz || 0) - sp.h, fall = (sp.i < 0 || (sp.i !== S.pkOn && drop > 0.35)) && (S.jz || 0) > 0.01;   /* 🧗 never snap down: a platform further below is landed on by falling (a lift going down still carries you) */
+    if (fall) { S.air = true; S.jvz = 0; S.jumps = 1; S.pkOn = -1; S.offAt = now; }   /* walked off, or the tile faded */
     else { S.jz = sp.h; S.pkOn = sp.i; } }
   S.pkz = S.air ? (climb ? G.pkGround(S.x, S.y, S.jz || 0, pkT) : 0) : S.jz || 0;
   if (climb && !S.air && S.pkOn >= 0) { const q = G.PARKOUR.P[S.pkOn];   /* ⏱️ the clock starts when you leave the start pad; 🚩 checkpoints */
@@ -5918,7 +6867,7 @@ function updateWorld(dt, now, t) {
 
   tickWorldParticles(dt, t);
   placeSun(S.cam.tx, S.cam.ty);
-  ground.position.set(S.cam.tx, -0.02, S.cam.ty);
+  ground.position.set(S.cam.tx, -0.05, S.cam.ty);   /* 2.5 cm under the far landscape, 5 cm under chunk ground */
   // players
   const ff = S.myFlags || {};
   const _mh = myHaul();
@@ -5941,6 +6890,7 @@ function updateWorld(dt, now, t) {
   let mn = 0;
   for (const m of S.meteors) { const age = (m.age || 0) / 1000, fall = Math.max(0, 1 - age / 1.2); _m.makeRotationY(t * 3 + m.id); _m.setPosition(m.x - fall * 8, 0.6 + fall * 40, m.y - fall * 6); meteorMesh.setMatrixAt(mn++, _m); m.age = (m.age || 0) + dt * 1000; }
   flushInst(meteorMesh, mn);
+  raidFrame(t, dt);
   animateWorks(t);
   BELT_MATS.forEach((m, i) => { m.map.offset.x = -(t * 3 * G.BELT_TIERS[i].speed) % 1; });
   updateButtons(dt);
@@ -6007,7 +6957,7 @@ function updateMine(dt, now, t) {
   // blocks the server never confirmed (backpack full, too fast...) come back after a moment
   if (mining.opt.length && now - mining.opt[0].t > 1500) { for (const o of mining.opt.filter((o) => now - o.t > 1500)) if (!mineBlocks[o.idx]) mineBlocks[o.idx] = o.id; mining.opt = mining.opt.filter((o) => now - o.t <= 1500); rebuildMine(); }
   // the pickaxe in your hand: swings while you mine, sways a little otherwise
-  if (fpPickLv !== S.me.pick) { fpPickLv = S.me.pick; const mats = shadedMats(G.PICKAXES[S.me.pick].color); for (const m of fpHead.material) m.dispose(); fpPick.traverse((o) => { if (o === fpHead || o.userData.tip) o.material = mats; }); }
+  if (fpPickLv !== S.me.pick) { fpPickLv = S.me.pick; kenneyPick(S.me.pick); const mats = shadedMats(G.PICKAXES[S.me.pick].color); for (const m of fpHead.material) m.dispose(); fpPick.traverse((o) => { if (o === fpHead || o.userData.tip) o.material = mats; }); }
   fpPick.visible = !modalKind;
   { const ph = holding ? mining.swing % 1 : 0, blow = holding ? Math.sin(Math.min(1, ph * 1.6) * Math.PI) : 0;
     if (!holding) mining.swing = 0;
@@ -6032,7 +6982,57 @@ function cashChip(amount, gain) {
   host.classList.remove('flash-gain', 'flash-spend'); void host.offsetWidth; host.classList.add(gain ? 'flash-gain' : 'flash-spend');
   if (gain && amount > 1000) sfx('cash');
 }
+/* 🎮 each mode's own HUD: its key live counters, big, at the bottom centre. The tower panel (top left) is the world's HUD;
+   the farm, mine, Basement and casino hide it and show theirs. Up on the Sky Climb the world gets one too (hauling cargo has its banner). */
+const MODEBAR = { at: 0, k: '', flash: 0 };
+function modeBarPills(now) {
+  const me = S.me, F0 = window.FARM; if (!me) return null; const P = (icon, label, val, pct, cls) => ({ icon, label, val: String(val), pct: pct === undefined || pct === null ? null : Math.max(0, Math.min(1, pct)), cls: cls || '' });
+  const fm = me.ranch && me.ranch.farm;
+  if (S.inRanch && fm && F0) { const V = F0.vehicleOf(fm), c = F0.countOf(fm.cargo), b = F0.countOf(fm.store), bc = F0.barnCap(fm), full = c >= V.cap;
+    return { mode: 'farm', pills: [P(fm.veh ? V.icon : '🧺', full ? 'Hands full!' : fm.veh ? V.name : 'Carrying', `${c} / ${V.cap}`, c / V.cap, 'big' + (full ? ' full' : '') + (now - MODEBAR.flash < 600 ? ' shake' : '')),
+      P('🪙', 'Farm Coins', fmt(me.ranch.treats || 0)), P('🏚️', 'Barn', `${b} / ${bc}`, b / bc, b >= bc ? 'full' : ''), P('🌾', 'Farm level', fm.lv, (fm.xp || 0) / F0.xpForLevel(fm.lv))] }; }
+  if (S.inBsm && me.bsm) { const b = me.bsm, L = G.combatLevel(b.xp), x0 = G.SKILL_XP[L] || 0, x1 = G.SKILL_XP[L + 1] || x0 + 1;
+    return { mode: 'bsm', pills: [P('🕳️', 'Floor · best B' + b.best, 'B' + BSM.depth, null, 'big'), P('👾', BSM.clear ? 'Find the hatch' : 'Enemies', BSM.clear ? 'Clear!' : BSM.ents.size), P('🔩', 'Scrap', fmt(b.scrap || 0)), P('⚔️', 'Combat level', L, (b.xp - x0) / (x1 - x0))] }; }
+  if (S.inMine) { const M = me.mine, cap = G.bpCap(M), used = Object.values(M.bp).reduce((a, n) => a + n, 0), lv = G.skillLevel(M.xp || 0), a = G.SKILL_XP[lv], b2 = G.SKILL_XP[Math.min(G.MINING_MAX, lv + 1)], auto = !!G.prisonLv(me, 'autosell');
+    return { mode: 'mine', pills: [auto ? P('💠', 'Shards (auto-sell)', fmt(M.shards || 0), null, 'big') : P('🎒', used >= cap ? 'Backpack full · sell!' : 'Backpack', `${used} / ${cap}`, used / cap, 'big' + (used >= cap ? ' full' : '')),
+      ...(auto ? [] : [P('💠', 'Shards', fmt(M.shards || 0))]), P('⛏️', 'Mining level', lv, lv >= G.MINING_MAX ? 1 : ((M.xp || 0) - a) / Math.max(1, b2 - a)),
+      P('💲', 'Ore value', $('mpMult').textContent), P('📜', 'Contract', $('mpCtr').textContent), P('⚡', 'Ore Rush', $('mpRush').textContent), P('🕳️', 'Mined', $('mpReset').textContent)] }; }
+  if (S.inCas) return { mode: 'cas', pills: [P('💵', 'Cash', '$' + fmt(me.cash), null, 'big'), P('🎲', 'Your bet', '$' + fmt(casBet()))] };
+  if (!S.f && pkNear() && ((S.pkz || 0) > 0.6 || S.pkRun)) { const K = G.PARKOUR, cp = S.pkRun ? S.pkRun.cp : S.pkCpBest || 0;
+    return { mode: 'climb', pills: [P('⏱️', S.pkRun ? 'Timed run' : 'Not timed (start pad)', S.pkRun ? ((now - S.pkRun.t0) / 1000).toFixed(1) + ' s' : '—', null, 'big'), P('🚩', 'Checkpoint', `${cp} / ${K.CP.length}`, cp / K.CP.length), P('🧗', 'Next', K.SECS[cp] || 'The top!')] }; }
+  return null;
+}
+/* 🎛️ each mode's top-right panel is its HUD (the counters above) and its buttons sit in one bar at the bottom centre (#modeActions).
+   The buttons are moved there once (same elements, same handlers); on touch screens everything stays in the panel. */
+const MODE_UI = {
+  farm: { panel: () => _ranchHud, after: () => $('ranEra'), move: () => [$('ranSeeds') && $('ranSeeds').previousElementSibling, $('ranSeeds'), _ranchHud && _ranchHud.querySelector('.lh-btns')] },
+  mine: { panel: () => $('minePanel'), after: () => $('minePanel').querySelector('.mp-head'), move: () => [...$('minePanel').querySelectorAll('.mp-actions'), $('minePanel').querySelector('.mp-hint')] },
+  bsm:  { panel: () => $('bsmPanel'), after: () => $('bsmPanel').querySelector('.mp-head'), move: () => [...$('bsmPanel').querySelectorAll('.mp-actions')] },
+  cas:  { panel: () => $('casHud'), after: () => $('casHud').querySelector('.lh-t'), move: () => [$('casHud').querySelector(':scope > .lh-btns'), ...$('casHud').querySelectorAll(':scope > .cas-sec'), $('casLeave') && $('casLeave').parentElement] },
+};
+function modeActionsFor(mode) {
+  if (TOUCH) return null; const U = MODE_UI[mode], panel = U && U.panel(); if (!panel) return null;
+  let bar = $('modeActions'); if (!bar) { bar = el('div', { id: 'modeActions' }); $('hud').append(bar); }
+  let grp = bar.querySelector(`[data-m="${mode}"]`);
+  if (!grp) { grp = el('div', { class: 'ma-group hidden', 'data-m': mode }); for (const n of U.move()) if (n) grp.append(n); bar.append(grp); panel.classList.add('hud-merged'); }
+  return grp;
+}
+function updateModeBar(now) {
+  if (now - MODEBAR.at < 150) return; MODEBAR.at = now;
+  const box = $('modeBar'); if (!box) return; const o = S.connected && !S.map ? modeBarPills(now) : null;
+  { /* the HUD lives in the mode's panel (top right) when it has one; the buttons bar shows that mode's buttons */
+    const U = o && MODE_UI[o.mode], panel = !TOUCH && U && U.panel(), grp = panel ? modeActionsFor(o.mode) : null, bar = $('modeActions');
+    if (bar) { for (const g of bar.children) g.classList.toggle('hidden', g !== grp || panel.classList.contains('hidden')); bar.className = o ? 'ma-' + o.mode : ''; }
+    const host = panel || $('hud'), anchor = panel ? U.after() : null;
+    if (panel && anchor && anchor.nextElementSibling !== box) anchor.after(box); else if (!panel && box.parentElement !== host) host.append(box);
+    box.classList.toggle('in-panel', !!panel); }
+  $('stats').classList.toggle('hidden', !!(S.inRanch || S.inMine || S.inBsm || S.inCas));   /* the tower panel belongs to the world */
+  const k = o ? JSON.stringify(o) : ''; if (k === MODEBAR.k) return; MODEBAR.k = k;
+  box.classList.toggle('hidden', !o); if (!o) return; box.className = 'mb-' + o.mode + (box.parentElement && box.parentElement.id !== 'hud' ? ' in-panel' : '');
+  box.innerHTML = ''; for (const p of o.pills) box.append(el('div', { class: 'mb-pill ' + p.cls }, el('i', {}, p.icon), el('div', { class: 'mb-txt' }, el('b', {}, p.val), el('span', {}, p.label), p.pct === null ? null : el('div', { class: 'mb-bar' }, el('div', { style: `width:${Math.round(p.pct * 100)}%` })))));
+}
 function updateCommon(dt, now, t) {
+  updateModeBar(now);
   tickClouds(dt);
   if (S.me) {   // the cash counter rolls toward the real number instead of jumping
     const target = S.me.cash; S.cashShown ??= target;
@@ -6045,7 +7045,7 @@ function updateCommon(dt, now, t) {
     f.el.style.left = ((v3.x + 1) / 2) * innerWidth + 'px'; f.el.style.top = ((1 - v3.y) / 2) * innerHeight + 'px'; f.el.style.opacity = String(Math.max(0, 1 - f.t / 1.6));
     if (f.t > 1.6) { f.el.remove(); S.floats.splice(i, 1); }
   }
-  const pr = $('prompt'); if (S.interact) { setHTML(pr, '<kbd>F</kbd> ' + escHTML(S.interact.text)); pr.classList.remove('hidden'); } else pr.classList.add('hidden');
+  const pr = $('prompt'); if (S.interact) { setHTML(pr, (TOUCH ? '👆 Tap here · ' : '<kbd>F</kbd> ') + escHTML(S.interact.text)); pr.classList.remove('hidden'); } else pr.classList.add('hidden');
   $('channel').classList.add('hidden');
   if (S.event) setHTML('event', `<div class="ev-title">${S.event.icon} ${S.event.name} <span class="small muted">${Math.max(0, Math.ceil((S.eventEnd - now) / 1000))}s</span></div><div class="small">${S.event.desc}</div>`);
 }
@@ -6112,6 +7112,7 @@ function drawMinimap(now) {
     if (!mine && cv.floors >= 5) marks.push({ x: F.x0 + w / 2, y: F.y0 + h / 2, text: String(cv.floors) });
   }
   // meteors / falling keys during events
+  if (S.drops && S.drops.length) { g.fillStyle = '#fb923c'; for (const d of S.drops) { g.beginPath(); g.arc(d.x, d.y, 3 * px1, 0, 7); g.fill(); } }
   if (S.meteors && S.meteors.length) { g.fillStyle = S.event && S.event.type === 'keyfall' ? '#93c5fd' : '#fde047'; for (const m of S.meteors) { g.beginPath(); g.arc(m.x, m.y, 1.8 * px1, 0, 7); g.fill(); } }
   g.restore();
   // players: arrows in their colour, pointing where they face (positions are the smoothed ones, so they glide)
@@ -6186,4 +7187,4 @@ function zAudit(root = scene) {
   }
   return out;
 }
-window.__ct = { S, send, openModal, closeModal, mining, RAN, MP, fpGun, fpHand, BSM, camera, scene, crack, zAudit, startMyRagdoll, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts
+window.__ct = { bsmGallery, bsmPose, fishMode: () => fishMode(), pkMode: () => pkMode(), S, send, HOLD, BTN, clouds, openModal, closeModal, pkUseDay, music, mining, RAN, MP, fpGun, fpHand, BSM, camera, scene, crack, zAudit, startMyRagdoll, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts

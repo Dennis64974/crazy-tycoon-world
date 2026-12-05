@@ -22,15 +22,16 @@
   <div id="hud" class="hidden">
     <div id="stats" class="panel">
       <div class="lvl"><span id="lvlBadge" class="badge">1</span><div class="xpwrap"><div class="xpbar"><div id="xpFill"></div></div><div class="small muted" id="xpText">0 / 120 XP</div></div></div>
-      <div class="cash"><span class="coin"></span><b id="cash">$0</b></div>
+      <div class="cash"><img class="coin-ic" src="ui/icons/coin.png" alt="$" draggable="false"><b id="cash">$0</b></div>
       <div class="row"><span>Income</span><b id="income">$0/s</b></div>
       <div class="row"><span>Earned</span><b id="net">$0</b></div>
       <div class="row goal" id="nextFloorRow" title="Build it at the console on your top floor, or in the Tower panel (V)"><span id="nextFloorLbl">🏗️ Next floor</span><b id="nextFloor">$0</b></div>
       <div class="row small"><span>Location</span><b id="where">-</b></div>
-      <div class="chips"><span id="chipStars" class="chip hidden" title="Prestige Stars: spend them in the Prestige Shop (K)">⭐ 0</span><span id="chipRank" class="chip">⛏️ Rank A</span><span id="chipBsm" class="chip hidden" title="Basement Mastery: your deepest Basement floor boosts what your tower sells (M to go down)">🔫 B0</span><span id="chipKeys" class="chip hidden"></span></div>
+      <div class="chips"><span id="chipStars" class="chip hidden" title="Prestige Stars: spend them in the Prestige Shop (K)">⭐ 0</span><span id="chipRank" class="chip">⛏️ Rank A</span><span id="chipFarm" class="chip hidden" title="Farm Mastery: every farm level boosts what your tower sells (key 4 for the farm)">🌾 Lv 1</span><span id="chipBsm" class="chip hidden" title="Basement Mastery: your deepest Basement floor boosts what your tower sells (M to go down)">🔫 B0</span><span id="chipFish" class="chip hidden" title="Angler Mastery: your Fishing level and trophy tiers boost what your tower sells (key 7 to fish)">🎣 Lv 1</span><span id="chipPkr" class="chip hidden" title="Parkour: Runner Mastery stars lift your tower sales (key 8)">🏃 ⭐ 0</span><span id="chipKeys" class="chip hidden"></span></div>
       <div class="chips" id="boostChips"></div>
       <div class="chips"><span class="chip hidden" id="chipVault" title="Your offline earnings: walk up to the Tower Core and press F">💰</span></div>
     </div>
+    <div id="modeBar" class="hidden"></div>
     <div id="bossBar" class="hidden"><div class="bb-name">🤖 SCRAP TITAN <span id="bossInfo" class="small"></span></div><div class="bb-track"><div id="bossFill"></div></div><button class="btn primary hidden" id="bossGo">🗺️ Travel to fight</button></div>
     <div id="levelUp" class="hidden"><div class="lu-t">LEVEL UP!</div><div class="lu-n" id="luNum">2</div><div class="lu-r" id="luReward"></div></div>
     <div id="fps" class="hidden"></div>
@@ -38,7 +39,8 @@
     <div id="event" class="panel hidden"></div>
 
     <div id="lb" class="panel">
-      <div class="lbtabs" id="lbTabs"></div>
+      <div class="lbhead" id="lbTabs"></div>
+      <div class="lbby" id="lbBy"></div>
       <ol id="lbList"></ol>
       <div id="online" class="small muted"></div>
     </div>
@@ -72,6 +74,7 @@
     </div>
     <div id="bsmBar" class="hidden"><div class="bbhp"><span id="bbHp">❤️ 100</span><div class="bar"><div id="bbHpFill"></div></div></div><div id="bbGuns"></div><div id="bbHeat" class="hidden" title="SMG heat: it locks for a moment when full"><div></div></div></div>
     <div id="bsmBanner"></div>
+    <div id="bsmBoss" class="hidden"><div class="bbt"><span id="bsmBossName"></span><span id="bsmBossPh"></span></div><div class="bbb"><div id="bsmBossFill"></div></div></div>
     <div id="bsmHurt"></div>
     <div id="minePanel" class="panel hidden">
       <div class="mp-head"><span id="mpRank" class="rank">A</span><div><div class="t" id="mpTheme">Your Prison Mine</div><div class="small muted" id="mpPrestige"></div></div></div>
@@ -95,43 +98,47 @@
       </div>
       <div class="small muted mp-hint">Hold click: mine (hit the 🎯 glowing block) · N: ☢️ nuke · F: chest / anvil / infuser · R: top</div>
     </div>
-    <div id="casHud" class="hidden panel"><div class="lh-t">🎰 CASINO</div><div class="lh-e">💵 <b id="casCash">$0</b></div><div class="small">Bet <b id="casBet">$0</b> · max <span id="casMax"></span> (25% of your cash)</div><div class="lh-btns"><button class="btn cas-pct" data-p="0">Min</button><button class="btn cas-pct" data-p="0.01">1%</button><button class="btn cas-pct" data-p="0.05">5%</button><button class="btn cas-pct" data-p="0.1">10%</button><button class="btn cas-pct" data-p="0.25">25%</button></div><div id="casRou" class="hidden cas-sec"><div class="small"><b>🎲 Roulette</b> · bet on: <span id="rouSel">nothing yet</span></div><div class="lh-btns"><button class="btn rou-pick" data-t="red">🔴 Red x2</button><button class="btn rou-pick" data-t="black">⚫ Black x2</button><button class="btn rou-pick" data-t="odd">Odd x2</button><button class="btn rou-pick" data-t="even">Even x2</button><button class="btn rou-pick" data-t="low">1-18 x2</button><button class="btn rou-pick" data-t="high">19-36 x2</button><button class="btn rou-pick" data-t="d1">1-12 x3</button><button class="btn rou-pick" data-t="d2">13-24 x3</button><button class="btn rou-pick" data-t="d3">25-36 x3</button><input id="rouNum" type="number" min="0" max="36" value="7" class="txt" style="width:56px"><button class="btn rou-pick" data-t="num">🎯 Number x36</button><button class="btn primary" id="rouSpin">🎲 Spin</button></div></div><div id="casBj" class="hidden cas-sec"><div class="small"><b>🃏 Blackjack</b> · <span id="casBjTxt">Deal to start (blackjack pays 3:2, dealer stands on 17)</span></div><div class="lh-btns"><button class="btn primary" id="bjDeal">Deal</button><button class="btn" id="bjHit">Hit</button><button class="btn" id="bjStand">Stand</button><button class="btn" id="bjDouble">Double</button></div></div><div id="casCrash" class="hidden cas-sec"><div class="small"><b>📈 Crash</b> · the multiplier climbs until it crashes: cash out in time!</div><div class="lh-btns"><button class="btn" id="crashBtn">📈 Start a round</button></div></div><div class="small" id="casLast">Click a slot machine, the wheel or Heads / Tails to play.</div><div class="small muted" id="casStats"></div><div class="lh-btns"><button class="btn" id="casLeave">🚪 Leave</button></div><div class="small muted">Slots up to x500 · Wheel x6 · Coin x1.94 · Roulette x36 · Crash · Blackjack 3:2 · free wheel spin daily · 6 leave</div></div>
+    <div id="casHud" class="hidden panel"><div class="lh-t">🎰 CASINO</div><div class="lh-e">💵 <b id="casCash">$0</b></div><div class="small">Bet <b id="casBet">$0</b> · max <span id="casMax"></span> (25% of your cash)</div><div class="lh-btns"><button class="btn cas-pct" data-p="0">Min</button><button class="btn cas-pct" data-p="0.01">1%</button><button class="btn cas-pct" data-p="0.05">5%</button><button class="btn cas-pct" data-p="0.1">10%</button><button class="btn cas-pct" data-p="0.25">25%</button></div><div id="casRou" class="hidden cas-sec"><div class="small"><b>🎲 Roulette</b> · bet on: <span id="rouSel">nothing yet</span></div><div class="lh-btns"><button class="btn rou-pick" data-t="red">🔴 Red x2</button><button class="btn rou-pick" data-t="black">⚫ Black x2</button><button class="btn rou-pick" data-t="odd">Odd x2</button><button class="btn rou-pick" data-t="even">Even x2</button><button class="btn rou-pick" data-t="low">1-18 x2</button><button class="btn rou-pick" data-t="high">19-36 x2</button><button class="btn rou-pick" data-t="d1">1-12 x3</button><button class="btn rou-pick" data-t="d2">13-24 x3</button><button class="btn rou-pick" data-t="d3">25-36 x3</button><input id="rouNum" type="number" min="0" max="36" value="7" class="txt" style="width:56px"><button class="btn rou-pick" data-t="num">🎯 Number x36</button><button class="btn primary" id="rouSpin">🎲 Spin</button></div></div><div id="casBj" class="hidden cas-sec"><div class="small"><b>🃏 Blackjack</b> · <span id="casBjTxt">Deal to start (blackjack pays 3:2, dealer stands on 17)</span></div><div class="lh-btns"><button class="btn primary" id="bjDeal">Deal</button><button class="btn" id="bjHit">Hit</button><button class="btn" id="bjStand">Stand</button><button class="btn" id="bjDouble">Double</button></div></div><div id="casCrash" class="hidden cas-sec"><div class="small"><b>📈 Crash</b> · the multiplier climbs until it crashes: cash out in time!</div><div class="lh-btns"><button class="btn" id="crashBtn">📈 Start a round</button></div></div><div class="small" id="casLast">Click a slot machine, the wheel or Heads / Tails to play.</div><div class="small muted" id="casStats"></div><div class="lh-btns"><button class="btn danger" id="casLeave">🚪 Leave</button></div><div class="small muted">Slots up to x500 · Wheel x6 · Coin x1.94 · Roulette x36 · Crash · Blackjack 3:2 · free wheel spin daily · 6 leave</div></div>
     <div id="bossMe" class="hidden"><div class="bm-row"><span class="bm-l">❤️ YOU</span><div class="bm-track"><div id="bmHp"></div></div><span id="bmScrap">🔩 0</span></div><div class="bm-charge hidden" id="bmCharge"><div></div></div><div class="bm-ko hidden" id="bmKo">💀 KNOCKED OUT · back in <b>10</b>s</div><div class="bm-keys">F smash · F in the air: slam · hold Z: heavy slam · X: throw scrap · R: dodge · hit it from behind!</div></div>
     <div id="bossCombo" class="hidden"><div class="cl">⚔️ BOSS COMBO <b class="cn">0</b></div><div class="cm">×1.00</div><div class="cbarw"><div class="cbar"></div></div></div>
     <div id="comboHud" class="hidden"><div class="cl">🔥 COMBO <b class="cn">0</b></div><div class="cm">×1.00</div><div class="cbarw"><div class="cbar"></div></div></div>
+    <div id="raidHud" class="hidden"></div>
     <div id="toolbar">
-      <button data-act="goals" title="Your objective and daily quests"><i>📜</i>Goals<kbd>J</kbd><span class="dotc hidden" id="goalDot"></span></button>
+      <button data-act="goals" title="Your objective and daily quests"><i><img src="ui/icons/goals.png" alt="📜" draggable="false"></i>Goals<kbd>J</kbd><span class="dotc hidden" id="goalDot"></span></button>
       <span class="tb-sep"></span>
-      <button data-act="build" title="Conveyor lines"><i>🛒</i>Lines<kbd>B</kbd></button>
-      <button data-act="tower" title="Your tower, floors and medals"><i>🏙️</i>Tower<kbd>V</kbd></button>
-      <button data-act="prestige" title="Permanent perks (Prestige Shop)"><i>🌟</i>Perks<kbd>K</kbd></button>
+      <button data-act="build" title="Conveyor lines"><i><img src="ui/icons/lines.png" alt="🛒" draggable="false"></i>Lines<kbd>B</kbd></button>
+      <button data-act="tower" title="Your tower, floors and medals"><i><img src="ui/icons/tower.png" alt="🏙️" draggable="false"></i>Tower<kbd>V</kbd></button>
+      <button data-act="prestige" title="Permanent perks (Prestige Shop)"><i><img src="ui/icons/perks.png" alt="🌟" draggable="false"></i>Perks<kbd>K</kbd></button>
       <span class="tb-sep"></span>
-      <button data-act="mine" title="Your mine"><i>⛏️</i>Mine<kbd>2</kbd></button>
-      <button data-act="basement" title="The Basement shooter"><i>🔫</i>Basement<kbd>3</kbd></button>
-      <button data-act="ranch" id="tbRanch" class="hidden" title="Your farm: crops, animals, critter farmhands. Haul your harvest to the Capital market"><i>🌾</i>Farm<kbd>4</kbd></button>
-      <button data-act="casino" title="The Casino: slots, wheel, coin flip"><i>🎰</i>Casino<kbd>6</kbd></button>
-      <button data-act="works" title="Great Works of the Capital"><i>🏛️</i>Works<kbd>L</kbd></button>
+      <button data-act="mine" title="Your mine"><i><img src="ui/icons/mine.png" alt="⛏️" draggable="false"></i>Mine<kbd>2</kbd></button>
+      <button data-act="basement" title="The Basement shooter"><i><img src="ui/icons/basement.png" alt="🔫" draggable="false"></i>Basement<kbd>3</kbd></button>
+      <button data-act="ranch" id="tbRanch" class="hidden" title="Your farm: crops, animals, critter farmhands. Haul your harvest to the Capital market"><i><img src="ui/icons/farm.png" alt="🌾" draggable="false"></i>Farm<kbd>4</kbd></button>
+      <button data-act="casino" title="The Casino: slots, wheel, coin flip"><i><img src="ui/icons/casino.png" alt="🎰" draggable="false"></i>Casino<kbd>6</kbd></button>
+      <button data-act="fish" title="Fishing: cast, reel in, fight sea creatures, sail to new islands (menu: I)"><i><img src="ui/icons/fish.png" alt="🎣" draggable="false"></i>Fish<kbd>7</kbd></button>
+      <button data-act="pkr" title="Parkour: worlds of courses, time trials and the Endless Spire; unlock moves (menu: I)"><i><img src="ui/icons/run.png" alt="🏃" draggable="false"></i>Run<kbd>8</kbd></button>
+      <button data-act="works" title="Great Works of the Capital"><i><img src="ui/icons/works.png" alt="🏛️" draggable="false"></i>Works<kbd>L</kbd></button>
       <span class="tb-sep"></span>
-      <button data-act="crates" title="Crates and boosts"><i>🎁</i>Crates<kbd>C</kbd><span class="dotc hidden" id="crateDot"></span></button>
-      <button data-act="style" title="Your look and tower cosmetics"><i>🧍</i>Style<kbd>G</kbd></button>
-      <button data-act="profile" title="Level, daily quests, achievements, stats"><i>⭐</i>Profile<kbd>P</kbd></button>
-      <button data-act="guild" title="Guilds"><i>🛡️</i>Guild<kbd>O</kbd></button>
+      <button data-act="crates" title="Crates and boosts"><i><img src="ui/icons/crates.png" alt="🎁" draggable="false"></i>Crates<kbd>C</kbd><span class="dotc hidden" id="crateDot"></span></button>
+      <button data-act="style" title="Your look and tower cosmetics"><i><img src="ui/icons/style.png" alt="🧍" draggable="false"></i>Style<kbd>G</kbd></button>
+      <button data-act="profile" title="Level, daily quests, achievements, stats"><i><img src="ui/icons/profile.png" alt="⭐" draggable="false"></i>Profile<kbd>P</kbd></button>
+      <button data-act="guild" title="Guilds"><i><img src="ui/icons/guild.png" alt="🛡️" draggable="false"></i>Guild<kbd>O</kbd></button>
+      <button data-act="raid" title="Raids: your laser door, blaster and cash crates"><i><img src="ui/icons/raid.png" alt="⚔️" draggable="false"></i>Raid</button>
       <span class="tb-sep"></span>
-      <button data-act="ranks" title="Leaderboards"><i>🏆</i>Ranks<kbd>Tab</kbd></button>
-      <button data-act="map" title="World map"><i>🌍</i>Map<kbd>M</kbd></button>
-      <button data-act="news" title="What's new: the latest updates"><i>📰</i>News</button>
-      <button data-act="feedback" title="Send feedback: bugs, ideas, balance"><i>💌</i>Feedback</button>
-      <button data-act="menu" title="Settings, keys, help, feedback"><i>⚙️</i>Menu</button>
+      <button data-act="ranks" title="Leaderboards"><i><img src="ui/icons/ranks.png" alt="🏆" draggable="false"></i>Ranks<kbd>Tab</kbd></button>
+      <button data-act="map" title="World map"><i><img src="ui/icons/map.png" alt="🌍" draggable="false"></i>Map<kbd>M</kbd></button>
+      <button data-act="news" title="What's new: the latest updates"><i><img src="ui/icons/news.png" alt="📰" draggable="false"></i>News</button>
+      <button data-act="feedback" title="Send feedback: bugs, ideas, balance"><i><img src="ui/icons/feedback.png" alt="💌" draggable="false"></i>Feedback</button>
+      <button data-act="menu" title="Settings, keys, help, feedback"><i><img src="ui/icons/menu.png" alt="⚙️" draggable="false"></i>Menu</button>
     </div>
 
-    <div id="minimapWrap"><canvas id="minimap" width="210" height="210" title="Click: World Map · wheel: zoom"></canvas><div class="mmzoom"><button id="mmIn" title="Zoom in">+</button><button id="mmOut" title="Zoom out">−</button></div></div>
+    <div id="minimapWrap"><canvas id="minimap" width="210" height="210" title="Click: World Map · wheel: zoom"></canvas><div class="mmzoom"><button id="mmIn" title="Zoom in"><img class="gl" src="ui/icons/g-plus.png" alt="+" draggable="false"></button><button id="mmOut" title="Zoom out"><img class="gl" src="ui/icons/g-minus.png" alt="−" draggable="false"></button></div></div>
     <div id="toasts"></div>
     <div id="floats"></div>
     <div id="alarm"></div>
     <div id="stun" class="hidden">⚡ STUNNED ⚡</div>
   </div>
 
-  <div id="modal" class="hidden"><div class="modal-box"><button class="close" aria-label="Close">✕</button><div id="modalBody"></div><div class="modal-hint">Esc, the menu's key again, or a click outside closes · other menu keys switch menus</div></div></div>
+  <div id="modal" class="hidden"><div class="modal-box"><button class="close" aria-label="Close"><img class="gl" src="ui/icons/g-close.png" alt="✕" draggable="false"></button><div id="modalBody"></div><div class="modal-hint">Esc, the menu's key again, or a click outside closes · other menu keys switch menus</div></div></div>
 
   <div id="login">
     <div class="login-box">
@@ -145,9 +152,21 @@
           <button id="signupBtn" type="submit" class="alt">CREATE ACCOUNT</button>
         </div>
         <div id="loginStatus" class="small"></div>
+        <button type="button" id="forgotBtn" class="linkbtn">Forgot your password?</button>
         <div id="dlWin" class="dl-win hidden"><a id="dlWinA" class="dl-btn" href="/download/CrazyTycoonWorld-Portable.exe">🖥️ Download for Windows</a>
           <div class="small muted">Same game, same account, its own window. <a id="dlWinSetup" href="/download/CrazyTycoonWorld-Setup.exe">Installer version</a> · if Windows warns: <b>More info → Run anyway</b></div></div>
         <p class="safe-note">🔒 This is only an account for this game: pick a <b>new</b> password you don't use anywhere else. We never ask for your email, real name or payment details.</p>
+      </form>
+      <form class="auth hidden" id="recForm" method="post" action="/" autocomplete="on">
+        <div class="rec-h">🔑 Reset your password</div>
+        <div class="small muted">Use the recovery code you saved when you made your account (or made in Your Base → Account security).</div>
+        <input id="recUser" name="username" maxlength="16" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+        <input id="recCode" maxlength="20" placeholder="Recovery code (XXXX-XXXX-XXXX)" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <input id="recPass" name="password" type="password" maxlength="64" placeholder="New password (6+ characters)" autocomplete="new-password" required>
+        <div class="auth-btns one"><button id="recBtn" type="submit">SET NEW PASSWORD</button></div>
+        <div id="recStatus" class="small"></div>
+        <button type="button" id="recBack" class="linkbtn">◀ Back to log in</button>
+        <p class="safe-note">No recovery code? Ask the person who runs this server to reset your password for you.</p>
       </form>
       <div class="login-news"><div class="ln-h">📰 What's new</div><div id="loginNews"></div></div>
       <div class="feat">
@@ -163,7 +182,10 @@
   <script src="/shared/game.js"></script>
   <script src="/shared/ranch.js"></script>
   <script src="/shared/farm.js"></script>
+  <script src="/shared/raid.js"></script>
   <script src="/shared/prison.js"></script>
+  <script src="/shared/fish.js"></script>
+  <script src="/shared/parkour.js"></script>
   <script type="module" src="client.js"></script>
 </body>
 </html>

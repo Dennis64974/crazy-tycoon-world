@@ -105,7 +105,7 @@
   const cropById = (id) => CROPS.find((c) => c.id === id) || null;
   const animalById = (id) => ANIMALS.find((a) => a.id === id) || null;
 
-  const newFarm = () => ({ v: 1, lv: 1, xp: 0, plots: Array.from({ length: PLOTS0 }, () => ({ c: null, p: 0, w: false, at: 0 })), slots: Array.from({ length: SLOTS0 }, () => ({ a: null, n: 0, at: 0 })),
+  const newFarm = () => ({ v: 1, lv: 1, xp: 0, plots: Array.from({ length: PLOTS0 }, () => ({ c: null, p: 0, w: false, at: 0 })), slots: ANIMALS.map(() => ({ a: null, k: 0, n: 0, eg: [], ls: 0, at: 0 })),
     barn: 0, veh: 0, tool: 0, hands: [], nh: 1, store: {}, cargo: {}, auto: 'wheat', earned: 0, hauled: 0, last: 0, wacc: {}, trip: {} });
 
   // ---------------- timers (pure: the client uses them to draw growth) ----------------
@@ -113,10 +113,32 @@
   const growSecs = (plot, ranch) => { const c = cropById(plot.c); return c ? (c.grow * (plot.w ? 1 : 2)) / fertMult(ranch) : Infinity; };
   const progressAt = (plot, now, ranch) => (!plot.c ? 0 : Math.min(1, (plot.p || 0) + Math.max(0, now - (plot.at || now)) / 1000 / growSecs(plot, ranch)));
   function freshen(plot, now, ranch) { if (plot.c) { plot.p = progressAt(plot, now, ranch); plot.at = now; } }   // fold elapsed growth into p
-  const coopCount = (slot, now) => { const A = animalById(slot.a); if (!A) return 0; return Math.min(A.cap, (slot.n || 0) + Math.floor(Math.max(0, now - (slot.at || now)) / 1000 / A.every)); };
+  // 🐔 animal areas: ONE per kind (farm.slots[i] is ANIMALS[i]'s area: 🐔 yard, 🦆 pond, 🐐 pen, 🐄 pasture, 🐑 field), each
+  // { a: animal id once you own one, k: animals in it, eg: serials of the goods lying on the ground, ls: next serial, n: eg.length, at }.
+  // An area opens at its animal's farm level; its sign sells one more animal at a time (PEN_MAX); each animal lays one good every
+  // A.every seconds somewhere in the area, up to penCap lying around. You walk over them to pick them up (pick); coop hands collect them.
+  const PEN_MAX = 30;
+  const PENS = [{ w: 6.4, d: 4.8 }, { w: 5.6, d: 4.8 }, { w: 4, d: 4.6 }, { w: 4, d: 4.6 }, { w: 4, d: 4.6 }];   /* each area's size in metres (same order as ANIMALS) */
+  const animalsIn = (slot) => (slot && slot.a ? Math.max(1, slot.k || 1) : 0);
+  const animalCost = (A, k) => Math.round(A.cost * Math.pow(1.35, k));   /* the (k+1)th animal of a pen */
+  const penCap = (slot) => { const A = animalById(slot && slot.a); return A ? Math.min(40, A.cap + 2 * (animalsIn(slot) - 1)) : 0; };
+  const layEvery = (slot) => { const A = animalById(slot && slot.a); return A ? A.every / animalsIn(slot) : Infinity; };
+  function eggsOf(slot) { if (!Array.isArray(slot.eg)) { slot.eg = []; slot.ls = slot.ls || 0; for (let j = 0; j < (slot.n || 0); j++) slot.eg.push(slot.ls++); } return slot.eg; }   /* old saves: a count -> objects */
+  const coopCount = (slot, now) => (!slot || !slot.a ? 0 : Math.min(penCap(slot), eggsOf(slot).length + Math.floor(Math.max(0, now - (slot.at || now)) / 1000 / layEvery(slot))));
   function coopSettle(slot, now) {
-    const A = animalById(slot.a); if (!A) return; const made = Math.floor(Math.max(0, now - (slot.at || now)) / 1000 / A.every);
-    slot.n = Math.min(A.cap, (slot.n || 0) + made); slot.at = slot.n >= A.cap ? now : (slot.at || now) + made * A.every * 1000;
+    if (!animalById(slot.a)) return; const E = eggsOf(slot), cap = penCap(slot), every = layEvery(slot), made = Math.floor(Math.max(0, now - (slot.at || now)) / 1000 / every);
+    for (let j = 0; j < made && E.length < cap; j++) E.push(slot.ls++);
+    slot.n = E.length; slot.at = E.length >= cap ? now : (slot.at || now) + made * every * 1000;
+  }
+  /* where good #s of area i lies, in the area's own coordinates (its house fills the back-left corner) */
+  const inHouse = (i, x, z) => { const P = PENS[i] || PENS[0]; return x < -P.w / 2 + 1.9 && z < -P.d / 2 + 1.7; };
+  function eggPos(i, s) {
+    const P = PENS[i] || PENS[0];
+    for (let t = 0; t < 6; t++) {
+      let h = Math.imul((i + 1) * 0x9e3779b1 ^ (s + 7 + t * 1009) * 0x85ebca6b, 0xc2b2ae35) >>> 0; h ^= h >>> 15; h = Math.imul(h, 0x27d4eb2f) >>> 0; h ^= h >>> 13;
+      const x = -P.w / 2 + 0.35 + ((h & 1023) / 1023) * (P.w - 0.7), z = -P.d / 2 + 0.35 + (((h >>> 10) & 1023) / 1023) * (P.d - 0.7);
+      if (!inHouse(i, x, z) || t === 5) return inHouse(i, x, z) ? [P.w / 2 - 0.5, P.d / 2 - 0.5] : [x, z];
+    }
   }
   const countOf = (bag) => Object.values(bag || {}).reduce((a, n) => a + n, 0);
   const addTo = (bag, id, n) => { bag[id] = (bag[id] || 0) + n; if (bag[id] <= 0) delete bag[id]; };
@@ -133,22 +155,32 @@
     const P = farm.plots[i]; if (!P || !P.c) return 'Nothing to water there.'; if (P.w) return 'Already watered.';
     if (progressAt(P, now, ranch) >= 1) return 'Ready to harvest!'; freshen(P, now, ranch); P.w = true; return { watered: true };
   }
-  function harvest(farm, i, ranch, now, bonus = 0) {
+  /* 🧺 room for n goods: in your arms / vehicle first when `carry` (you picked them up yourself), then the barn */
+  const roomFor = (farm, carry) => (carry ? Math.max(0, vehicleOf(farm).cap - countOf(farm.cargo)) : 0) + Math.max(0, barnCap(farm) - countOf(farm.store));
+  function stash(farm, id, n, carry) { let k = carry ? Math.min(n, Math.max(0, vehicleOf(farm).cap - countOf(farm.cargo))) : 0; if (k > 0) addTo(farm.cargo, id, k); if (n - k > 0) addTo(farm.store, id, n - k); return k; }
+  function harvest(farm, i, ranch, now, bonus = 0, carry = false) {
     const P = farm.plots[i]; if (!P || !P.c) return 'Nothing growing there.'; if (progressAt(P, now, ranch) < 1) return 'Not ripe yet.';
-    const C = cropById(P.c), n = C.yield + bonus; if (countOf(farm.store) + n > barnCap(farm)) return '🏚️ Your barn is full. Sell or load some goods.';
-    addTo(farm.store, C.id, n); P.c = null; P.p = 0; P.w = false; P.at = now; const lv = addXp(farm, C.xp); return { got: C.id, n, lv };
+    const C = cropById(P.c), n = C.yield + bonus; if (roomFor(farm, carry) < n) return carry ? '🧺 Your hands and barn are full. Sell at the stand or load up for town.' : '🏚️ Your barn is full. Sell or load some goods.';
+    stash(farm, C.id, n, carry); P.c = null; P.p = 0; P.w = false; P.at = now; const lv = addXp(farm, C.xp); return { got: C.id, n, lv };
   }
-  function collect(farm, i, now) {
-    const S = farm.slots[i]; if (!S || !S.a) return 'No animals there.'; coopSettle(S, now); const A = animalById(S.a);
-    const room = barnCap(farm) - countOf(farm.store), n = Math.min(S.n, room); if (S.n <= 0) return 'Nothing to collect yet.'; if (n <= 0) return '🏚️ Your barn is full. Sell or load some goods.';
-    addTo(farm.store, A.good, n); if (S.n >= A.cap) S.at = now; S.n -= n; const lv = addXp(farm, A.xp * n * 0.5); return { got: A.good, n, lv };
+  function collect(farm, i, now, carry = false) {
+    const S = farm.slots[i]; if (!S || !S.a) return 'No animals there.'; coopSettle(S, now); const A = animalById(S.a), E = eggsOf(S);
+    const room = roomFor(farm, carry), n = Math.min(E.length, room); if (E.length <= 0) return 'Nothing to collect yet.'; if (n <= 0) return carry ? '🧺 Your hands and barn are full. Sell at the stand first.' : '🏚️ Your barn is full. Sell or load some goods.';
+    stash(farm, A.good, n, carry); if (E.length >= penCap(S)) S.at = now; E.splice(0, n); S.n = E.length; const lv = addXp(farm, A.xp * n * 0.5); return { got: A.good, n, lv };
+  }
+  /* 🧺 pick up ONE good lying in pen i (serial s): you walked over it */
+  function pick(farm, i, s, now) {
+    const S = farm.slots[i]; if (!S || !S.a) return 'No animals there.'; coopSettle(S, now); const A = animalById(S.a), E = eggsOf(S), j = E.indexOf(s);
+    if (j < 0) return 'gone'; if (vehicleOf(farm).cap - countOf(farm.cargo) < 1) return 'full';   /* 🧺 only what you can carry: sell at the stand (or load the dock) to make room */
+    if (E.length >= penCap(S)) S.at = now; E.splice(j, 1); S.n = E.length; stash(farm, A.good, 1, true); const lv = addXp(farm, A.xp * 0.5); return { got: A.good, n: 1, lv };
   }
   // sell from the barn at the stand: up to `max` STAND goods (best first, unless `only`). Returns coins.
-  function sellStand(farm, ranch, max = Infinity, only = null) {
+  function sellStand(farm, ranch, max = Infinity, only = null, carried = true) {   /* carried: your own load counts (a stand hand only sells from the barn) */
     let coins = 0, left = max;
     for (const id of STAND_GOODS.slice().sort((a, b) => GOODS[b].price - GOODS[a].price)) {
-      if (only && id !== only) continue; const n = Math.min(farm.store[id] || 0, left); if (n <= 0) continue;
-      addTo(farm.store, id, -n); left -= n; coins += n * GOODS[id].price * STAND_MULT; if (left <= 0) break;
+      if (only && id !== only) continue;
+      for (const bag of carried ? [farm.cargo, farm.store] : [farm.store]) { const n = Math.min((bag && bag[id]) || 0, left); if (n <= 0) continue; addTo(bag, id, -n); left -= n; coins += n * GOODS[id].price * STAND_MULT; }   /* what you carry first, then the barn */
+      if (left <= 0) break;
     }
     ranch.treats = (ranch.treats || 0) + coins; farm.earned = (farm.earned || 0) + coins; return coins;
   }
@@ -176,7 +208,7 @@
       let best = -1, bn = 0; for (let i = 0; i < farm.slots.length; i++) { const n = coopCount(farm.slots[i], now); if (n > bn) { bn = n; best = i; } }
       return best >= 0 && typeof collect(farm, best, now) !== 'string';
     }
-    if (job === 'stand') return sellStand(farm, ranch, 5) > 0;
+    if (job === 'stand') return sellStand(farm, ranch, 5, null, false) > 0;
     return false;
   }
   // bring the farm up to `now`: run every working hand's actions in 10-second steps (up to 6 hours away).
@@ -225,5 +257,5 @@
   return { STAND_GOODS, TOOLS, toolOf, ROW, sweepOf, HIRE_LV, hireCost, TRAIN_MAX, trainCost, handApm, handCap, HAND_NAMES, DRIVE_SECS, DRIVER_CUT, DRIVER_VEH, tripSecs, eraOf, ERAS, driverTrip, crewOf, sellBag,
     CROPS, ANIMALS, GOODS, GOOD_IDS, VEHICLES, STAND_MULT, PLOTS0, PLOTS_MAX, SLOTS0, SLOTS_MAX, BARN_MAX, plotCost, slotCost, barnCost, barnCap, vehicleOf,
     xpForLevel, addXp, cropById, animalById, newFarm, fertMult, growSecs, progressAt, freshen, coopCount, coopSettle, countOf, addTo,
-    plant, water, harvest, collect, sellStand, JOBS, workerAction, settle, MAX_AWAY, DEMAND_MIN, DEMAND_MAX, demandOf, sellTown, demandTick, tradeRate };
+    plant, water, harvest, collect, pick, sellStand, roomFor, PEN_MAX, PENS, inHouse, animalsIn, animalCost, penCap, layEvery, eggsOf, eggPos, JOBS, workerAction, settle, MAX_AWAY, DEMAND_MIN, DEMAND_MAX, demandOf, sellTown, demandTick, tradeRate };
 });

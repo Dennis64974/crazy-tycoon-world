@@ -5,3 +5,16 @@ deploy/deploy.json
 *.key
 feedback.txt
 *.log
+
+# Downloaded asset/music packs and scratch files (not part of the game)
+/*.zip
+/unused assets/
+/Trace-*.json
+/Trace-*.json.gz
+/analyze_traces.py
+/decompress_*.py
+/head_extreme.py
+
+# Third-party files whose licenses forbid redistribution: kept locally and deployed, never committed (see README "Assets")
+public/sfx/*.ogg
+public/ui/icons/

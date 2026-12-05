@@ -29,6 +29,441 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-11-29 (claude) — 📦 More asset packs in every mode (user: "implement more assets into the game. do it for all the gamemodes"). Deployed 2026-11-29
+- New model folders (all CC0, credits in public/models/CREDITS.txt): kaykit-city, kaykit-furniture, quaternius-scifi, quaternius-downtown; more files in kaykit-dungeon/-platformer/-resources/-tools. Quaternius glTFs were rewritten to keep only the colour map (512 px JPG, decals PNG; normal/ORM dropped, 1-4 MB each). Extracted with a scratch script; unused picks were pruned again.
+- models.js: PROPS cc*/fu*/kd*/pk*/r*/t*/sf*/dt* (+ SMALL), and `unskin()` in load(): skinned props (the SciFi chest is rigged) are drawn as plain meshes in rest pose; a plain clone of a SkinnedMesh renders NOTHING. bsm-models.js `place()` still clones raw, so don't give the Basement skinned files.
+- Where: streetSpots (hydrants at the kerb, a traffic light + 4 corner bollards per crossing), yardSpots (fuel drums, planks, bricks/parts, bushes by the door), floorSpots (fuel drum right wall Z14.5, parts/iron bars left wall Z18.6), Capital market (cloth / gold stack + barrel stack per stall), mine camp (torches, grindstone, keg, shovel, pick, gold stack, coins), casino back wall (cabinet, shelf + coins, 2 lamps; behind the walk limit), farm (planks, axe, saw, chair at the fire, jerrycan), fish.js decorate (harbour bench/lantern/rope/sea chest, marsh drums, lagoon beach ball/chest/coins/chair, caldera torches/anvil/iron), parkour hub (welcome arch past the start, rails, arrow signs, flags, heart + power-up on blocks), Basement dressZone: zone 0 now dressed (client `zi >= 0`), forge tools, neon SciFi props, citadel extras. Raids: supply drops = sfChest, Collector Pad crates = sfCrate (pooled holders, box fallback until loaded).
+- Checked: npm run check (z-audit ok), every new model loads in the browser, screenshots of yard/street/mine/casino/farm/capital/raid/fishing/parkour/basement (scratch script freezes the camera and aims at props). Picture frames were tried in the casino and removed (blank canvases).
+
+### 2026-11-29 (claude) — 🦖 Sky kaiju (user: "make something that looks like godzilla and put it in the skybox"). Deployed 2026-11-29
+- `public/client.js` `skyKaiju` (right after `sky.renderOrder`): a giant lizard monster built from spheres + 4-sided cones, a child of `sky` (follows the camera at ~340 m to the north-west, hides with the sky in mine/basement/casino/modes). Lambert body with emissive = fog colour (hazy), glowing dorsal plates that pulse (brighter at night), amber eyes, swaying tail, head looks around, every ~70 s it opens its jaw and the plates flare. Original design, no Godzilla name/assets.
+
+### 2026-11-28 (claude) — 💌 Feedback needs 15 minutes of playtime (user: "player must have 15 minutes of playtime to leave feedback"). Deployed 2026-11-28
+- `shared/game.js` `FEEDBACK_MIN_PLAY = 900` (seconds of `p.playtime`, which counts 1/s while online). `server.js` `feedback` refuses below it with "Play for N more minute(s)". Menu → Send feedback shows a ⏱️ card with a progress bar and minutes left instead of the form until then (uses `me.stats.playtime`).
+- Tested with a bot on a temp save: refused at 0 s (nothing written), accepted at 900 s.
+
+### 2026-11-27 (claude) — 📷 Parkour camera views (user: "make multiple pov for parkour mode"). Deployed 2026-11-28
+- `public/parkour.js`: `CAMS` list (after the `V` state) replaces the old `V.tp` on/off: First person, Behind, Over the shoulder (offset right), Far chase, High view (fixed pitch), Front (looks back at you). Fields: d distance (0 = first person), piv pivot height, side shoulder offset, tilt, pit fixed pitch, front. `placeCamera` uses it; the wall pull-in still works for all of them.
+- V or F5 cycles (Shift+V / Shift+F5 back), phone 📷 cycles; saved in localStorage `pkCam`. Parkour's capture listener stops V reaching the Tower hotkey.
+- `scripts/shot-parkour.js --cams` checks the cycle and that V doesn't open the Tower menu, and screenshots every view. CHANGELOG `2026-11-27e`.
+
+### 2026-11-27 (claude) — 🧩 Asset packs in the game modes (user: "use assets for the gamemodes where fit"). Deployed 2026-11-27
+- models.js: PROPS paths ending .gltf/.glb load as is (KayKit ships loose .gltf + .bin + a shared texture). New folders public/models/kaykit-platformer, kaykit-resources, kaykit-tools (credits in CREDITS.txt).
+- Parkour (parkour.js, kk() helper = prop() with noCull): checkpoint = red flag_A that swaps to green (V.flags[].on), finish = signage_finish(_wide) scaled to the platform, gems = diamond_blue in a group (ghost gems you already have keep the old octahedron), hub dressing (yellow flags, cones, arrow stands, hoop, barriers, stars over the portals). All visual only. Coin pickup sound collect -> cash (the payout sample is 2 s long); farm egg pick too.
+- Mine camp: Resource Bits ore piles / bar stacks; casino: gold stack on the bar table; farm: log stack + covered pallet by the barn (RAN.solid); harbour (fish.js imports prop): real crates + dungeon barrels instead of boxes/cylinders, rope coils + metal bucket on the pier.
+- Checked: npm run check, shot-parkour (all pass), screenshots of mine/casino/fishing/farm (scratch script). Spring pads skipped (1 m tall, the bounce pads are 12 cm).
+
+### 2026-11-27 (claude) — 🎨 New UI icons + Idle Tycoon SFX (user: "use the new ui assets and other assets added", then "use the other icon packs too, then deploy"). Deployed 2026-11-27
+- Other packs (public/ui/icons): g-*.png white glyphs (FREE.zip / SunGraphica) on the modal close button, minimap +/- and the phone ☰ / 💬 buttons (img.gl); o-*.png outline icons (Icon collection / SunGraphica) on the Menu section titles (SEC_IC in the menu's section()); t-*.png 32px tiles (Tycoon_UI_Icons_v1) on the 4 Menu action buttons (.ic-btn / .tile-ic). UIBundleFree still unused (preview sheets only).
+- Icons: 22 renamed 256px icons from "Free Icon Pack v3.1 (Basic)" (gvesster; free for commercial use, no resale as a pack) in public/ui/icons/ (credits in public/ui/CREDITS.txt). index.html: every toolbar button's `<i>` holds an `<img>` (emoji kept as alt), the cash coin is `img.coin-ic`. style.css: new section at the end.
+- Sounds: 33 .ogg from Idle_Tycoon_SFX_v1.zip in public/sfx/ (credits there). sfx.js SAMPLES: click, tab, open, close, notify, error, cash, register, collect, win, upgrade, buy, level, achievement, quest, chest, unlock, prestige, overdrive play a recorded file (random pick, small pitch change); the synth version plays until the file loads or if it can't decode (old Safari). New names fall back via ALIAS.
+- client.js hooks: menu tabs (.lbtab / .tabs .btn, capture listener next to the toolbar onclick) → 'tab'; crates → 'chest'; good toasts starting "⭐ Ascended" → 'prestige', "🛒 Bought" → 'buy'.
+- Tower ambience (user: "use the sound loops for the tower too"): sfx.js loads LOOPS (loop_factory_machine, loop_money_trickle); startAmb makes amb.machine / amb.money (high-passed), tick() starts the looping sources once decoded. Machine 0.08 + 0.32*busy, playback rate 0.92-1.08 with busy; money 0.1*busy; synth hum drops to 35% once the machine loop plays (busy = droppers on your floor / 10). Levels not tuned by ear. Deployed 2026-11-27.
+- Not used (yet): tap/boost sounds. Volumes (SAMPLES g) were set from measured peaks, not by ear: adjust there.
+
+### 2026-11-27 (claude) — 🏃 Parkour game mode (user: "we should do a whole parkour gamemode"; asked: all three shapes, fully fleshed out, Sky Climb stays separate, every reward kind + "the same do up as everything else"). Deployed 2026-11-27
+- Design: PARKOUR-DESIGN.md. New files: shared/parkour.js (PKR: worlds, levels, moves, shop, seeded course generator with 23 pieces, Endless chunks), parkour-server.js (makeParkour: p.pkr save, pkrStart/pkrFinish/pkrEnd checks, rewards, shop, boards), public/parkour.js (createParkourMode: hub, course meshes, AABB physics in 1/120 s steps, moves, camera, HUD, result card, menu).
+- Hooks: server.js (makeParkour, meState inPkr/pkr, handlers, leaves on travel/mine/bsm/farm/fish, where/players 🏃, timeBucket secPkr, runners board, info[17] = stars), shared/game.js (pkrTowerMult in sideMult, 10 cosmetics with pk/pkStars kept out of CRATE_POOL, 5 Parkour achievements, CHANGELOG 2026-11-27c), client.js (key 8 / toolbar Run, enterPkrView/updatePkr, I opens the menu inside, mouse dash/grapple, runners tab, 🏃 info column, chipPkr, travel + help cards, music 'climb', Style label for pk cosmetics), index.html, style.css, scripts/deploy.js (uploads parkour-server.js), scripts/check.js (pkr menu).
+- Test: SHOT_PORT=4517 SHOT_DBG=9356 node scripts/shot-parkour.js (PKR_TEST=1 server): stepped physics (pkMode().sim) measures jump 1.67 m / 7.5 m, double jump 3.06 m / 12.3 m, +dash 19 m, glide, wall-jump climb, grapple; server refuses a too-fast finish, accepts a real one; Endless grows + saves; shop. 22/22 pass. Headless Chrome runs at 2-3 fps, so anything timed uses sim().
+- Not done / ideas: no bot plays whole courses (piece sizes are checked against the measured move reach above); other players are not shown in Parkour (solo instance); `npm run online` does not watch parkour-server.js (nor fish-server.js).
+
+### 2026-11-27 (claude) — 🔥 Basement perks doubled, 5 Boss Cores per 5 floors (user: "double the amount of levels all the basement prestiege menu and make it so you get 5 cores every 5 levels"). Deployed 2026-11-27
+- Read "levels" as Basement floors. shared/game.js BSM_SHOP: every max x2 (cost formulas unchanged, so the new levels cost more). BSM_CORES {every 5, n 5}.
+- server.js: bsmClear gives 5 cores on a new best floor that is a multiple of 5; the boss kill no longer gives a core (coreAt still tracks wonder parts). One-time migration bsm.coresV5 pays 5*floor(best/5) - (cores already earned from bosses), login toast via p.coreRefund. CHANGELOG 2026-11-27b.
+
+### 2026-11-27 (claude) — 🎣 Fishing progression faster (user: "fishing progression might be too slow"). Deployed 2026-11-27
+- Sim (scratchpad fishsim.js: best gear unlocked at each level, all crew, never idle) said 32 h to Lv 27 and 157 h to Lv 60; casts ~20 s, mostly the bite wait.
+- shared/fish.js: waitMs base 100-600 -> 50-300 ticks; XP_REQ growth 1.45 -> 1.38 (to 26) and 1.081 -> 1.07 after (total to 60: ~111M -> ~24.7M).
+  Same sim now: Lv 10 ~0.7 h, Lv 20 ~3 h, Lv 30 ~11 h, Lv 60 ~36 h (real players slower). Old saves keep their XP, so levels only go up.
+
+### 2026-11-25 (claude) — 🧗 Sky Climb never snaps you down (deployed 2026-11-25)
+- client.js grounded branch: G.pkSupport returns the highest platform at ANY depth below, so stepping off an edge over a lower platform used to set S.jz straight to it. Now you only stay grounded on the same platform (lifts going down) or a step down of <= 0.35 m; otherwise S.air = true and you fall. CHANGELOG 2026-11-25c.
+
+### 2026-11-25 (claude) — 🎣 Fishing fight minigame (QTE) + rod animations (deployed 2026-11-25)
+- Hook (fishReel) now pre-rolls the catch (fish-server.js preRoll, same odds/order as resolve). Sea creature → resolved at once. Else server sends fishFight {kind, plan} from shared/fish.js fightPlan (steps [key, hitAt, ring ms], win, perf, miss, end), keeps s.fish.fight.
+- Client (public/fish.js) runs the prompts (press/judge/stepFight, #fishQte panel, touch pad), sends fishLand {hits: 0/1/2 per step}. Server: misses > plan.miss, faster than plan.end - 2*win - 400 ms, or > end + 8 s → fishSnap (stat lost). Else resolve(force: kind, xk: fightBonus) → XP/Shells × bonus, res.perfect.
+- New cast states: wind → fly (fishCast sent at the whip) → wait → hook → fight → landwait → land (catchModel flies to you) / snap. Rod = 6 bending segments + reel crank (animRod). Movement locked and FOV 64 during the fight; camera shake.
+- V.auto = test hook (presses on the beat). npm run test:fishing plays 5 fights + stills fish-fight.png / fish-land.png. CHANGELOG 2026-11-25b.
+
+### 2026-11-25 (claude) — 🎣 Fishing tower progression (deployed 2026-11-25)
+- shared/game.js fishTowerMult: same curve as farm/Basement (+2%/Fishing level to 26, then log; Lv 60 ≈ +95%) + 1% per trophy tier caught (fishTrophyTiers, max +80%). Feeds sideMult.
+- HUD chip #chipFish, 🎣 Anglers leaderboard tab (server leaderboard().anglers), Tab-screen info column I[16] = Fishing level, where() shows 🎣 Fishing.
+- Toasts: level-up and first trophy tier show the new tower %. CHANGELOG 2026-11-25a. npm run check passes.
+
+### 2026-11-24 (claude) — 🎣 Fishing mode (deployed 2026-11-24)
+- User pasted a fishing design (stats, 5-state loop, formulas, rod parts, tiers, crew, bestiary, collections, minions, 1-60 curve). Built with ORIGINAL names
+  (the paste named another game's islands, mobs and gear). Files: `shared/fish.js` (all rules, global FISH), `fish-server.js` (makeFish: private instance
+  s.fish, catch resolution, combat tick, handlers fish*), `public/fish.js` (3D spot at FISH_ORIGIN, rod/line/bobber, creature models, HUD, menu).
+- Wiring: server.js (require/create after ranch, ensurePlayer, handlers, tick, meState inFish+fish, timeBucket secFish, leaving on travel/mine/bsm/ranch);
+  client.js (import, enterFishView/fishApplyLook/updateFish, handle() routes 'ft'+'fish*', mousedown L=cast/reel R=harpoon, action 'fish', key 7, KEY_MODAL i,
+  LIVE_MODALS, renderModal 'fish', clouds hidden); index.html (toolbar 🎣, shared/fish.js script); style.css (#fishHud…); deploy.js uploads fish-server.js.
+- shared/game.js `fishTowerMult` in sideMult (+1% tower sales per Fishing level; fish-server keeps p.fish.lv). Wait = (50-300 ticks) × (1 - min(FS, cap)/300),
+  min 0.8 s; reel window 1.3 s. XP table 107M to 60. Test cheats `fishDev` only with FISH_TEST=1. `npm run test:fishing` (scripts/shot-fishing.js --loop):
+  real-client casts + harpoon kills + screenshots per island. Not done: parties/shared loot (instances are solo), an Anglers leaderboard tab.
+
+### 2026-11-24 (claude) — 🏗️ Great Works stages from server floors built (deployed 2026-11-24)
+- User: "make the great works requirements total floors built across the whole server and make the progression longer"; picked ONE server total
+  for all three Works, and "make different stats for players current floor and total floors built", total kept through prestige (Ascension).
+- shared `workFloorTarget(id, i)` = 12 × WORK_FLOOR_K (spire 1, rail 1.3, forge 1.7) × 1.182^i, `workFloorStage`, `floorsBuiltOf(p)` (= stats.c.floorsBuilt).
+  Stage 50: Spire ~43k, Rail ~56k, Forge ~74k floors (server had 335 on 11-22).
+- server: `serverFloors()` (cached sum), `workStages()` = max(W.workKeep, floor stage) — W.worksFloorsV1 froze the old point stages in W.workKeep
+  (live: 24/22/25), so no buff is lost. buildFloor → `floorsBuiltWorld(n)` → workMilestone (keys to everyone with floorsBuilt > 0 + point givers).
+  Points (contributeWork) no longer move stages; they still give builder ranks/keys/leaderboard. ensurePlayer `fbV1`: floorsBuilt >= floors-1 + past runs.
+  worksState adds `floors`, `floorTop`. Client: Works modal/board show floors; Tower panel shows total floors built.
+- Open question for the user: the profit-share slider now only buys builder rank/keys (could be removed or repurposed).
+
+### 2026-11-24 (claude) — ⛏️ Prestige keeps Shards + rank quota; ✨ Upgrade everything adds Ore Upgraders (deployed 2026-11-24)
+- User: "prestige shouldnt take shards away we need a different way to balance progression". Mine `prestige` is `M.shards -= cost` again.
+  Balance instead: shared `rankQuota(r, pr)` = (60 + 8r) × (1 + 0.02·min(200, pr)) blocks mined since the last rank-up, `rankReady(M)` = quota AND Shards.
+  `M.rq` counts blocks (block-break loop), rank-up/rankupMax/autoRank/prestige subtract the quota (extra carries over); server `rankNeed(M)` error text.
+  Why: the 11-22 cloud save had P2011 with 5e46 Shards at ~17 blocks per rank-up (hoards skipped the mine). P0 ≈ 3.9k blocks per prestige.
+  Client mine panel shows `💠 have/need · ⛏️ rq/quota`, buttons use rankReady; confirm text "Again: back to rank A". Headstart perk still skips ranks.
+- server `addUpgradersAll(s, floors)`: `upgradeMany` scope 'all' = fill empty floors → every missing Ore Upgrader (cheapest addonCost first) →
+  +1 levels (list re-read so new machines count). Client `missingUpgraders()` adds them to the button label/cost. Bot test: 20 lines + 42 upgraders + 84 upgrades.
+
+### 2026-11-23 (claude) — ⬆️ "Upgrade everything" fills empty floors (deployed)
+- server `fillEmptyFloors(s, floors)` (next to remoteOk): `upgradeMany` scope 'all' first buys lines on every built floor that has none (cheapest next
+  line among them, as far as cash goes, respecting remoteOk / Lines Menu perk), then does the +1 upgrades. Toast reports both.
+- client `emptyFloorLines()`: the Tower panel button shows "+ fill N empty floors" and the total, and is clickable once you can afford one step.
+- Tested on a throwaway save (3 floors, lines only on floor 1): one click bought 20 lines on the 2 empty floors + the upgrades.
+
+### 2026-11-22 (claude) — 🗺️ Basement rooms vary in size and shape (deployed 2026-11-22)
+- shared/game.js `bsmRoomGen(d)`: each floor gets a room { W, D, obs, haz, name, spawn, hatch, chest, cells }: 18-32 x 18-30 m (bosses 26-32 x 24-30),
+  shapes from wall blocks (h = `BSM_WALL` 4.6, drawn as wall up to the ceiling): hall, L, twin (divider + doorways), ring, octagon, cross,
+  zigzag, chambers, pillars, long; zone cover + hazards (rivers / pools / moats, `ZONE_HAZ`). 25% of normal floors use a hand-made 24x24 layout.
+  `bsmRoomCheck` flood-fills a 0.5 m grid: spawn / hatch / chest clear, hatch reachable, >= 97% of open floor reachable; else re-roll (fallback layout 0).
+  Enemy count x (floor area / 420 m², 0.7-1.35). `bsmRay` takes W, D.
+- server: the run carries r.room, r.W, r.D, r.spawn, r.hatch, r.spawnCells (enemies spawn on reachable cells away from you; bosses at `bsmFreeSpot`);
+  `bsmClampX/Y(r, v, m)`. 'bsmFloor' sends `room` { W, D, obs, haz, name } instead of `lay`.
+- client: `BW`/`BD` are the current room's size; `BSM.useRoom(W, D)` builds + caches a shell per size (floor, walls, ceiling, lamps, pipes, corner
+  crates, chest, hatch frame) and moves the shared lid / ring / sign / 2 lights. Zone dressing cached per zone + size. Wall blocks get wall material + base trim.
+- Also in this batch: the 11 extra point lights from the Crypt / Citadel dressing and the Gravekeeper are gone (glowing meshes instead; fewer lights =
+  cheaper shaders). The user's freeze turned out to be their Opera GX (the desktop exe works): see the chat for the Opera settings to check.
+- `npm run test:basement` 77/77 (new: rooms differ, arrival spot), screenshots of zones 1-10 checked.
+
+### 2026-11-22 (claude) — 🔫 Basement 2.0 (deployed 2026-11-22 18:52 UTC)
+- **Zones** (shared/game.js `BSM_ZONES`, `bsmZone(d)`, `bsmLoop(d)`): 10 zones x 10 floors (Scrapworks, Sewers, Crypt, Grotto, Hive, Frost, Forge,
+  Neon, Citadel, Void), each with its own layouts (`BSM_LAYOUTS` 6-33, only ever append) incl. floor hazards (`haz`: water slows, ice slides
+  (client only), acid/lava/void hurt while z < 0.25: `BSM_HAZ`, `bsmHazAt`), its own enemy roster (`ENEMIES[k].z`, `.at` = zone floor it
+  joins) and a unique boss (`ENEMIES[k].boss.phases[].pats`). Past B100 the zones loop tougher (`bsmLoop`: boss HP x1.5/loop, faster patterns).
+- **Old enemies are gone** (rat, crawler, … warden, queen). Their counts stay in `b.kills` (leaderboard kill totals); the Bestiary shows only the new ones.
+  Old Bounties with a removed enemy type are re-rolled (`ensureBounties`). New bounty kinds: any kills, elites, hazard floors.
+- **Server** (server.js THE BASEMENT, rewritten): telegraphs `r.tels` (circle / line / ring / sweep, resolved in `bsmTelHit`), `r.rings`,
+  `r.sweeps` (swept angle test), `r.pools`, `r.emit` (spirals), `r.later` (scheduled boss moves), `r.spawnQ`, `r.pj` (rockets k0, saws k1,
+  bomblets k2). Boss AI `bsmBossTick` / `bsmBossPat`; shield phases (`e.inv` until its `guard` adds die). All player damage goes through
+  `bsmDeal` + `bsmFinish` (burn, freeze/shatter, ramp, implode, Boom-bot chains). 'bt' flags: 1 elite 2 fuse 4 shield broken 8 burning 16 frozen
+  32 underground 64 faded 128 boss shielded 256 dashing 512 winding up; bolts are 6 numbers now (…, colour, big homing orb), plus `pj`.
+  New messages: bsmTel, bsmPool, bsmFx, bsmPhase, bsmPull, bsmSlow, bsmTier. Test cheat `bsmDev` only with BSM_TEST=1.
+- **Boss replays**: `bsmGoto` accepts a beaten boss floor (`replay`: `b.cur` untouched, the hatch goes back to it; key once per boss per day `b.bkd`).
+- **Guns**: 7 new (rail, minigun, flamer, frost, swarm, saw, voidray), `gunDef(id, b)` = base + variant + tier + mastery (use it, not GUNS[id],
+  for anything fired). Kill tiers `GUN_TIERS` per gun (`b.gk`, announced tiers `b.gt`): +10% dmg each, +10 Damage cap (`gunCap`), Silver +5% rate,
+  Diamond +5% crit, Mythic `GUN_MASTERY`. Variants `GUN_VARIANTS` (2 each at B10/30/50/70/90, `b.vars` owned, `b.gv[gun]` equipped), handlers bsmBuyVar / bsmVar.
+  Migration `gkV1`: owned guns get the player's old total kills shared out (max 2,000 each) so veterans start ranked.
+- **Client**: new public/bsm-models.js (`makeBsmKit`: 32 procedural models + Kenney Graveyard characters, KayKit Skeletons (SkeletonUtils + Rig_Medium
+  clips), Quaternius aliens; zone dressing). client.js: zone theme/fog/dressing (`bsmApplyTheme`), per-zone cover + hazard surfaces, telegraph
+  rendering (`bsmTelAdd` / `bsmTelFrame`), projectiles (`bsmPjFrame`), flames, boss bar (#bsmBoss), slows / water / ice / pulls, Armory tabs
+  (Guns with tiers + variants, 🎨 Variants, Floors & bosses, Bestiary by zone). New models in public/models (credits updated).
+- Tests: `npm run test:basement` (75 checks: every gun, every boss + phases + shields, tiers, variants, replays, lava), `node scripts/shot-basement.js
+  [floors] [--gallery] [--guns]` for screenshots (SHOT_BACK=4.3 high camera, SHOT_TEL=1 waits for a telegraph). Migration checked on a copy of
+  the 2026-11-22 cloud backup: Scrap / floors unchanged, gk seeded. `npm run check` passes.
+- Not done / ideas: balance numbers are first guesses (boss HP/damage, new gun DPS ~ +10-60% over the old five, variant prices 1500 x Scrap mult);
+  enemy hit stagger/death anims only for the glTF characters.
+
+### 2026-11-19 (claude) — 🌟 Prestiges reset money
+- Mine `prestige`: `M.shards = 0` (was `-= cost`, leftovers carried over: soul had 5e27). Tower `ascend`: also `p.vault = 0`
+  (cash was already reset to 500). Mine HUD Prestige button now needs a 2nd click within 4 s ("⚠️ Again: resets Shards").
+
+### 2026-11-19 (claude) — 🌾 Farm Mastery boosts tower sales
+- `G.farmTowerMult(p)` (shared/game.js): +2% per farm level past 1 up to lv 26 (+50%), then 0.5 + 0.5·log10(1 + (lv-26)/5)
+  (lv 50 +88%, lv 100 +110%). Added into `G.sideMult` next to mine / basement / old ranchMastery. HUD chip `chipFarm`
+  (shown from lv 2) and the farm menu's level stat show it. Deployed with the basement change.
+
+### 2026-11-19 (claude) — 🔫 Basement death restarts the same floor
+- `bsmHurt` (server.js): knocked out → `bsmStartFloor(s, r.depth)` instead of `G.bsmCheckpoint(r.depth)`. Banner/toast text updated.
+  The 🗺️ floor picker still offers 5-floor checkpoints as an optional way back to easier floors.
+
+### 2026-11-19 (claude) — 🌾 Farm Crate
+- `G.CRATES.farm` (`farm: true`) + `G.CRATE_POOLS.farm`. Ids starting `f_` are paid by `ranch.crateReward(p, e, s)` in ranch-server.js
+  (coins sized to one full field of your best crop; ripen all crops; fill coops; free animal; free training; farm XP / level);
+  shards / cash / key_c / cos go through server.js `rollCrate` as usual (`tower` is false for farm crates).
+- Keys: `payKeys` in ranch-server `done()` pays 1 per new farm level (2 on every 5th), tracked by `farm.kl` (old farms get their backlog once);
+  Capital market hauls of 25+ goods: chance min(0.6, n/200). `giveKey` passed into makeRanch. Menu card text in client.js crates modal.
+
+### 2026-11-19 (claude) — 🐔 farm soft lock fixed (farmV4)
+- 11 of 12 cloud players (soul and others) had an empty lv 1 farm: no coins, no animals, no way to earn. Cause: Farm 1.0
+  (Nov 12-16) created farms empty, and Farm 2.0's starter chicken + 60 coins only ran for `!r.farm`.
+- ranch-server.js `ensure`: `farmV4` gives untouched farms (earned 0, xp 0, no animals) a chicken and tops coins up to 60;
+  plus a permanent safety net (no coins, animals, crops, goods or crew → free chicken). Toast via `p.farmStarter` (server.js).
+  Tested on a copy of the cloud save (backup world3-cloud-2026-11-19T05-57-56.json): all 11 fixed, Dennis unchanged, 2nd login no-op.
+
+### 2026-11-18 (claude) — 🏙️ tower cosmetics v2 + milestone cosmetics auto-granted
+- shared: old shop lists (tw_<slot>_<i>, plain recolours) replaced by `towerSet` items `t2_<slot>_<i>` = style × palette (TPAL, 18 palettes): glass/trim/floor `pat` (solid / fade / stripes / bands) or `anim` (wave / chase / twinkle), 20 roof kinds (0-9 classic + 12-21: Crown, Lighthouse, Pagoda, Rocket, Castle, Ferris Wheel, Globe, Water Tower, Giant Gem, Flagpole) × 3 metals with `col2` accent, beacon `kind` (orb cube diamond crystal halo twin flame skybeam), banner `pat` (edge split stripes emblem royal), sign `icon` + `bg`, NEW slot `lights` (up sweep cross spin party; exclusive Aurora Beams). Ordered plain → fancy so cosMilestone unlocks them in that order. Exclusives (twx_) and milestone pieces (twm_) unchanged.
+- client: tcPatCol (per-floor colours), new anims in tickTowerCos, makeBeacon, makeLights (additive beams, spinYa / sweepX / flicker / beamRainbow in the roof traverse), makeRoof cases 12-21, banner patterns, sign icon. Towers with a glass piece use TOWER_MATS.glassTint (opacity 0.38, faint night glow) so tints read from outside. Style menu swatches show the palette.
+- server: `grantMilestoneCos(p, s)` gives every reached milestone cosmetic (tower + milestone outfits) automatically (ensurePlayer silently, every 5 s online with a toast); claimCos stays as a fallback. One-time `tcosV2`: equipped old tw_ piece -> new piece at the same fraction of the list, unknown ids dropped. Changelog 2026-11-18t.
+- Tested on a test save with a 45-floor tower: migration (glass 40/80 -> t2_glass_30, roof last -> last, exclusive kept), auto-grant 155 pieces, three sets rendered from outside (zAudit clean, no page errors). Playtime board now shows only total time (breakdown columns removed; split still tracked in stats). Deployed together.
+
+### 2026-11-18 (claude) — Playtime board split per mode
+- server `timeBucket(s)`: secBsm / secMine / secFarm (s.inRanch) / secCasino (s.inCas, set by the new `view` msg the client sends from enterCasView and again after a reconnect) / secTower (floor > 0, visiting, or inside your own tower footprint) / secClimb (s.pz > 0 on the Sky Climb) / secOutside (open world). Board columns: Tower, Mine, Basement, Farm, Casino, Climb, World. secOutside from before today also holds old Basement/Farm/Casino time. Deployed.
+
+### 2026-11-18 (claude) — ⏱️ Playtime leaderboard; all player feedback up to 2026-11-14 closed
+- New board `played` (server leaderboard(): top 100 by p.playtime with secTower/secMine/secOutside; client LB_TABS.played, columns 🏙️ Tower / ⛏️ Mine / 🌍 Other). The secTower stat now also counts standing inside your own tower on the ground floor (was counted as outside). Changelog entry 2026-11-18p covers today's updates. Deployed.
+- Feedback review: all 44 messages in feedback.txt (2026-11-09 … 2026-11-14) checked against code/notes. Everything is handled; the last partial ones (roguelike 1-of-3 Basement layer, tower plot-size upgrade, late-game tower pacing numbers, "100% UI overhaul") are CLOSED as worked on by the user's decision (TASKS U2/U3/U5 closed). Only feedback newer than 2026-11-14 is new.
+
+### 2026-11-18 (claude) — feedback stat counts only saved feedback
+- `feedbackSent` (Profile → Stats → Progress & social → "Feedback sent") was bumped by COUNT_ACT before validation (counted too-short and double-sends). Now bumped inside handlers.feedback after it is accepted, and each feedback.txt line carries `feedback #N` (that player's running total). Old counts may be slightly high. Deployed.
+
+### 2026-11-18 (claude) — clouds no longer go inside towers
+- tickClouds: towers whose top (floors × FH + 8) passes 80 m are listed once a second (`clouds.towers`); each puff shrinks by k = clamp((wallDist − 0.3r) / 0.9r) near a tower wall, so its scaled radius never reaches inside. Tested with a granted 45-floor tower and 3 clouds pushed into it: 0 of 340 puffs inside. `clouds` added to window.__ct. Deployed.
+
+### 2026-11-18 (claude) — line console header shows $/s; no sign over droppers
+- Removed the floating "<ore> · <value> each" sign over every dropper (Base, client.js; `oreSigns` stays an empty list). Line console header is now `Mk I · Emberite 3 · $1.05/s · 4% upgraded` (Mk replaces "Line N", income replaces Mk). `BTN.heads` keeps each line header; updateButtons refreshes it every 1 s from `lineIps` (wantLineIncome asks the server every ~3 s) by swapping the cached sprite material. Deployed.
+
+### 2026-11-18 (claude) — line slots in columns (linesV3), faster Quick Fingers, Lines Menu ⭐ 15
+- `G.LINE_SLOTS` is now column-major: slots 0-4 = west column north→south, 5-9 = east column, so a floor's consoles stand in two straight rows. `G.V2_SLOTS` keeps the old zig-zag order; server ensurePlayer `linesV3` migration moves every existing line to the spot of its OWN slot number (ore value, costs, critter boosts unchanged). linesV2 migration now targets V2_SLOTS. New players/ascend set linesV3.
+- Quick Fingers: max 8, `holdBuyGap` = 1 s × 0.7^lv (1/s, slower than clicking → ~17/s at Lv 8). Desc shows buys/s.
+- 📋 Lines Menu perk now costs ⭐ 15 (was 1); owners keep it. Deployed with the hold-to-buy change (cloud save backed up first: data/backups/world3-cloud-2026-11-18T17-10-35.json).
+
+### 2026-11-18 (claude) — hold click to keep buying + Quick Fingers perk
+- Hold left click on a tower console button: it keeps pressing whatever button is under the cursor/crosshair (client.js `HOLD`, run in updateButtons on the wall clock; 250 ms grace while a console rebuilds; stops quietly when unaffordable, maxed, a modal opens, mouse up or window blur). First repeat after max(0.45 s, gap).
+- New ⭐ Prestige Shop perk `holdBuy` "Quick Fingers" (5 levels, cost 1+lv): gap = `G.holdBuyGap(lv)` = 0.8 s × 0.7^lv (0.8 → 0.13 s). Server buyPerk is generic, nothing else needed. Mouse only (not touch / E key yet). `HOLD` and `BTN` added to window.__ct. Deployed.
+
+### 2026-11-18 (claude) — tower buttons: no hover tooltip, stat change under the price
+- updateButtons no longer shows #btnInfo on hover (block disabled with `hb && false`). Each console button gets a `stat` string (e.g. `×1.5 → ×2`, `0.35 → 0.6 ore/s`, `+0% → +6%`, `+1 upgrader`, `+1 line`, `+10 line slots`) drawn as a green sprite under its price on the desk (hidden when maxed). Glowing desk strip moved to 0.3·deskH (except staggered 5+ button desks) so it no longer sits behind the labels. Deployed.
+
+### 2026-11-18 (claude) — container z-fighting fix, deployed
+- Roadside industrial lots: the shipping-container stack (client.js roadside lot props) put the two ground containers end to end 2.8 m apart while they are 6.1 m long, so they overlapped and z-fought. Now side by side along their local X (1.45 m each way, rotated with the stack), top one at y 2.62. Check passed, deployed (client-only swap).
+
+### 2026-11-16 @claude: 🏆 HUD leaderboard shows the top 10 (Players: 12) again (user: "make the leaderboard display top 10 instead of 5 then deploy"). Deployed 2026-11-16
+
+### 2026-11-16 @claude: 🎛️ HUD top right, buttons bottom centre (user: "where the new hud is place buttons from the modes ui thats in the top right corner and move the new hud into that corner"). Deployed 2026-11-16
+- client MODE_UI (farm #ranchHud, mine #minePanel, Basement #bsmPanel, casino #casHud): modeActionsFor(mode) moves the panel's button rows once into
+  #modeActions (bottom centre, one .ma-group per mode; Basement sits higher above #bsmBar), panel gets .hud-merged (CSS hides what the HUD repeats:
+  farm coins line + info, mine grid/backpack/thin bars, Basement grid, casino cash line). #modeBar moves into the panel after its header (.in-panel:
+  2-column tiles, the big one full width). Mine HUD gained Ore value / Contract / Ore Rush / Mined (read from the old panel fields).
+  World: Sky Climb HUD stays bottom centre. Touch screens keep the old layout (TOUCH). Casino Leave is red now.
+
+### 2026-11-16 @claude: 🎮 a HUD per mode + carry limit (user: "the player picks up more eggs off the floor then can be carried and they go nowhere. put the carry counter on the screen somewhere like its a hud. build each gamemode its own hud"). Deployed 2026-11-16
+- Bug: F.pick used roomFor(carry) = hands + barn, so with full hands eggs went to the barn (or vanished for 4 s when the barn was full too).
+  Now pick needs room in your hands/vehicle ('full' -> server ignores it); client farmPickUp counts free hands (minus unconfirmed picks), stops, toasts
+  "hands full" (2.5 s), shakes the HUD pill. test-ranch-server: full hands keep the egg on the ground (56/56).
+- #modeBar (index.html, client modeBarPills/updateModeBar from updateCommon every 150 ms, CSS block at the end of style.css): bottom centre above the
+  toolbar. farm: 🧺 carrying n/cap (big, red when full) · 🪙 coins · 🏚️ barn · 🌾 level. mine: 🎒 backpack (or 💠 with auto-sell) · 💠 · ⛏️ · 🏅.
+  Basement (higher, above #bsmBar): 🕳️ floor · 👾 · 🔩 · ⚔️. casino: 💵 · 🎲 bet. Sky Climb (on it / timed run): ⏱️ · 🚩 n/N · 🧗 next section.
+  #stats (tower panel) hides in farm/mine/Basement/casino. The haul banner now only shows in the world (it showed in the Basement).
+
+### 2026-11-16 @claude: 🐔 one area per animal kind (user: "make the chicken coop area one and the upgrades add more chickens"). Deployed 2026-11-16 (pre-deploy save copy: data/backups/world3-cloud-2026-11-16T19-37-17.json)
+- shared/farm.js: farm.slots[i] is ANIMALS[i]'s area (fixed 5: yard / pond / pen / pasture / field), PENS sizes, PEN_MAX 30, penCap max 40, eggPos in the
+  area minus its house corner (inHouse). newFarm makes all 5 (empty). Buying = farmBuy animal { i } (+1 each, animalCost x1.35^k); 'slot' is refused.
+- ranch-server ensure farmV3: old coops merge by kind (animals capped at 30, overflow refunded at base cost), goods lying around kept, slotCost of every
+  coop beyond the first 2 refunded (p.farmAreas -> login toast in server.js). New farms get farmV3 = 1. Dev hook farm.legacy for the test.
+- client: syncFarm draws each area once (fence posts every ~1.2 m, house in the back-left), up to 12 small / 6 big animals walking (penSpot(i)),
+  goods, a sign (locked: level · first animal · +1 · full), label "Chicken yard · 12 chickens · 🥚 n/cap". slotPos = the 5 area centres.
+  Empty area click buys its first animal. No more "new coop" ghost. ranch.js: one card per area.
+- test-ranch-server F8: +6 (one area per kind, cow level gate, no slot buying, duck pond gets ducks, cap 30, legacy merge + refund): 55/55.
+
+### 2026-11-16 @claude: 🌄 far landscape (user: "the distance doesnt go past 300 it shows more but it doesnt actually show the chunks"). Deployed 2026-11-16
+- Cause: past ~270% the server cap (16 chunks, ~512 m) was reached; the fog went to ~1 km but showed the 600 m camera-following ground plane and nothing.
+- client.js (before treeRebuild): updateFarTerrain every 700 ms when View > 120% (not in mine/basement/farm/casino/map/tower floors): every chunk within
+  ceil(FOG_FAR/32)+1 (max 40) that is not built gets far ground (farGround: 8 m vertex-coloured cells from G.tileInfo biome + G.roadAt roads, one mesh per
+  8x8-chunk region, y -0.025) and a third of its trees (farChunkTrees -> treeSet, replaced when the real chunk loads). 6 regions built per tick.
+  Big ground plane now y -0.05 and scaled with the fog. FOG_FAR = min(380 x view, 1250). zAudit clean at 400%. ~118 far meshes / 590k verts at 400%.
+
+### 2026-11-16 @claude: 🔭 longer View distance (user: "is there a way to force the view distance higher"). Deployed 2026-11-16
+- server LITE_MAX 10 -> 16 chunks (farView). client: far = clamp(round(6 x view), 3, 16); FOG_FAR = min(380 x view, far x CHUNK x 2) (default 380 m unchanged,
+  max ~1 km); camera.far follows (>= 1600). View distance slider 50-500% with metres. Note: the world is ~13x13 chunks today, so the default already
+  streams almost all of it (169 chunks); what limited the view was fog + draw distances (machines/towers), which now scale up to 500%.
+
+### 2026-11-16 @claude: 🖥️ graphics settings rebuilt (user: "the graphic settings is a spaghetti fest... the advanced settings taking precedence over the overall preset is not true. rebuild the whole menu to be cleaner and work better"). Deployed 2026-11-16 (CHANGELOG 2026-11-16j)
+- Was: Advanced options each "Auto = what the preset picks", but AO/MSAA/bloom/colour ignored the preset, and saved overrides silently beat any preset you picked.
+- Now (client.js near the top): GFX_PRESETS (every option per level low..extreme), GFX_MAX (🔥 Max), gfx() = Custom (SETTINGS.gfx, full set) | Max | the preset; LOOK() = SETTINGS.look
+  (exposure, grade, fov: never touched by presets). applyQuality(q) reads only gfx() + LOOK() (GFX_NOW cached for per-frame users: clouds, dynres).
+  View distance = x VIEW_BASE (the old High tier), props x 45 m, shadow refresh SHADOW_HZ, render res = effRes (presets cap pixels per CSS pixel 1..2.5).
+  migrateGfx(): old adv/scale overrides -> Custom with the same values (gfxBase = the preset they sat on), look keys -> SETTINGS.look; gfxV = 1.
+- Menu: preset buttons Auto/Low/Medium/High/Ultra/Extreme/🔥 Max/(✏️ Custom), one status line, live FPS + real resolution + GPU, groups Resolution /
+  Distance / Shadows / Effects showing actual values (changing one = Custom), 🎨 Look, 📊 Display (FPS counter, FPS limit). The Crank button is the Max preset now.
+- Checked headless: Auto -> Ultra (4K shadows) -> change shadow quality = Custom (8K) -> Max (150% res). FPS counter label shows custom/max.
+
+### 2026-11-16 @claude: 🎵 music loops soundtrack + 🧺 hands-on farm (user: "use the new music loops for the soundtrack" + a pasted farm cash-loop design). Deployed 2026-11-16
+- Music: public/music.js rewritten (old synth sequencer saved only in the scratchpad): TRACKS per mood (day 6, night 4, mine 4, basement 4, farm 4,
+  casino 3, climb 3) picked from the bundle metadata (music-loop-bundle-song-browser csv: tags/energy/brightness/ben_score), re-encoded with ffmpeg
+  -q:a 3 into public/music/ (23 MB; originals ~74 MB). Fetch + decodeAudioData on demand (3 cached), gapless loop, a track plays max(150 s, 3 loops)
+  then crossfades (2.5 s) to the next (shuffled); a mood change crossfades at once. client mood(): basement / mine / farm / casino / climb (pkNear and
+  pkz > 1.5) / night / day. server.js MIME .ogg, /music/ cached a week. Credits public/music/CREDITS.txt (CC0). __ct.music.
+- Farm (paste compared with what exists: coops, stand, seeds, tractor, trucks to the Capital market, visible farmhands and the starter chicken coop
+  were all there already). New: F.harvest/F.collect(..., carry) stash into farm.cargo (arms/vehicle cap) first, then the barn (F.roomFor/stash);
+  workers still use the barn. F.sellStand sells cargo first, then the barn (carried=false for the stand hand). ranch-server: farmCollect/farmHarvest
+  carry for the player; { one: true } = just that coop/plot (walk-over; plots need tool >= 3). client farmWalkOver (from updateRanch every 250 ms):
+  within 2.1 m of a coop with goods -> farmCollect one; in the tractor cab over a plot -> harvest / plant farmSeed() / water (1 s per plot).
+  Clicking the stand sells at once (was: open the Market tab). HUD says "carrying". test-ranch-server F7 (+4) and F2/F3 updated: 42/42.
+- Not changed (said so to the user): the tower's conveyor income and the main Mine's selling, the paste reads as the farm's loop.
+- User follow-up: "the eggs are different... it should be a space with a coop where the player buys more chickens and the chickens passively lay eggs
+  that the player can pick up and sell at a place on the farm. things should be more in world rather than menu based".
+  shared/farm.js pens: slot { a, k animals (PEN_MAX 10), eg serials lying on the ground, ls next serial, n = eg.length, at }; animalCost(A, k) = cost x 1.35^k;
+  layEvery = every / k; penCap = min(30, cap + 2(k-1)); eggsOf migrates old counts; eggPos(i, s) = hashed spot in the 3x3 pen (not the coop house);
+  pick(farm, i, s) one good into your arms; collect() (coop hands, menu) takes the oldest. ranch-server farmPick { i, s } (silent when already gone),
+  farmBuy animal adds one to a pen (empty pen: m.id picks the kind). client: penGoods (server eg + laid since, same clock), goodMesh per good,
+  farmPickUp every frame (0.6 m, FARM_V.picked hides it until the server confirms, 4 s), up to 6 animals shown (4 cows/sheep) wandering penSpot(),
+  🪧 sign mesh per pen act addanimal:i, coop click = hint (no click-collect any more). ranch.js pen card: k, lying, +1 button.
+  test-ranch-server F8 (+9): 51/51. Checked in headless screenshots (5 chickens, eggs on the ground, 8 picked up by walking).
+
+### 2026-11-16 @claude: 🏆 HUD leaderboard redesign (user: "the leaderboard in the corner doesnt fit properly we need a better way to display that ui"). Deployed 2026-11-16
+- 7 boards no longer fit as a tab row. #lb now: header ◀ [icon Title n/7] ▶ — (mouse wheel over the title also steps), a "by" line, top 5 (+ you), footer. — folds it to the title (shows "you #N"). lbMin saved with the board in ct3_ui (lm); renderLB loads ui state first. CSS block "HUD leaderboard: one board at a time" at the end of style.css.
+
+### 2026-11-16 @claude: 🧗 daily modular Sky Climb + Climbers leaderboard (user: "create 5 more modular pieces for the sky climb and make it where every day the sky climb changes using a different set of 5 pieces in a different order. modularize the pieces of the tower now too and add a number for sky climbs beaten to the leaderboard"). Deployed 2026-11-16
+- Read "the tower" as the Sky Climb tower: the 6 old sections are now pieces in the same pool as the 5 new ones.
+- shared/game.js: PK_SECTIONS (11: steps, beams, sliders, ghost, long, lifts + pillars, swingers, bobbers, blinkers, switch; each { id, name, icon, col, rs radii, cp [gap, up], build(put, r) }),
+  pkPick(day) (FNV hash + mulberry32 shuffle, 5 of 11), pkBuild(day) (put places by centre-to-centre distance even across radius changes; each section
+  tries its radii x lead gaps and keeps the first layout with no clash: OBB overlap sampled over time without headroom, a 3+-platform shortcut, the pole),
+  PARKOUR is one object swapped in place by pkSetDay(day) (code keeps G.PARKOUR refs). Platforms have kind (section id). pkDayKey = UTC date (= server today()).
+- server: tick calls G.pkSetDay(today()) -> resets sessions' pkCp/pkAssist, broadcasts {t:'pkDay', d}, sysChat. welcome + lb carry pkDay. pkBest is today's
+  course only (pkBestD). leaderboard climbers (stats.c.skyClimbs = days the top was reached, today's best b, td), info[15] = climbs.
+- client: pkUseDay(d, announce) swaps + rebuilds (pkGroup disposed); colours per section kind; start sign lists today's order; LB_TABS.climbers; Tab column 🧗 Climbs. __ct.pkUseDay.
+- scripts/test-parkour.js now checks N daily courses (default 365; 1100 passed) and that every section comes up. CHANGELOG 2026-11-16h.
+
+### 2026-11-16 @claude: ⚡ perf: high-refresh screens + GPU check (user: 5070 Ti runs worse than friends' weaker PCs). Deployed 2026-11-16
+- Measured (headless, draw calls/frame): default 210-330 draws, 0.3-0.5M tris; Crank 900-980 draws, 1.7-2.3M tris, 8192 shadow map (GTAO redraws the scene, shadow pass redraws casters).
+- Shadow refresh is now per SECOND (shadowAt; 20/30 Hz auto, Advanced every/half/third = 60/30/20 Hz) instead of every Nth frame: a 240 Hz screen redrew it 120-240x/s.
+- FPS counter shows ms CPU per frame (perf.cpu from frame start to composer.render). Settings shows "Graphics chip" (GPU_NAME from WEBGL_debug_renderer_info) and warns (GPU_WEAK) on SwiftShader / Intel / AMD integrated.
+- Crank everything: MSAA 8 -> 4. New asset zips in the project root (KayKit x7, Quaternius Downtown City + Modular SciFi MegaKits + Universal Animation Library, Abstraction music loops: all CC0) not used yet.
+
+### 2026-11-16 @claude: 🧗 Sky Climb: pulled down to the ground without falling (user: "the collision for parkour needs rework i get brought back down without falling"). Deployed 2026-11-16
+- Cause: the client 'tp' handler set S.jz = 0 for any server position fix more than 3 m away. The Titan boss (home 30 m south of the Capital centre)
+  picks targets within 34 m of itself in 2D, and the Sky Climb pole is ~32 m away, so stomps/charges/scrap rain hit climbers and the 4 m knockback
+  tp dropped them to the ground. A rejected move (speed check) can do the same.
+- Fix: server boss 'near' skips sessions with pz > 0.3 (up on the climb). client 'tp': a fix without z near the climb (pkNear) while jz > 0.05
+  keeps the height and goes airborne (S.air, jvz <= 0), so you land on the platform under the fixed spot. Tested headless: 3.5 m fix on platform 8
+  -> jz 6.15 (was 0). test-parkour passes. CHANGELOG 2026-11-16g.
+- User: "same thing happened with no boss the collision is too tight up there". Second cause: side collision used R 0.3 but landing only LAND 0.2,
+  so in that 0.1 m strip a side stopped you and you couldn't land: you slid down the platform's side. Now PK.LAND 0.4 (> R), PK.STEP 0.5 +
+  G.pkStep (client pkOk pulls you up onto a top <= 0.5 m above your feet instead of blocking), pkCeil margin PK.CEIL -0.15 (head bumps only
+  well under a platform), coyote jump 180 ms after walking off (S.offAt). Headless: edge landing 0.35 m out and step-up both land on P[8].
+
+### 2026-11-16 @claude: 💲 button prices under the buttons (user: "move the price to below the button and just have the price for each button"). Deployed 2026-11-16
+- client.js makeConsole: the label sprite is now priceTag(b.cost) only (gold when maxed), on the desk front under its button (y deskH-0.17/0.22, z 0.3); b.label is no longer drawn.
+
+### 2026-11-16 @claude: 🎨 colour-coded tower buttons (user: "the 4 buttons for the line should look similar with their model but textured differently to show what you are upgrading"). Deployed 2026-11-16
+- client.js: with Kenney parts loaded every button uses the round Kenney button; BTN_KIND {kind: [housing colour, emoji]} and btnKindMats(kind)
+  (housing std material + a canvas emblem decal on the cap, a child of the cap so it presses/scales with it, 2 cm above the cap top).
+  Cap colour still = affordable / too expensive / maxed. CHANGELOG 2026-11-16f.
+
+### 2026-11-16 @claude: 🔘 tower pedestals + buttons use the Kenney Factory Kit (user: "change the pedestals and buttons to use kenny stuff"). Deployed 2026-11-16
+- client.js: KBTN (loadKenney machine, button-floor-round/-square, warning-traffic, warning-orange, lever-single) + kenPart(g, name, x, y, z, w, h, d, ry)
+  fits a Kenney part into a box. makeConsole: desk = row of Kenney machine bodies (turned 90°), buttons = Kenney floor-button base + its cap geometry
+  with our own price-coloured emissive material (round for cap/oct kinds, square for sq kinds). consoleDecor: line desk lever, buy kiosk traffic
+  light, Build Floor warning posts. Falls back to the built-in shapes until/unless the parts load; BTN.sig = {} forces a rebuild when they arrive.
+- New files in public/models/kenney-factory: button-floor-round.glb, button-floor-square.glb, warning-orange.glb, lever-single.glb. CHANGELOG 2026-11-16e. npm run check passes.
+
+### 2026-11-16 @claude: 🏆 leaderboard scroll snapping back (user: "the scroll bar in the leaderboard menu is buggy it snaps back when scrolling"). Deployed 2026-11-16
+- Cause: the server sends 'lb' every 2 s and renderLB called renderModal() for the open 'ranks' menu directly (no press/scroll guard),
+  and a redraw rebuilt the table's .lbscroll box, so its sideways scroll went back to 0. Reproduced in headless Chrome (0,0,0 → 150 kept).
+- Fix (client.js): renderLB → liveRefresh(); liveRefresh also waits 900 ms after any wheel/scroll/touch in the menu (modalScrollAt,
+  scroll listened with capture so inner boxes count); renderModal keeps inner scroll boxes' position (saveInnerScroll/restoreInnerScroll,
+  matched by class + order among scrollable boxes). Helps every live menu.
+- Also fixed my dead-CSS removal: .lbr.top1-3 / .lbtable tr.top1-3 (podium highlights) ARE used (class built as ' top' + (i + 1)): restored.
+
+### 2026-11-16 @claude: 🧹 dead code removed, unused assets moved (user: "remove all dead code. move unused assets to a folder called unused assets"). Deployed 2026-11-16
+- Found with scans (declared names never referenced, server handlers no client sends, CSS selectors in no html/js, files nothing loads).
+- server.js: ownsTile, clamp, handlers upgradeDropper / buyTowerCos (old aliases) / buyTowerCosOld. shared/game.js: cosGate, cosCurrency,
+  cosPrice, CLIMB_MAX (old tower-cosmetic shop pricing), ERA_ORES (now a forEach that only fills ITEMS/ORE_LIST). shared/raid.js: inDoorway.
+- shared/ranch.js 163 → 84 lines: the retired critter rules (hatching, merging, traits, XP/levels, foraging, settle, penCap, worker*
+  effects, Index helpers). Kept: OPEN, RARITIES, RAR, EGGS, SPECIES, SHINY_MULT, STAR_MULT, MAX_STAR, power (farmV2 migration), UPGRADES,
+  upLv, upCost, workerCap, MASTERY_PER_ENTRY, masteryOf, STARTER_EGGS, newRanch.
+- client.js: throwBomb, _iconCache, treeCrownTop + treeMatCrown, Basement crateM/barrelM, DETAIL_SETS.brick. models.js: preloadProps,
+  PROPS sTentC / sBox. style.css: 32 rules for #hotbar, #nameInput, #playBtn, .lbrow, .raidon, .poor, .hb-help, .stance-pick, .route,
+  .top1-3, .keys-grid, .ranch-crit/-head/-lock/-odds, .unseen, .hatch-face/-rar.
+- unused assets/ (project root, never deployed): kenney-zips/ (all 43 downloaded zips), public-tex/brick_*, kenney-survival/tent-canvas
+  + box-large. README.txt inside. Backup of the code before this: scratchpad predead/ (session only).
+- Tests: raid 21, ranch-server 38, recovery 23, ranch 12, prison 28, parkour ok, npm run check.
+
+### 2026-11-16 @claude: 🎚️ graphics sliders (user: "a few could be sliders"). Deployed 2026-11-16
+- Advanced: view, props, shdist, detail, sharp, exposure, bloom, fov are sliders now (Auto until moved, ↺ = back to Auto; view distance
+  applies on release because it re-subscribes chunks). applyQuality reads numbers via num(k) and still understands the old named
+  values (sharp low/high/max, bloom soft/strong/off) so saved settings keep working.
+
+### 2026-11-16 @claude: 🎛️ more Advanced graphics (user: "add more graphic options in advanced and give me the ability to crank things", "dont forget prop render distance"). Deployed 2026-11-16
+- SETTINGS.adv keys (all 'auto' = preset): msaa, ao (+ultra 32 samples), aores (full), shadow (+16384, capped at maxTextureSize), shdist
+  (30..250 m shadow box), shtype (hard/soft), shrate (every/half/third → SHADOW_EVERY_ADV), view (+200%/300%), props (PROP_K: cullProps
+  range, prop batches AND the street-prop chunk ring, max 5 chunks), detail (DETAIL_STR), sharp, grade (sat/con/vig), exposure, bloom
+  (+strong), fov (FOV_ADD in setFov for first-person fovs >= 60), clouds, dynres (off = perf.dyn stays 1).
+- Render scale +250%/300% (pixel ratio cap 3 → 4), FPS limit +144/165/240, "🔥 Crank everything" button (quality extreme + max-ish adv).
+
+### 2026-11-16 @claude: ✨ UI polish + Basement props (user: "add more in where fit like into the other game modes. make the ui look better"). Deployed 2026-11-16
+- style.css: one "UI polish" block at the end (overrides only): .panel gradient + gold ::before accent, desktop toolbar = glass dock
+  (body:not(.touch) only; bottom 8px so it clears #chat), raised .btn / .btn.primary / .btn.danger, modal glow + slide-in + gold line
+  under the first h2 + round close, cards, toasts with a coloured left edge, scrollbars. Cursor: public/ui/cursor.png (Kenney Cursor Pack).
+- Basement corners: Kenney Blaster Kit crates (bCrateW/bCrateS/bCrateM), kBox, dBarrel, two bTarget on the B1 sign wall (props on bsmRoot
+  after mergeStatic; the old box/cylinder corner dressing is gone).
+- Bug fixed: cullProps ran on S.frameN, which only counts in the overworld: in the mine/Basement props kept the visibility they had
+  when you left the world (often hidden). Now its own counter (cullN) in updatePropBatches.
+- Not used: Kenney game-icons (monochrome, would replace the colourful emoji toolbar), crosshair pack (Basement has its own dynamic one).
+
+### 2026-11-16 @claude: 🏡 more Kenney packs (user: "i also put way more kenny assets in the folder use what you can"). Deployed 2026-11-16
+- Used: Survival Kit (fpPick: kenneyPick(lv), plain/upgraded model from Diamond on, head tinted by vertex colours; mine camp sTent/sFire/
+  sFireStand/sBedroll/sAnvil/sBench/sWood/sStone/sSign), Car Kit (parked cars in streetSpots park(); toolMesh k>=3 = tractor /
+  tractor-shovel via TRACTOR_K), City Kit Suburban (house() in the roadside lot code: 50% of lots, sometimes two; hA..hO + hTree/hPlanter),
+  Graveyard Kit (gHay/gHayB/gPumpkin/gPumpkinT on the farm), Cube Pets (pDog/pCat/pBunny on the farm). models.js loadModel(path).
+- Not used (no good fit yet): UI/cursor/input/icon/rank packs, sound packs (sfx is synthesised), skyboxes, particles/smoke/light masks,
+  modular cave/dungeon, marble, prototype, train, mini-dungeon characters, animated characters, crosshairs, voiceover, mobile controls.
+- Checked in screenshots: parked cars, a house, the pickaxe (wood tint), farm/mine props load (scene probe). Mine camp spot not seen in a shot.
+
+### 2026-11-16 @claude: 🔑 password recovery (user: "can we add password recovery?" after asking for a player's password). Deployed 2026-11-16; ExpLimited reset to "password" on request (they change it)
+- No email in this game, so: a recovery code per account (XXXX-XXXX-XXXX, 32-letter alphabet, ~60 bits), stored like the password
+  (db.accounts[name].rsalt/rhash/rAt, scrypt). Shown ONCE: on signup, after a recovery, or when made in Your Base → Account security.
+- server.js: newRecovery/checkPass/setPass/dropTokens/acctOf next to issueToken; onAuth 'recover' (user + code + new pass: logs out every
+  device, makes a new code; 5 wrong codes per name = 15 min lock, recFails); acctHandlers changePass / newRecovery (need the current
+  password, 5 wrong per session; changePass keeps only this device's token: s.token). welcome.recAt (0 = no code: toast nudge once).
+- client: #recForm on the login screen ("Forgot your password?"), modal 'reccode' (Copy / Save as file / I saved it; if another menu
+  replaces it, it comes back; closing it unconfirmed = toast + "Show my new code again" in Account security), Account security cards in 'base'.
+- Players without a code: `node scripts/reset-password.js <save> <name> <newPass>` (server stopped; backup; clears tokens + old code).
+  Only when the player asks. Test: `npm run test:recovery` (23). Existing players have no code until they make one.
+
+### 2026-11-15 @claude: 🔫 Basement guns from the Kenney Blaster Kit (user: "use the blaster kit for the basement guns"). Deployed 2026-11-15
+- public/models/kenney-blaster (blaster-a/n/o/h/p + colormap, CC0). models.js `loadBlasters(map)`; client.js `BLASTER_OF` (gun -> model letter),
+  `BLASTER_LEN` (length in fpGun units), `BLASTERS`. buildGun uses the Kenney body when loaded (models already point down -z), else the old
+  procedural gun; when they arrive the equipped gun is rebuilt. Plasma keeps a glowing core (userData.core) on its right side. Drum/spin/slide
+  animations only apply to the old models. Checked in screenshots (all 5 + ADS), npm run check.
+
+### 2026-11-15 @claude: 🌅 more Kenney packs (user: "i added way more kenny packs implement what you can"). Deployed 2026-11-15
+- Sky: skyMat blends public/tex/sky day/morning/night panoramas (wSky weights from day/dusk) over the gradient above the horizon (skyK 0.7).
+- streetSpots: Kenney street lights, power poles, signs, dumpsters, roadworks + one industrial lot per road chunk (75%).
+- Mine: Mini Dungeon timber supports, chest, barrels, banner, rocks (positions not checked visually).
+- Tried: a Kenney blaster in your hand for the raid zap. Nothing added under camera next to fpHand rendered (even a cloned hand mesh); removed. Unused zips: blaster kit, space skyboxes.
+
+### 2026-11-15 @claude: 👁️ props drawn only near the camera (user: "make props only render at a certain distance"). Deployed 2026-11-15
+- PROP_RANGE per quality (Low 25 / Medium 35 / High 45 / Ultra 55 / Extreme 70 m); SMALL props in models.js at 55%.
+  createPropBatch.update(camPos, range) keeps only instances in range (rebuilt every 4 m of camera movement); single prop() holders
+  are registered and cullProps() hides far ones every 8 frames.
+
+### 2026-11-15 @claude: 🏭 machine bodies from the Kenney Factory Kit (user: "yes then deploy"). Deployed
+- models.js loadKenney(names) bakes GLB meshes into geometries sharing one colormap material. client.js (after modelFor): when
+  hopper-high-square / hopper-round / scanner-high arrive, MODELS.dropper / export / upgrader are rebuilt from the old parts by INDEX
+  (keep base, legs, gear, ramp, lights, scan ring, crate) + the Kenney body, _modelCache cleared, every chunk setData()-rebuilt.
+  If you edit the old MODELS arrays, fix those indices. Load failure = old models stay (console warning).
+
+### 2026-11-15 @claude: 🎨 real textures & props pass (user: "more textures and models, more than a cheap browser game"). Deployed 2026-11-15
+- detailMat (every opaque std material) now samples real CC0 photo textures triplanar in world space: DETAIL_SETS.metal on
+  metalness >= 0.45, .plaster on the rest (gentle: colour grain + small bumps, fades out 10-60 m). texDetail sets userData.noSurf
+  so a material with its own set doesn't double up. Old procedural DETAIL_NORMAL scale 0.22 -> 0.09.
+- New sets in public/tex (512 px, ~0.7 MB): plaster, brick (unused yet), fabric, bark, soil, panels, steel.
+  Trees: bark (TREE_MAT). Farm plots: SOIL_MAT. Casino: canvas carpet + fabric weave, dark wood walls. Basement: panels + steel floor.
+- New Poly Haven models (public/models, ~10 MB, load lazily per place): casino lounge, farm props, tower-floor props (floorSpots),
+  mine camp. 🏭 Kenney Factory Kit (user's zip, CC0) in public/models/kenney-factory (.glb, models.js loads .glb paths): yardSpots(F)
+  dresses each tower chunk (streetProps batch), floorSpots adds a machine/screen/warning light on the north wall. Not checked visually yet: the tower-floor additions, the mine camp and the Basement walls (check, adjust positions).
+
+### 2026-11-15 @claude: ⚔️ Raids & base defence (user pasted a "Base Defense & PvP Raiding" design + dependency matrix). Deployed 2026-11-15
+- Rules: shared/raid.js (global RAID in the browser). Server: raid-server.js (makeRaid, wired in server.js like the ranch:
+  raid.tick in the world loop, raid.blocks in wallBlocked, raid.leave in cleanupSession, raid.meOf -> me.raid, raid.snap -> 'w' {raid, drops}).
+- 💰 Cash Crates: every 3 min while online, worth 45 s of production (min $250), max 4, on the Collector Pad (RAID.padOf: 4 tiles
+  south of the Tower Core). Owner walks on the pad = banked. Log-off = crates go to p.vault. Only pad crates are stealable, never cash.
+- 🏃 Raid: a stranger on your pad grabs ONE crate (s.carry); leaving your footprint banks it for them. Owner/guild zap (Q, touch ⚡)
+  stuns 0.7 s; 3 hits in 8 s = knocked home, crate goes back. Raiders can only shoot doors, not defenders.
+- 🚪 Laser Door I-V (20-800 hp) blocks the front door for everyone but owner + guild; cost = N s of your production. ⚡ Blasters I-V (1-16 dmg).
+  A broken door is open 20 s; it heals 12 s after the last hit. Door damage is runtime only.
+- 📦 Supply Drops: every 4-7 min in the Capital (±22 tiles of the centre), first to touch gets 90 s of their production + 25% key.
+- Safety defaults (user didn't want to be asked): level 10+ to raid AND be raided, guilds are friends, banked cash never at risk.
+- Balance watch: crates are +25% income for active players who bank them; tune CRATE_SECS if that's too much.
+- Tests: TEST_PORT=4523 npm run test:raid-server (21 checks, 2 bots, RAID_TEST=1 raidDev cheat). npm run check passes.
+
 ### 2026-11-13 @claude: 🐾 the Ranch is a place you walk into (user: "make the ranch a place the player goes to")
 - client.js block before casPlay: RAN_ORIGIN (-8000,0,8000), buildRanch (meadow, fence + gate, barn, incubator, feed trough, job board, Index lectern,
   pond, trees), critterMesh (10 low-poly shapes by species.shape, egg colour + rarity accents, glow ring rare+, shiny sparkles, size by stars),
@@ -372,7 +807,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
   transposed (0, +-2, +-3, +5), melody notes sometimes step +-1 or rest. Songs carry `style`.
 - ADS: red holo dot + ring replaces the spread lines (CSS #crosshair.ads), zoom 0.8 -> 0.7 (rifle 0.55).
 - Hand: raise-in, jab with springy return, sprint arm pump, spring dip on landing, idle wrist turn.
-- Still open (need the user's direction): third game mode redo, 100% UI overhaul, plot-size upgrade, boss-fight rework specifics,
+- [CLOSED 2026-11-18, see the 2026-11-18 feedback entry] Still open (need the user's direction): third game mode redo, 100% UI overhaul, plot-size upgrade, boss-fight rework specifics,
   late-game tower pacing numbers. Not doing: copying Hypixel SkyBlock features.
 
 ### 2026-11-12 (later): feedback round 2 (deployed 2026-11-12; shared + server + client)
@@ -406,7 +841,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 - Quake: proc 0.25% -> 0.1%/lv, max 20 -> 15, radius 4 + 0.3/lv disk (not the whole layer), unlocks at mine Prestige 1 (enchant
   `prestige` field); `quakeV2` caps old levels at 15 and refunds Shards. Backpack: +40% compounding per level, max 25 (`G.bpCap`,
   client now counts Deep Pockets too). Boost chip hint "J" -> "C".
-- Feedback still open: tower progression too quick late / early floors uneven, cheaper-floors perk late-game, boosts too easy,
+- [CLOSED 2026-11-18] Feedback still open: tower progression too quick late / early floors uneven, cheaper-floors perk late-game, boosts too easy,
   auto-builder pay wall, Great Works x2, UI overhaul + on-screen feedback button, sound, 3rd-person, parkour, world events,
   3rd game mode redo ("pets was almost better"), boss fight / shield creatures / gun ADS, crate near-miss too obvious, plot size upgrade,
   autosell "500 tokens" (unclear).

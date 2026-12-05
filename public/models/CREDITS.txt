@@ -17,3 +17,40 @@
 - hand_truck: "Hand Truck" by Mutanzom3D
 - metal_jerrycan_green: "Metal Jerrycan Green" by Ulan Cabanilla
 Loaded by public/models.js (PROPS).
+Added 2026-11-15, CC0 from Poly Haven (textures shrunk to 512 px): ArmChair_01, Sofa_01, CashRegister_01, bar_chair_round_01,
+potted_plant_04, round_wooden_table_01 (casino); wooden_picnic_table, wine_barrel_01, watering_can_metal_01, wooden_ladder,
+rusted_spade_01, seeding_tray_01, compost_bags (farm); metal_tool_chest, korean_fire_extinguisher_01, worn_metal_rack, oil_tin
+(tower floors); old_military_crate, ammo_box, old_tyre, portable_generator (mine camp).
+kenney-factory/: "Factory Kit 3.0" by Kenney (www.kenney.nl), CC0 (License.txt inside): machines, hoppers, silos, screens,
+warning lights, crates, pipes, cogs. Tower yards (yardSpots) and tower floors (floorSpots).
+Added 2026-11-15, Kenney (www.kenney.nl), CC0 (License.txt in each folder): kenney-roads/ (City Kit Roads: street lights, power
+poles, signs, dumpster, cones, barrier), kenney-industrial/ (City Kit Industrial 2.0: water tower, windmill, tanks, shipping
+containers, chimney, solar panels, two buildings), kenney-dungeon/ (Mini Dungeon: mine timber supports, chest, barrels, banner, rocks).
+kenney-blaster/: "Blaster Kit 2.1" by Kenney (www.kenney.nl), CC0 (License.txt inside): the five Basement guns (client.js BLASTER_OF).
+Added 2026-11-16, Kenney (www.kenney.nl), CC0 (License.txt in each folder): kenney-survival/ (Survival Kit: the mine pickaxe,
+mine camp tent/campfire/workbenches/woodpile/signpost), kenney-cars/ (Car Kit: parked cars, the farm tractors),
+kenney-suburban/ (City Kit Suburban: houses, trees, planters in roadside lots), kenney-graveyard/ (Graveyard Kit: farm hay
+bales and pumpkins), kenney-pets/ (Cube Pets: the farm dog, cat and bunnies).
+Added 2026-11-22 for the Basement 2.0 (all CC0, licence files inside the folders):
+- kenney-graveyard/: more of "Graveyard Kit 5.0" by Kenney (www.kenney.nl): the five characters (zombie, skeleton, ghost, vampire, keeper)
+  and crypt props (gravestones, crypt, iron fence, candles, lantern, obelisk, coffin, urn, fire basket, crooked pine).
+- kenney-blaster/: blaster-b..r from "Blaster Kit 2.1" by Kenney: the seven new Basement guns.
+- kaykit-skeletons/: "KayKit Character Pack: Skeletons 1.1" by Kay Lousberg (www.kaylousberg.com): Minion, Mage, Rogue, Warrior + the
+  Rig_Medium animation files.
+- kaykit-dungeon/: a few pieces of "KayKit Dungeon Pack 1.1" by Kay Lousberg: torches, pillar, banner, barrel, chest, candles, rubble.
+- quaternius-aliens/: the three aliens from "Modular SciFi MegaKit (Standard)" by Quaternius (quaternius.com).
+Loaded by public/bsm-models.js.
+Added 2026-11-27 (all CC0 by Kay Lousberg, www.kaylousberg.com; License.txt inside each folder; .gltf + .bin + one shared texture):
+- kaykit-platformer/: "KayKit Platformer Pack 1.0": Parkour checkpoint flags, FINISH signs, gem diamonds, hub cones/arrows/flags/hoop/barriers/stars (parkour.js kk()).
+- kaykit-resources/: "KayKit Resource Bits 1.0": ore nuggets and bar stacks in the mine camp, the casino's gold, farm log stack and pallet.
+- kaykit-tools/: "KayKit RPG Tools Bits 1.0": rope coils and a metal bucket on the harbour pier (fish.js).
+Loaded by public/models.js (PROPS pk*, r*, t*; a PROPS path ending in .gltf/.glb is used as is).
+Added 2026-11-29 (all CC0; licence files inside each folder):
+- kaykit-city/: "KayKit City Builder Bits 1.0" by Kay Lousberg: hydrants, traffic lights, bushes, bench (streets, tower yards, harbour).
+- kaykit-furniture/: "KayKit Furniture Bits 1.0" by Kay Lousberg: casino cabinet, shelf and lamps, farm and lagoon chairs.
+- kaykit-dungeon/, kaykit-platformer/, kaykit-resources/, kaykit-tools/: more pieces of the same KayKit packs (torches, kegs, crate/barrel stacks, coins,
+  trunks; Parkour arch, rails, signs, heart, power-up, beach ball; fuel drums, parts piles, brick/plank/cloth/bar stacks; anvil, grindstone, pick, shovel, axe, saw, lantern).
+- quaternius-scifi/: props from "Modular SciFi MegaKit (Standard)" by Quaternius (quaternius.com): Basement Neon Grid consoles/crates/barrels, raid drop chest and pad crates.
+- quaternius-downtown/: the bollard from "Downtown City MegaKit (Standard)" by Quaternius: street corners at crossings.
+  Quaternius textures: colour maps only (normal/ORM maps dropped), shrunk to 512 px. Skinned models are drawn in their rest pose (models.js unskin).
+Loaded by public/models.js (PROPS cc*, fu*, kd*, pk*, r*, t*, sf*, dt*) and public/bsm-models.js (Basement zone dressing).

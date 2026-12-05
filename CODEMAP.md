@@ -18,7 +18,7 @@ Line numbers in brackets are rough (2026-11-12) and change all the time.
 | `Area of interest` / `Connections` | 5x5 chunk subscriptions, snapshots |
 | `Prison mine` | mine blocks, `rollCrate`, `mineHandlers` (ignored while in the Basement unless `ANYWHERE`), contracts, Ore Rush |
 | `World handlers` | tower/world actions |
-| `THE BASEMENT` | shooter side mode |
+| `THE BASEMENT` | shooter side mode: `bsmTick` (enemy AI, bolts, rings, sweeps, puddles), `bsmBossTick` / `bsmBossPat` (boss moves), `bsmTel` / `bsmTelHit` (telegraphs), `bsmDeal` / `bsmFinish` (all damage you deal), `bsmPjStep` (rockets, saws), `bsmKill`, `bsmHandlers` |
 | `Guilds, daily quests, achievements` | |
 | `World Boss` | Scrap Titan |
 | `World systems` | world events, Great Works stages, leaderboards |
@@ -36,7 +36,7 @@ Line numbers in brackets are rough (2026-11-12) and change all the time.
 | `Quests` | quest chain, Hub Traders |
 | `const WORKS` / `const PRESTIGE_SHOP` | Great Works, Prestige Shop perks |
 | `const CRATES` | crate types and reward pools |
-| `const BSM` | Basement numbers |
+| `const BSM` | Basement numbers; `ENEMIES` (per zone, bosses with `boss.phases`), `BSM_HAZ`, `BSM_LAYOUTS`, `BSM_ZONES`, `bsmFloorPlan`, `GUNS`, `GUN_TIERS`, `GUN_MASTERY`, `GUN_VARIANTS`, `gunDef` |
 | `const CHANGELOG` | in-game news: **add an entry with a new id for every player-visible update** |
 
 ## public/client.js (ES module, three.js; the whole client)
@@ -60,8 +60,14 @@ Section titles (the line after each `// =====` header):
 | `Main loop` | frame loop |
 
 ## Other files
+- `shared/parkour.js` 🏃 Parkour rules (global PKR): PHYS, MOVES, WORLDS/LEVELS/TRIALS, UPGRADES, `physFor`, PIECES + `course` / `levelCourse` / `trialCourse` / `endless`, `towerMult`. Server: parkour-server.js. Client: public/parkour.js (createParkourMode; `step` = physics, `sim` = test hook)
+- `shared/fish.js` 🎣 Fishing rules (global FISH): ZONES, CREATURES, ITEMS, TROPHIES, RODS/ARMOR/EQUIP/CHARMS/PETS/PARTS/BAITS, CREW, BUOY, `stats`, `waitMs`, `harpoonHits`
+- `fish-server.js` 🎣 Fishing server (makeFish): `resolve` (trophy → creature → treasure → fish), `tick` (creature AI, boss slams), handlers `fish*`
+- `public/fish.js` 🎣 Fishing client (createFishMode): `buildZone`/`decorate` islands, `makeCreature` models, cast/reel/harpoon, HUD, `renderModal` menu
+- `public/bsm-models.js` Basement enemy models (procedural + glTF characters) and zone dressing (`makeBsmKit`)
 - `public/index.html` HUD markup · `public/style.css` styles · `public/sfx.js` sound effects · `public/music.js` music
 - `public/tex/` CC0 textures (credits inside)
+- `scripts/test-basement-server.js` (`npm run test:basement`), `scripts/shot-basement.js` (Basement screenshots)
 - `scripts/check.js` tests (`CHECK_PORT`, `CHECK_DBG` env vars) · `scripts/online.js` tunnel + supervisor ·
   `scripts/deploy.js` cloud deploy · `scripts/reset-players.js`, `scripts/grant-floors.js` save tools (stop the server first)
 - `deploy/` cloud setup (`deploy.json` is private, gitignored)

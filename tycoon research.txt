@@ -1,0 +1,52 @@
+# Tycoon and Incremental Game Research: Fun Mechanics & Player Retention
+
+## Core Fun Mechanics
+
+### 1. Economic Cycles & Resource Management
+- **Supply Chain Management:** Modeling raw materials to manufacturing to retail (e.g., Capitalism Lab).
+- **Resource Bottlenecks:** Managing the flow of goods. Players must upgrade logistics (elevators, warehouses) to prevent pile-ups (e.g., Idle Miner Tycoon).
+- **Market Dynamics:** Responding to supply and demand, marketing, and corporate acquisitions.
+
+### 2. Infrastructure & Layout Design
+- **Construction & Expansion:** Building physical structures (theme parks, hospitals, city blocks).
+- **Zoning & Layout:** Designing efficient paths and maximizing space (e.g., Tropico, Two Point Hospital).
+- **Management of NPCs:** Hiring staff, managing their needs (happiness, training), and assigning them to roles.
+
+### 3. Automation & Progression
+- **Automation Loops:** Transitioning from manual "tapping" or micro-management to automated "passive" income systems.
+- **Unlock Systems:** Gradual unlocking of new zones, machines, and characters to keep the experience fresh.
+- **Prestige Mechanics (Incremental):** Resetting the game state in exchange for permanent multipliers or unique meta-rewards.
+
+### 4. Creative Freedom
+- **Customization:** Players enjoy personalizing their empires with themes, unique designs, or "wacky" elements.
+- **Skill Mastery:** High skill ceilings where physics or complex mechanics allow for advanced techniques (e.g., Lumber Tycoon 2).
+
+---
+
+## Player Retention & Engagement Factors
+
+### 1. The "Dopamine" Loop
+- **Small Wins:** Celebrating milestones and providing constant positive feedback for progress.
+- **Visual Gratification:** Satisfying visual cues (e.g., animations of production, growing buildings) that make the progression feel tangible.
+- **Ramping Difficulty:** Balancing the game so it remains challenging enough to be interesting but not frustrating enough to cause churn.
+
+### 2. Offline Progression & Accessibility
+- **Passive Income:** Seeing the empire "work" while the player is offline is a cornerstone of the idle/tycoon genre.
+- **Frequent Updates:** Regular releases of new content, themes, or mechanics keep the game from feeling stale.
+
+### 3. Sense of Ownership & Growth
+- **Empire Building:** The psychological reward of seeing a small startup grow into a massive conglomerate.
+- **Narrative/Theme Integration:** Connecting mechanics to a theme (e.g., farm, gardening, pets) that resonates with the player's personal interests.
+
+### 4. Social & Community Elements
+- **Leaderboards:** Competitive systems to drive engagement.
+- **Community Content:** Games where players create content for each other (builds, tutorials) significantly extend longevity.
+- **Collaborative Features:** Trading, parties, or cooperative elements.
+
+---
+
+## Genre-Specific Highlights
+- **City Building:** 59% of tycoon gamers prefer this.
+- **Farming/Gardening:** 57% interest.
+- **Retail/Finance:** High engagement for players interested in business simulation.
+- **"Theme Park" appeal:** High creative depth and "quality of life" improvements are crucial.

@@ -14,7 +14,7 @@ are in the big files; `GAMEPLAY-RESEARCH.txt` holds researched improvement ideas
   layout, quests…). Loaded by Node via `require` and by the browser as a plain script (`G`).
 - `public/client.js` — the whole client (ES module, ~5.4k lines): rendering, HUD, modals (`renderModal` branches on
   `modalKind`), input, first-person/map/build cameras, physical upgrade buttons.
-- `public/sfx.js` — all sound effects + ambience (synthesised: FM bells, filtered noise, swept tones; reverb per place, world-positioned sounds, footsteps). `public/music.js` — the soundtrack (`music.duck()` dips it under big stingers).
+- `public/sfx.js` — all sound effects + ambience (synthesised: FM bells, filtered noise, swept tones; reverb per place, world-positioned sounds, footsteps). `public/music.js` — the soundtrack: CC0 Abstraction Music loops in `public/music/` (TRACKS playlist per place, crossfades; `music.duck()` dips it under big stingers). The full loop bundles (zips) stay in the project root and are not deployed.
 - `public/index.html`, `public/style.css` — HUD markup and styles. `public/tex/` — CC0 surface textures (credits inside; used by `texDetail`). `scripts/online.js` (tunnel), `scripts/check.js` (tests).
 - `data/world3.json` — THE save (accounts, players, world). Gitignored. `data/backups/` — automatic copies.
 
@@ -36,6 +36,9 @@ are in the big files; `GAMEPLAY-RESEARCH.txt` holds researched improvement ideas
   The server appends it to data/feedback.txt next to the save (one line each: time, category, player, where, text).
 - `node scripts/reset-players.js <save> <name>...` — reset players to a fresh start (keeps login/plot). Stop the server first;
   writes a backup to data/backups. On the cloud VM: `sudo systemctl stop crazy-tycoon` → run it on /opt/crazy-tycoon/data/world3.json → start.
+- `node scripts/reset-password.js <save> <name> <newPassword>` — set a new password for a player who lost it AND has no recovery code
+  (only when that player asks). Stop the server first; writes a backup, logs them out everywhere, removes their old recovery code.
+  Passwords and recovery codes are stored only as scrypt hashes: nobody can read a player's password, only replace it.
 - `node scripts/grant-floors.js <save> <name> <floors>` — give a player a finished tower (every line built to its floor's
   requirement). Stop the server first; writes a backup.
 - `npm run check` — syntax checks + headless Chrome smoke test on a throwaway server/save (never touches the real save).

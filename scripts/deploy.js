@@ -20,7 +20,7 @@ const fs = require('fs'), os = require('os'), path = require('path'), crypto = r
 
 const ROOT = path.join(__dirname, '..');
 const CFG_FILE = path.join(ROOT, 'deploy', 'deploy.json');
-const UPLOAD = ['server.js', 'ranch-server.js', 'prison-server.js', 'package.json', 'package-lock.json', 'public', 'shared', 'scripts'];
+const UPLOAD = ['server.js', 'ranch-server.js', 'prison-server.js', 'raid-server.js', 'fish-server.js', 'parkour-server.js', 'package.json', 'package-lock.json', 'public', 'shared', 'scripts'];
 /* every local file server.js requires must be uploaded, or the cloud server crash-loops (2026-11-12: ranch-server.js was missing) */
 for (const m of fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8').matchAll(/require\(['"]\.\/([^'"]+)['"]\)/g)) { const top = m[1].split('/')[0]; if (!UPLOAD.includes(top)) { console.error('❌ server.js needs ./' + m[1] + ' but scripts/deploy.js UPLOAD does not include it. Add it there.'); process.exit(1); } }
 const args = process.argv.slice(2), cmd = args.find((a) => !a.startsWith('--')) || 'deploy', flag = (f) => args.includes('--' + f);
@@ -67,7 +67,7 @@ async function deploy() {
   // running server notices and reloads every open game) or stop → swap → start (server change).
   const out = ssh(`set -e
 D='${cfg.dir}'; ST=/tmp/ct-stage; rm -rf "$ST"; mkdir -p "$ST"; tar -xzf /tmp/ct-deploy.tgz -C "$ST"; rm -f /tmp/ct-deploy.tgz
-sig() { cat "$1/server.js" "$1/ranch-server.js" "$1/prison-server.js" "$1/shared/game.js" "$1/shared/prison.js" "$1/shared/ranch.js" "$1/shared/farm.js" 2>/dev/null | sha1sum; }
+sig() { cat "$1/server.js" "$1/ranch-server.js" "$1/prison-server.js" "$1/raid-server.js" "$1/fish-server.js" "$1/parkour-server.js" "$1/shared/game.js" "$1/shared/prison.js" "$1/shared/ranch.js" "$1/shared/farm.js" "$1/shared/raid.js" "$1/shared/fish.js" "$1/shared/parkour.js" 2>/dev/null | sha1sum; }
 lock() { sha1sum < "$1/package-lock.json" 2>/dev/null || true; }
 if [ "$(sig "$D")" != "$(sig "$ST")" ] || ! systemctl is-active --quiet crazy-tycoon; then MODE=server; else MODE=client; fi
 NEEDNPM=no; if [ ! -d "$D/node_modules" ] || [ "$(lock "$D")" != "$(lock "$ST")" ]; then NEEDNPM=yes; MODE=server; fi

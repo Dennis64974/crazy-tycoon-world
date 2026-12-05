@@ -1,4 +1,5 @@
-// Sound effects and ambience, all synthesised in code (no audio files, nothing to license).
+// Sound effects and ambience, synthesised in code, plus recorded UI / reward samples from public/sfx (SAMPLES below;
+//   Idle Tycoon SFX by Anonimous Studio, see public/sfx/CREDITS.txt). A sampled sound falls back to its synth version until its file loads.
 //   - Every effect is layered from three building blocks: FM bells (coins, gems, chimes), filtered noise (impacts,
 //     whooshes, footsteps) and pitch-swept tones (thumps, brass). Pitch and level vary a little on every play so
 //     repeated sounds never feel robotic.
@@ -44,6 +45,7 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
     pinkBuf = a.createBuffer(1, a.sampleRate * 4, a.sampleRate);
     { const d = pinkBuf.getChannelData(0); let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0;   // Paul Kellet's pink filter
       for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.969 * b2 + w * 0.153852; b3 = 0.8665 * b3 + w * 0.3104856; b4 = 0.55 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.016898; d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + w * 0.5362) * 0.11; } }
+    loadSamples();
     return true;
   }
   const ready = (create) => { if (!a) { if (!create) return false; if (!init()) return false; } return a.state === 'running' || create; };
@@ -137,8 +139,20 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
       for (const f of [62, 93, 64.5]) { const s = a.createOscillator(); s.type = 'sawtooth'; s.frequency.setValueAtTime(f, t); s.frequency.exponentialRampToValueAtTime(f * 0.8, t + 1.4); s.connect(sh); s.start(t); s.stop(t + 1.5); }
       burst({ t, out, att: 0.1, d: 1.2, vol: 0.2 * k, ft: 'lowpass', f: 320, pink: true });
     },
+    /* Basement 2.0: boss warnings and attacks */
+    warn: (t, out, k) => { tone({ t, out, f: 880, to: 660, type: 'triangle', att: 0.005, dec: 0.12, vol: 0.035 * k, lp: 2600 }); },
+    charge: (t, out, k) => { tone({ t, out, f: 220, to: 1400, glide: 0.6, type: 'sawtooth', att: 0.05, dec: 0.6, vol: 0.03 * k, lp: 900, lpTo: 3200, q: 3 }); },
+    zap: (t, out, k) => { tone({ t, out, f: 1800, to: 300, type: 'sawtooth', att: 0.002, dec: 0.18, vol: 0.06 * k, lp: 5000 }); burst({ t, out, d: 0.12, vol: 0.12 * k, f: 3500, q: 1 }); },
+    rumble: (t, out, k) => { tone({ t, out, f: 55, to: 35, dec: 0.9, vol: 0.25 * k }); burst({ t, out, att: 0.15, d: 0.8, vol: 0.12 * k, ft: 'lowpass', f: 260, pink: true }); },
     gun: (t, out, k, o) => {
       const g = o.kind || 'pistol';
+      if (g === 'rail') { tone({ t, out, f: 2600, to: 120, type: 'sawtooth', att: 0.002, dec: 0.35, vol: 0.08 * k, lp: 6000 }); tone({ t, out, f: 60, to: 30, dec: 0.4, vol: 0.3 * k }); burst({ t, out, d: 0.3, vol: 0.12 * k, ft: 'highpass', f: 3000 }); return; }
+      if (g === 'minigun') { const sp = o.spin || 0; burst({ t, out, att: 0.001, d: 0.035, vol: 0.1 * k, f: R(1800 + sp * 800, 0.1), to: 500, q: 1 }); tone({ t, out, f: 90 + sp * 30, to: 45, dec: 0.05, vol: 0.1 * k }); tone({ t, out, f: 200 + sp * 500, type: 'sawtooth', att: 0.01, dec: 0.08, vol: (0.01 + sp * 0.02) * k, lp: 1800 }); return; }
+      if (g === 'flamer') { burst({ t, out, att: 0.02, d: 0.16, vol: 0.09 * k, ft: 'lowpass', f: R(900, 0.2), pink: true }); burst({ t, out, d: 0.08, vol: 0.03 * k, ft: 'highpass', f: 4000 }); return; }
+      if (g === 'frost') { burst({ t, out, att: 0.01, d: 0.12, vol: 0.06 * k, ft: 'highpass', f: R(5000, 0.1) }); bell({ t, out, f: R(2600, 0.05), ratio: 3.1, index: 0.7, dec: 0.1, vol: 0.025 * k }); return; }
+      if (g === 'swarm') { for (let i = 0; i < 4; i++) burst({ t: t + i * 0.035, out, att: 0.01, d: 0.25, vol: 0.06 * k, f: 700, to: 2600, q: 0.8 }); tone({ t, out, f: 120, to: 50, dec: 0.2, vol: 0.2 * k }); return; }
+      if (g === 'saw') { tone({ t, out, f: 700, to: 1500, glide: 0.3, type: 'sawtooth', att: 0.01, dec: 0.4, vol: 0.04 * k, lp: 3000 }); burst({ t, out, d: 0.06, vol: 0.1 * k, f: 2000, q: 2 }); return; }
+      if (g === 'voidray') { tone({ t, out, f: R(140, 0.03), to: 120, type: 'sawtooth', att: 0.01, dec: 0.12, vol: 0.035 * k, lp: 1200 }); tone({ t, out, f: 560, type: 'sine', att: 0.01, dec: 0.1, vol: 0.02 * k }); return; }
       if (g === 'plasma') {   /* Storm Coil: a sharp electric crack and a crackling tail */
         tone({ t, out, f: R(1400, 0.05), to: 180, type: 'sawtooth', att: 0.002, dec: 0.12, vol: 0.07 * k, lp: 4200 }); burst({ t, out, att: 0.001, d: 0.06, vol: 0.16 * k, f: 3800, q: 1.2 });
         for (let i = 1; i <= 4; i++) burst({ t: t + 0.03 * i + Math.random() * 0.02, out, d: 0.015, vol: 0.06 * k, f: 4500 + Math.random() * 2000, q: 3 }); return;
@@ -180,11 +194,39 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
     step_metal: (t, out, k) => { burst({ t, out, d: 0.04, vol: 0.065 * k, f: R(2400, 0.15), q: 2 }); bell({ t, out, f: R(520, 0.1), ratio: 2.7, index: 1.5, dec: 0.09, vol: 0.02 * k }); tone({ t, out, f: 95, to: 60, dec: 0.05, vol: 0.07 * k }); },
     step_stone: (t, out, k) => { burst({ t, out, d: 0.05, vol: 0.085 * k, f: R(900, 0.15), q: 1 }); burst({ t, out, d: 0.06, vol: 0.025 * k, ft: 'highpass', f: R(3200, 0.2) }); tone({ t, out, f: 90, to: 60, dec: 0.05, vol: 0.07 * k }); },
   };
-  const UI = new Set(['click', 'open', 'close', 'notify', 'error', 'reel']);
+  // ---------- recorded samples (public/sfx) ----------
+  /* A name listed here plays one of its files (random pick, never the same one twice in a row, a little pitch change)
+     instead of its synth version. g = loudness (the files peak near full scale). New names fall back to ALIAS's synth. */
+  const SAMPLES = {
+    click: { f: ['ui_click_1', 'ui_click_2', 'ui_click_3', 'ui_click_4'], g: 0.22 }, tab: { f: ['tab_switch'], g: 0.22 },
+    open: { f: ['panel_open'], g: 0.4 }, close: { f: ['panel_close'], g: 0.35 }, notify: { f: ['notification_1', 'notification_2'], g: 0.45 }, error: { f: ['error'], g: 0.4 },
+    cash: { f: ['coin_single_1', 'coin_single_2', 'coin_single_3'], g: 0.3, vary: 0.06 }, register: { f: ['cash_register'], g: 0.4 },
+    collect: { f: ['coin_payout_medium'], g: 0.45 }, win: { f: ['coin_shower'], g: 0.45 },
+    upgrade: { f: ['upgrade_tier_1', 'upgrade_tier_2', 'upgrade_tier_3', 'upgrade_tier_4'], g: 0.4 }, buy: { f: ['purchase_confirm'], g: 0.4 },
+    level: { f: ['level_up_1', 'level_up_2', 'level_up_3'], g: 0.45 }, achievement: { f: ['achievement_1', 'achievement_2'], g: 0.45 },
+    quest: { f: ['timer_complete'], g: 0.45 }, chest: { f: ['chest_open_1', 'chest_open_2'], g: 0.45 }, unlock: { f: ['unlock_new'], g: 0.45 },
+    prestige: { f: ['prestige_1', 'prestige_2'], g: 0.5 }, overdrive: { f: ['boost_x5'], g: 0.4 },
+  };
+  const ALIAS = { tab: 'click', register: 'cash', buy: 'upgrade', chest: 'lucky', unlock: 'quest', prestige: 'achievement' };
+  const BUF = {}, LOOPS = ['loop_factory_machine', 'loop_money_trickle'];   /* tower ambience loops (startAmb / tick) */
+  function loadSamples() {
+    const base = new URL('./sfx/', import.meta.url);
+    for (const f of new Set([...Object.values(SAMPLES).flatMap((x) => x.f), ...LOOPS])) fetch(new URL(f + '.ogg', base)).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject())).then((b) => a.decodeAudioData(b)).then((buf) => { BUF[f] = buf; }).catch(() => {});
+  }
+  function sample(name, t, out, k) {
+    const X = SAMPLES[name]; if (!X) return false;
+    const got = X.f.filter((f) => BUF[f]); if (!got.length) return false;
+    let f = got[Math.floor(Math.random() * got.length)]; if (got.length > 1 && f === X.last) f = got[(got.indexOf(f) + 1) % got.length]; X.last = f;
+    const src = a.createBufferSource(), g = a.createGain(); src.buffer = BUF[f];
+    src.playbackRate.value = 1 + (Math.random() * 2 - 1) * (X.vary ?? 0.025);
+    g.gain.value = Math.min(1.2, X.g * k); src.connect(g).connect(out); src.start(t); return true;
+  }
+
+  const UI = new Set(['click', 'open', 'close', 'notify', 'error', 'reel', 'tab', 'buy']);
   const GAP = { drop: 0.09, dock: 0.12, dockGild: 0.2, cash: 0.06, notify: 0.15, collect: 0.4, error: 0.08, open: 0.06, close: 0.06, hit: 0.03 };   // seconds before the same sound may play again
   // loudness trim so small frequent sounds (clicks, steps, digs) sit at a steady level under the big stingers
   const TRIM = { drop: 2, dock: 2.5, dockGild: 1.3, click: 3.5, open: 2, close: 3, reel: 1.5, dig: 2.6, hit: 2, jump: 4, land: 2, remove: 2, place: 1.6, cash: 1.5, notify: 1.2, step_grass: 2.6, step_concrete: 2.1, step_metal: 2.3, step_stone: 2.3 };
-  const BIG = { level: 1.6, achievement: 2, win: 1.4, medal: 1.4, overdrive: 1.5, boss: 1.4 };   // stingers that duck the music
+  const BIG = { level: 1.6, achievement: 2, win: 1.4, medal: 1.4, overdrive: 1.5, boss: 1.4, prestige: 3, chest: 1.4, unlock: 1.2 };   // stingers that duck the music
   /* voice cap: at most MAXV sounds ring at once and MAX_SAME copies of one sound; big stingers and UI sounds always play.
      When it gets crowded, faint far-away sounds are dropped first. LEN is roughly how long a sound rings (seconds). */
   const MAXV = 12, MAX_SAME = 3, LEN = { level: 1.6, achievement: 1.8, win: 1.4, medal: 1.4, overdrive: 1.4, boss: 1.6, lucky: 0.9, collect: 0.8 }, voices = [];
@@ -198,9 +240,10 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
   }
 
   function play(name, o = {}) {
-    const fn = D[name]; if (!fn || !(volume() > 0) || !ready(true)) return;
+    const fn = D[name] || D[ALIAS[name]]; if (!fn || !(volume() > 0) || !ready(true)) return;
     const t = a.currentTime + 0.005, gap = GAP[name] ?? 0.02;
     if (last[name] && t - last[name] < gap) return; last[name] = t;
+    if (name === 'click' && last.tab && t - last.tab < 0.1) return;   /* a tab button already played its tab sound */
     let k = (o.vol ?? 1) * (TRIM[name] || 1) * volume(), pan = o.pan || 0;
     if (o.x !== undefined) {   // placed in the world: fade with distance, pan by direction
       const dx = o.x - L.x, dz = o.z - L.z, d = Math.hypot(dx, dz);
@@ -212,7 +255,7 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
     let out = UI.has(name) ? uiIn : worldIn;
     if (!UI.has(name) && VARY[name]) { const tf = a.createBiquadFilter(); tf.type = 'lowpass'; tf.frequency.value = 3500 + Math.random() * 9000; tf.Q.value = 0.5 + Math.random() * 0.6; tf.connect(out); out = tf; k *= 0.88 + Math.random() * 0.24; }   /* a slightly different colour every time */
     if (pan) { const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(out); out = p; }
-    vmul = VARY[name] || 1; try { fn(t, out, k, o); } catch {} vmul = 1;
+    vmul = VARY[name] || 1; try { if (!sample(name, t, out, k / (TRIM[name] || 1))) fn(t, out, k, o); } catch {} vmul = 1;
     if (BIG[name] && onBig) onBig(BIG[name]);
   }
   // how loud a machine is at distance d: 100% within 1 m, about half at 3.5 m, silent from 9 m (a tower floor is 24 m wide)
@@ -235,6 +278,8 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
     amb.rattle = gain(); const rf = a.createBiquadFilter(); rf.type = 'bandpass'; rf.frequency.value = 1700; rf.Q.value = 2.2; const trem = a.createGain(); trem.gain.value = 0.5;
     const lfo = a.createOscillator(), lg = a.createGain(); lfo.type = 'square'; lfo.frequency.value = 11; lg.gain.value = 0.45; lfo.connect(lg).connect(trem.gain); lfo.start();
     loop(noiseBuf).connect(rf).connect(trem).connect(amb.rattle).connect(out);
+    // tower loops from public/sfx: they start in tick() once their files have loaded
+    amb.machine = gain(); amb.machine.connect(out); amb.money = gain(); { const hp = a.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 300; hp.connect(amb.money).connect(out); amb.moneyIn = hp; }
     // mine: two low beating sines and dark rumble
     amb.cave = gain(); amb.cave.connect(sendCave);
     for (const f of [46, 69.4]) { const s = a.createOscillator(), g = a.createGain(); s.frequency.value = f; g.gain.value = 0.5; s.connect(g).connect(amb.cave); s.start(); }
@@ -247,7 +292,12 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
     if (!amb) { if (base <= 0) return; startAmb(); }
     set(sendRoom.gain, mine ? 0.04 : tow ? 0.32 : 0.1); set(sendCave.gain, mine ? 0.55 : 0);
     set(amb.wind.gain, Math.max(0.0001, base * (out ? 0.05 + 0.03 * E.night : tow ? 0.012 : 0)));
-    set(amb.hum.gain, Math.max(0.0001, base * (tow ? 0.025 + 0.035 * E.busy : 0)));
+    for (const [k, node] of [['machineSrc', amb.machine], ['moneySrc', amb.moneyIn]]) if (!amb[k]) { const b = BUF[k === 'machineSrc' ? LOOPS[0] : LOOPS[1]]; if (b) { const src = a.createBufferSource(); src.buffer = b; src.loop = true; src.connect(node); src.start(); amb[k] = src; } }
+    const loops = !!amb.machineSrc;   /* with the recorded machine loop the synth hum becomes a quiet low bed under it */
+    set(amb.hum.gain, Math.max(0.0001, base * (tow ? (0.025 + 0.035 * E.busy) * (loops ? 0.35 : 1) : 0)));
+    set(amb.machine.gain, Math.max(0.0001, base * (tow ? 0.08 + 0.32 * E.busy : 0)), 1.2);
+    if (amb.machineSrc) set(amb.machineSrc.playbackRate, 0.92 + 0.16 * E.busy, 2);   /* a busier floor runs a little faster */
+    set(amb.money.gain, Math.max(0.0001, base * (tow ? 0.1 * E.busy : 0)), 1.5);
     set(amb.rattle.gain, Math.max(0.0001, base * (tow ? 0.03 * (E.belt || 0) : 0)), 0.25);
     set(amb.cave.gain, Math.max(0.0001, base * (mine ? 0.07 : 0)));
     if (now > nextGust) { nextGust = now + 1 + Math.random() * 2.5; set(amb.windF.frequency, (tow ? 250 : 320) + Math.random() * (tow ? 150 : 700), 1.2); }

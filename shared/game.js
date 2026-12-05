@@ -146,7 +146,9 @@
     OLD_ROWS: [4, 7, 10, 14, 17], OLD_X0: [2, 13],   // layout before linesV2 (save migration)
     get PER_FLOOR() { return this.ROWS.length * this.X0.length; },
   };
-  const LINE_SLOTS = []; for (const row of LINES.ROWS) for (const x0 of LINES.X0) LINE_SLOTS.push({ row, x0 });
+  /* slots fill the west column north → south, then the east column, so a floor's consoles stand in two straight rows (linesV3) */
+  const LINE_SLOTS = []; for (const x0 of LINES.X0) for (const row of LINES.ROWS) LINE_SLOTS.push({ row, x0 });
+  const V2_SLOTS = []; for (const row of LINES.ROWS) for (const x0 of LINES.X0) V2_SLOTS.push({ row, x0 });   /* the old zig-zag order (save migration) */
   // The machines of a fresh line in slot `slot` on floor f (tile coordinates)
   function lineMachines(F, f, slot, ore) {
     const S = LINE_SLOTS[slot], y = F.y0 + S.row, x = F.x0 + S.x0, out = [{ k: 'dropper', x, y, d: 0, f, r: ore }];
@@ -257,14 +259,13 @@
   ];
   const mixHex = (a, b, t) => { const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16); const c = (sh) => Math.round(((pa >> sh) & 255) * (1 - t) + ((pb >> sh) & 255) * t); return '#' + ((c(16) << 16) | (c(8) << 8) | c(0)).toString(16).padStart(6, '0'); };
   const ORE_LIST = [];   // ORE_LIST[floor] = item id
-  const ERA_ORES = ERA_SETS.map((set, si) => ORE_BASE.map((o, ti) => {
+  ERA_SETS.forEach((set, si) => ORE_BASE.forEach((o, ti) => {   /* fills ITEMS and ORE_LIST */
     const base = set.tint ? mixHex(o.color, set.tint, 0.45) : o.color;
     for (let g = 0; g < GRADES.length; g++) {
       const id = g ? `${o.id}_${si}_${g}` : `${o.id}_${si}`, idx = (si * ORE_BASE.length + ti) * GRADES.length + g;   // grade 0 keeps the old id
       ITEMS[id] = { name: set.prefix + o.name + GRADES[g], idx, price: +(ORE_BASE_PRICE * Math.pow(ORE_STEP, idx % (ORE_BASE.length * GRADES.length)) * Math.pow(ERA_PRICE_MULT, si)).toPrecision(4), color: g ? mixHex(base, '#ffffff', 0.1 * g) : base, shape: 'gem', era: si, tier: ti, grade: g, floor: idx };
       ORE_LIST[idx] = id;
     }
-    return `${o.id}_${si}`;
   }));
   const oreIndexOfFloor = (f) => { const v = Math.max(0, Math.floor(f)), a = Math.floor(v / TOWER.RUN), loc = v - a * TOWER.RUN; return Math.min(ORE_LIST.length - 1, a * TOWER.SET + (loc % TOWER.SET)); };
   const oreOfFloor = (f) => ORE_LIST[oreIndexOfFloor(f)];
@@ -278,7 +279,16 @@
   const ascSellMult = (asc) => 1 + 0.5 * (asc || 0);
   // Fixed ore value (no market): base price x Ascensions x Mine Mastery x Golden Touch (world buffs are added on the server)
   // every side mode adds its own bonus to what the tower sells; they ADD (not multiply), so no single mode runs away with it
-  const sideMult = (p) => 1 + (masteryMult(p.mine) - 1) + (bsmTowerMult(p) - 1) + ((p && p.ranchMastery) || 0);   /* ranchMastery: set by ranch-server.js */
+  /* 🌾 Farm Mastery (user 2026-11-19): every farm level past 1 adds +2% tower sales up to level 26 (+50%), then grows slowly like the Basement */
+  const farmTowerMult = (p) => { const lv = Math.max(1, (p && p.ranch && p.ranch.farm && p.ranch.farm.lv) || 1) - 1; return 1 + (lv <= 25 ? 0.02 * lv : 0.5 + 0.5 * Math.log10(1 + (lv - 25) / 5)); };
+  /* 🎣 Angler Mastery, the same curve as the farm and the Basement: +2% tower sales per Fishing level up to 26, then slower (Lv 60: about +95%),
+     plus +1% per trophy fish tier caught (each of the 20 trophies x 4 tiers: up to +80%). fish-server.js keeps p.fish.lv. */
+  const fishTrophyTiers = (f) => Object.values((f && f.tro) || {}).reduce((a, r) => a + (Array.isArray(r) ? r.filter((n) => n > 0).length : 0), 0);
+  const fishTowerMult = (p) => { const f = p && p.fish, lv = Math.max(1, (f && f.lv) || 1) - 1, x = lv <= 25 ? 0.02 * lv : 0.5 + 0.5 * Math.log10(1 + (lv - 25) / 5); return 1 + x + 0.01 * fishTrophyTiers(f); };
+  /* 🏃 Runner Mastery (Parkour, same formula as shared/parkour.js towerMult): +0.5% per star (120: +60%), +0.4% per trial medal tier,
+     Endless Spire: 15% x log10(1 + best m / 50). parkour-server.js keeps p.pkr.stars / .med / .end. */
+  const pkrTowerMult = (p) => { const r = p && p.pkr; return 1 + 0.005 * ((r && r.stars) || 0) + 0.004 * ((r && r.med) || 0) + 0.15 * Math.log10(1 + ((r && r.end) || 0) / 50); };
+  const sideMult = (p) => 1 + (masteryMult(p.mine) - 1) + (bsmTowerMult(p) - 1) + (farmTowerMult(p) - 1) + (fishTowerMult(p) - 1) + (pkrTowerMult(p) - 1) + ((p && p.ranchMastery) || 0);   /* ranchMastery: set by ranch-server.js */
   const oreValue = (t, p) => ITEMS[t].price * (p ? ascSellMult(p.asc) * sideMult(p) * (1 + 0.1 * shopLv(p, 'ore')) * medalMult(p) : 1);
   // what the next floor costs you, with the Architect perk (server + client)
   const floorPrice = (p, f) => Math.round(TOWER.floorCost(absF(p.asc, f)) * 1);   /* Architect (cheaper floors) was removed: refunded once (archV1) */
@@ -335,6 +345,11 @@
   const MINE_PACE = 1.6;
   const rankCost = (r, pr) => Math.round(250 * MINE_PACE * Math.pow(1.5, r) * prestigeScale(pr));
   const prestigeCost = (pr) => Math.round(250 * MINE_PACE * Math.pow(1.5, 25) * prestigeScale(pr) * 4);
+  /* ⛏️ Rank quota (user 2026-11-24: "prestige shouldnt take shards away, we need a different way to balance progression"):
+     every rank-up (and the prestige at Z) also needs this many blocks mined since the last one, so a big Shard pile can no longer
+     skip the mine. Extra blocks carry over. P0: ~3.9k blocks per prestige, P50 x2, P200+ x5. */
+  const rankQuota = (r, pr) => Math.round((60 + 8 * (r || 0)) * (1 + 0.02 * Math.min(200, pr || 0)));
+  const rankReady = (M) => (M.rq || 0) >= rankQuota(M.rank, M.prestige) && (M.shards || 0) >= (M.rank >= 25 ? prestigeCost(M.prestige) : rankCost(M.rank, M.prestige));
   // Prestige tiers: 10 prestiges each, then Eternal forever
   const PRESTIGE_TIERS = ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Master', 'Grandmaster', 'Champion', 'Legend', 'Mythic', 'Eternal'];
   const prestigeTier = (pr) => { if (!pr) return 'Unranked'; const i = Math.min(PRESTIGE_TIERS.length - 1, Math.floor((pr - 1) / 10)); return i === PRESTIGE_TIERS.length - 1 ? `Eternal ${pr - 100}` : `${PRESTIGE_TIERS[i]} ${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][(pr - 1) % 10]}`; };
@@ -493,6 +508,15 @@
   // Each player's first WORK_DAILY_FULL points per (UTC) day count fully, the rest only 5%: no single grinder finishes a Work
   const WORK_DAILY_FULL = 5e6, WORK_OVER_CAP = 0.05;
   const workStage = (pts) => { let i = 0; while (i < WORK_STAGES && pts >= WORK_TARGETS[i]) i++; return i; };
+  /* 🏗️ Floors Works (user 2026-11-24: "make the great works requirements total floors built across the whole server and make the progression longer"):
+     every stage of every Work needs a number of floors built by ALL players together (every floor ever built, Ascensions included).
+     Same server total for all three Works, each its own pace: the Spire first, then the Railway (x1.3), the Forge last (x1.7).
+     x1.182 per stage: stage 1 at 12 floors, stage 20 ~290, stage 30 ~1.5k, stage 50 ~43k (Forge ~73k): years of building. */
+  const WORK_FLOOR_K = { spire: 1, rail: 1.3, forge: 1.7 };
+  const workFloorTarget = (id, i) => Math.round(12 * (WORK_FLOOR_K[id] || 1) * Math.pow(1.182, i));   /* floors for stage i + 1 */
+  const workFloorStage = (id, floors) => { let i = 0; while (i < WORK_STAGES && floors >= workFloorTarget(id, i)) i++; return i; };
+  /* every floor a player has ever built (also before an Ascension); the first floor of each run is free and not counted */
+  const floorsBuiltOf = (p) => (p && p.stats && p.stats.c && p.stats.c.floorsBuilt) || 0;
   // Points per item: gem ores by base value x3 per floor set (gentler than their x9 price, so everyone's ore counts)
   // Points per shipped ore: x1.25 per ore step (gentler than its price), so every player's production matters
   const workPoints = (t) => { const it = ITEMS[t]; if (!it) return 0; if (it.idx !== undefined) return 1 + 0.05 * it.idx; return t === 'star_ore' ? 20 : 1; };
@@ -515,8 +539,9 @@
   const CORE = { boostMs: 120000, rechargeMs: 15 * 60000, reach: 3.8 };
   const ascendStars = (asc) => 10 + 5 * asc;   // stars for your (asc+1)-th Ascension: the ONLY way to earn Prestige Stars
   // ⭐ Tower perks (Perks menu, K → Tower), bought with Prestige Stars from Ascending. Levels live in p.shop.
+  const holdBuyGap = (l) => +(1.0 * Math.pow(0.7, l || 0)).toFixed(3);   /* 1 s (slower than clicking) → 0.058 s at Lv 8 (~17 buys/s, faster than anyone clicks) */   /* seconds between buys while you hold click on a tower button (Quick Fingers perk) */
   const PRESTIGE_SHOP = [
-    { id: 'linesMenu', icon: '📋', name: 'Lines Menu',     max: 1,  cost: () => 1,                     desc: () => 'Open the Lines menu from anywhere (B): buy, upgrade and max every line remotely.' },
+    { id: 'linesMenu', icon: '📋', name: 'Lines Menu',     max: 1,  cost: () => 15,                    desc: () => 'Open the Lines menu from anywhere (B): buy, upgrade and max every line remotely.' },
     { id: 'station',   icon: '🔧', name: 'Upgrade Station', max: 1,  cost: () => 2,                     desc: () => 'Unlocks the Upgrade Station on the north wall of every floor: upgrade a whole floor (or every dropper / upgrader / export) in one press.' },
     { id: 'ore',       icon: '💰', name: 'Golden Ore',     max: 30, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `+10% ore value per level (now +${l * 10}%)` },
     { id: 'drill',     icon: '⚙️', name: 'Turbo Droppers', max: 20, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `Droppers run +5% faster per level (now +${l * 5}%)` },
@@ -527,6 +552,7 @@
     { id: 'belts',     icon: '➡️', name: 'Greased Belts',  max: 3,  cost: (l) => 3 + 3 * l,            desc: (l) => `New lines start with faster conveyors (now tier ${l})` },
     { id: 'study',     icon: '📚', name: 'Fast Learner',   max: 10, cost: (l) => 1 + Math.floor(l / 2), desc: (l) => `+10% XP from everything per level (now +${l * 10}%)` },
     { id: 'keys',      icon: '🗝️', name: 'Key Collector',  max: 10, cost: (l) => 1 + Math.floor(l / 2), desc: (l) => `${l * 8}% chance per level-up for a bonus 📦 crate key (+8% per level)` },
+    { id: 'holdBuy',   icon: '👆', name: 'Quick Fingers',  max: 8,  cost: (l) => 1 + l,                desc: (l) => `Hold click on a tower button to keep buying: ${(1 / holdBuyGap(l)).toFixed(1)} buys/s${l < 8 ? ` (next level: ${(1 / holdBuyGap(l + 1)).toFixed(1)}/s)` : ''}` },
     { id: 'robot',     icon: '🤖', name: 'Line Robot',     max: 1,  cost: () => 25,                    desc: () => 'Buys the next line on your highest floor by itself whenever you can afford it.' },
   ];
   const OLD_TOWER_PERKS = { sell: (l) => 1 + l, headStart: (l) => 2 + 2 * l, greased: (l) => 3 + 3 * l, architect: (l) => 1 + l, nightShift: (l) => 1 + l, lineRobot: () => 8 };   // refunded once (perksV2)
@@ -705,6 +731,22 @@
       { id: 'key_bsm',  n: '🔩 Scrap Crate key',            r: 'uncommon',  w: 5 },
       { id: 'cos',      n: '🎨 Cosmetic',                   r: 'rare',      w: 8 },
     ],
+    farm: [
+      { id: 'f_coin',   n: '🪙 Farm Coins',                     r: 'common',    w: 34 },
+      { id: 'f_coin_m', n: '🪙 Sack of Farm Coins',             r: 'uncommon',  w: 13 },
+      { id: 'f_coin_l', n: '🪙 Barrel of Farm Coins',           r: 'rare',      w: 4 },
+      { id: 'f_bumper', n: '🌽 BUMPER HARVEST (x60 coins)',     r: 'legendary', w: 0.5 },
+      { id: 'f_grow',   n: '⏩ Every crop ripens right now',     r: 'uncommon',  w: 9 },
+      { id: 'f_coop',   n: '🥚 Every coop fills up',             r: 'uncommon',  w: 8 },
+      { id: 'f_animal', n: '🐔 A free animal for a pen',         r: 'rare',      w: 4 },
+      { id: 'f_train',  n: '🎓 Free farmhand training',          r: 'rare',      w: 2.5 },
+      { id: 'f_xp',     n: '🌱 Farm XP',                        r: 'common',    w: 12 },
+      { id: 'f_lvl',    n: '🆙 A whole farm level',              r: 'rare',      w: 1.5 },
+      { id: 'shards',   n: '💠 Shards',                        r: 'common',    w: 4 },
+      { id: 'cash',     n: '💵 Tower cash',                     r: 'common',    w: 4 },
+      { id: 'key_c',    n: '📦 Common Crate key',                r: 'uncommon',  w: 2 },
+      { id: 'cos',      n: '🎨 Cosmetic',                       r: 'rare',      w: 4 },
+    ],
     mythic: [
       { id: 'cos',      n: '🎨 Cosmetic (epic or better)',  r: 'legendary', w: 45 },
       { id: 'star3',    n: '⭐ 3 Prestige Stars',           r: 'legendary', w: 10 },
@@ -729,6 +771,7 @@
     bsm:       { name: 'Scrap Crate',     color: '#f97316', icon: '🔩', mult: 1, bsm: true },
     titan:     { name: 'Titan Crate',     color: '#ef4444', icon: '🤖', mult: 6 },                   // everyone who fights the Scrap Titan
     builder:   { name: "Builder's Crate", color: '#eab308', icon: '🏗️', mult: 3 },                   // Great Works stages you helped build
+    farm:      { name: 'Farm Crate',      color: '#84cc16', icon: '🌾', mult: 1, farm: true },        // farm level-ups, big hauls to the Capital market
     daily:     { name: 'Daily Crate',     color: '#10b981', icon: '📅', mult: 2 },                   // all three daily quests, 7-day streaks
     mythic:    { name: 'Mythic Crate',    color: '#ff3d7f', icon: '🌈', mult: 40 },                  // very rare: legendary crates, top achievements   // Sky Isles keys: rebirths, new isles, Index milestones, Sky Vaults   // Basement keys: every new 5th floor, Furnace Wardens, Bounties, rare drops
   };
@@ -786,6 +829,11 @@
       ['backpacks', 'Mine', '🎒', 'Ore Merchant', (n) => `Sell your backpack ${fmt(n)} times`, 'backpackSales', [1, 25, 100, 500, 2500]],
       ['mineTrips', 'Mine', '🚪', 'Commuter', (n) => `Enter your mine ${fmt(n)} times`, 'mineTrips', [1, 10, 50, 250, 1000]],
       ['bedrock', 'Mine', '🕳️', 'Rock Bottom', (n) => `Mine ${fmt(n)} blocks at the very bottom of the mine`, 'bedrockReached', [1, 50, 500, 5000]],
+      ['pkrStars', 'Parkour', '⭐', 'Star Runner', (n) => `Earn ${fmt(n)} Parkour stars`, (p) => (p.pkr && p.pkr.stars) || 0, [3, 10, 25, 50, 80, 120]],
+      ['pkrLevels', 'Parkour', '🏃', 'Freerunner', (n) => `Beat ${fmt(n)} Parkour levels`, 'pkrLevels', [1, 5, 10, 20, 30, 40]],
+      ['pkrSpire', 'Parkour', '🗼', 'Spire Climber', (n) => `Climb ${fmt(n)} m up the Endless Spire`, (p) => (p.pkr && p.pkr.end) || 0, [25, 50, 100, 200, 400, 800]],
+      ['pkrMedals', 'Parkour', '🥇', 'Medalist', (n) => `Earn ${fmt(n)} time-trial medal tiers (bronze 1, silver 2, gold 3)`, (p) => (p.pkr && p.pkr.med) || 0, [1, 3, 6, 10, 15]],
+      ['pkrRuns', 'Parkour', '👟', 'Marathoner', (n) => `Finish ${fmt(n)} Parkour runs`, 'pkrRuns', [10, 50, 200, 1000]],
       ['keys', 'Player', '🗝️', 'Key Keeper', (n) => `Earn ${fmt(n)} crate keys`, (p) => sc(p, 'keys_common') + sc(p, 'keys_rare') + sc(p, 'keys_legendary') + sc(p, 'keys_mine'), [10, 50, 250, 1000, 5000, 25000]],
       ['unboxed', 'Player', '📦', 'Unboxing Star', (n) => `Unbox ${fmt(n)} cosmetics`, 'cosUnboxed', [1, 10, 50, 150, 300]],
       ['legendaryCos', 'Player', '👑', 'Legendary Luck', (n) => `Unbox ${fmt(n)} Legendary cosmetics`, 'cos_legendary', [1, 5, 15, 40]],
@@ -857,25 +905,137 @@
   // A shooter side mode under your tower, built like the Prison: Scrap (currency, banked on every kill), Clearance ranks
   // (rank up with Scrap once you've been deep enough: your checkpoint moves 5 floors down, Scrap +8%, tower sales +2%),
   // a Combat level (XP from kills: +damage, +HP), an Armory (guns + perks), a Bestiary (kill milestones per enemy type)
-  // and daily Bounties. Dying sends you back to your checkpoint; you never lose Scrap.
+  // and daily Bounties. Dying restarts the floor you fell on; you never lose Scrap.
   const BSM = { W: 24, D: 24, playerR: 0.4, baseHp: 100, speed: 5.2, jumpV: 7.4, gravity: 22, slideMult: 1.75, slideMs: 600, slideCd: 900, regenDelay: 4000, shotLeeway: 0.8, maxEnemies: 22,
     tickMs: 100, contactCd: 900, boltSpeed: 9, boltR: 0.45, hatch: [12, 2.2], spawn: [12, 21] };
+  /* ===== 🔫 Basement 2.0 (2026-11-22): ten zones of ten floors. Every zone has its own look, room layouts (some with floor
+     hazards), its own enemy types and a unique boss on its 10th floor. Past B100 the zones come round again, tougher
+     (bsmLoop). Enemy fields: hp / dmg / spd are B1 values (bsmHpMult / bsmDmgMult scale them), r = radius, h = body height
+     band [feet, top], w = spawn weight, at = the zone floor (1-9) it starts showing up on, z = zone index.
+     Behaviours (any mix): ranged (bolts: burst / ring / spread, slow = slows you, home = homing), lob (mortar circle on you),
+     leap (pounce circle), charge (red lane, then a dash), beam (sniper line), blink (teleports next to you), burrow (hides
+     underground, can't be hit), phase (ghost: can't be hit while faded, floats through cover), split (into smaller ones on
+     death), heal (mends its friends), trail (leaves burning puddles), bomb (blows up next to you), still (a turret),
+     shield (front shield), slowHit (melee slows you). */
   const ENEMIES = {
-    rat:     { name: 'Rust Rat',      icon: '🐀', hp: 26,   spd: 4.4, dmg: 5,  r: 0.45, scrap: 2,   xp: 3,   color: '#a16207', from: 1, w: 30, h: [0, 0.65] },
-    crawler: { name: 'Pipe Crawler',  icon: '🕷️', hp: 60,   spd: 2.7, dmg: 9,  r: 0.6,  scrap: 4,   xp: 6,   color: '#475569', from: 1, w: 24, h: [0, 0.95] },
-    wisp:    { name: 'Spark Wisp',    icon: '⚡', hp: 40,   spd: 2.3, dmg: 7,  r: 0.5,  scrap: 5,   xp: 7,   color: '#22d3ee', from: 3, w: 16, h: [0.95, 1.85], ranged: { every: 2300, keep: 7 } },
-    brute:   { name: 'Boiler Brute',  icon: '🔥', hp: 240,  spd: 1.7, dmg: 20, r: 0.9,  scrap: 12,  xp: 18,  color: '#c2410c', from: 5, w: 9, h: [0, 2.3] },
-    warden:  { name: 'Furnace Warden', icon: '👹', hp: 1800, spd: 1.9, dmg: 28, r: 1.4,  scrap: 120, xp: 150, color: '#7f1d1d', from: 10, h: [0, 3.9], boss: true, ranged: { every: 1400, keep: 5, burst: 5 } },
-    spitter: { name: 'Sludge Spitter', icon: '🟢', hp: 70,   spd: 2.0, dmg: 9,  r: 0.6,  scrap: 7,   xp: 9,   color: '#65a30d', from: 7,  w: 12, h: [0, 1.3], ranged: { every: 2600, keep: 9, burst: 3, spread: 0.32, bs: 6.5, c: 1 } },
-    drone:   { name: 'Rivet Drone',    icon: '🛸', hp: 34,   spd: 5.0, dmg: 8,  r: 0.45, scrap: 6,   xp: 8,   color: '#eab308', from: 9,  w: 12, h: [1.45, 2.35], fly: true },
-    bomber:  { name: 'Boom Bot',       icon: '💣', hp: 55,   spd: 3.7, dmg: 34, r: 0.5,  scrap: 8,   xp: 10,  color: '#dc2626', from: 11, w: 10, h: [0, 1.0], bomb: { fuse: 650, r: 2.6 } },
-    knight:  { name: 'Plate Knight',   icon: '🛡️', hp: 300,  spd: 2.0, dmg: 18, r: 0.75, scrap: 16,  xp: 22,  color: '#64748b', from: 14, w: 7,  h: [0, 2.2], shield: 0.2, turn: 1.6 },
-    queen:   { name: 'Rivet Queen',    icon: '👑', hp: 1500, spd: 1.4, dmg: 24, r: 1.3,  scrap: 140, xp: 170, color: '#ca8a04', from: 20, h: [0, 3.4], boss: true, ranged: { every: 2600, keep: 8, ring: 12, bs: 7, c: 2 }, summon: { every: 6000, k: 'drone', n: 2, cap: 6 } },
+    /* ⚙️ Zone 1 · Scrapworks (B1-B10) */
+    mite:     { z: 0, at: 1, name: 'Scrap Mite',      icon: '🪳', hp: 18,  spd: 5.0, dmg: 4,  r: 0.38, scrap: 2,  xp: 3,  color: '#a16207', w: 30, h: [0, 0.5] },
+    welder:   { z: 0, at: 1, name: 'Welder Bot',      icon: '🔧', hp: 45,  spd: 2.3, dmg: 7,  r: 0.5,  scrap: 4,  xp: 6,  color: '#f59e0b', w: 18, h: [0, 1.5], ranged: { every: 2500, keep: 7, burst: 3, spread: 0.2, c: 5 } },
+    hound:    { z: 0, at: 4, name: 'Rivet Hound',     icon: '🐕', hp: 60,  spd: 3.4, dmg: 10, r: 0.55, scrap: 5,  xp: 8,  color: '#78716c', w: 14, h: [0, 1.0], leap: { every: 3600, range: 8, warn: 750, r: 1.5, m: 1.4 } },
+    krank:    { z: 0, name: 'Foreman Krank',  icon: '🦾', hp: 2200, spd: 1.9, dmg: 26, r: 1.4, scrap: 120, xp: 150, color: '#b45309', h: [0, 3.6], boss: { move: 'chase', title: 'The scrapyard boss: charges, stomps, and calls in mites',
+      phases: [
+        { hp: 1, gap: [1700, 2600], pats: [{ k: 'charge', warn: 1000, len: 17, speed: 17, w: 2.2, m: 1.5 }, { k: 'nova', r: 3.6, warn: 1100, m: 1.3 }, { k: 'fan', n: 5, spread: 0.24, bs: 8, c: 5, m: 0.8 }] },
+        { hp: 0.6, gap: [1500, 2300], text: 'Krank vents the boilers! Jump the steam rings.', pats: [{ k: 'charge', warn: 900, len: 17, speed: 19, w: 2.2, m: 1.5 }, { k: 'wave', n: 2, v: 7, max: 16, gap: 700, m: 1 }, { k: 'summon', mk: 'mite', n: 4, cap: 8 }, { k: 'fan', n: 7, spread: 0.2, bs: 8.5, c: 5, m: 0.8 }] },
+        { hp: 0.3, gap: [1200, 1900], spd: 1.3, text: 'Krank is overheating!', pats: [{ k: 'rain', n: 6, r: 2, warn: 1300, m: 1.1 }, { k: 'charge', warn: 800, len: 18, speed: 21, w: 2.2, m: 1.6 }, { k: 'wave', n: 3, v: 8, max: 17, gap: 600, m: 1 }] },
+      ] } },
+    /* 🚰 Zone 2 · Flooded Sewers (B11-B20) */
+    blob:     { z: 1, at: 1, name: 'Sludge Blob',     icon: '🫧', hp: 110, spd: 1.9, dmg: 10, r: 0.7,  scrap: 5,  xp: 8,  color: '#65a30d', w: 18, h: [0, 1.2], split: { k: 'blobling', n: 2 } },
+    blobling: { z: 1, spawnOnly: true, name: 'Blobling', icon: '🟢', hp: 28, spd: 3.3, dmg: 5, r: 0.4, scrap: 1, xp: 2, color: '#84cc16', h: [0, 0.6] },
+    leech:    { z: 1, at: 1, name: 'Leech Fly',       icon: '🦟', hp: 38,  spd: 4.2, dmg: 7,  r: 0.45, scrap: 4,  xp: 6,  color: '#a3e635', w: 14, h: [1.3, 2.2], fly: true, ranged: { every: 2900, keep: 6, c: 1, slow: { k: 0.35, ms: 1500 } } },
+    eel:      { z: 1, at: 4, name: 'Pipe Eel',        icon: '🐍', hp: 75,  spd: 3.0, dmg: 9,  r: 0.55, scrap: 6,  xp: 9,  color: '#0e7490', w: 12, h: [0, 1.4], burrow: { every: 5200, ms: 2200 }, ranged: { every: 2700, keep: 6, burst: 2, spread: 0.25, c: 1 } },
+    maw:      { z: 1, name: 'The Drowned Maw', icon: '🐙', hp: 2400, spd: 1.6, dmg: 26, r: 1.5, scrap: 130, xp: 160, color: '#0f766e', h: [0, 3.2], boss: { move: 'kite', keep: 8, title: 'It swims under the floor and bursts up beneath you',
+      phases: [
+        { hp: 1, gap: [1700, 2500], pats: [{ k: 'burrow', warn: 1100, r: 3, m: 1.5, ms: 1600 }, { k: 'fan', n: 7, spread: 0.2, bs: 6.5, c: 1, m: 0.7, slow: { k: 0.3, ms: 1400 } }, { k: 'ring', n: 12, bs: 6, c: 1, m: 0.7 }] },
+        { hp: 0.6, gap: [1500, 2200], text: 'The Maw floods the room! Sludge everywhere.', pats: [{ k: 'burrow', warn: 1000, r: 3.2, m: 1.5, ms: 1400 }, { k: 'pools', n: 4, r: 1.8, ms: 7000, m: 0.6, c: 'acid' }, { k: 'wave', n: 3, v: 6.5, max: 16, gap: 800, m: 0.9 }, { k: 'summon', mk: 'blobling', n: 4, cap: 8 }] },
+        { hp: 0.3, gap: [1200, 1900], spd: 1.25, text: 'The Maw thrashes in a frenzy!', pats: [{ k: 'spiral', arms: 3, ms: 3200, every: 140, turn: 0.22, bs: 6.5, c: 1, m: 0.6 }, { k: 'burrow', warn: 850, r: 3.4, m: 1.6, ms: 1200 }, { k: 'pools', n: 5, r: 1.8, ms: 7000, m: 0.6, c: 'acid' }] },
+      ] } },
+    /* 🪦 Zone 3 · Graveyard Crypt (B21-B30) */
+    zombie:   { z: 2, at: 1, name: 'Shambler',        icon: '🧟', hp: 190, spd: 1.6, dmg: 16, r: 0.5,  scrap: 7,  xp: 11, color: '#4d7c0f', w: 20, h: [0, 1.75], slowHit: { k: 0.35, ms: 1200 } },
+    skeleton: { z: 2, at: 1, name: 'Bone Archer',     icon: '🏹', hp: 70,  spd: 2.3, dmg: 10, r: 0.45, scrap: 6,  xp: 9,  color: '#e7e5e4', w: 16, h: [0, 1.75], ranged: { every: 2200, keep: 9, bs: 11, c: 7 } },
+    ghost:    { z: 2, at: 4, name: 'Wailing Ghost',   icon: '👻', hp: 60,  spd: 2.8, dmg: 10, r: 0.5,  scrap: 7,  xp: 10, color: '#c4b5fd', w: 12, h: [0.2, 1.9], phase: { on: 1600, off: 2600 } },
+    vampire:  { z: 2, at: 6, name: 'Night Stalker',   icon: '🧛', hp: 115, spd: 3.6, dmg: 14, r: 0.5,  scrap: 9,  xp: 13, color: '#991b1b', w: 9,  h: [0, 1.8], blink: { every: 4600, warn: 650 } },
+    keeper:   { z: 2, name: 'The Gravekeeper', icon: '🏮', hp: 2600, spd: 1.7, dmg: 28, r: 1.3, scrap: 140, xp: 170, color: '#6d28d9', h: [0, 4.2], boss: { move: 'chase', title: 'Raises the dead and sweeps the room with his lantern',
+      phases: [
+        { hp: 1, gap: [1700, 2600], pats: [{ k: 'home', n: 4, bs: 5.5, turn: 1.8, c: 4, m: 0.9 }, { k: 'sweep', warn: 900, ms: 3400, av: 1.1, len: 20, w: 0.7, m: 0.9, beams: 1 }, { k: 'summon', mk: 'zombie', n: 3, cap: 6 }] },
+        { hp: 0.55, gap: [1600, 2400], text: 'The Gravekeeper hides behind the dead! Destroy his bone archers.', shield: { mk: 'skeleton', n: 5 }, pats: [{ k: 'rain', n: 5, r: 1.8, warn: 1300, m: 1.1 }, { k: 'home', n: 6, bs: 5.5, turn: 1.9, c: 4, m: 0.9 }, { k: 'sweep', warn: 900, ms: 3400, av: 1.3, len: 20, w: 0.7, m: 0.9, beams: 2 }] },
+        { hp: 0.25, gap: [1200, 1900], spd: 1.3, text: 'The lantern burns bright: he is coming for you!', pats: [{ k: 'blink', warn: 700 }, { k: 'nova', r: 4, warn: 1000, m: 1.4 }, { k: 'home', n: 8, bs: 6, turn: 2, c: 4, m: 0.9 }] },
+      ] } },
+    /* 🍄 Zone 4 · Fungal Grotto (B31-B40) */
+    puff:     { z: 3, at: 1, name: 'Spore Puff',      icon: '🎈', hp: 50,  spd: 3.4, dmg: 28, r: 0.5,  scrap: 7,  xp: 10, color: '#a3e635', w: 16, h: [0, 1.0], bomb: { fuse: 650, r: 2.4, pool: { r: 1.6, ms: 4500, m: 0.4, c: 'acid' } } },
+    shroom:   { z: 3, at: 1, name: 'Cap Mortar',      icon: '🍄', hp: 95,  spd: 1.2, dmg: 14, r: 0.6,  scrap: 8,  xp: 11, color: '#dc2626', w: 14, h: [0, 1.4], lob: { every: 3300, r: 1.6, warn: 1300, range: 16, m: 1.2 }, keep: 10 },
+    mossbrute:{ z: 3, at: 4, name: 'Moss Brute',      icon: '🌿', hp: 330, spd: 1.8, dmg: 22, r: 0.9,  scrap: 14, xp: 20, color: '#3f6212', w: 8,  h: [0, 2.3], charge: { every: 5200, warn: 900, len: 12, speed: 14, w: 1.8, m: 1.3 } },
+    spores:   { z: 3, name: 'Sporemother', icon: '🍄', hp: 2600, spd: 0, dmg: 26, r: 1.6, scrap: 150, xp: 180, color: '#84cc16', h: [0, 3.8], boss: { move: 'still', title: 'Rooted in place: she fills the cave with spores and jumps between her mushrooms',
+      phases: [
+        { hp: 1, gap: [1600, 2400], pats: [{ k: 'rain', n: 5, r: 2, warn: 1400, m: 1.1 }, { k: 'pools', n: 3, r: 1.8, ms: 6500, m: 0.6, c: 'acid', onPlayer: true }, { k: 'ring', n: 14, bs: 6, c: 1, m: 0.7 }] },
+        { hp: 0.6, gap: [1500, 2200], text: 'The Sporemother uproots herself!', pats: [{ k: 'blink', warn: 800 }, { k: 'summon', mk: 'puff', n: 4, cap: 7 }, { k: 'rain', n: 7, r: 2, warn: 1300, m: 1.1 }, { k: 'ring', n: 18, bs: 6.5, c: 1, m: 0.7 }] },
+        { hp: 0.3, gap: [1200, 1800], text: 'The whole cave is blooming!', pats: [{ k: 'spiral', arms: 4, ms: 3000, every: 160, turn: 0.18, bs: 6, c: 1, m: 0.6 }, { k: 'blink', warn: 700 }, { k: 'pools', n: 5, r: 1.8, ms: 6500, m: 0.6, c: 'acid', onPlayer: true }] },
+      ] } },
+    /* 👾 Zone 5 · Alien Hive (B41-B50) */
+    scolitex: { z: 4, at: 1, name: 'Scolitex',        icon: '🦂', hp: 80,  spd: 4.6, dmg: 12, r: 0.55, scrap: 8,  xp: 11, color: '#a21caf', w: 18, h: [0, 1.1], leap: { every: 3100, range: 9, warn: 650, r: 1.5, m: 1.3 } },
+    ocul:     { z: 4, at: 1, name: 'Oculichrysalis',  icon: '🪲', hp: 70,  spd: 2.6, dmg: 9,  r: 0.55, scrap: 8,  xp: 11, color: '#f0abfc', w: 14, h: [1.0, 2.2], fly: true, ranged: { every: 3300, keep: 7, ring: 8, bs: 6, c: 4 } },
+    cyclop:   { z: 4, at: 4, name: 'Cyclops Sniper',  icon: '👁️', hp: 95,  spd: 1.8, dmg: 22, r: 0.6,  scrap: 10, xp: 14, color: '#86efac', w: 9,  h: [0, 1.9], beam: { every: 4300, warn: 1100, w: 0.55, range: 24, m: 1.3 }, keep: 12 },
+    empress:  { z: 4, name: 'Hive Empress', icon: '👑', hp: 2800, spd: 2.0, dmg: 28, r: 1.6, scrap: 160, xp: 190, color: '#c026d3', h: [0, 3.2], boss: { move: 'chase', title: 'Leaps across the hive, burrows, and lays eggs',
+      phases: [
+        { hp: 1, gap: [1600, 2400], pats: [{ k: 'leap', warn: 950, r: 3.2, m: 1.5 }, { k: 'fan', n: 6, spread: 0.22, bs: 7.5, c: 4, m: 0.8 }, { k: 'summon', mk: 'scolitex', n: 3, cap: 6 }] },
+        { hp: 0.6, gap: [1500, 2200], text: 'The Empress digs into the hive floor!', pats: [{ k: 'burrow', warn: 1000, r: 3.2, m: 1.5, ms: 1500 }, { k: 'spiral', arms: 2, ms: 3000, every: 120, turn: 0.25, bs: 7, c: 4, m: 0.6 }, { k: 'leap', warn: 850, r: 3.2, m: 1.5 }, { k: 'pools', n: 3, r: 1.7, ms: 6000, m: 0.6, c: 'acid' }] },
+        { hp: 0.3, gap: [1100, 1700], spd: 1.35, text: 'The Empress shrieks: the hive answers!', pats: [{ k: 'leap', warn: 700, r: 3.4, m: 1.6, n: 2 }, { k: 'summon', mk: 'ocul', n: 3, cap: 5 }, { k: 'spiral', arms: 3, ms: 3000, every: 120, turn: 0.25, bs: 7, c: 4, m: 0.6 }] },
+      ] } },
+    /* ❄️ Zone 6 · Frost Vault (B51-B60) */
+    imp:      { z: 5, at: 1, name: 'Frost Imp',       icon: '🧊', hp: 60,  spd: 5.0, dmg: 9,  r: 0.45, scrap: 7,  xp: 10, color: '#7dd3fc', w: 20, h: [0, 1.0], slowHit: { k: 0.4, ms: 1500 } },
+    turret:   { z: 5, at: 1, name: 'Cryo Turret',     icon: '🗼', hp: 170, spd: 0,   dmg: 10, r: 0.6,  scrap: 10, xp: 13, color: '#e0f2fe', w: 10, h: [0, 1.6], still: true, ranged: { every: 1500, keep: 99, bs: 9, c: 3, slow: { k: 0.3, ms: 1200 } } },
+    golem:    { z: 5, at: 4, name: 'Glacier Golem',   icon: '🗿', hp: 430, spd: 1.5, dmg: 24, r: 1.0,  scrap: 16, xp: 22, color: '#93c5fd', w: 8,  h: [0, 2.4], shield: 0.25, turn: 1.4, lob: { every: 5000, r: 2.2, warn: 1300, range: 12, m: 1.2 } },
+    colossus: { z: 5, name: 'Cryo Colossus', icon: '❄️', hp: 3000, spd: 1.3, dmg: 30, r: 1.7, scrap: 170, xp: 200, color: '#38bdf8', h: [0, 4.4], boss: { move: 'chase', title: 'Freezing beams sweep the floor: jump over them',
+      phases: [
+        { hp: 1, gap: [1700, 2500], pats: [{ k: 'sweep', warn: 1000, ms: 3600, av: 1.0, len: 21, w: 0.7, m: 0.9, beams: 1 }, { k: 'wave', n: 2, v: 6.5, max: 16, gap: 800, m: 0.9, slow: { k: 0.4, ms: 1800 } }, { k: 'rain', n: 5, r: 1.8, warn: 1200, m: 1.1 }] },
+        { hp: 0.6, gap: [1500, 2300], text: 'The Colossus splits its beam in two!', pats: [{ k: 'sweep', warn: 1000, ms: 3800, av: 1.1, len: 21, w: 0.7, m: 0.9, beams: 2 }, { k: 'summon', mk: 'imp', n: 4, cap: 8 }, { k: 'fan', n: 9, spread: 0.18, bs: 8, c: 3, m: 0.7, slow: { k: 0.3, ms: 1200 } }] },
+        { hp: 0.3, gap: [1200, 1900], spd: 1.3, text: 'Absolute zero!', pats: [{ k: 'sweep', warn: 900, ms: 3600, av: 1.4, len: 21, w: 0.7, m: 1, beams: 4 }, { k: 'nova', r: 4.5, warn: 1100, m: 1.4 }, { k: 'spiral', arms: 4, ms: 2800, every: 150, turn: 0.2, bs: 7, c: 3, m: 0.6 }] },
+      ] } },
+    /* 🌋 Zone 7 · Magma Forge (B61-B70) */
+    ember:    { z: 6, at: 1, name: 'Ember Sprite',    icon: '✨', hp: 45,  spd: 5.2, dmg: 26, r: 0.45, scrap: 8,  xp: 11, color: '#fb923c', w: 16, h: [1.0, 1.9], fly: true, bomb: { fuse: 500, r: 2.0 } },
+    slug:     { z: 6, at: 1, name: 'Magma Slug',      icon: '🐌', hp: 210, spd: 1.7, dmg: 14, r: 0.7,  scrap: 11, xp: 15, color: '#ea580c', w: 14, h: [0, 1.0], trail: { every: 900, r: 1.0, ms: 4200, m: 0.5 } },
+    ashknight:{ z: 6, at: 4, name: 'Forge Knight',    icon: '🛡️', hp: 350, spd: 2.1, dmg: 20, r: 0.75, scrap: 16, xp: 22, color: '#7c2d12', w: 8,  h: [0, 2.2], shield: 0.2, turn: 1.6, charge: { every: 5600, warn: 800, len: 11, speed: 15, w: 1.6, m: 1.3 } },
+    titan:    { z: 6, name: 'Magma Titan', icon: '🌋', hp: 3200, spd: 1.6, dmg: 32, r: 1.7, scrap: 180, xp: 210, color: '#dc2626', h: [0, 4.4], boss: { move: 'chase', title: 'Meteors, lava trails and an unstoppable charge',
+      phases: [
+        { hp: 1, gap: [1700, 2500], pats: [{ k: 'rain', n: 6, r: 2, warn: 1300, m: 1.2 }, { k: 'charge', warn: 1000, len: 18, speed: 17, w: 2.4, m: 1.5, trail: true }, { k: 'wave', n: 2, v: 7, max: 17, gap: 700, m: 1 }] },
+        { hp: 0.6, gap: [1500, 2200], text: 'The forge floor cracks open!', pats: [{ k: 'pools', n: 6, r: 1.6, ms: 8000, m: 0.7, c: 'lava' }, { k: 'fan', n: 9, spread: 0.18, bs: 8.5, c: 5, m: 0.8 }, { k: 'rain', n: 8, r: 2, warn: 1200, m: 1.2 }, { k: 'charge', warn: 900, len: 18, speed: 19, w: 2.4, m: 1.5, trail: true }] },
+        { hp: 0.3, gap: [1100, 1700], spd: 1.35, text: 'The Titan erupts!', pats: [{ k: 'charge', warn: 700, len: 18, speed: 22, w: 2.4, m: 1.6, trail: true, n: 3 }, { k: 'nova', r: 5, warn: 1100, m: 1.5 }, { k: 'rain', n: 10, r: 2, warn: 1100, m: 1.2 }] },
+      ] } },
+    /* 💠 Zone 8 · Neon Grid (B71-B80) */
+    glitch:   { z: 7, at: 1, name: 'Glitch Drone',    icon: '💠', hp: 70,  spd: 4.0, dmg: 10, r: 0.45, scrap: 9,  xp: 12, color: '#22d3ee', w: 16, h: [1.2, 2.2], fly: true, blink: { every: 3200, warn: 450 }, ranged: { every: 2400, keep: 7, burst: 2, spread: 0.15, c: 6 } },
+    laser:    { z: 7, at: 1, name: 'Laser Turret',    icon: '🔺', hp: 190, spd: 0,   dmg: 22, r: 0.6,  scrap: 12, xp: 15, color: '#f472b6', w: 10, h: [0, 1.7], still: true, beam: { every: 3200, warn: 1000, w: 0.5, range: 26, m: 1.2 } },
+    wraith:   { z: 7, at: 4, name: 'Data Wraith',     icon: '👤', hp: 130, spd: 3.1, dmg: 15, r: 0.55, scrap: 12, xp: 16, color: '#a855f7', w: 10, h: [0, 2.0], phase: { on: 1400, off: 2800 }, charge: { every: 4800, warn: 700, len: 11, speed: 16, w: 1.4, m: 1.2 } },
+    overclock:{ z: 7, name: 'The Overclock', icon: '🖥️', hp: 3300, spd: 0, dmg: 30, r: 1.6, scrap: 190, xp: 220, color: '#06b6d4', h: [0, 3.6], boss: { move: 'still', title: 'A rogue AI core: lasers, turrets and a firewall',
+      phases: [
+        { hp: 1, gap: [1600, 2400], pats: [{ k: 'sweep', warn: 900, ms: 3600, av: 1.2, len: 21, w: 0.6, m: 0.9, beams: 2 }, { k: 'ring', n: 16, bs: 7, c: 6, m: 0.7 }, { k: 'beam', n: 3, warn: 900, w: 0.6, m: 1.2 }] },
+        { hp: 0.6, gap: [1500, 2300], text: 'FIREWALL UP: destroy the Laser Turrets!', shield: { mk: 'laser', n: 4 }, pats: [{ k: 'blink', warn: 600 }, { k: 'ring', n: 20, bs: 7, c: 6, m: 0.7 }, { k: 'home', n: 5, bs: 6, turn: 2, c: 6, m: 0.8 }] },
+        { hp: 0.3, gap: [1100, 1700], text: 'OVERCLOCKING: 300%', pats: [{ k: 'spiral', arms: 4, ms: 3200, every: 110, turn: 0.2, bs: 7.5, c: 6, m: 0.6 }, { k: 'sweep', warn: 800, ms: 3400, av: 1.6, len: 21, w: 0.6, m: 1, beams: 3 }, { k: 'beam', n: 4, warn: 750, w: 0.6, m: 1.2 }] },
+      ] } },
+    /* 🏰 Zone 9 · Bone Citadel (B81-B90) */
+    minion:   { z: 8, at: 1, name: 'Bone Minion',     icon: '💀', hp: 70,  spd: 3.6, dmg: 10, r: 0.45, scrap: 7,  xp: 10, color: '#d6d3d1', w: 24, h: [0, 1.7] },
+    bmage:    { z: 8, at: 1, name: 'Bone Mage',       icon: '🔮', hp: 105, spd: 2.0, dmg: 14, r: 0.45, scrap: 10, xp: 14, color: '#a78bfa', w: 12, h: [0, 1.8], lob: { every: 3400, r: 1.8, warn: 1200, range: 16, m: 1.2 }, heal: { every: 4200, r: 6, pct: 0.15 }, keep: 9 },
+    rogue:    { z: 8, at: 4, name: 'Bone Rogue',      icon: '🗡️', hp: 125, spd: 4.4, dmg: 16, r: 0.45, scrap: 11, xp: 15, color: '#78716c', w: 12, h: [0, 1.7], blink: { every: 3900, warn: 500 } },
+    warrior:  { z: 8, at: 6, name: 'Bone Warrior',    icon: '⚔️', hp: 400, spd: 2.0, dmg: 22, r: 0.6,  scrap: 17, xp: 23, color: '#a8a29e', w: 8,  h: [0, 1.9], shield: 0.2, turn: 1.5 },
+    tyrant:   { z: 8, name: 'Bone Tyrant', icon: '☠️', hp: 3500, spd: 2.0, dmg: 34, r: 1.5, scrap: 200, xp: 230, color: '#e7e5e4', h: [0, 4.8], boss: { move: 'chase', title: 'Leads the bone legion: shield walls, charges and grave magic',
+      phases: [
+        { hp: 1, gap: [1600, 2400], pats: [{ k: 'charge', warn: 900, len: 17, speed: 18, w: 2.2, m: 1.5 }, { k: 'nova', r: 4, warn: 1000, m: 1.4 }, { k: 'summon', mk: 'minion', n: 5, cap: 10 }] },
+        { hp: 0.55, gap: [1500, 2300], text: 'SHIELD WALL! Kill the Bone Mages to break it.', shield: { mk: 'bmage', n: 4 }, pats: [{ k: 'rain', n: 7, r: 1.9, warn: 1200, m: 1.2 }, { k: 'fan', n: 7, spread: 0.2, bs: 9, c: 7, m: 0.8 }, { k: 'summon', mk: 'minion', n: 3, cap: 10 }] },
+        { hp: 0.25, gap: [1100, 1700], spd: 1.35, text: 'The Tyrant draws his greatsword!', pats: [{ k: 'charge', warn: 700, len: 18, speed: 21, w: 2.4, m: 1.6, n: 2 }, { k: 'wave', n: 3, v: 8, max: 17, gap: 600, m: 1 }, { k: 'home', n: 6, bs: 6.5, turn: 2, c: 7, m: 0.9 }] },
+      ] } },
+    /* 🌀 Zone 10 · Void Rift (B91-B100) */
+    voidmite: { z: 9, at: 1, name: 'Void Mite',       icon: '🌑', hp: 55,  spd: 4.8, dmg: 10, r: 0.42, scrap: 8,  xp: 11, color: '#7c3aed', w: 20, h: [0, 0.8], blink: { every: 3600, warn: 450 }, split: { k: 'voidling', n: 2 } },
+    voidling: { z: 9, spawnOnly: true, name: 'Voidling', icon: '🟣', hp: 22, spd: 5.2, dmg: 6, r: 0.32, scrap: 2, xp: 3, color: '#a78bfa', h: [0, 0.5] },
+    rifteye:  { z: 9, at: 1, name: 'Rift Eye',        icon: '🧿', hp: 115, spd: 2.0, dmg: 20, r: 0.6,  scrap: 12, xp: 16, color: '#c084fc', w: 12, h: [1.2, 2.4], fly: true, beam: { every: 4200, warn: 1000, w: 0.55, range: 24, m: 1.2 }, ranged: { every: 3000, keep: 9, burst: 2, spread: 0.3, c: 4, home: 1.2 } },
+    nullknight:{ z: 9, at: 4, name: 'Null Knight',    icon: '⚔️', hp: 380, spd: 2.3, dmg: 24, r: 0.7,  scrap: 18, xp: 24, color: '#4c1d95', w: 9,  h: [0, 2.3], phase: { on: 1400, off: 3200 }, charge: { every: 5000, warn: 750, len: 12, speed: 16, w: 1.6, m: 1.3 } },
+    herald:   { z: 9, name: 'The Void Herald', icon: '🌀', hp: 3800, spd: 1.8, dmg: 34, r: 1.4, scrap: 220, xp: 250, color: '#8b5cf6', h: [0.6, 4.4], fly: true, boss: { move: 'kite', keep: 9, title: 'Bends space: blinks, pulls you in and fills the rift with stars',
+      phases: [
+        { hp: 1, gap: [1600, 2400], pats: [{ k: 'blink', warn: 600 }, { k: 'home', n: 6, bs: 6, turn: 2, c: 4, m: 0.9 }, { k: 'pull', ms: 2600, str: 4.5, r: 3.6, m: 1.4 }, { k: 'ring', n: 18, bs: 7, c: 4, m: 0.7 }] },
+        { hp: 0.6, gap: [1400, 2100], text: 'The rift tears wider!', pats: [{ k: 'spiral', arms: 4, ms: 3400, every: 120, turn: 0.2, bs: 7, c: 4, m: 0.6 }, { k: 'sweep', warn: 900, ms: 3400, av: 1.3, len: 21, w: 0.6, m: 0.9, beams: 2 }, { k: 'summon', mk: 'voidmite', n: 4, cap: 8 }, { k: 'blink', warn: 500 }] },
+        { hp: 0.3, gap: [1000, 1600], spd: 1.3, text: 'THE VOID HERALD UNLEASHES THE VOID', pats: [{ k: 'pull', ms: 2400, str: 5.5, r: 4.2, m: 1.5 }, { k: 'rain', n: 9, r: 2, warn: 1100, m: 1.2 }, { k: 'spiral', arms: 5, ms: 3000, every: 110, turn: 0.22, bs: 7.5, c: 4, m: 0.6 }, { k: 'home', n: 8, bs: 6.5, turn: 2.2, c: 4, m: 0.9 }] },
+      ] } },
   };
-  // Every 10th floor is a boss floor: the Furnace Warden (B10, B30, B50...) and the Rivet Queen (B20, B40, B60...)
-  const bsmBoss = (d) => (d % 20 === 0 ? 'queen' : 'warden');
-  // Room layouts: cover blocks (x0, y0, x1, y1, height). Low ones (1.1-1.2) you can jump over and shoot across; tall ones block
-  // shots and bolts. The hatch, your arrival spot and the chest stay clear.
+  for (const [k, E] of Object.entries(ENEMIES)) { E.from = E.z * 10 + (E.boss ? 10 : E.at || 1); if (E.boss) E.ranged = E.ranged || null; }
+  // Floor hazards (rectangles in a layout's haz list): water slows you, ice is slippery, acid / lava / void hurt every
+  // moment you stand in them (jump over them!). dps = base damage per second at B1 (scaled like enemy damage).
+  const BSM_HAZ = {
+    water: { name: 'Water', slow: 0.45, color: '#0ea5e9' },
+    ice:   { name: 'Ice',   slide: true, color: '#bae6fd' },
+    acid:  { name: 'Sludge', dps: 9,  color: '#84cc16' },
+    lava:  { name: 'Lava',  dps: 16, color: '#f97316' },
+    void:  { name: 'Void',  dps: 13, color: '#7c3aed' },
+  };
+  // Room layouts: cover blocks (x0, y0, x1, y1, height) + floor hazards (x0, y0, x1, y1, kind). Low cover (1.1-1.2 m) you can
+  // jump on and shoot over; tall cover (2.6 m) blocks shots and bolts. The hatch (north), your arrival spot (south) and the
+  // chest stay clear. Indexes are saved in the run, so only ever ADD layouts at the end.
   const BSM_LAYOUTS = [
     { name: 'Open Hall', obs: [] },
     { name: 'Pillar Hall', obs: [[5.3, 7.3, 6.7, 8.7, 2.6], [17.3, 7.3, 18.7, 8.7, 2.6], [5.3, 14.3, 6.7, 15.7, 2.6], [17.3, 14.3, 18.7, 15.7, 2.6]] },
@@ -883,7 +1043,63 @@
     { name: 'Crate Yard', obs: [[4.4, 5.4, 5.6, 6.6, 1.2], [18.4, 5.4, 19.6, 6.6, 1.2], [8.4, 9.4, 9.6, 10.6, 1.2], [14.4, 9.4, 15.6, 10.6, 1.2], [4.4, 15.4, 5.6, 16.6, 1.2], [18.4, 15.4, 19.6, 16.6, 1.2], [11.3, 13.3, 12.7, 14.7, 1.2]] },
     { name: 'Three Lanes', obs: [[7.6, 6, 8.4, 16, 2.6], [15.6, 6, 16.4, 16, 2.6]] },
     { name: 'The Ring', obs: [[9, 9, 10.2, 10.2, 2.6], [13.8, 9, 15, 10.2, 2.6], [9, 13.8, 10.2, 15, 2.6], [13.8, 13.8, 15, 15, 2.6], [11.4, 11.4, 12.6, 12.6, 1.1]] },
+    /* 6-8 🚰 sewers */
+    { name: 'Canal Crossing', obs: [[5, 6.6, 6.4, 8, 2.6], [17.6, 6.6, 19, 8, 2.6], [5, 16, 6.4, 17.4, 2.6], [17.6, 16, 19, 17.4, 2.6], [9.5, 9, 14.5, 9.8, 1.1]], haz: [[1, 10.8, 23, 13.4, 'water']] },
+    { name: 'Sluice Gates', obs: [[1.5, 8, 9.2, 8.8, 2.6], [14.8, 8, 22.5, 8.8, 2.6], [6, 14.8, 18, 15.6, 1.1]], haz: [[2, 10, 22, 13.6, 'water']] },
+    { name: 'Drain Pits', obs: [[11.2, 6.4, 12.8, 8, 2.6], [4, 12.6, 5.4, 14, 1.2], [18.6, 12.6, 20, 14, 1.2]], haz: [[4, 5, 8, 9, 'acid'], [16, 5, 20, 9, 'acid'], [10, 11, 14, 15, 'acid']] },
+    /* 9-11 🪦 crypt */
+    { name: 'Tomb Rows', obs: [[4, 7, 7, 7.7, 1.1], [10.5, 7, 13.5, 7.7, 1.1], [17, 7, 20, 7.7, 1.1], [4, 11.6, 7, 12.3, 1.1], [10.5, 11.6, 13.5, 12.3, 1.1], [17, 11.6, 20, 12.3, 1.1], [6.5, 16, 9.5, 16.7, 1.1], [14.5, 16, 17.5, 16.7, 1.1]] },
+    { name: 'Mausoleum', obs: [[9.6, 9.4, 14.4, 13.6, 2.6], [3.8, 5, 5.2, 6.4, 2.6], [18.8, 5, 20.2, 6.4, 2.6], [3.8, 16.4, 5.2, 17.8, 2.6], [18.8, 16.4, 20.2, 17.8, 2.6]] },
+    { name: 'Ossuary Halls', obs: [[7, 5, 8, 10, 2.6], [7, 13.4, 8, 18.4, 2.6], [16, 5, 17, 10, 2.6], [16, 13.4, 17, 18.4, 2.6], [11, 11.3, 13, 12.1, 1.1]] },
+    /* 12-14 🍄 grotto */
+    { name: 'Mushroom Ring', obs: [[11.3, 6, 12.7, 7.4, 2.6], [6, 9.3, 7.4, 10.7, 2.6], [16.6, 9.3, 18, 10.7, 2.6], [7.6, 15.3, 9, 16.7, 2.6], [15, 15.3, 16.4, 16.7, 2.6]], haz: [[10.2, 10.6, 13.8, 14.2, 'acid']] },
+    { name: 'Spore Bog', obs: [[3, 9, 7, 9.7, 1.1], [17, 9, 21, 9.7, 1.1], [9.5, 14.5, 14.5, 15.2, 1.1]], haz: [[2, 11, 9, 13.5, 'acid'], [15, 11, 22, 13.5, 'acid'], [9.5, 5.6, 14.5, 7.6, 'acid']] },
+    { name: 'Root Maze', obs: [[4, 6, 10, 6.8, 2.6], [14, 6, 20, 6.8, 2.6], [8, 10.5, 16, 11.3, 1.1], [4, 15, 10, 15.8, 2.6], [14, 15, 20, 15.8, 2.6]] },
+    /* 15-17 👾 hive */
+    { name: 'Egg Chamber', obs: [[5, 7, 6.4, 8.4, 1.2], [17.6, 7, 19, 8.4, 1.2], [8.6, 12, 10, 13.4, 1.2], [14, 12, 15.4, 13.4, 1.2], [5, 16, 6.4, 17.4, 1.2], [17.6, 16, 19, 17.4, 1.2]], haz: [[10.5, 7.5, 13.5, 10, 'acid']] },
+    { name: 'Resin Pillars', obs: [[6, 6, 7.6, 7.6, 2.6], [16.4, 6, 18, 7.6, 2.6], [11.2, 11.2, 12.8, 12.8, 2.6], [6, 15.6, 7.6, 17.2, 2.6], [16.4, 15.6, 18, 17.2, 2.6]] },
+    { name: 'Burrow Tunnels', obs: [[3, 8, 11, 8.8, 2.6], [13, 13, 21, 13.8, 2.6], [5, 15.5, 6, 18, 1.1], [18, 5.5, 19, 8, 1.1]], haz: [[14, 9.5, 18, 11.5, 'acid'], [6, 10, 10, 12, 'acid']] },
+    /* 18-20 ❄️ frost */
+    { name: 'Ice Rink', obs: [[4.4, 5.4, 5.8, 6.8, 2.6], [18.2, 5.4, 19.6, 6.8, 2.6], [4.4, 16.2, 5.8, 17.6, 2.6], [18.2, 16.2, 19.6, 17.6, 2.6]], haz: [[7, 7, 17, 16.5, 'ice']] },
+    { name: 'Glacier Cracks', obs: [[3, 7.4, 9, 8.2, 1.1], [15, 7.4, 21, 8.2, 1.1], [9, 12, 15, 12.8, 1.1], [3, 16, 7, 16.8, 1.1], [17, 16, 21, 16.8, 1.1]], haz: [[2, 9.2, 10, 11.2, 'ice'], [14, 13.6, 22, 15.4, 'ice'], [9, 4.8, 15, 6.6, 'ice']] },
+    { name: 'Frozen Columns', obs: [[5, 6, 5.9, 6.9, 2.6], [11.55, 6, 12.45, 6.9, 2.6], [18.1, 6, 19, 6.9, 2.6], [8.3, 10.6, 9.2, 11.5, 2.6], [14.8, 10.6, 15.7, 11.5, 2.6], [5, 15.2, 5.9, 16.1, 2.6], [11.55, 15.2, 12.45, 16.1, 2.6], [18.1, 15.2, 19, 16.1, 2.6]], haz: [[2, 12.4, 22, 14, 'ice']] },
+    /* 21-23 🌋 forge */
+    { name: 'Lava Channels', obs: [[5, 5.6, 6.4, 7, 2.6], [17.6, 5.6, 19, 7, 2.6], [11, 12, 13, 12.8, 1.1]], haz: [[1, 9.2, 23, 10.4, 'lava'], [1, 14.6, 23, 15.8, 'lava']] },
+    { name: 'Anvil Floor', obs: [[6, 8, 8, 9.6, 1.2], [16, 8, 18, 9.6, 1.2], [10.8, 13, 13.2, 14.6, 2.6], [5, 15, 6.4, 16.4, 2.6], [17.6, 15, 19, 16.4, 2.6]], haz: [[1, 4.5, 4.5, 8.5, 'lava'], [19.5, 4.5, 23, 8.5, 'lava'], [1, 17, 4.5, 19, 'lava'], [19.5, 17, 23, 19, 'lava']] },
+    { name: 'Crucible', obs: [[7, 7, 17, 7.8, 1.1], [7, 16.2, 10.5, 17, 1.1], [13.5, 16.2, 17, 17, 1.1], [7, 7.8, 7.8, 13, 1.1], [16.2, 7.8, 17, 13, 1.1]], haz: [[9.5, 9.5, 14.5, 14.2, 'lava']] },
+    /* 24-26 💠 neon */
+    { name: 'The Grid', obs: [[5, 6, 6.6, 7.6, 1.2], [11.2, 6, 12.8, 7.6, 1.2], [17.4, 6, 19, 7.6, 1.2], [8, 10.6, 9.6, 12.2, 1.2], [14.4, 10.6, 16, 12.2, 1.2], [5, 15.2, 6.6, 16.8, 1.2], [11.2, 15.2, 12.8, 16.8, 1.2], [17.4, 15.2, 19, 16.8, 1.2]] },
+    { name: 'Firewall', obs: [[2, 9.4, 10.4, 10.2, 2.6], [13.6, 9.4, 22, 10.2, 2.6], [6, 14.6, 18, 15.4, 1.1]] },
+    { name: 'Server Racks', obs: [[5.6, 5.6, 6.6, 11, 2.6], [10, 5.6, 11, 11, 2.6], [13, 13, 14, 18.4, 2.6], [17.4, 13, 18.4, 18.4, 2.6]] },
+    /* 27-29 🏰 citadel */
+    { name: 'Courtyard', obs: [[5, 5.6, 6.6, 7.2, 2.6], [17.4, 5.6, 19, 7.2, 2.6], [5, 15.6, 6.6, 17.2, 2.6], [17.4, 15.6, 19, 17.2, 2.6], [9.5, 11.2, 14.5, 12, 1.1]] },
+    { name: 'Throne Hall', obs: [[7, 5, 8.2, 6.2, 2.6], [15.8, 5, 17, 6.2, 2.6], [7, 9.6, 8.2, 10.8, 2.6], [15.8, 9.6, 17, 10.8, 2.6], [7, 14.2, 8.2, 15.4, 2.6], [15.8, 14.2, 17, 15.4, 2.6]] },
+    { name: 'Battlements', obs: [[3, 8, 5, 8.8, 1.1], [7, 8, 9, 8.8, 1.1], [15, 8, 17, 8.8, 1.1], [19, 8, 21, 8.8, 1.1], [9, 13, 11, 13.8, 1.1], [13, 13, 15, 13.8, 1.1], [3, 16.5, 7, 17.3, 2.6], [17, 16.5, 21, 17.3, 2.6]] },
+    /* 30-32 🌀 void */
+    { name: 'Shattered Floor', obs: [[11.2, 11.2, 12.8, 12.8, 1.2]], haz: [[3, 5, 7, 8, 'void'], [17, 5, 21, 8, 'void'], [7.5, 9.5, 10.5, 14, 'void'], [13.5, 9.5, 16.5, 14, 'void'], [3, 15.5, 7, 18.5, 'void'], [17, 15.5, 21, 18.5, 'void']] },
+    { name: 'Monoliths', obs: [[6, 8, 7.4, 9.4, 2.6], [16.6, 8, 18, 9.4, 2.6], [11.3, 14, 12.7, 15.4, 2.6]], haz: [[9, 5.6, 15, 7, 'void'], [2, 12, 5, 14, 'void'], [19, 12, 22, 14, 'void']] },
+    { name: 'The Rift', obs: [[4, 6, 5.4, 7.4, 1.2], [18.6, 6, 20, 7.4, 1.2], [4, 16, 5.4, 17.4, 1.2], [18.6, 16, 20, 17.4, 1.2]], haz: [[5, 9, 9, 11, 'void'], [9, 10.5, 15, 12.5, 'void'], [15, 12, 19, 14, 'void']] },
+    /* 33 boss arena: four pillars in the corners, the middle wide open */
+    { name: 'Arena', obs: [[3.6, 4.8, 5, 6.2, 2.6], [19, 4.8, 20.4, 6.2, 2.6], [3.6, 16.6, 5, 18, 2.6], [19, 16.6, 20.4, 18, 2.6]] },
   ];
+  // The ten zones. lays = the layouts normal floors pick from, bossLay = the boss room. Colours drive the client's look.
+  const BSM_ZONES = [
+    { id: 'scrap',   name: 'Scrapworks',      icon: '⚙️', lays: [0, 1, 2, 3, 4, 5], bossLay: 33, boss: 'krank',     wall: '#57534e', trim: '#b45309', light: '#fcd34d', floor: '#3f3f46', fog: '#1a1410', desc: 'Rusty boiler rooms full of scrap bots' },
+    { id: 'sewer',   name: 'Flooded Sewers',  icon: '🚰', lays: [6, 7, 8, 1],          bossLay: 6,  boss: 'maw',       wall: '#2f3e46', trim: '#0e7490', light: '#67e8f9', floor: '#1e293b', fog: '#061419', desc: 'Water slows you down; sludge burns' },
+    { id: 'crypt',   name: 'Graveyard Crypt', icon: '🪦', lays: [9, 10, 11],           bossLay: 10, boss: 'keeper',    wall: '#3b3a4a', trim: '#6d28d9', light: '#c4b5fd', floor: '#27272a', fog: '#0d0a16', desc: 'The dead walk, ghosts drift through walls' },
+    { id: 'grotto',  name: 'Fungal Grotto',   icon: '🍄', lays: [12, 13, 14],          bossLay: 12, boss: 'spores',    wall: '#2d3b2a', trim: '#65a30d', light: '#bef264', floor: '#1f2a1c', fog: '#08120a', desc: 'Spore bombs and poison bogs' },
+    { id: 'hive',    name: 'Alien Hive',      icon: '👾', lays: [15, 16, 17],          bossLay: 16, boss: 'empress',   wall: '#3b1f3f', trim: '#c026d3', light: '#f0abfc', floor: '#2a1530', fog: '#14061a', desc: 'Leaping aliens and one-eyed snipers' },
+    { id: 'frost',   name: 'Frost Vault',     icon: '❄️', lays: [18, 19, 20],          bossLay: 18, boss: 'colossus',  wall: '#64748b', trim: '#38bdf8', light: '#e0f2fe', floor: '#94a3b8', fog: '#1b2a38', desc: 'Slippery ice and freezing turrets' },
+    { id: 'forge',   name: 'Magma Forge',     icon: '🌋', lays: [21, 22, 23],          bossLay: 33, boss: 'titan',     wall: '#3a1d14', trim: '#ea580c', light: '#fdba74', floor: '#1c1210', fog: '#1f0a04', desc: 'Lava channels: jump them or burn' },
+    { id: 'neon',    name: 'Neon Grid',       icon: '💠', lays: [24, 25, 26],          bossLay: 33, boss: 'overclock', wall: '#111827', trim: '#06b6d4', light: '#f0abfc', floor: '#0b1020', fog: '#050816', desc: 'Laser turrets and glitching drones' },
+    { id: 'citadel', name: 'Bone Citadel',    icon: '🏰', lays: [27, 28, 29],          bossLay: 27, boss: 'tyrant',    wall: '#57534e', trim: '#a8a29e', light: '#fde68a', floor: '#44403c', fog: '#120f0c', desc: 'The skeleton legion holds the walls' },
+    { id: 'void',    name: 'Void Rift',       icon: '🌀', lays: [30, 31, 32],          bossLay: 33, boss: 'herald',    wall: '#1e1033', trim: '#8b5cf6', light: '#c084fc', floor: '#0f0a1a', fog: '#06030c', desc: 'Space is broken here: mind the void' },
+  ];
+  const bsmZoneIdx = (d) => Math.floor((Math.max(1, d) - 1) / 10) % BSM_ZONES.length;
+  const bsmZone = (d) => BSM_ZONES[bsmZoneIdx(d)];
+  const bsmLoop = (d) => Math.floor((Math.max(1, d) - 1) / (10 * BSM_ZONES.length));   /* 0 for B1-B100, 1 for B101-B200 ... */
+  // Every 10th floor is the zone's boss
+  const bsmBoss = (d) => bsmZone(d).boss;
   // Floor modifiers (40% of normal floors from B3): they change the fight and pay for it
   const BSM_MODS = {
     swarm: { name: 'Swarm',       icon: '🐀', desc: '60% more enemies, each a bit weaker', count: 1.6, hp: 0.65 },
@@ -913,19 +1129,101 @@
   // is the straight line a -> b cut by a cover block taller than h?
   const bsmBlocked = (ax, ay, bx, by, obs, h = 0) => (obs || []).some((o) => { if (o[4] <= h) return false; const r = rayBox(ax, ay, bx - ax, by - ay, o); return r && r[0] <= 1; });
   const bsmInObs = (x, y, obs, h = 0) => (obs || []).some((o) => o[4] > h && x > o[0] && x < o[2] && y > o[1] && y < o[3]);
+  // the hazard kind under a point (or null)
+  const bsmHazAt = (x, y, haz) => { for (const h of haz || []) if (x > h[0] && x < h[2] && y > h[1] && y < h[3]) return h[4]; return null; };
   const bsmHpMult = (d) => Math.pow(1.16, d - 1), bsmDmgMult = (d) => Math.pow(1.08, d - 1), bsmScrapMult = (d) => Math.pow(1.14, d - 1);
   const bsmBossFloor = (d) => d % 10 === 0;
-  // what a floor holds: more and tougher enemies the deeper you go; every 10th floor is the Furnace Warden + guards
+  // what a floor holds: the zone's own enemies (new types join on their zone floor `at`), more and tougher the deeper you go;
+  // every 10th floor is the zone's boss + a few of its guards
+  /* ===== 🗺️ Room generator (Basement 2.1): every floor gets its own room. Size 18-32 m x 18-30 m, a shape made of solid wall
+     blocks that reach the ceiling (L-hall, twin halls with doorways, ring hall, octagon, zig-zag halls, four chambers, long
+     hall...), then cover and floor hazards in the zone's style. About 1 in 4 floors still uses one of the zone's hand-made
+     24 x 24 layouts. A room = { W, D, obs, haz, name, spawn, hatch, chest }: obs/haz as in BSM_LAYOUTS, h >= BSM_WALL = a wall.
+     Every room is checked: the arrival spot, the hatch and the chest are clear and you can walk to every open spot. */
+  const BSM_WALL = 4.6;
+  const roomBase = (W, D) => ({ W, D, spawn: [W / 2, D - 3], hatch: [W / 2, 2.2], chest: [W / 2 + 4.5, D - 0.75] });
+  const roomFromLayout = (i) => { const L = BSM_LAYOUTS[i] || BSM_LAYOUTS[0]; return { ...roomBase(24, 24), obs: L.obs.map((o) => o.slice()), haz: (L.haz || []).map((h) => h.slice()), name: L.name, lay: i }; };
+  // where you can stand (0.5 m grid, cover blocks a player's circle; hazards don't). Returns { ok, cells } (cells = reachable [x, y])
+  function bsmRoomCheck(R) {
+    const S = 0.5, nx = Math.floor(R.W / S), ny = Math.floor(R.D / S), pr = BSM.playerR + 0.05, free = new Uint8Array(nx * ny);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = (i + 0.5) * S, y = (j + 0.5) * S; if (x < pr || y < pr || x > R.W - pr || y > R.D - pr) continue;
+      let ok = true; for (const o of R.obs) if (x > o[0] - pr && x < o[2] + pr && y > o[1] - pr && y < o[3] + pr) { ok = false; break; } free[j * nx + i] = ok ? 1 : 0; }
+    const at = (x, y) => Math.min(ny - 1, Math.max(0, Math.floor(y / S))) * nx + Math.min(nx - 1, Math.max(0, Math.floor(x / S)));
+    const clearAround = (p, r) => !R.obs.some((o) => { const cx = Math.max(o[0], Math.min(o[2], p[0])), cy = Math.max(o[1], Math.min(o[3], p[1])); return Math.hypot(p[0] - cx, p[1] - cy) < r; });
+    if (!clearAround(R.spawn, 2.2) || !clearAround(R.hatch, 2.0) || !clearAround(R.chest, 1.2) || R.chest[0] > R.W - 0.8) return { ok: false };
+    if ((R.haz || []).some((h) => Math.hypot(Math.max(h[0], Math.min(h[2], R.spawn[0])) - R.spawn[0], Math.max(h[1], Math.min(h[3], R.spawn[1])) - R.spawn[1]) < 2.2 || Math.hypot(Math.max(h[0], Math.min(h[2], R.hatch[0])) - R.hatch[0], Math.max(h[1], Math.min(h[3], R.hatch[1])) - R.hatch[1]) < 2)) return { ok: false };
+    const seen = new Uint8Array(nx * ny), q = [at(R.spawn[0], R.spawn[1])]; if (!free[q[0]]) return { ok: false }; seen[q[0]] = 1;
+    for (let k = 0; k < q.length; k++) { const c = q[k], i = c % nx, j = (c - i) / nx; for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= nx || b >= ny) continue; const n = b * nx + a; if (free[n] && !seen[n]) { seen[n] = 1; q.push(n); } } }
+    let nFree = 0; for (let k = 0; k < free.length; k++) nFree += free[k];
+    if (!seen[at(R.hatch[0], R.hatch[1])] || q.length < nFree * 0.97 || q.length * S * S < R.W * R.D * 0.42) return { ok: false };
+    return { ok: true, cells: q.map((c) => [((c % nx) + 0.5) * S, (Math.floor(c / nx) + 0.5) * S]) };
+  }
+  const ZONE_HAZ = { 1: ['water', 'acid'], 3: ['acid'], 4: ['acid'], 5: ['ice'], 6: ['lava'], 9: ['void'] };
+  function bsmRoomGen(d, rnd = Math.random) {
+    const Z = bsmZone(d), zi = bsmZoneIdx(d), boss = bsmBossFloor(d), R2 = (a, b) => a + rnd() * (b - a), pickOf = (a) => a[Math.floor(rnd() * a.length)];
+    for (let tries = 0; tries < 40; tries++) {
+      let R;
+      if (tries >= 30) R = roomFromLayout(boss ? Z.bossLay : 0);
+      else if (d <= 2) R = { ...roomBase(20 + 2 * Math.floor(rnd() * 3), 20 + 2 * Math.floor(rnd() * 3)), obs: [], haz: [], name: 'Entry Hall' };
+      else if (!boss && rnd() < 0.25) R = roomFromLayout(pickOf(Z.lays));
+      else {
+        const W = boss ? 26 + 2 * Math.floor(rnd() * 4) : 18 + 2 * Math.floor(rnd() * 8), D = boss ? 24 + 2 * Math.floor(rnd() * 4) : 18 + 2 * Math.floor(rnd() * 7);
+        R = { ...roomBase(W, D), obs: [], haz: [] }; const wall = (x0, y0, x1, y1) => { if (x1 - x0 > 0.3 && y1 - y0 > 0.3) R.obs.push([x0, y0, x1, y1, BSM_WALL]); };
+        const shapes = boss ? ['hall', 'octagon', 'cross', 'pillars'] : ['hall', 'L', 'twin', 'ring', 'octagon', 'cross', 'zigzag', 'chambers', 'pillars', 'long'];
+        const shape = pickOf(shapes); let name = '';
+        if (shape === 'hall') name = 'Hall';
+        else if (shape === 'L') { const cw = R2(0.28, 0.42) * W, cd = R2(0.3, 0.45) * D, left = rnd() < 0.5, top = rnd() < 0.5; if (left) wall(0, top ? 0 : D - cd, Math.min(cw, W / 2 - 2.6), top ? cd : D); else wall(Math.max(W - cw, W / 2 + (top ? 2.6 : 6)), top ? 0 : D - cd, W, top ? cd : D); name = 'L-Hall'; }
+        else if (shape === 'twin') { const y = R2(0.42, 0.58) * D, t = 0.8, doors = 1 + Math.floor(rnd() * 2), gaps = [], dw = 2.6 + rnd(); for (let i = 0; i < doors + 1; i++) gaps.push(R2(2.5, W - 2.5));
+          gaps.sort((a, b) => a - b); let x = 0; for (const g of gaps.slice(0, doors + 1)) { wall(x, y - t / 2, Math.max(x, g - dw / 2), y + t / 2); x = g + dw / 2; } wall(x, y - t / 2, W, y + t / 2); name = 'Twin Halls'; }
+        else if (shape === 'ring') { const bw = R2(0.22, 0.34) * W, bd = R2(0.22, 0.32) * D, cx = W / 2 + R2(-1, 1), cy = D / 2 + R2(-1, 1); wall(cx - bw / 2, cy - bd / 2, cx + bw / 2, cy + bd / 2); name = 'Ring Hall'; R.ring = [cx - bw / 2, cy - bd / 2, cx + bw / 2, cy + bd / 2]; }
+        else if (shape === 'octagon') { const c = Math.min(W, D) * R2(0.18, 0.26), st = 3; for (const [sx, sy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) for (let k = 0; k < st; k++) { const w = (c * (st - k)) / st, h = (c * (k + 1)) / st, x0 = sx ? W - w : 0, y0 = sy ? D - h : 0; wall(x0, y0, x0 + w, y0 + h); } name = 'Octagon'; }
+        else if (shape === 'cross') { const cw = R2(0.22, 0.3) * W, cd = R2(0.22, 0.3) * D; for (const [sx, sy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) wall(sx ? W - cw : 0, sy ? D - cd : 0, sx ? W : cw, sy ? D : cd); name = 'Crossroads'; }
+        else if (shape === 'zigzag') { const t = 0.8, a = W * R2(0.64, 0.72), b = W * R2(0.28, 0.36); wall(a - t / 2, 0, a + t / 2, D * R2(0.55, 0.68)); wall(b - t / 2, D * R2(0.32, 0.45), b + t / 2, D);   /* from the top on the right, from the bottom on the left: hatch, arrival and chest stay clear */ name = 'Zig-Zag Halls'; }
+        else if (shape === 'chambers') { const t = 0.8, cx = W / 2 + (rnd() < 0.5 ? -1 : 1) * R2(3, 4.5), cy = D / 2 + R2(-1.5, 1.5), dw = 2.8;
+          wall(cx - t / 2, 0, cx + t / 2, Math.max(0, cy - D * 0.18 - dw / 2)); wall(cx - t / 2, cy - D * 0.18 + dw / 2, cx + t / 2, cy + D * 0.18 - dw / 2); wall(cx - t / 2, cy + D * 0.18 + dw / 2, cx + t / 2, D);
+          wall(0, cy - t / 2, cx - W * 0.22 - dw / 2, cy + t / 2); wall(cx - W * 0.22 + dw / 2, cy - t / 2, cx + W * 0.22 - dw / 2, cy + t / 2); wall(cx + W * 0.22 + dw / 2, cy - t / 2, W, cy + t / 2); name = 'Four Chambers'; }
+        else if (shape === 'pillars') { const n = 2 + Math.floor(rnd() * 2), m = 2 + Math.floor(rnd() * 2), s = 1 + rnd() * 0.6; for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) { const x = (W * i) / (n + 1), y = (D * j) / (m + 1); wall(x - s / 2, y - s / 2, x + s / 2, y + s / 2); } name = 'Pillar Hall'; }
+        else if (shape === 'long') { const side = R2(0.2, 0.3) * W; wall(0, D * 0.2, side, D * 0.8); wall(W - side, D * 0.2, W, D * 0.8); name = 'Long Hall'; }
+        R.name = (W * D < 420 ? 'Cramped ' : W * D > 760 ? 'Vast ' : '') + name;
+        // cover: zone style from its own layouts (low crates / barricades, tall pillars); fewer in small rooms
+        const nCov = Math.round((W * D) / (boss ? 110 : 55) * R2(0.7, 1.2)), lowH = zi === 0 ? 1.2 : 1.1;
+        for (let i = 0, made = 0; i < nCov * 6 && made < nCov; i++) {
+          const tall = rnd() < 0.35, long = !tall && rnd() < 0.4, w = tall ? R2(0.9, 1.6) : long ? R2(2.5, 5) : R2(1.0, 1.6), h0 = tall ? w * R2(0.8, 1.2) : long ? 0.8 : R2(1.0, 1.6), rot = long && rnd() < 0.5;
+          const bw = rot ? h0 : w, bd = rot ? w : h0, x = R2(1.2, W - 1.2 - bw), y = R2(3.6, D - 4.4 - bd), o = [x, y, x + bw, y + bd, tall ? 2.6 : lowH];
+          if (R.obs.some((p) => o[0] < p[2] + 1.5 && o[2] > p[0] - 1.5 && o[1] < p[3] + 1.5 && o[3] > p[1] - 1.5)) continue;
+          R.obs.push(o); made++;
+        }
+        // floor hazards in the zone's style: rivers across the room, pools, a moat round a ring
+        const HZ = ZONE_HAZ[zi]; if (HZ && !boss) { const k = pickOf(HZ), hurts = !!BSM_HAZ[k].dps, style = R.ring && rnd() < 0.5 ? 'moat' : pickOf(['river', 'pools', 'pools', 'river2']);
+          if (style === 'moat') { const [x0, y0, x1, y1] = R.ring, m = hurts ? 1.1 : 2; R.haz.push([x0 - m, y0 - m, x1 + m, y0, k], [x0 - m, y1, x1 + m, y1 + m, k], [x0 - m, y0, x0, y1, k], [x1, y0, x1 + m, y1, k]); }
+          else if (style === 'river' || style === 'river2') { for (let i = 0; i < (style === 'river2' ? 2 : 1); i++) { const w = hurts ? R2(0.9, 1.3) : R2(2, 3.5), y = style === 'river2' ? D * (i ? R2(0.58, 0.68) : R2(0.3, 0.4)) : D * R2(0.38, 0.6); R.haz.push([0.4, y, W - 0.4, y + w, k]); } }
+          else for (let i = 0; i < 2 + Math.floor(rnd() * 3); i++) { const w = R2(2, 4), h = R2(2, 4), x = R2(1, W - 1 - w), y = R2(4, D - 6 - h); R.haz.push([x, y, x + w, y + h, k]); }
+          R.name += ' · ' + BSM_HAZ[k].name; }
+      }
+      const c = bsmRoomCheck(R); if (c.ok) { R.cells = c.cells; return R; }
+    }
+    const R = roomFromLayout(0); R.cells = bsmRoomCheck(R).cells || []; return R;
+  }
+  // the nearest standing spot (radius r, not inside cover) to x, y; null if the room has none
+  function bsmFreeSpot(R, x, y, r, minFrom) {
+    let best = null, bd = Infinity;
+    for (const c of R.cells || []) { const dd = Math.hypot(c[0] - x, c[1] - y); if (dd >= bd || c[0] < r + 0.3 || c[1] < r + 0.3 || c[0] > R.W - r - 0.3 || c[1] > R.D - r - 0.3) continue;
+      if (minFrom && Math.hypot(c[0] - minFrom[0], c[1] - minFrom[1]) < minFrom[2]) continue;
+      if (R.obs.some((o) => { const cx = Math.max(o[0], Math.min(o[2], c[0])), cy = Math.max(o[1], Math.min(o[3], c[1])); return Math.hypot(c[0] - cx, c[1] - cy) < r; })) continue; bd = dd; best = c; }
+    return best;
+  }
   function bsmFloorPlan(d, rnd = Math.random) {
-    const pool = Object.keys(ENEMIES).filter((k) => !ENEMIES[k].boss && ENEMIES[k].from <= d), tot = pool.reduce((a, k) => a + ENEMIES[k].w, 0);
+    const Z = bsmZone(d), zi = bsmZoneIdx(d), zf = ((d - 1) % 10) + 1, loop = bsmLoop(d);
+    const pool = Object.keys(ENEMIES).filter((k) => { const E = ENEMIES[k]; return !E.boss && !E.spawnOnly && E.z === zi && (loop > 0 || (E.at || 1) <= zf); });
+    const tot = pool.reduce((a, k) => a + ENEMIES[k].w, 0);
     const pick = () => { let x = rnd() * tot; for (const k of pool) { x -= ENEMIES[k].w; if (x < 0) return k; } return pool[0]; };
-    if (bsmBossFloor(d)) { const boss = bsmBoss(d), guards = Array.from({ length: Math.min(10, 3 + Math.floor(d / 10)) }, () => (boss === 'queen' && rnd() < 0.4 ? 'spitter' : rnd() < 0.5 ? 'rat' : 'crawler'));
-      return { waves: [[boss], guards], lay: rnd() < 0.5 ? 0 : 1, mod: null, boss }; }
-    const lay = d <= 2 ? 0 : Math.floor(rnd() * BSM_LAYOUTS.length), mk = Object.keys(BSM_MODS), mod = d >= 3 && rnd() < 0.4 ? mk[Math.floor(rnd() * mk.length)] : null;
-    const n = Math.min(mod === 'swarm' ? 30 : BSM.maxEnemies, Math.round((5 + Math.floor(d * 0.7)) * ((mod && BSM_MODS[mod].count) || 1)));
+    if (bsmBossFloor(d)) { const guards = Array.from({ length: Math.min(8, 3 + Math.floor(zi / 2) + loop) }, pick);
+      return { waves: [[Z.boss], guards], room: bsmRoomGen(d, rnd), mod: null, boss: Z.boss, zone: zi }; }
+    const room = bsmRoomGen(d, rnd), areaK = Math.max(0.7, Math.min(1.35, ((room.cells || []).length * 0.25) / 420)), mk = Object.keys(BSM_MODS), mod = d >= 3 && rnd() < 0.4 ? mk[Math.floor(rnd() * mk.length)] : null;   /* bigger rooms, more enemies */
+    const n = Math.min(mod === 'swarm' ? 30 : BSM.maxEnemies, Math.max(3, Math.round((5 + Math.floor(Math.min(d, 60) * 0.25) + zf) * ((mod && BSM_MODS[mod].count) || 1) * areaK)));
     const all = Array.from({ length: n }, pick), parts = n > 14 ? 3 : 2, per = Math.ceil(n / parts), waves = [];
     for (let i = 0; i < n; i += per) waves.push(all.slice(i, i + per));
-    return { waves, lay, mod, elite: mod === 'elite' };
+    return { waves, room, mod, elite: mod === 'elite', zone: zi };
   }
   // Guns: unlock with Scrap (and a depth record), then level them up (+15% damage per level)
   // Guns 4.0: every gun has its own job (ids stay the same so saves keep working: 'pistol' is the Carbine, 'rifle' the Boom Tube)
@@ -939,6 +1237,14 @@
     shotgun: { name: 'Scrap Scattergun',  icon: '💥', dmg: 8.2, rate: 1.1, pellets: 10, spread: 0.2, range: 10, pierce: 1, close: 4, closeMult: 1.3, unlock: 2500, depth: 12, color: '#f97316', role: '10 pellets in a wide cone: only reaches 10 m, +30% damage within 4 m' },
     rifle:   { name: 'Thumper Launcher',  icon: '💣', dmg: 96, rate: 0.8, pellets: 1, spread: 0, range: 40, pierce: 1, nade: { speed: 19, grav: 13, lift: 0.14, fuse: 2.6, r: 0.22 }, blast: 3.2, unlock: 15000, depth: 20, color: '#fb923c', role: 'Lobs grenades that blow up on impact: full damage to everything in the blast, less at the edge' },
     plasma:  { name: 'Storm Coil',        icon: '🌩️', dmg: 34, rate: 2.5, pellets: 1, spread: 0, range: 32, pierce: 1, chain: { n: 3, r: 6, fall: 0.75 }, wonder: true, unlock: 90000, depth: 30, color: '#22d3ee', role: 'Wonder weapon: lightning jumps from enemy to enemy (3 jumps, each 75% of the last)' },
+    /* Basement 2.0: seven more (Kenney Blaster Kit bodies on the client) */
+    rail:    { name: 'Rail Lance',        icon: '⚡', dmg: 190, rate: 0.55, pellets: 1, spread: 0, range: 60, pierce: 99, rail: true, crit: 0.05, unlock: 40000, depth: 15, color: '#a78bfa', role: 'A charged slug through every enemy in line AND through walls: +30% damage for each enemy it passes' },
+    minigun: { name: 'Hornet Minigun',    icon: '🐝', dmg: 7, rate: 4, rateMax: 18, spinTime: 1.6, pellets: 1, spread: 0.06, range: 30, pierce: 1, unlock: 150000, depth: 25, color: '#facc15', role: 'Spins up from 4 to 18 shots a second while you hold the trigger' },
+    flamer:  { name: "Dragon's Breath",   icon: '🔥', dmg: 1.9, rate: 10, pellets: 5, spread: 0.15, range: 8, pierce: 3, burn: 0.5, unlock: 400000, depth: 35, color: '#fb923c', role: 'A short cone of fire (8 m) that goes through 3 enemies and sets them burning (+50% over 3 s)' },
+    frost:   { name: 'Cryo Caster',       icon: '❄️', dmg: 15, rate: 6, pellets: 1, spread: 0.01, range: 20, pierce: 1, slow: { k: 0.45, ms: 1600 }, shatter: 0.5, unlock: 1.2e6, depth: 45, color: '#7dd3fc', role: 'A freezing ray: slows what it hits by 45%, and frozen enemies take +50% damage' },
+    swarm:   { name: 'Swarm Pod',         icon: '🚀', dmg: 28, rate: 0.9, pellets: 1, spread: 0, range: 40, pierce: 1, rockets: 4, blast: 1.4, home: 3.2, unlock: 4e6, depth: 55, color: '#f87171', role: 'Fires 4 homing rockets at once: they find their own targets and blow up' },
+    saw:     { name: 'Buzzsaw Launcher',  icon: '🪚', dmg: 70, rate: 1.0, pellets: 1, spread: 0, range: 40, pierce: 99, saw: { speed: 15, life: 2.6, bounce: 2 }, unlock: 1.2e7, depth: 65, color: '#d4d4d8', role: 'A spinning blade that cuts through everything in its way and bounces off walls' },
+    voidray: { name: 'Void Ray',          icon: '🌌', dmg: 9, rate: 10, pellets: 1, spread: 0, range: 26, pierce: 1, ramp: { per: 0.08, max: 2.2 }, unlock: 4e7, depth: 80, color: '#c084fc', role: 'A beam that grows stronger the longer it stays on one target (up to x2.2)' },
   };
   /* the wonder weapon is built from parts: one from each of the first three Wardens (B10, B20, B30 bosses) */
   const WONDER_PARTS = [{ icon: '⚙️', name: 'Tesla Coil', d: 10 }, { icon: '🔋', name: 'Capacitor', d: 20 }, { icon: '🌩️', name: 'Storm Heart', d: 30 }];
@@ -950,12 +1256,12 @@
   // height. An enemy is hit if the ray passes within its radius AND at a height inside its body; it can also match where the
   // enemy was a tick ago (px/py: what you saw on screen). The floor, ceiling and walls stop the ray.
   const BSM_EYE = 1.6, BSM_CEIL = 4.6;
-  function bsmRay(ox, oy, yaw, pitch, ents, range, eye = BSM_EYE, obs = null) {
+  function bsmRay(ox, oy, yaw, pitch, ents, range, eye = BSM_EYE, obs = null, W = BSM.W, D = BSM.D) {
     const dx = -Math.sin(yaw), dy = -Math.cos(yaw), tp = Math.tan(Math.max(-1.45, Math.min(1.45, pitch)));
     let end = range, n = 0; const cut = (t, k) => { if (t < end) { end = t; n = k; } };
     if (tp < -1e-4) cut(eye / -tp, 1); else if (tp > 1e-4) cut((BSM_CEIL - eye) / tp, 2);
-    if (dx > 0) cut((BSM.W - ox) / dx, 3); else if (dx < 0) cut(-ox / dx, 4);
-    if (dy > 0) cut((BSM.D - oy) / dy, 5); else if (dy < 0) cut(-oy / dy, 6);
+    if (dx > 0) cut((W - ox) / dx, 3); else if (dx < 0) cut(-ox / dx, 4);
+    if (dy > 0) cut((D - oy) / dy, 5); else if (dy < 0) cut(-oy / dy, 6);
     for (const o of obs || []) {
       const hb = rayBox(ox, oy, dx, dy, o); if (!hb) continue;
       if (eye + tp * hb[0] < o[4]) { cut(hb[0], hb[1]); continue; }
@@ -987,6 +1293,13 @@
     shotgun: { d: ['Damage', '💥', '+12% damage per level'], r: ['Fire rate', '⚡', '+4% shots per second per level'], c: ['Choke', '🎯', '3% tighter spread per level'] },
     rifle:   { d: ['Damage', '💥', '+12% damage per level'], r: ['Blast radius', '💣', '+5% blast radius per level'], c: ['Reload', '⚡', '+4% shots per second per level'] },
     plasma:  { d: ['Damage', '💥', '+12% damage per level'], r: ['Fire rate', '⚡', '+4% shots per second per level'], c: ['Arc', '🌩️', '+1 lightning jump every 4 levels'] },
+    rail:    { d: ['Damage', '💥', '+12% damage per level'], r: ['Capacitor', '⚡', '+4% shots per second per level'], c: ['Crit chance', '🎯', '+1% crit chance per level'] },
+    minigun: { d: ['Damage', '💥', '+12% damage per level'], r: ['Spin-up', '🌀', '+8% faster spin-up per level'], c: ['Top speed', '⚡', '+4% top fire rate per level'] },
+    flamer:  { d: ['Damage', '💥', '+12% damage per level'], r: ['Fire rate', '⚡', '+4% shots per second per level'], c: ['Napalm', '🔥', '+6% burn damage per level'] },
+    frost:   { d: ['Damage', '💥', '+12% damage per level'], r: ['Fire rate', '⚡', '+4% shots per second per level'], c: ['Deep Freeze', '🧊', '+4% bonus damage to frozen enemies per level'] },
+    swarm:   { d: ['Damage', '💥', '+12% damage per level'], r: ['Fire rate', '⚡', '+4% shots per second per level'], c: ['Payload', '🚀', '+1 rocket every 5 levels'] },
+    saw:     { d: ['Damage', '💥', '+12% damage per level'], r: ['Fire rate', '⚡', '+4% shots per second per level'], c: ['Ricochet', '↩️', '+1 bounce every 5 levels'] },
+    voidray: { d: ['Damage', '💥', '+12% damage per level'], r: ['Fire rate', '⚡', '+4% shots per second per level'], c: ['Resonance', '🌌', '+4% more ramp-up per level'] },
   };
   const gunMod = (id, k) => { const [name, icon, desc] = (GUN_MODSET[id] || GUN_MODSET.pistol)[k]; return { ...GUN_MODS[k], name, icon, desc }; };
   const gunLv = (g) => (typeof g === 'number' ? { d: g, r: 0, c: 0 } : { d: 0, r: 0, c: 0, ...(g || {}) });
@@ -999,6 +1312,64 @@
   const gunChain = (id, g) => (GUNS[id].chain ? GUNS[id].chain.n + Math.floor(gunLv(g).c / 4) : 0);
   const gunBlast = (id, g) => (GUNS[id].blast || 0) * (1 + 0.05 * gunLv(g).r);
   const gunSplash = (id, g) => (GUNS[id].splash || 0) * (1 + 0.05 * (id === 'plasma' ? gunLv(g).c : 0));
+  /* ===== 🔫 Guns 6.0 (Basement 2.0): seven new guns, gun kill tiers and gun variants =====
+     🏅 Kill tiers: every gun counts its own kills (b.gk). Each tier: +10% damage with that gun and +10 more Damage levels
+     you can buy (Overcharge); Silver adds +5% fire rate, Diamond +5% crit chance, Mythic the gun's own Mastery.
+     🎨 Variants: beat the boss on B10, B30, B50, B70 and B90 to unlock two variants each. A variant is a reworked version of
+     a gun you own (same upgrades and kill tier, new trick + new look); pick it per gun in the Armory. */
+  const GUN_TIERS = [
+    { n: 100,   name: 'Bronze',  icon: '🥉', color: '#d08a4c' },
+    { n: 500,   name: 'Silver',  icon: '🥈', color: '#cbd5e1' },
+    { n: 2000,  name: 'Gold',    icon: '🥇', color: '#facc15' },
+    { n: 7500,  name: 'Diamond', icon: '💎', color: '#67e8f9' },
+    { n: 25000, name: 'Mythic',  icon: '🌈', color: '#f472b6' },
+  ];
+  const gunKills = (b, id) => (b && b.gk && b.gk[id]) || 0;
+  const gunTier = (b, id) => { const n = gunKills(b, id); let t = 0; while (t < GUN_TIERS.length && n >= GUN_TIERS[t].n) t++; return t; };
+  const tierPerks = (t) => [`+${10 * t}% damage`, t >= 2 ? '+5% fire rate' : null, t >= 4 ? '+5% crit chance' : null, `+${10 * t} Damage levels`].filter(Boolean);
+  // 🌈 Mythic mastery: what a gun gains at 25,000 kills
+  const GUN_MASTERY = {
+    pistol:  { desc: 'Bullets go through 2 more enemies',      mods: (D) => { D.pierce += 2; } },
+    smg:     { desc: 'Half the spray, bullets pierce 1 more',   mods: (D) => { D.spreadK = (D.spreadK || 1) * 0.5; D.pierce += 1; } },
+    shotgun: { desc: '+4 pellets per shot',                     mods: (D) => { D.pellets += 4; } },
+    rifle:   { desc: '+25% blast radius',                       mods: (D) => { D.blastK = (D.blastK || 1) * 1.25; } },
+    plasma:  { desc: '+2 lightning jumps',                      mods: (D) => { D.chainAdd = (D.chainAdd || 0) + 2; } },
+    rail:    { desc: '+20% fire rate',                          mods: (D) => { D.rateK *= 1.2; } },
+    minigun: { desc: 'Spins up twice as fast',                  mods: (D) => { D.spinK = (D.spinK || 1) * 2; } },
+    flamer:  { desc: '+3 m range, burns 50% harder',            mods: (D) => { D.range += 3; D.burn = (D.burn || 0) * 1.5; } },
+    frost:   { desc: 'Slows 65%, frozen enemies take +75%',     mods: (D) => { D.slow = { ...D.slow, k: 0.65 }; D.shatter = 0.75; } },
+    swarm:   { desc: '+2 rockets per shot',                     mods: (D) => { D.rockets += 2; } },
+    saw:     { desc: '+2 bounces, blades fly 50% longer',       mods: (D) => { D.saw = { ...D.saw, bounce: D.saw.bounce + 2, life: D.saw.life * 1.5 }; } },
+    voidray: { desc: 'Ramps up to +80% more',                   mods: (D) => { D.ramp = { ...D.ramp, max: D.ramp.max + 0.8 }; } },
+  };
+  // 🎨 Gun variants (floor = the boss floor you must have beaten; cost in Scrap). mods change a copy of the gun's stats.
+  const GUN_VARIANTS = {
+    blaze:       { base: 'pistol',  floor: 10, name: 'Blaze Revolver',          icon: '🔥', color: '#f97316', desc: 'Every bullet sets enemies on fire: they burn for 60% of the hit over 3 s',               mods: (D) => { D.burn = 0.6; } },
+    scrapstorm:  { base: 'smg',     floor: 10, name: 'Scrapstorm SMG',          icon: '🌪️', color: '#fbbf24', desc: 'Bullets burst into shrapnel: 35% damage to enemies within 1.5 m of the hit',            mods: (D) => { D.splash = 1.5; D.splashK = 0.35; } },
+    thunderclap: { base: 'shotgun', floor: 30, name: 'Thunderclap Scattergun',  icon: '⚡', color: '#60a5fa', desc: 'Every pellet that hits arcs on to one more enemy nearby (60%)',                          mods: (D) => { D.chain = { n: 1, r: 4, fall: 0.6 }; } },
+    cluster:     { base: 'rifle',   floor: 30, name: 'Cluster Thumper',         icon: '🎆', color: '#f43f5e', desc: 'Each grenade throws out 4 bomblets that blow up a moment later (40% each)',               mods: (D) => { D.cluster = 4; } },
+    glacier:     { base: 'rail',    floor: 50, name: 'Glacier Lance',           icon: '🧊', color: '#7dd3fc', desc: 'Freezes everything it goes through (60% slower for 2 s); frozen enemies take +50%',      mods: (D) => { D.slow = { k: 0.6, ms: 2000 }; D.shatter = 0.5; } },
+    hivepod:     { base: 'swarm',   floor: 50, name: 'Hive Pod',                icon: '🐝', color: '#facc15', desc: '+3 rockets per shot and much tighter homing',                                           mods: (D) => { D.rockets += 3; D.home *= 1.6; } },
+    magma:       { base: 'minigun', floor: 70, name: 'Magma Minigun',           icon: '🌋', color: '#ef4444', desc: 'Molten bullets: every hit burns for 35% more over 3 s',                                 mods: (D) => { D.burn = 0.35; } },
+    reaper:      { base: 'saw',     floor: 70, name: 'Twin Reaper',             icon: '☠️', color: '#e11d48', desc: 'Throws two blades at once in a V',                                                     mods: (D) => { D.saws = 2; } },
+    voidcoil:    { base: 'plasma',  floor: 90, name: 'Void Coil',               icon: '🌀', color: '#a855f7', desc: 'Lightning jumps 4 more times and never gets weaker',                                   mods: (D) => { D.chainAdd = (D.chainAdd || 0) + 4; D.chain = { ...D.chain, fall: 1 }; } },
+    singularity: { base: 'voidray', floor: 90, name: 'Singularity Ray',         icon: '🕳️', color: '#e879f9', desc: 'Ramps up to x4, and every kill implodes: 25% of its max health to enemies around it',   mods: (D) => { D.ramp = { ...D.ramp, max: 4 }; D.implode = 0.25; } },
+  };
+  const VARIANT_IDS = Object.keys(GUN_VARIANTS), VARIANT_FLOORS = [10, 30, 50, 70, 90];
+  const variantCost = (vid) => Math.round(1500 * bsmScrapMult(GUN_VARIANTS[vid].floor));
+  const variantOpen = (b, vid) => ((b && b.best) || 0) >= GUN_VARIANTS[vid].floor;
+  // the gun as you fire it: base stats + your variant + tier bonuses + Mythic mastery
+  function gunDef(id, b) {
+    const B0 = GUNS[id]; if (!B0) return null;
+    const vid = b && b.gv && b.gv[id], V = vid && GUN_VARIANTS[vid] && GUN_VARIANTS[vid].base === id && b.vars && b.vars[vid] ? GUN_VARIANTS[vid] : null, t = gunTier(b, id);
+    const D = { ...B0, id, vid: V ? vid : null, tier: t, dmgK: 1 + 0.1 * t, rateK: t >= 2 ? 1.05 : 1, critAdd: t >= 4 ? 0.05 : 0, spreadK: 1, blastK: 1, spinK: 1, chainAdd: 0,
+      chain: B0.chain && { ...B0.chain }, saw: B0.saw && { ...B0.saw }, ramp: B0.ramp && { ...B0.ramp }, slow: B0.slow && { ...B0.slow }, rockets: B0.rockets || 0, saws: B0.saw ? 1 : 0 };
+    if (V) { V.mods(D); D.name = V.name; D.icon = V.icon; D.color = V.color; D.vdesc = V.desc; }
+    if (t >= GUN_TIERS.length && GUN_MASTERY[id]) GUN_MASTERY[id].mods(D);
+    return D;
+  }
+  // how many levels a track can go to (kill tiers raise the Damage cap)
+  const gunCap = (b, id, k) => GUN_MODS[k].max + (k === 'd' ? 10 * gunTier(b, id) : 0);
   const PERKS = {
     vitality:  { name: 'Vitality',      icon: '❤️', max: 30, base: 60,   grow: 1.35, desc: '+20 max HP per level' },
     plating:   { name: 'Plating',       icon: '🛡️', max: 15, base: 120,  grow: 1.45, desc: '-3% damage taken per level' },
@@ -1019,22 +1390,27 @@
   const bsmMaxFloor = (b) => ((b && b.best) || 0) + 1;
   // Basement Mastery: your deepest floor lifts everything your tower sells, like Mine Mastery. +2% per floor up to B25 (+50%),
   // then it keeps growing more slowly with no cap: B50 +76%, B100 +115%, B250 +199%.
-  // 🔥 Basement perks (Perks menu → Basement), bought with Boss Cores: one per boss (every 10th floor) the first time you beat it.
+  // 🔥 Basement perks (Perks menu → Basement), bought with Boss Cores: 5 for every new 5th-floor record (B5, B10, B15...; BSM_CORES).
+  //    2026-11-27 (user): every perk's max level doubled, and 5 cores per 5 floors (was 1 per boss, every 10th floor).
+  const BSM_CORES = { every: 5, n: 5 };
   const BSM_SHOP = [
-    { id: 'fire',   icon: '🔥', name: 'Firepower',    max: 30, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `+6% damage with every gun per level (now +${l * 6}%)` },
-    { id: 'armor',  icon: '🛡️', name: 'Plating',      max: 15, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `+10% max health per level (now +${l * 10}%)` },
-    { id: 'scav',   icon: '🔩', name: 'Scrap Magnet', max: 30, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `+10% Scrap per level (now +${l * 10}%)` },
-    { id: 'eye',    icon: '🎯', name: 'Deadeye',      max: 10, cost: (l) => 2 + Math.floor(l / 2), desc: (l) => `+1.5% crit chance per level (now +${(l * 1.5).toFixed(1)}%)` },
-    { id: 'boots',  icon: '👟', name: 'Light Boots',  max: 10, cost: (l) => 1 + Math.floor(l / 2), desc: (l) => `+3% move speed per level (now +${l * 3}%)` },
-    { id: 'magnet', icon: '🧲', name: 'Key Magnet',   max: 8,  cost: (l) => 2 + l,                desc: (l) => `Scrap Crate keys drop +25% more often from kills and Elites per level (now +${l * 25}%)` },
-    { id: 'medic',  icon: '💉', name: 'Field Medic',  max: 5,  cost: (l) => 2 + l,                desc: (l) => `Heal ${l * 10}% of your max health every time you clear a floor (+10% per level)` },
-    { id: 'link',   icon: '🏙️', name: 'Tower Link',   max: 25, cost: (l) => 2 + Math.floor(l / 2), desc: (l) => `Your Basement tower bonus is +4% bigger per level (now +${l * 4}%)` },
+    { id: 'fire',   icon: '🔥', name: 'Firepower',    max: 60, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `+6% damage with every gun per level (now +${l * 6}%)` },
+    { id: 'armor',  icon: '🛡️', name: 'Plating',      max: 30, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `+10% max health per level (now +${l * 10}%)` },
+    { id: 'scav',   icon: '🔩', name: 'Scrap Magnet', max: 60, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `+10% Scrap per level (now +${l * 10}%)` },
+    { id: 'eye',    icon: '🎯', name: 'Deadeye',      max: 20, cost: (l) => 2 + Math.floor(l / 2), desc: (l) => `+1.5% crit chance per level (now +${(l * 1.5).toFixed(1)}%)` },
+    { id: 'boots',  icon: '👟', name: 'Light Boots',  max: 20, cost: (l) => 1 + Math.floor(l / 2), desc: (l) => `+3% move speed per level (now +${l * 3}%)` },
+    { id: 'magnet', icon: '🧲', name: 'Key Magnet',   max: 16, cost: (l) => 2 + l,                desc: (l) => `Scrap Crate keys drop +25% more often from kills and Elites per level (now +${l * 25}%)` },
+    { id: 'medic',  icon: '💉', name: 'Field Medic',  max: 10, cost: (l) => 2 + l,                desc: (l) => `Heal ${l * 10}% of your max health every time you clear a floor (+10% per level)` },
+    { id: 'link',   icon: '🏙️', name: 'Tower Link',   max: 50, cost: (l) => 2 + Math.floor(l / 2), desc: (l) => `Your Basement tower bonus is +4% bigger per level (now +${l * 4}%)` },
   ];
   const bsmLv = (b, id) => (b && b.cshop && b.cshop[id]) || 0;
   const bsmTowerMult = (p) => { const b = p && p.bsm, d = (b && b.best) || 0, x = d <= 25 ? 0.02 * d : 0.5 + 0.5 * Math.log10(1 + (d - 25) / 10); return 1 + x * (1 + 0.04 * bsmLv(b, 'link')); };
-  const bsmCrit = (g, id) => 0.03 + (id === 'pistol' || !id ? 0.01 * gunLv(g).c : 0) + ((id && GUNS[id] && GUNS[id].crit) || 0);   /* only the Revolver has a crit track */
+  const bsmCrit = (g, id) => 0.03 + (id === 'pistol' || id === 'rail' || !id ? 0.01 * gunLv(g).c : 0) + ((id && GUNS[id] && GUNS[id].crit) || 0);   /* the Revolver and the Rail Lance have a crit track */
   /* damage per second to one target with every pellet landing (no close-range bonus, no chain/blast extras), crits averaged */
-  const gunDps = (id, g, b) => GUNS[id].dmg * Math.pow(1.12, gunLv(g).d) * GUNS[id].pellets * gunRate(id, g, 1) * (1 + bsmCrit(g, id) * ((b ? bsmCritMult(b) : 2.5) - 1)) * (b ? bsmDmgBonus(b) : 1);
+  const gunDps = (id, g, b) => { const D = gunDef(id, b) || GUNS[id], L = gunLv(g);
+    const extra = (D.burn ? 1 + D.burn * (1 + (id === 'flamer' ? 0.06 * L.c : 0)) : 1) * (D.shatter && D.slow ? 1 + D.shatter + (id === 'frost' ? 0.04 * L.c : 0) : 1) * (D.ramp ? (1 + Math.min(D.ramp.max + (id === 'voidray' ? 0.04 * L.c : 0), 3 + D.ramp.max)) / 2 : 1);
+    const shots = D.rockets ? D.rockets + (id === 'swarm' ? Math.floor(L.c / 5) : 0) : (D.saws || 1);
+    return D.dmg * Math.pow(1.12, L.d) * (D.dmgK || 1) * D.pellets * shots * gunRate(id, g, 1) * (D.rateK || 1) * (1 + Math.min(1, bsmCrit(g, id) + (D.critAdd || 0)) * ((b ? bsmCritMult(b) : 2.5) - 1)) * (b ? bsmDmgBonus(b) : 1) * extra; };
   const bsmCritMult = (b) => 2.5 + 0.1 * ((b.perks && b.perks.critdmg) || 0);
   const bsmSpeed = (b) => BSM.speed * (1 + 0.03 * ((b && b.perks && b.perks.swift) || 0)) * (1 + 0.03 * bsmLv(b, 'boots'));
   const bsmDodgeCd = (b) => BOSS.dodgeCd * (1 - 0.06 * ((b && b.perks && b.perks.quick) || 0));
@@ -1048,11 +1424,13 @@
   const bestReward = (t) => Math.round(80 * Math.pow(4, t));                       // Scrap paid when you reach tier t (1-based)
   // Daily Bounties: three contracts, the same kinds for everyone, sized to your best depth
   const BOUNTY_KINDS = [
-    { k: 'kill', type: 'rat', n: 60 }, { k: 'kill', type: 'crawler', n: 40 }, { k: 'kill', type: 'wisp', n: 25 }, { k: 'kill', type: 'brute', n: 12 },
+    { k: 'kill', n: 120 }, { k: 'kill', n: 250 }, { k: 'elite', n: 2 }, { k: 'hazard', n: 5 },
     { k: 'floors', n: 10 }, { k: 'floors', n: 20 }, { k: 'nohit', n: 3 }, { k: 'scrap', n: 1 }, { k: 'warden', n: 1 },
   ];
   function bountyText(b) {
-    if (b.k === 'kill') return `Defeat ${b.n} ${ENEMIES[b.type].name}s`;
+    if (b.k === 'kill') return b.type && ENEMIES[b.type] ? `Defeat ${b.n} ${ENEMIES[b.type].name}s` : `Defeat ${b.n} enemies`;
+    if (b.k === 'elite') return `Defeat ${b.n} golden Elites`;
+    if (b.k === 'hazard') return `Clear ${b.n} floors that have a floor hazard (water, ice, sludge, lava, void)`;
     if (b.k === 'floors') return `Clear ${b.n} floors`;
     if (b.k === 'nohit') return `Clear ${b.n} floors without taking a hit`;
     if (b.k === 'scrap') return `Earn ${fmt(b.n)} Scrap`;
@@ -1085,10 +1463,10 @@
   };
   const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary', 'mythic'];
   const PLAYER_SLOTS = ['hat', 'face', 'top', 'legs', 'shoes', 'back', 'aura', 'trail', 'hand'];
-  const TOWER_SLOTS = ['glass', 'trim', 'floor', 'roof', 'beacon', 'banner', 'sign'];
+  const TOWER_SLOTS = ['glass', 'trim', 'floor', 'roof', 'beacon', 'banner', 'sign', 'lights'];
   const SLOT_INFO = {
     hat: ['🎩', 'Hats'], face: ['🕶️', 'Face'], top: ['👕', 'Tops'], legs: ['👖', 'Legs'], shoes: ['👟', 'Shoes'], back: ['🎒', 'Back'], aura: ['💫', 'Auras'], trail: ['✨', 'Trails'], hand: ['🧤', 'Hands'],
-    glass: ['🪟', 'Glass'], trim: ['💡', 'Neon trim'], floor: ['🟫', 'Floors'], roof: ['🏛️', 'Rooftops'], beacon: ['🔆', 'Beacons'], banner: ['🚩', 'Banners'], sign: ['🔤', 'Name signs'],
+    glass: ['🪟', 'Glass'], trim: ['💡', 'Neon trim'], floor: ['🟫', 'Floors'], roof: ['🏛️', 'Rooftops'], beacon: ['🔆', 'Beacons'], banner: ['🚩', 'Banners'], sign: ['🔤', 'Name signs'], lights: ['🔦', 'Searchlights'],
   };
   const SKIN_TONES = ['#f9dcc4', '#f1c27d', '#e0ac69', '#c68642', '#a86b3c', '#8d5524', '#6b3e26', '#4a2b1a'];
   const HAIR_STYLES = ['Buzz', 'Short', 'Spiky', 'Long', 'Bun', 'Mohawk', 'Curly', 'Bald', 'Ponytail', 'Afro', 'Waves', 'Undercut'];
@@ -1156,23 +1534,58 @@
     ['ring', 'Gold Ring', '#fbbf24', 'legendary'], ['watch', 'Smart Watch', '#22d3ee', 'legendary'], ['diamond', 'Diamond Hand', '#a5f3fc', 'mythic', 0.3], ['crystal', 'Crystal Hand', '#c084fc', 'mythic', 0.2],
     ['void', 'Void Hand', '#4c1d95', 'mythic'], ['lava', 'Lava Hand', '#f97316', 'mythic'], ['robot', 'Robot Hand', '#64748b', 'mythic', 0.85], ['ghost', 'Ghost Hand', '#e0f2fe', 'mythic']]
     .forEach(([k, n, c, r, metal]) => cosAdd('hand_' + k, { slot: 'hand', kind: k, name: n, col: c, rarity: r, metal: metal || 0 }));
-  // ---- tower (shop): every slot spans the whole climb ----
-  const towerLine = (slot, items) => items.forEach((o, i) => cosAdd(`tw_${slot}_${i}`, { slot, ...o, shop: true, k: i, n: items.length, rarity: rar(i, items.length, ['common', 'rare', 'epic', 'legendary']) }));
-  towerLine('glass', [...COLORS.map(([n, c]) => ({ name: n + ' Glass', col: c, op: 0.3 })), ...COLORS.map(([n, c]) => ({ name: 'Deep ' + n + ' Glass', col: c, op: 0.55 }))]);
-  towerLine('trim', [...COLORS.map(([n, c]) => ({ name: n + ' Neon', col: c, ei: 1.4 })), ...COLORS.map(([n, c]) => ({ name: 'Blazing ' + n + ' Neon', col: c, ei: 3 }))]);
-  towerLine('floor', [...COLORS.map(([n, c]) => ({ name: n + ' Tiles', col: c })), ...COLORS.map(([n, c]) => ({ name: 'Polished ' + n + ' Tiles', col: c, shine: true }))]);
+  // ---- 🏙️ tower pieces v2 (2026-11-18): every piece has its own look (a pattern / shape AND a palette), granted for free
+  // at 🏅 milestones. Ids t2_<slot>_<i>; ordered plain -> fancy, so the climb unlocks them in that order. Old tw_* ids are
+  // migrated once by the server (tcosV2). ----
+  const TPAL = [
+    ['Sunset', ['#f97316', '#ec4899', '#7c3aed']], ['Ocean', ['#0e7490', '#22d3ee', '#e0f2fe']], ['Forest', ['#14532d', '#22c55e', '#bef264']],
+    ['Ember', ['#7f1d1d', '#ef4444', '#fbbf24']], ['Glacier', ['#1e3a8a', '#60a5fa', '#f0f9ff']], ['Candy', ['#f472b6', '#fde68a', '#a5f3fc']],
+    ['Royal', ['#312e81', '#7c3aed', '#fbbf24']], ['Neon', ['#22d3ee', '#a3e635', '#f0abfc']], ['Desert', ['#92400e', '#d6c08a', '#fef3c7']],
+    ['Toxic', ['#365314', '#84cc16', '#facc15']], ['Midnight', ['#020617', '#1e3a8a', '#38bdf8']], ['Sakura', ['#be185d', '#f472b6', '#fff1f2']],
+    ['Gold Rush', ['#78350f', '#f59e0b', '#fef08a']], ['Lagoon', ['#065f46', '#14b8a6', '#a7f3d0']], ['Volcano', ['#1c1917', '#dc2626', '#f97316']],
+    ['Aurora', ['#0f766e', '#22d3ee', '#a78bfa']], ['Mono', ['#18181b', '#71717a', '#f4f4f5']], ['Cyber', ['#0f172a', '#e879f9', '#22d3ee']],
+  ];
+  const TIER_RAR = ['common', 'rare', 'epic', 'legendary'];
+  /* styles: [key, name, tier, extra]; every style is crossed with a window of palettes */
+  const towerSet = (slot, styles, pals, mk) => {
+    const items = []; for (const [st, sn, tier, ex] of styles) for (const [pn, pal] of pals) items.push({ ...mk(st, sn, pn, pal, ex), rarity: TIER_RAR[tier], tier });
+    items.sort((a, b) => a.tier - b.tier); items.forEach((o, i) => cosAdd(`t2_${slot}_${i}`, { slot, ...o, shop: true, k: i, n: items.length }));
+  };
+  const palWin = (a, n) => Array.from({ length: n }, (_, i) => TPAL[(a + i) % TPAL.length]);
+  /* glass / neon trim / floors: per-floor patterns (solid, fade up the tower, stripes, 5-floor bands) and animated ones */
+  towerSet('glass', [['solid', 'Tinted', 0], ['fade', 'Fade', 1], ['stripes', 'Striped', 1], ['bands', 'Banded', 2], ['wave', 'Tidal', 3, 'wave']], palWin(0, 12),
+    (st, sn, pn, pal, anim) => ({ name: `${pn} ${sn} Glass`, pat: st, pal, col: pal[1], col2: pal[2], anim }));
+  towerSet('trim', [['solid', 'Neon', 0], ['fade', 'Fade Neon', 1], ['bands', 'Band Neon', 2], ['chase', 'Chaser', 3, 'chase'], ['twinkle', 'Twinkle', 3, 'twinkle']], palWin(6, 12),
+    (st, sn, pn, pal, anim) => ({ name: `${pn} ${sn}`, pat: st, pal, col: pal[1], col2: pal[2], anim, ei: st === 'solid' ? 1.6 : 2.4 }));
+  towerSet('floor', [['solid', 'Tiles', 0], ['stripes', 'Striped Tiles', 1], ['fade', 'Fade Tiles', 1], ['bands', 'Banded Tiles', 2], ['polished', 'Marble', 2]], palWin(3, 12),
+    (st, sn, pn, pal) => ({ name: `${pn} ${sn}`, pat: st === 'polished' ? 'fade' : st, pal, col: pal[1], col2: pal[2], shine: st === 'polished' }));
+  /* rooftops: 20 shapes (10 classic + 10 new) in Steel / Bronze / Gold, with a palette accent on the glowing bits */
   const ROOFS = ['Spire', 'Dome', 'Antenna Mast', 'Helipad', 'Pyramid', 'Satellite Dish', 'Roof Garden', 'Clock Tower', 'Wind Turbine', 'Obelisk'];
-  towerLine('roof', ROOFS.flatMap((n, i) => [['Steel', '#94a3b8'], ['Bronze', '#b87333'], ['Golden', '#fbbf24']].map(([m, c]) => ({ name: m + ' ' + n, kind: i, col: c }))).sort((a, b) => (a.col === '#94a3b8' ? 0 : a.col === '#b87333' ? 1 : 2) - (b.col === '#94a3b8' ? 0 : b.col === '#b87333' ? 1 : 2) || a.kind - b.kind));
-  towerLine('beacon', COLORS.map(([n, c], i) => ({ name: n + ' Beacon', col: c, size: 1 + (i / COLORS.length) * 1.2 })));
-  towerLine('banner', [...COLORS.slice(0, 30).map(([n, c], i) => ({ name: n + ' Banners', col: c, col2: COLORS[(i * 7 + 3) % 40][1], pat: 0 })), ...COLORS.slice(10, 40).map(([n, c], i) => ({ name: n + ' Royal Banners', col: c, col2: '#fbbf24', pat: 1 }))]);
-  towerLine('sign', COLORS.map(([n, c]) => ({ name: n + ' Sign', col: c })));
+  const ROOFS2 = ['Crown', 'Lighthouse', 'Pagoda', 'Rocket', 'Castle', 'Ferris Wheel', 'Globe', 'Water Tower', 'Giant Gem', 'Flagpole'];
+  { const roofs = []; const metals = [['Steel', '#94a3b8', 0], ['Bronze', '#b87333', 1], ['Golden', '#fbbf24', 2]];
+    for (const [m, c, tier] of metals) { ROOFS.forEach((n, i) => roofs.push({ name: `${m} ${n}`, kind: i, col: c, col2: TPAL[(i * 5) % TPAL.length][1][2], tier }));
+      ROOFS2.forEach((n, i) => roofs.push({ name: `${m} ${n}`, kind: 12 + i, col: c, col2: TPAL[(i * 7 + 3) % TPAL.length][1][1], tier: tier + 1 })); }
+    roofs.sort((a, b) => a.tier - b.tier || a.kind - b.kind); roofs.forEach((o, i) => cosAdd(`t2_roof_${i}`, { slot: 'roof', ...o, rarity: TIER_RAR[o.tier], shop: true, k: i, n: roofs.length })); }
+  /* beacons: shapes x palettes */
+  towerSet('beacon', [['orb', 'Orb', 0], ['cube', 'Cube', 0], ['diamond', 'Diamond', 1], ['crystal', 'Crystal', 1], ['halo', 'Halo', 2], ['twin', 'Twin Orbs', 2], ['flame', 'Flame', 3], ['skybeam', 'Sky Beam', 3]], palWin(0, 6),
+    (st, sn, pn, pal) => ({ name: `${pn} ${sn} Beacon`, kind: st, pal, col: pal[1], col2: pal[2], size: 1.3 }));
+  /* banners: patterns x palettes */
+  towerSet('banner', [['edge', 'Banners', 0], ['split', 'Split Banners', 1], ['stripes', 'Striped Banners', 1], ['emblem', 'Emblem Banners', 2], ['royal', 'Royal Banners', 3]], palWin(8, 10),
+    (st, sn, pn, pal) => ({ name: `${pn} ${sn}`, pat: st, pal, col: pal[1], col2: st === 'royal' ? '#fbbf24' : pal[2], col3: pal[0] }));
+  /* name signs: an icon + a coloured plate */
+  towerSet('sign', [['', 'Sign', 0], ['⚡', 'Volt Sign', 1], ['🔥', 'Blaze Sign', 1], ['💎', 'Gem Sign', 2], ['👑', 'Crown Sign', 2], ['🌟', 'Star Sign', 3]], palWin(2, 9),
+    (icon, sn, pn, pal) => ({ name: `${pn} ${sn}`, icon, pal, col: pal[2], col2: pal[0], bg: pal[0] }));
+  /* 🔦 searchlights from the roof corners */
+  towerSet('lights', [['up', 'Spotlights', 0], ['sweep', 'Sweepers', 1], ['cross', 'Crossbeams', 2], ['spin', 'Lighthouse Beams', 2], ['party', 'Party Lights', 3]], palWin(10, 8),
+    (st, sn, pn, pal) => ({ name: `${pn} ${sn}`, kind: st, pal, col: pal[1], col2: pal[2] }));
   // ---- tower exclusives: only from crates, animated ----
   [['glass', 'prism', 'Prism Glass', '#ff3d7f', 'rainbow'], ['glass', 'galaxy', 'Galaxy Glass', '#4c1d95', 'galaxy'], ['glass', 'molten', 'Molten Glass', '#f97316', 'pulse'],
    ['trim', 'rainbow', 'Rainbow Neon', '#ff3d7f', 'rainbow'], ['trim', 'plasma', 'Plasma Neon', '#22d3ee', 'pulse'], ['trim', 'star', 'Starlight Neon', '#fef08a', 'pulse'],
    ['floor', 'gold', 'Gold Leaf Floors', '#fbbf24', null], ['floor', 'void', 'Void Floors', '#1e1b4b', 'pulse'],
    ['roof', 'holo', 'Holo Crown', '#22d3ee', 'rainbow'], ['roof', 'hole', 'Black Hole', '#7c3aed', 'galaxy'],
-   ['beacon', 'nova', 'Supernova Beacon', '#ffffff', 'rainbow'], ['banner', 'aurora', 'Aurora Banners', '#14b8a6', 'rainbow'], ['sign', 'prism', 'Prismatic Sign', '#ff3d7f', 'rainbow']]
-    .forEach(([slot, k, n, c, anim]) => cosAdd(`twx_${slot}_${k}`, { slot, name: n, col: c, col2: '#ffffff', anim, rarity: 'mythic', exclusive: true, kind: slot === 'roof' ? (k === 'holo' ? 10 : 11) : undefined, size: 2.6, op: 0.4, ei: 3, pat: 1 }));
+   ['beacon', 'nova', 'Supernova Beacon', '#ffffff', 'rainbow'], ['banner', 'aurora', 'Aurora Banners', '#14b8a6', 'rainbow'], ['sign', 'prism', 'Prismatic Sign', '#ff3d7f', 'rainbow'],
+   ['lights', 'aurora', 'Aurora Beams', '#22d3ee', 'rainbow']]
+    .forEach(([slot, k, n, c, anim]) => cosAdd(`twx_${slot}_${k}`, { slot, name: n, col: c, col2: '#ffffff', anim, rarity: 'mythic', exclusive: true, kind: slot === 'roof' ? (k === 'holo' ? 10 : 11) : slot === 'lights' ? 'party' : undefined, size: 2.6, op: 0.4, ei: 3, pat: 1 }));
   // ---- more player items (crates) ----
   COLORS.slice(20, 40).forEach(([n, c], i) => cosAdd('hat_cap2_' + i, { slot: 'hat', kind: 'cap', name: n + ' Cap', col: c, rarity: i < 10 ? 'rare' : 'epic' }));
   COLORS.slice(20, 32).forEach(([n, c], i) => cosAdd('top_glowtee_' + i, { slot: 'top', style: 'tee', pattern: 'glow', name: n + ' Glow Tee', col: '#111827', col2: c, rarity: i < 6 ? 'epic' : 'legendary' }));
@@ -1263,25 +1676,19 @@
     .forEach(([slot, id, name, kind, col, mil, rarity]) => cosAdd(id, { slot, name, col, rarity, mil, ...(slot === 'top' ? { style: kind, col2: '#fbbf24', pattern: rarity === 'mythic' ? 'glow' : undefined } : slot === 'shoes' ? { style: 'rocket' } : kind ? { kind } : {}), ...(slot === 'aura' && rarity === 'mythic' ? { anim: 'rainbow' } : {}), ...(slot === 'hand' ? { metal: 0.9 } : {}) }));
   [['roof', 'crown', 'Milestone Crown', '#fbbf24', 'pulse', 33, 10], ['beacon', 'star', 'Star Beacon', '#fef08a', 'rainbow', 37, null], ['banner', 'legend', 'Legend Banners', '#a855f7', 'rainbow', 41, null], ['glass', 'diamond', 'Diamond Glass', '#a5f3fc', 'rainbow', 45, null], ['trim', 'eternal', 'Eternal Neon', '#ff3d7f', 'rainbow', 47, null]]
     .forEach(([slot, k, n, c, anim, mil, kind]) => cosAdd(`twm_${slot}_${k}`, { slot, name: n, col: c, col2: '#ffffff', anim, rarity: 'mythic', mil, kind: kind ?? undefined, size: 2.8, op: 0.45, ei: 3, pat: 1 }));
+  // ---- 🏃 Parkour cosmetics: never in crates; bought with 🪙 Run Coins in the Parkour shop (pk: price, pkStars: stars needed) ----
+  [['shoes_pk_run', 'shoes', 'Freerunner Sneakers', '#f97316', 'rare', 300, 0, { style: 'sneakers' }], ['trail_pk_speed', 'trail', 'Speedline Trail', '#38bdf8', 'rare', 400, 0, {}],
+   ['back_pk_cape', 'back', "Runner's Cape", '#ef4444', 'epic', 900, 10, { kind: 'cape' }], ['trail_pk_neon', 'trail', 'Neon Runner Trail', '#a3e635', 'epic', 1200, 20, {}],
+   ['top_pk_hoodie', 'top', 'Freerun Hoodie', '#111827', 'epic', 1500, 30, { style: 'hoodie', pattern: 'stripes', col2: '#f97316' }], ['aura_pk_wind', 'aura', 'Tailwind Aura', '#67e8f9', 'legendary', 2500, 45, {}],
+   ['trail_pk_comet', 'trail', 'Rift Comet Trail', '#c084fc', 'legendary', 3500, 60, {}], ['back_pk_wings', 'back', 'Glider Wings', '#e0f2fe', 'legendary', 5000, 75, { kind: 'wings' }],
+   ['shoes_pk_jets', 'shoes', 'Jump Jets', '#22d3ee', 'mythic', 8000, 100, { style: 'rocket' }], ['aura_pk_star', 'aura', 'Hundred-Star Aura', '#fde047', 'mythic', 12000, 120, { anim: 'rainbow' }]]
+    .forEach(([id, slot, name, col, rarity, pk, pkStars, o]) => cosAdd(id, { slot, name, col, rarity, pk, pkStars, ...o }));
   const COS_LIST = Object.values(COS);
   const cosOfSlot = (slot) => COS_LIST.filter((c) => c.slot === slot);
   // ---- tower shop gates and prices ----
-  // Your climb as one number: absolute floors built (Ascension a, floor f -> a*50 + f). Shop item k of n in a slot unlocks
-  // at an even share of the climb, from floor 1 of the first set to floor 1 of the 51st set (Ascension 50).
-  const CLIMB_MAX = 50 * 50 + 1;
+  // Your climb as one number: absolute floors built (Ascension a, floor f -> a*50 + f).
   const climbOf = (p) => ((p && p.asc) || 0) * TOWER.SET + Math.min(TOWER.SET, (p && p.floors) || 1);
-  const cosGate = (c) => (c.shop ? 1 + Math.round(Math.pow(c.k / Math.max(1, c.n - 1), 1.15) * (CLIMB_MAX - 1)) : 0);
   const gateText = (g) => { const a = Math.floor((g - 1) / TOWER.SET), f = ((g - 1) % TOWER.SET) + 1; return a ? `Ascension ${a} · floor ${f}` : `floor ${f}`; };
-  // currency: most cost cash, some Shards, some Prestige Stars; prices follow what that point of the climb is worth
-  const cosCurrency = (c) => (!c.shop ? null : (c.k * 7 + c.slot.length) % 9 < 5 ? 'cash' : (c.k * 7 + c.slot.length) % 9 < 8 ? 'shards' : 'stars');
-  function cosPrice(c) {
-    if (!c.shop) return 0; const g = cosGate(c), t = (g - 1) / (CLIMB_MAX - 1), cur = cosCurrency(c);
-    const asc = Math.floor((g - 1) / TOWER.SET);   // floor prices restart each set while income keeps growing: scale cash by the set's ore value and Ascension bonus
-    if (cur === 'cash') return Math.round(1.5 * TOWER.floorCost((g - 1) % TOWER.SET) * Math.pow(ERA_PRICE_MULT, asc) * ascSellMult(asc) * (1 + (c.k % 3) * 0.25));
-    if (cur === 'stars') return Math.max(1, Math.round(1 + t * 59));
-    const m = Math.round(t * 50 * 26), pr = Math.floor(m / 26), rk = m % 26;   // as if your mine climbed alongside your tower
-    return Math.max(50, Math.round(pr ? 0.15 * prestigeCost(pr - 1) * (0.3 + 0.7 * rk / 25) : 0.6 * rankCost(rk, 0)));
-  }
   // ---- 🏅 Milestones: one ladder across every mode. Tower shop pieces and milestone rewards unlock (free) as you climb it ----
   const achTiers = (p) => ACH_TRACKS.reduce((a, t) => a + Math.min(t.tiers.length, ((p && p.ach) || {})[t.id] || 0), 0);
   const MS_STAT = {
@@ -1302,7 +1709,7 @@
   const cosMilestone = (c) => (c.mil !== undefined ? c.mil : c.shop ? Math.min(MILESTONES.length - 1, Math.round(Math.pow(c.k / Math.max(1, c.n - 1), 1.1) * (MILESTONES.length - 1))) : -1);
   const cosUnlocked = (p, c) => { const i = cosMilestone(c); return i >= 0 && msDone(p, i); };
   // what a crate can drop: player items + hand items + tower exclusives (not the shop's tower pieces)
-  const CRATE_POOL = COS_LIST.filter((c) => !c.shop && !c.base && c.mil === undefined);
+  const CRATE_POOL = COS_LIST.filter((c) => !c.shop && !c.base && c.mil === undefined && !c.pk);
   // 🎰 Casino: Slots (RTP ~97.9%), Wheel of Fortune (~96.5%), Coin Flip (pays x1.94 = 97%). Bets: up to 25% of your cash.
   const CASINO = {
     maxShare: 0.25, minBet: 10, gapMs: 1100,
@@ -1328,7 +1735,198 @@
   const crashMult = (ms) => Math.min(CASINO.crash.max, Math.exp(CASINO.crash.k * Math.max(0, ms) / 1000));
   const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
+  const FEEDBACK_MIN_PLAY = 15 * 60;   /* 💌 seconds of playtime before a player can send feedback (keeps out drive-by spam) */
+  // 📰 What's new list is below.
   const CHANGELOG = [
+    { id: '2026-11-29a', date: 'Nov 29, 2026', title: '📦 New props everywhere', items: [
+      'Streets: fire hydrants, traffic lights and bollards at the crossings. Tower yards: fuel drums, plank and brick stacks, bushes by the door; tower floors: spare parts and fuel drums.',
+      'The Mine camp has lit torches, a grindstone, an ale keg, tools and a stack of gold bars. The Casino has a cabinet, a shelf of coins and standing lamps. The Farm has planks, an axe, a saw and a chair by the fire.',
+      'Fishing islands, the Parkour Park, the Capital market and the Basement (Scrapworks, Magma Forge, Neon Grid, Bone Citadel) got new decorations too. Raid supply drops are now sci-fi chests and Collector Pad loot is sci-fi crates.',
+    ] },
+    { id: '2026-11-27e', date: 'Nov 27, 2026', title: '📷 Parkour cameras', items: [
+      'Parkour has six camera views: first person, behind, over the shoulder, far chase, high view and a front view to look at yourself. Press V or F5 to switch (Shift goes back), or tap 📷 on a phone. Your choice is remembered.',
+    ] },
+    { id: '2026-11-27d', date: 'Nov 27, 2026', title: '🎨 New icons and sounds', items: [
+      'The toolbar and your cash counter have colourful new icons; the Menu, close buttons, minimap zoom and phone buttons got new icons too.',
+      'New sounds for clicks, menus, tabs, coins, level-ups, achievements, quests, crates, purchases and Ascending.',
+      'Parkour: real checkpoint flags (red, then green), FINISH signs, diamond gems and a dressed-up Parkour Park.',
+      'Mine camp ore piles and bar stacks, casino gold, farm logs and harbour crates, barrels, rope and a bucket.',
+      'Tower floors now hum with real factory machinery and a soft money trickle that grow with how many droppers run on your floor.',
+    ] },
+    { id: '2026-11-27c', date: 'Nov 27, 2026', title: '🏃 NEW MODE: Parkour', items: [
+      '🏃 Press 8 (or 🏃 Run on the toolbar) for the Parkour Park: walk into a portal or press I for the menu.',
+      '🗺️ 40 courses in 5 worlds (🏙️ Rooftop Run, 🏭 Rust Works, ❄️ Frostpeak, 🌋 Ember Spires, 🌌 Starlight Rift). 3 ⭐ each: finish, beat the star time, find all 3 💎 gems.',
+      '🦘 Learn moves as you go: Double Jump (1-4), Wall Jump (1-8), Dash that smashes glass (2-8), Glide (3-8) and Grapple (4-8). Moving platforms, crumbling bridges, conveyors, ice, bounce pads, phase blocks, fire jets and more.',
+      '⏱️ Time Trials with 🥉🥈🥇 medal times and a top-10 board, and the 🗼 Endless Spire: a climb that never ends (3 hearts, best height on the board).',
+      '🪙 Run Coins buy upgrades (speed, jump, air control, coin magnet, dash, glide, grapple, hearts) and parkour-only cosmetics (never in crates).',
+      '🏙️ Runner Mastery: every star, medal and Spire metre lifts your tower sales. New 🏃 Runners leaderboard, 🏃 HUD chip and Parkour achievements.',
+    ] },
+    { id: '2026-11-27b', date: 'Nov 27, 2026', title: '🔥 Basement perks doubled', items: [
+      '🔥 Every Basement perk (Perks → Basement) can go twice as high now: Firepower 60, Plating 30, Scrap Magnet 60, Deadeye 20, Light Boots 20, Key Magnet 16, Field Medic 10, Tower Link 50.',
+      '🔥 Boss Cores: +5 for every new 5-floor record (B5, B10, B15...) instead of 1 per boss. Floors you already beat were paid out: check your cores!',
+    ] },
+    { id: '2026-11-27a', date: 'Nov 27, 2026', title: '🎣 Faster Fishing', items: [
+      '⏱️ Fish bite about twice as fast (the wait before a bite is halved; Fishing Speed still cuts it further).',
+      '📈 Fishing levels need much less XP, especially from level 15 on (level 60 needs about a quarter of the old total). Your XP is kept, so you may jump up a few levels right away.',
+    ] },
+    { id: '2026-11-25c', date: 'Nov 25, 2026', title: '🧗 Sky Climb: real falls', items: [
+      '🧗 Stepping off a platform on the Sky Climb now always makes you fall. You no longer snap straight down onto a platform below; you drop onto it (lifts going down still carry you).',
+    ] },
+    { id: '2026-11-25b', date: 'Nov 25, 2026', title: '🎣 Fishing fights back', items: [
+      '🎯 Hooking a fish now starts a FIGHT: a ring closes on a key (A, D, W, S or Space; tap the buttons on a phone). Press it while the ring is on the target.',
+      '✨ Perfect hits give +5% XP and Shells each, +25% more when every hit is perfect. Miss more than your 🧵 line allows and it snaps (a spare miss at Fishing level 20 and 45).',
+      '🏆 Trophies and 💰 treasure fight longer and faster; later islands are quicker too. Sea creatures still jump straight out.',
+      '🎣 A new rod that bends: wind-up and whip on the cast, nibbles, a deep bend on the bite, a spinning reel, and your catch flies out of the water into your hands.',
+    ] },
+    { id: '2026-11-25a', date: 'Nov 25, 2026', title: '🎣 Fishing grows your tower', items: [
+      '🏙️ Angler Mastery now works like the farm and the Basement: +2% tower sales per Fishing level (slower after level 26, about +95% at level 60).',
+      '🏆 Every trophy fish tier you catch (bronze, silver, gold, diamond) adds another +1% tower sales: up to +80%.',
+      '🎣 New 🎣 chip on the HUD and a new 🎣 Anglers leaderboard (Fishing level, fish caught, creatures slain, trophies).',
+    ] },
+    { id: '2026-11-24c', date: 'Nov 24, 2026', title: '🎣 Fishing', items: [
+      '🎣 NEW MODE: Fishing (key 7, menu I). Cast at the water, wait for the wake and the splash, then click to reel in: fish, 💰 treasure, 🏆 trophies or 🦑 sea creatures that climb out and attack (right click throws your 🔱 harpoon, it pierces 3).',
+      '⛵ Four islands: ⚓ Driftwood Harbor, 🌿 Mudreed Marsh (rain, junk, drifting 🔆 Hotspots, the Rigger), 🪷 Lilyglass Lagoon (12 trophy frogs, bronze to diamond with pity) and 🌋 Ember Caldera (lava fishing with lava rods, fire trophy fish and three bosses).',
+      '📈 Fishing levels 1-60 (+1 Health, +0.5 Fishing Speed and +1% tower sales per level). Stats: Fishing Speed (capped per island), Sea Creature, Double Hook, Treasure and Trophy Chance, Wisdom.',
+      '🛠️ 10 rods, 6 armor sets, 5 equipment sets (necklace, cloak, belt, gloves), charms, 6 pets that level with you, rod parts (hooks, lines, sinkers) and 7 baits. Buy them with 🐚 Shells and materials; collections unlock the recipes.',
+      '🧭 Recruit 7 crewmates through quests for permanent stats and boat routes; 📖 the Bestiary gives Health; 🛟 Net Buoys fish while you are away. Weather changes every 10 minutes and an event (🦈 Fin Frenzy, 👻 Ghost Tide, ❄️ Deep Freeze) runs every 4 hours.',
+    ] },
+    { id: '2026-11-24b', date: 'Nov 24, 2026', title: '🏗️ Great Works need floors', items: [
+      '🏗️ Great Works stages are now built with floors: every tower floor anyone on the server builds counts for all three Works. The Sky Spire comes first, the Grand Railway and the Star Forge need more.',
+      '📈 Longer road: stage 50 needs tens of thousands of floors from the whole server. Every stage already finished stays finished.',
+      '🔢 New stat: total floors built (all runs), separate from the floor you are on now. Ascending never takes it away. See it in the Tower panel (V) and Great Works (L).',
+      '🏅 Points from your profit share, mining and the Basement still raise your builder rank; stage rewards go to everyone who has built a floor.',
+    ] },
+    { id: '2026-11-24a', date: 'Nov 24, 2026', title: '⛏️ Prestige keeps your Shards', items: [
+      '🌟 A mine prestige no longer wipes your Shards: it only costs its price, the rest stays.',
+      '⛏️ New rank quota: every rank-up (and the prestige at Z) also needs a number of blocks mined since the last one (shown next to the Shards on the mine panel). Extra blocks carry over.',
+      '✨ "Upgrade everything" now also adds every line’s missing Ore Upgraders (cheapest first), after filling empty floors and before the +1 upgrades.',
+    ] },
+    { id: '2026-11-23a', date: 'Nov 23, 2026', title: '⬆️ Upgrade everything', items: [
+      '⬆️ "Upgrade everything" in the Tower panel now also buys lines on floors that have none yet (cheapest first, as far as your cash goes), then upgrades the rest.',
+    ] },
+    { id: '2026-11-22c', date: 'Nov 22, 2026', title: '🗺️ Basement rooms', items: [
+      '🗺️ Every Basement floor now builds its own room: from cramped 18 m rooms to vast 32 m halls, in shapes like L-halls, twin halls joined by doorways, ring halls, octagons, zig-zag halls, crossroads, four chambers and long halls.',
+      '🌋 Zone hazards run through the new rooms as rivers, pools and moats; the zones’ hand-made rooms still turn up now and then.',
+      '👾 Bigger rooms hold more enemies, smaller rooms fewer. Boss rooms are big and open.',
+    ] },
+    { id: '2026-11-22b', date: 'Nov 22, 2026', title: '🔫 Basement 2.0', items: [
+      '🗺️ Ten zones, ten floors each: Scrapworks, Flooded Sewers, Graveyard Crypt, Fungal Grotto, Alien Hive, Frost Vault, Magma Forge, Neon Grid, Bone Citadel and the Void Rift. Every zone has its own look, its own room layouts and its own enemies.',
+      '👾 32 brand new enemies with new models and new tricks: pouncing hounds, slimes that split, burrowing eels, ghosts that fade through walls, blinking vampires, one-eyed snipers, freezing turrets, lava slugs, a skeleton legion and more.',
+      '👑 A unique boss on every 10th floor (B10 to B100), each with three phases and its own attacks: charges, shockwaves you jump over, sweeping laser beams, meteor rain, burrowing, shields you break by killing its guards. Red marks on the floor show where an attack will land.',
+      '⚠️ Floor hazards: water slows you, ice is slippery, sludge, lava and the void burn while you stand in them. Jump over them!',
+      '🔁 Boss replays: Armory → Floors & bosses lets you fight any boss you have beaten again. Your saved floor stays put; each boss drops its key once a day.',
+      '🔫 Seven new guns: Rail Lance (B15), Hornet Minigun (B25), Dragon’s Breath flamethrower (B35), Cryo Caster (B45), Swarm Pod homing rockets (B55), Buzzsaw Launcher (B65) and the Void Ray (B80).',
+      '🏅 Gun kill tiers: every gun counts its own kills. Bronze 100, Silver 500, Gold 2,000, Diamond 7,500 and Mythic 25,000 kills each give +10% damage and +10 more Damage upgrade levels; Mythic unlocks the gun’s Mastery. Your old kills already count.',
+      '🎨 Gun variants: beat the bosses on B10, B30, B50, B70 and B90 to unlock two new variants each (Blaze Revolver, Scrapstorm SMG, Thunderclap Scattergun, Cluster Thumper, Glacier Lance, Hive Pod, Magma Minigun, Twin Reaper, Void Coil, Singularity Ray).',
+      '📜 Bounties now ask for any enemies, golden Elites and hazard floors instead of the old enemy types.',
+    ] },
+    { id: '2026-11-19f', date: 'Nov 19, 2026', title: '🌾 Farm Crates', items: [
+      '🌟 Prestiges now reset your money: a mine prestige sets your Shards to 0, and ascending your tower empties the Tower Core vault too (cash already went back to $500).',
+      '🌾 Farm Mastery: every farm level now boosts what your tower sells (+2% per level up to level 26, then a bit more each level), like mine ranks and Basement floors.',
+      '🔫 Basement: getting knocked out now restarts the floor you were on instead of sending you back to the last 5-floor checkpoint.',
+      '🌾 New Farm Crate! Every new farm level gives a key (two on every 5th level), and big hauls to the 🎪 Capital market can drop one too.',
+      '🎁 Inside: Farm Coins (up to a 🌽 Bumper Harvest), every crop ripening at once, full coops, free animals, free farmhand training, farm XP, and now and then a cosmetic.',
+      '🐔 Farms that started empty now get their starter chicken and 🪙 60 Farm Coins.',
+    ] },
+    { id: '2026-11-18t', date: 'Nov 18, 2026', title: '🏙️ Brand-new tower cosmetics', items: [
+      '🏙️ Every tower piece was redone: glass, neon and floors now come in patterns (fades up the tower, stripes, bands) and animations (tides, chasers, twinkles), in 18 palettes.',
+      '🏛️ 10 new rooftops: Crown, Lighthouse (with a turning light), Pagoda, Rocket, Castle, Ferris Wheel, Globe, Water Tower, Giant Gem and Flagpole.',
+      '🔆 Beacons come in 8 shapes (orb, cube, diamond, crystal, halo, twin orbs, flame, sky beam); banners in split, striped, emblem and royal styles; name signs get an icon and a coloured plate.',
+      '🔦 New slot: Searchlights on your roof corners (spotlights, sweepers, crossbeams, lighthouse beams, party lights).',
+      '🏅 Milestone cosmetics are now yours the moment you reach the milestone: no more clicking to claim. Your equipped tower pieces moved to the new pieces at the same point of the climb.',
+    ] },
+    { id: '2026-11-18p', date: 'Nov 18, 2026', title: '👆 Hold to buy, tidier floors and a Playtime board', items: [
+      '👆 Hold click on a tower button to keep buying. It starts slow; the new ⭐ Quick Fingers perk (8 levels) speeds it up to about 17 buys a second.',
+      '🏭 Lines fill your floor one column at a time, so the consoles stand in straight rows. Your lines moved to match and kept everything.',
+      '🏷️ Each button shows what it changes under its price, and the line sign shows its Mk and how much it earns per second.',
+      '📋 The Lines Menu perk now costs ⭐ 15 (you keep it if you already own it).',
+      '⏱️ New ⏱️ Playtime leaderboard (Tab): who has played the longest.',
+      '☁️ Clouds no longer drift through tall towers.',
+    ] },
+    { id: '2026-11-16l', date: 'Nov 16, 2026', title: '🎮 A HUD for every mode', items: [
+      '🎮 The farm, the mine, the Basement, the casino and the Sky Climb each have their own HUD at the bottom of the screen with what matters there: what you carry, your backpack, the floor and enemies, your bet, your climb time and checkpoint. The tower panel stays in the world.',
+      '🧺 Farm: you can only pick up as many eggs as your hands (or vehicle) hold. A full load shows in red, and the eggs stay on the ground until you have room.',
+    ] },
+    { id: '2026-11-16k', date: 'Nov 16, 2026', title: '🐔 One big chicken yard', items: [
+      '🐔 Your farm now has one big area per animal: a chicken yard, a duck pond, a goat pen, a cow pasture and a sheep field. Each opens at its farm level.',
+      '🪧 Grow an area by adding animals at its sign, up to 30. Every animal lays on its own, so more animals means more eggs (or milk, or wool) on the ground.',
+      '🪙 Had several coops? They were merged into these areas, with the Farm Coins you spent on extra coops paid back.',
+    ] },
+    { id: '2026-11-16j', date: 'Nov 16, 2026', title: '🖥️ A cleaner graphics menu', items: [
+      '🖥️ Menu → Graphics is rebuilt: pick a preset (Auto, Low … Extreme, or 🔥 Max) and every option below shows what it really is set to. Change any one and you are on ✏️ Custom.',
+      '🎨 Brightness, colour and field of view moved to their own Look section: presets never change them. If you had changed settings before, they carried over as Custom.',
+    ] },
+    { id: '2026-11-16i', date: 'Nov 16, 2026', title: '🎵 Real music + hands-on farming', items: [
+      '🎵 A brand-new soundtrack: real music loops with a playlist for each place (the world by day and by night, the mine, the Basement, the farm, the casino and up on the Sky Climb). Tracks crossfade as you move around.',
+      '🐔 Farm pens are now real yards: buy animals one at a time at each pen’s 🪧 sign (up to 10), watch them wander, and every one of them lays eggs (or milk, or wool) on the ground. Walk over them to pick them up.',
+      '🧺 What you pick up and harvest goes into your arms (or your vehicle) first. Walk to the 🏪 stand and click it to sell what you carry.',
+      '🚜 Own a tractor? Drive it over your fields: it harvests ripe plots, plants your chosen seed in empty ones and waters the rest as you pass.',
+    ] },
+    { id: '2026-11-16h', date: 'Nov 16, 2026', title: '🧗 A new Sky Climb every day', items: [
+      '🧗 The Sky Climb is now built from 11 modular sections, and every day it picks 5 of them in a new order. Same course for everyone that day.',
+      '✨ 5 new sections: 🗿 Pillars (tiny posts), 🎢 Swingers (platforms that swing along the path), 🛟 Bobbers (bob up and down), 💡 Blinkers (every other tile is on) and 〰️ Switchbacks (steep hops in and out).',
+      '🏆 New 🧗 Climbers leaderboard: Sky Climbs beaten, plus who beat today’s course and today’s best time. ⏱️ Best times now count for today’s course only.',
+    ] },
+    { id: '2026-11-16g', date: 'Nov 16, 2026', title: '🧗 Sky Climb fix', items: [
+      '🧗 No more getting pulled back down on the Sky Climb without falling. Platform edges are friendlier: you can stand right on the edge instead of sliding down the side, you pull yourself up onto ledges just above your feet, and you can still jump a split second after stepping off.',
+      '🛡️ The Titan’s attacks can’t reach you up on the climb, and if the game corrects your position you land on the platform under you.',
+    ] },
+    { id: '2026-11-16f', date: 'Nov 16, 2026', title: '🎨 Colour-coded buttons', items: [
+      '🎨 Every tower button is now the same push button, colour-coded by what it upgrades: 🏭 orange Dropper, ✨ purple Ore Upgrader, ➕ cyan new upgrader, 📦 yellow Export Dock, each with its icon on top.',
+    ] },
+    { id: '2026-11-16e', date: 'Nov 16, 2026', title: '🔘 New tower buttons', items: [
+      '🔘 The upgrade desks in your tower are now chunky factory machines with real push buttons (still green when you can afford it, red when you can’t, gold when maxed).',
+      '🕹️ Line desks get a lever, the line-for-sale kiosk a traffic light and Build Floor orange warning posts.',
+    ] },
+    { id: '2026-11-16d', date: 'Nov 16, 2026', title: '🎛️ Crank the graphics', items: [
+      '🎛️ Lots of new Advanced graphics options (Menu): shadow distance, edges and update rate, Ultra ambient occlusion, prop draw distance, surface detail, sharpening, colour, brightness, field of view, clouds and dynamic resolution.',
+      '🔥 Push it further: render scale up to 300%, view distance up to 300%, 16K shadows, strong bloom, FPS limits up to 240.',
+      '🔥 One button, "Crank everything", sets Extreme with every option near the top. Too slow? ↺ Reset advanced.',
+    ] },
+    { id: '2026-11-16c', date: 'Nov 16, 2026', title: '✨ A fresh look', items: [
+      '✨ New look for the HUD: glass panels, one toolbar dock that lights up, raised buttons that press down, smoother menus and toasts, and a new cursor.',
+      '📦 The Basement has ammo crates, barrels and practice targets in its corners.',
+      '🛠️ Fixed: props in the mine and the Basement could stay invisible after coming in from the world.',
+    ] },
+    { id: '2026-11-16b', date: 'Nov 16, 2026', title: '🏡 Neighbourhoods, cars and a new pickaxe', items: [
+      '🚗 Cars are parked along the streets, and houses with gardens fill some of the lots beside the roads.',
+      '⛏️ A new pickaxe model in the mine (its head still shows your pickaxe tier), and the miners now have a camp: tent, camp fire, anvil bench and a woodpile.',
+      '🚜 The farm’s Small Tractor, Combine and Mega Tractor have new models.',
+      '🌾 Hay bales and pumpkins on the farm, plus a farm dog, a cat and some bunnies.',
+    ] },
+    { id: '2026-11-16a', date: 'Nov 16, 2026', title: '🔑 Password recovery', items: [
+      '🔑 Every account can have a recovery code. Forgot your password? Login screen → “Forgot your password?” → your name, the code and a new password.',
+      '🔒 Make your code (or a new one) and change your password in Your Base → Account security. Both ask for your current password.',
+      '⚠️ Already playing? You don’t have a code yet: make one now so a forgotten password can never lock you out.',
+    ] },
+    { id: '2026-11-15e', date: 'Nov 15, 2026', title: '🔫 New Basement guns', items: [
+      '🔫 All five Basement guns have new models (Kenney Blaster Kit): the Revolver, Buzz SMG, Scattergun, Thumper Launcher and the Storm Coil with its glowing core.',
+      '🎯 How they shoot is unchanged.',
+    ] },
+    { id: '2026-11-15d', date: 'Nov 15, 2026', title: '🌅 A livelier world', items: [
+      '🌅 A painted sky with clouds that changes from day to sunset to a starry night.',
+      '🛣️ Streets have street lights, power lines, road signs, dumpsters and the odd roadworks.',
+      '🏭 Empty lots along the roads have water towers, windmills, fuel tanks, shipping containers, solar farms and small factories.',
+      '⛏️ The mine has timber supports, a treasure chest, barrels and a banner.',
+    ] },
+    { id: '2026-11-15c', date: 'Nov 15, 2026', title: '🏭 New machine models', items: [
+      '🏭 Droppers are now tall factory hoppers, Export Docks have a round intake hopper and Ore Upgraders are scanner gates (Kenney Factory Kit).',
+      '✨ Level bands, gems, ore colours, gears, lights and the upgrader scan ring all still show which machine is which.',
+    ] },
+    { id: '2026-11-15b', date: 'Nov 15, 2026', title: '🎨 Real textures & props', items: [
+      '🎨 Every machine, wall and prop now has real photo-scanned surface detail (metal plate, painted plaster) instead of flat plastic.',
+      '🎰 The Casino got a patterned carpet, dark wood panelling, a lounge with sofas and armchairs, a bar table with stools and plants.',
+      '🌾 The Farm has tilled soil, barrels, compost bags, a ladder, a watering can, tools and a picnic table. 🌲 Trees have bark.',
+      '🏭 Every tower has a factory yard: silos, machines, pipes and crates, with warning lights by the door. Factory machines and screens inside too (Kenney Factory Kit).',
+      '🏙️ Tower floors have tool chests, metal racks, fire extinguishers and oil tins. ⛏️ The mine has a little miners’ camp. 🔫 The Basement has concrete panel walls and a tread-plate floor.',
+    ] },
+    { id: '2026-11-15a', date: 'Nov 15, 2026', title: '⚔️ Raids & base defence', items: [
+      '💰 While you are online your tower drops a Cash Crate on its Collector Pad (the gold ring in front of the Tower Core) every 3 min. Walk onto it to bank them.',
+      '🏃 Sneak into someone else’s tower, grab a crate off their pad and run it out the front door to keep it. Banked cash is never at risk, and crates go into your vault when you log off.',
+      '🚪 Laser Doors keep everyone but you and your guild out. ⚡ Blasters (Q, or ⚡ on touch) shoot doors down, and zap raiders inside your tower: 3 hits send them home and the crate goes back.',
+      '📦 Supply Drops fall into the Capital every few minutes (orange on the map): first one there takes it.',
+      '🔒 Raids unlock at level 10. Open ⚔️ Raid in the toolbar.',
+    ] },
     { id: '2026-11-14k', date: 'Nov 14, 2026', title: '📱 Phone fixes', items: [
       '📱 The login page scrolls on phones and the username box sits near the top.',
       '📱 The ☰ menu scrolls (and uses 6 columns in landscape), so every button is reachable. Menus scroll too.',
@@ -1506,45 +2104,93 @@
     ] },
   ];
 
-  // 🧗 Sky Climb v2: six sections winding up a pole in the Capital (steps, beams, sliders, ghost tiles, long jumps, lifts),
-  // a 🚩 checkpoint pad after each. Jump: 7.2 m/s up with gravity 24 -> 1.08 m high, 0.6 s in the air; walk 9 m/s, sprint 14.4.
-  // A platform: { x, y, h (top), sx (along the path), sy (across), ro (yaw), c/s (cos/sin ro), mv?: { dx, dy, dz, per, ph }, bl?: { per, on, ph }, cp?, sec }
-  // scripts/test-parkour.js checks every jump can be made and nothing hits your head.
-  const PK = { T: 0.3, R: 0.3, HEAD: 1.75, LAND: 0.2, POLE: 0.7 };
-  const PARKOUR = (() => {
-    const c = hubSites(0, 0).center, ax = c.x + 30, ay = c.y + 20, P = [], CP = [], SECS = ['Steps', 'Beams', 'Sliders', 'Ghost Tiles', 'Long Jumps', 'Lifts'];
-    let a = 0, h = 0, half = 0, sec = 0;
+  // 🧗 Sky Climb v3: a daily course. Eleven modular sections (PK_SECTIONS); every UTC day 5 of them are picked and shuffled
+  // (seeded by the date, so the server and every client build the same course), winding up a pole in the Capital with a
+  // 🚩 checkpoint pad after each section but the last, then the top. Jump: 7.2 m/s up with gravity 24 -> 1.08 m high,
+  // 0.6 s in the air; walk 9 m/s, sprint 14.4.
+  // A platform: { x, y, h (top), sx (along the path), sy (across), ro (yaw), c/s (cos/sin ro), mv?: { dx, dy, dz, per, ph }, bl?: { per, on, ph }, cp?, sec, kind }
+  // Each section tries a few radii / lead gaps and keeps the first layout that doesn't sit under an earlier platform or
+  // open a shortcut. scripts/test-parkour.js checks a year of daily courses (every jump can be made, nothing hits your head).
+  const PK = { T: 0.3, R: 0.3, HEAD: 1.75, LAND: 0.4, STEP: 0.5, CEIL: -0.15, POLE: 0.7 };   /* LAND > R: if a side stops you, you can stand there; STEP: ledges you pull yourself onto; CEIL: head bumps only well inside the underside */
+  const PK_PER_DAY = 5;
+  /* put(o): { r, sx, sy, gap (edge to edge from the last platform), up (rise from its top), slide? (in/out from the pole), swing? (along the path), lift? (up/down), per, ph, bl? } */
+  const PK_SECTIONS = [
+    { id: 'steps', name: 'Steps', icon: '🪜', col: '#38bdf8', rs: [7, 8.5, 10], cp: [1.4, 0.6], build: (put, r) => { for (let i = 0; i < 7; i++) put({ r, sx: 2.1, sy: 2.1, gap: 1.3 + (i % 3) * 0.3, up: 0.7 }); } },
+    { id: 'beams', name: 'Beams', icon: '🪵', col: '#a78bfa', rs: [7.5, 9, 10.5], cp: [1.5, 0.5], build: (put, r) => { for (let i = 0; i < 6; i++) put({ r: r + (i % 2 ? 0.7 : -0.7), sx: 3, sy: 0.55, gap: 1.5, up: 0.45 }); } },   /* narrow and zig-zagging */
+    { id: 'sliders', name: 'Sliders', icon: '↔️', col: '#f472b6', rs: [8, 9.5, 11], cp: [1.8, 0.6], build: (put, r) => { for (let i = 0; i < 5; i++) put({ r, sx: 1.9, sy: 1.9, gap: 1.8, up: 0.6, slide: 1.9, per: 3.6, ph: i * 0.27 }); } },   /* slide in and out from the pole */
+    { id: 'ghost', name: 'Ghost Tiles', icon: '👻', col: '#e2e8f0', rs: [7, 8.5, 10], cp: [1.7, 0.5], build: (put, r) => { for (let i = 0; i < 6; i++) put({ r, sx: 1.7, sy: 1.7, gap: 1.7, up: 0.55, bl: { per: 3, on: 0.62, ph: 1 - i * 0.16 } }); } },   /* fade out in a wave */
+    { id: 'long', name: 'Long Jumps', icon: '🦘', col: '#fb923c', rs: [10, 11.5, 8.5], cp: [6.2, 0.15], build: (put, r) => { for (let i = 0; i < 4; i++) put({ r, sx: 2, sy: 1.5, gap: i ? 6.2 : 4.5, up: 0.15 }); } },   /* sprint (Shift) or you won't make it */
+    { id: 'lifts', name: 'Lifts', icon: '🛗', col: '#4ade80', rs: [10, 8.5, 11.5], cp: [1.6, 0.7], build: (put, r) => { for (let i = 0; i < 3; i++) { put({ r, sx: 1, sy: 1, gap: 1.6, up: 0.75 }); put({ r, sx: 1, sy: 1, gap: 1.8, up: 0.75 }); put({ r, sx: 2, sy: 2, gap: 1.6, up: 0.2 + 1.3, lift: 1.3, per: 5, ph: i * 0.3 }); } } },   /* two pillars, then a lift up to the next */
+    /* ✨ new pieces */
+    { id: 'pillars', name: 'Pillars', icon: '🗿', col: '#facc15', rs: [8, 9.5, 7], cp: [1.3, 0.5], build: (put, r) => { for (let i = 0; i < 7; i++) put({ r, sx: 0.9, sy: 0.9, gap: 1.2 + (i % 2) * 0.4, up: 0.5 + (i % 3) * 0.15 }); } },   /* tiny posts: land precisely */
+    { id: 'swingers', name: 'Swingers', icon: '🎢', col: '#22d3ee', rs: [8.5, 10, 7.5], cp: [2.8, 0.4], build: (put, r) => { for (let i = 0; i < 5; i++) put({ r, sx: 1.8, sy: 1.8, gap: 2.8, up: 0.4, swing: 1.0, per: 3.2, ph: i * 0.31 }); } },   /* swing back and forth along the path: jump when the next one comes close */
+    { id: 'bobbers', name: 'Bobbers', icon: '🛟', col: '#f87171', rs: [8, 9.5, 7], cp: [1.5, 0.5], build: (put, r) => { for (let i = 0; i < 5; i++) put({ r, sx: 1.8, sy: 1.8, gap: 1.5, up: 0.1, lift: 0.45, per: 2.6, ph: i * 0.37 }); } },   /* bob up and down out of step */
+    { id: 'blinkers', name: 'Blinkers', icon: '💡', col: '#c084fc', rs: [7.5, 9, 10.5], cp: [1.5, 0.5], build: (put, r) => { for (let i = 0; i < 6; i++) put({ r, sx: 2.4, sy: 1.3, gap: 1.4, up: 0.45, bl: { per: 2.4, on: 0.6, ph: (i % 2) * 0.5 } }); } },   /* every other tile is on: keep moving */
+    { id: 'switch', name: 'Switchbacks', icon: '〰️', col: '#86efac', rs: [8.5, 10, 7.5], cp: [1.4, 0.6], build: (put, r) => { for (let i = 0; i < 6; i++) put({ r: r + (i % 2 ? 1.2 : -1.2), sx: 1.6, sy: 1.6, gap: 1.7, up: 0.75 }); } },   /* hop in and out from the pole, steeply */
+  ];
+  const pkDayKey = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);   /* UTC, same as the server's daily reward day */
+  /* the sections for a day: 5 of PK_SECTIONS, shuffled, seeded by the date */
+  const pkPick = (day) => {
+    let h = 2166136261; for (const ch of String(day)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+    let a = h >>> 0; const rnd = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const ids = PK_SECTIONS.map((x) => x.id); for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    return ids.slice(0, PK_PER_DAY);
+  };
+  const PK_APEX = (7.2 * 7.2) / 48, pkAir = (rise) => (rise > PK_APEX - 0.05 ? -1 : 0.3 + Math.sqrt((2 * (PK_APEX - rise)) / 24));
+  function pkBuild(day) {
+    const c = hubSites(0, 0).center, ax = c.x + 30, ay = c.y + 20, P = [], CP = [], order = pkPick(day), SECS = order.map((id) => PK_SECTIONS.find((x) => x.id === id).name);
+    let a = 0, h = 0, half = 0, pr = 0, sec = 0, kind = 'start';
     const put = (o) => {
-      const r = o.r, first = !P.length; a += first ? 0 : (half + o.gap + o.sx / 2) / r; h = first ? o.h : h + o.up; half = o.sx / 2;
-      const ro = a + Math.PI / 2, q = { x: ax + Math.cos(a) * r, y: ay + Math.sin(a) * r, h: +h.toFixed(3), sx: o.sx, sy: o.sy, ro, c: Math.cos(ro), s: Math.sin(ro), sec };
-      if (o.slide) q.mv = { dx: Math.cos(a) * o.slide, dy: Math.sin(a) * o.slide, dz: 0, per: o.per, ph: o.ph };   /* slides in and out from the pole */
-      if (o.lift) { q.mv = { dx: 0, dy: 0, dz: o.lift, per: o.per, ph: o.ph }; h += o.lift; }   /* goes up and down by +-lift; the next jump is from its top */
+      const r = o.r, first = !P.length, D = half + o.gap + o.sx / 2;
+      if (!first) { const cs = (pr * pr + r * r - D * D) / (2 * pr * r); a += Math.acos(Math.max(-1, Math.min(1, cs))); }   /* centre-to-centre distance D, even when the radius changes */
+      h = first ? o.h : h + o.up; half = o.sx / 2; pr = r;
+      const ro = a + Math.PI / 2, q = { x: ax + Math.cos(a) * r, y: ay + Math.sin(a) * r, h: +h.toFixed(3), sx: o.sx, sy: o.sy, ro, c: Math.cos(ro), s: Math.sin(ro), sec, kind };
+      if (o.slide) q.mv = { dx: Math.cos(a) * o.slide, dy: Math.sin(a) * o.slide, dz: 0, per: o.per, ph: o.ph };
+      if (o.swing) q.mv = { dx: -Math.sin(a) * o.swing, dy: Math.cos(a) * o.swing, dz: 0, per: o.per, ph: o.ph };
+      if (o.lift) { q.mv = { dx: 0, dy: 0, dz: o.lift, per: o.per, ph: o.ph }; h += o.lift; }   /* the next jump is from its top */
       if (o.bl) q.bl = o.bl;
-      if (o.cp) { q.cp = CP.length + 1; CP.push(q); sec++; }
+      if (o.cp) { q.cp = CP.length + 1; CP.push(q); }
       P.push(q); return q;
     };
-    const cp = (r, gap, up) => put({ r, sx: 3, sy: 3, gap, up, cp: 1 });
+    /* two platforms' footprints overlap (one grown by m)? separating-axis test on the rotated rectangles */
+    const obb = (a, sa, b, sb, m) => { const dx = sb.x - sa.x, dy = sb.y - sa.y;
+      for (const [ux, uy] of [[a.c, a.s], [-a.s, a.c], [b.c, b.s], [-b.s, b.c]]) {
+        const ext = (q, mm) => (Math.abs(ux * q.c + uy * q.s) * (q.sx / 2 + mm) + Math.abs(-ux * q.s + uy * q.c) * (q.sy / 2 + mm));
+        if (Math.abs(dx * ux + dy * uy) > ext(a, m) + ext(b, 0)) return false; }
+      return true; };
+    const TS = Array.from({ length: 64 }, (_, i) => i * 0.2);
+    /* does platform j clash with an earlier one: sits under/over it without headroom (at any moment), or a jump to it skips 3+ platforms? */
+    const reach = (q) => Math.hypot(q.sx, q.sy) / 2 + (q.mv ? Math.hypot(q.mv.dx, q.mv.dy) : 0), dz = (q) => (q.mv ? Math.abs(q.mv.dz) : 0);
+    const clash = (j) => { const b = P[j];
+      if (Math.hypot(b.x - ax, b.y - ay) - reach(b) < PK.POLE + PK.R + 0.1) return true;
+      for (let i = 0; i < j; i++) { const q = P[i], d = Math.hypot(b.x - q.x, b.y - q.y), gap = d - reach(b) - reach(q);
+        if (gap < PK.R + 0.2) for (const t of q.mv || b.mv ? TS : [0]) { const sq = pkAt(q, t), sb = pkAt(b, t);
+          if (Math.abs(sb.h - sq.h) < PK.HEAD + PK.T + 0.1 && obb(q, sq, b, sb, PK.R + 0.1)) return true; }
+        if (i <= j - 4) { const rise = b.h - dz(b) - (q.h + dz(q)), at = pkAir(rise); if (at > 0 && gap - PK.LAND <= 14.4 * at * 0.95) return true; } }
+      return false; };
     put({ r: 7, sx: 3, sy: 3, h: 0.55 });   /* start pad */
-    for (let i = 0; i < 9; i++) put({ r: 7, sx: 2.1, sy: 2.1, gap: 1.3 + (i % 3) * 0.3, up: 0.7 });   /* 1 Steps */
-    cp(7, 1.4, 0.6);
-    for (let i = 0; i < 7; i++) put({ r: 7 + (i % 2 ? 0.7 : -0.7), sx: 3, sy: 0.55, gap: 1.5, up: 0.45 });   /* 2 Beams: narrow and zig-zagging */
-    cp(7, 1.5, 0.5);
-    for (let i = 0; i < 5; i++) put({ r: 7.5, sx: 1.9, sy: 1.9, gap: 1.8, up: 0.6, slide: 1.9, per: 3.6, ph: i * 0.27 });   /* 3 Sliders */
-    cp(7, 1.8, 0.6);
-    for (let i = 0; i < 7; i++) put({ r: 7, sx: 1.7, sy: 1.7, gap: 1.7, up: 0.55, bl: { per: 3, on: 0.62, ph: 1 - i * 0.16 } });   /* 4 Ghost Tiles: they fade out in a wave */
-    cp(7, 1.7, 0.5);
-    for (let i = 0; i < 4; i++) put({ r: 10, sx: 2, sy: 1.5, gap: i ? 6.2 : 4.5, up: 0.15 });   /* 5 Long Jumps: sprint (Shift) or you won't make it */
-    cp(10, 6.2, 0.15);
-    for (let i = 0; i < 3; i++) {   /* 6 Lifts: two pillars, then a lift that carries you up to the next one */
-      put({ r: 10, sx: 1, sy: 1, gap: 1.6, up: 0.75 }); put({ r: 10, sx: 1, sy: 1, gap: 1.8, up: 0.75 });
-      put({ r: 10, sx: 2, sy: 2, gap: 1.6, up: 0.2 + 1.3, lift: 1.3, per: 5, ph: i * 0.3 });
-    }
-    const top = put({ r: 10, sx: 3.6, sy: 3.6, gap: 1.6, up: 0.7 });
-    return { ax, ay, P, CP, SECS, top, start: P[0] };
-  })();
+    order.forEach((id, k) => {
+      const S0 = PK_SECTIONS.find((x) => x.id === id), last = k === order.length - 1; sec = k; kind = id;
+      const snap = { n: P.length, ncp: CP.length, a, h, half, pr }; let ok = false;
+      for (const lead of [0, 1.2, 2.4, 3.6, 4.8]) { for (const r of [...S0.rs, ...[7, 8.5, 10, 11.5, 12.5].filter((x) => !S0.rs.includes(x))]) {   /* its own radii first, then any */
+        let firstPut = true; const wrap = (o) => { const g = firstPut ? o.gap + lead : o.gap; firstPut = false; return put({ ...o, gap: g }); };
+        S0.build(wrap, r);
+        if (last) { kind = 'top'; put({ r, sx: 3.6, sy: 3.6, gap: Math.max(1.6, S0.cp[0]), up: Math.max(0.4, S0.cp[1]) }); kind = id; } else put({ r, sx: 3, sy: 3, gap: S0.cp[0], up: S0.cp[1], cp: 1 });
+        let bad = false; for (let j = snap.n; j < P.length && !bad; j++) bad = clash(j);
+        if (!bad) { ok = true; break; }
+        P.length = snap.n; CP.length = snap.ncp; ({ a, h, half, pr } = snap);
+      } if (ok) break; }
+      if (!ok) { S0.build(put, S0.rs[0]); if (last) put({ r: S0.rs[0], sx: 3.6, sy: 3.6, gap: Math.max(1.6, S0.cp[0]), up: Math.max(0.4, S0.cp[1]) }); else put({ r: S0.rs[0], sx: 3, sy: 3, gap: S0.cp[0], up: S0.cp[1], cp: 1 }); }   /* nothing fits: the test reports it */
+    });
+    P[P.length - 1].kind = 'top';
+    return { day, order, ax, ay, P, CP, SECS, top: P[P.length - 1], start: P[0] };
+  }
   /* where a platform is at time t (seconds); on === false while a ghost tile is faded out */
   const pkAt = (q, t) => { if (!q.mv && !q.bl) return q; const M = q.mv, k = M ? Math.sin((t / M.per + M.ph) * 2 * Math.PI) : 0;
     return { x: q.x + (M ? M.dx * k : 0), y: q.y + (M ? M.dy * k : 0), h: q.h + (M ? M.dz * k : 0), on: !q.bl || ((((t / q.bl.per + q.bl.ph) % 1) + 1) % 1) < q.bl.on }; };
+  /* the live course: one object whose fields are swapped when the day changes (code keeps a reference to G.PARKOUR) */
+  const PARKOUR = pkBuild(pkDayKey());
+  const pkSetDay = (day) => { if (day && day !== PARKOUR.day) { Object.keys(PARKOUR).forEach((k) => delete PARKOUR[k]); Object.assign(PARKOUR, pkBuild(day)); return true; } return false; };
   const pkIn = (q, st, x, y, m) => { const dx = x - st.x, dy = y - st.y; return Math.abs(dx * q.c + dy * q.s) <= q.sx / 2 + m && Math.abs(-dx * q.s + dy * q.c) <= q.sy / 2 + m; };
   /* the platform you stand on: the highest top under (x, y) at or below height z ({ i: -1, h: 0 } = the ground) */
   const pkSupport = (x, y, z, t) => { let i = -1, g = 0; PARKOUR.P.forEach((q, j) => { const st = pkAt(q, t); if (st.on !== false && st.h <= z + 0.001 && st.h > g && pkIn(q, st, x, y, PK.LAND)) { g = st.h; i = j; } }); return { i, h: g }; };
@@ -1556,25 +2202,29 @@
     return false;
   };
   /* jumping from feet z0 up to z1: the feet height where your head hits a platform's underside, or null */
-  const pkCeil = (x, y, z0, z1, t) => { let b = null; for (const q of PARKOUR.P) { const st = pkAt(q, t), u = st.h - PK.T - PK.HEAD; if (st.on !== false && z0 <= u + 0.01 && z1 > u && (b === null || u < b) && pkIn(q, st, x, y, PK.R * 0.6)) b = u; } return b; };
+  const pkCeil = (x, y, z0, z1, t) => { let b = null; for (const q of PARKOUR.P) { const st = pkAt(q, t), u = st.h - PK.T - PK.HEAD; if (st.on !== false && z0 <= u + 0.01 && z1 > u && (b === null || u < b) && pkIn(q, st, x, y, PK.CEIL)) b = u; } return b; };
+  /* a ledge you can pull yourself onto from feet height z: the highest top a little above your feet that you're touching, with room above it */
+  const pkStep = (x, y, z, t) => { let i = -1, g = -1; PARKOUR.P.forEach((q, j) => { const st = pkAt(q, t); if (st.on !== false && st.h > z && st.h <= z + PK.STEP && st.h > g && pkIn(q, st, x, y, PK.R)) { g = st.h; i = j; } });
+    return i < 0 || pkHit(x, y, g, t) ? null : { i, h: g }; };
   /* the checkpoint pad you're standing on (1...), or 0 */
   const pkCpAt = (x, y, z) => { for (const q of PARKOUR.CP) if (Math.abs(z - q.h) < 0.4 && pkIn(q, q, x, y, 0.6)) return q.cp; return 0; };
   return {
-    CASINO, casinoMaxBet, rouletteWin, crashMult, bjValue, CHANGELOG, PARKOUR, PK, pkAt, pkSupport, pkGround, pkHit, pkCeil, pkCpAt,
+    CASINO, casinoMaxBet, rouletteWin, crashMult, bjValue, CHANGELOG, FEEDBACK_MIN_PLAY, PARKOUR, PK, PK_SECTIONS, PK_PER_DAY, pkDayKey, pkPick, pkBuild, pkSetDay, pkAt, pkSupport, pkGround, pkHit, pkCeil, pkStep, pkCpAt,
     MILESTONES, msDone, msCount, cosMilestone, cosUnlocked, achTiers,
-    COS, COS_LIST, COS_RARITY, RARITY_ORDER, PLAYER_SLOTS, TOWER_SLOTS, SLOT_INFO, SKIN_TONES, HAIR_STYLES, HAIR_COLORS, cosOfSlot, climbOf, cosGate, gateText, cosCurrency, cosPrice, CRATE_POOL,
+    COS, COS_LIST, COS_RARITY, RARITY_ORDER, PLAYER_SLOTS, TOWER_SLOTS, SLOT_INFO, SKIN_TONES, HAIR_STYLES, HAIR_COLORS, cosOfSlot, climbOf, gateText, CRATE_POOL,
     TICK_MS, TICK, CHUNK, AOI, DIRS, ck, parseCk, chunkOf, districtOfChunk, dk, isHubChunk, isRoadChunk, roadAt, hubSites, spiral, districtName,
     hash2, vnoise, RAWS, tileInfo, chunkTiles, vaultOf, inVault, TOWER, footOf, inFoot, isElevTile, wallBlocks,
-    ITEMS, ITEM_IDS, LINES, LINE_SLOTS, lineMachines, slotAt, usedSlots, lineCost, addonCost,
-    absF, topFloorLines, topFloorReady, floorReqLv, floorReqUpg, floorReqExp, floorReqText, linePos, lineValueMult, floorOreMult, orePriceAt, beltTierFor, ORE_BASE, ERA_SETS, ORE_STEP, oreOfFloor, floorsInSet, maxFloorsFor, ascSellMult, oreValue, MACHINES, MACHINE_ORDER, machineCost, GILD_MULT, BELT_TIERS, TIER_COLORS, UPGRADER_MAX_PASSES, upgraderMult, exportBonus,
+    ITEMS, ITEM_IDS, LINES, LINE_SLOTS, V2_SLOTS, lineMachines, slotAt, usedSlots, lineCost, addonCost,
+    absF, topFloorLines, topFloorReady, floorReqLv, floorReqUpg, floorReqExp, floorReqText, linePos, lineValueMult, floorOreMult, orePriceAt, beltTierFor, ORE_BASE, ERA_SETS, ORE_STEP, oreOfFloor, floorsInSet, maxFloorsFor, ascSellMult, oreValue, MACHINES, MACHINE_ORDER, machineCost, GILD_MULT, BELT_TIERS, TIER_COLORS, UPGRADER_MAX_PASSES, upgraderMult, exportBonus, holdBuyGap,
     canUpgrade, maxLevel, tierName, tierStat, upgradeCost, levelOf, upgradesSpent, countOf, claimCost,
-    sideMult,
-    PRISON_SHOP, OLD_TOWER_PERKS, BSM_SHOP, bsmLv, prisonLv, pmShards, pmDrops, pmSpeed, enchMax, COMBO, comboMult, MINE_CONTRACTS, contractTarget, RUSH, pickCost, MINE, BLOCKS, RANKS, rankCost, prestigeCost, MINE_PACE, prestigeTier, MINING_MAX, COMBAT_MAX, MINE_XP_RATE, SKILL_XP, skillLevel, mineSellMult, mineMastery, masteryMult, mineComposition, ENCHANTS, BACKPACK, bpCap, mineSize, mineExpandCost, breakTime,
+    sideMult, farmTowerMult, fishTowerMult, fishTrophyTiers, pkrTowerMult,
+    PRISON_SHOP, OLD_TOWER_PERKS, BSM_SHOP, BSM_CORES, bsmLv, prisonLv, pmShards, pmDrops, pmSpeed, enchMax, COMBO, comboMult, MINE_CONTRACTS, contractTarget, RUSH, pickCost, MINE, BLOCKS, RANKS, rankCost, prestigeCost, rankQuota, rankReady, MINE_PACE, prestigeTier, MINING_MAX, COMBAT_MAX, MINE_XP_RATE, SKILL_XP, skillLevel, mineSellMult, mineMastery, masteryMult, mineComposition, ENCHANTS, BACKPACK, bpCap, mineSize, mineExpandCost, breakTime,
     QUESTS, walkSpeed, SPRINT, CORE, STAR_FLOOR_EVERY, ascendStars, PRESTIGE_SHOP, shopLv, offlineRate, floorPrice,
     MEDALS, MEDAL_BONUS, lineProgress, floorProgress, medalOfProgress, medalCount, mineTheme, blockColor, sc, xpForLevel, FLOOR_XP, levelReward, PICKAXES, BOOSTS, BOOST_DESC, boostText, boostMult, pickBoost, CRATE_POOLS, poolOf, poolW, rollPool, poolOdds, CRATES, LEVEL_UNLOCKS, ACH_TRACKS, achReward, ACH_TIERS, achPoints, DAILY_POOL, sumProduced, GUILD, BOSS, bossHitDamage, DAY_MS,
     fmt, bossComboMult,
+    BSM_WALL, bsmRoomGen, bsmRoomCheck, bsmFreeSpot, BSM_ZONES, bsmZone, bsmZoneIdx, bsmLoop, BSM_HAZ, bsmHazAt, GUN_TIERS, gunKills, gunTier, tierPerks, GUN_MASTERY, GUN_VARIANTS, VARIANT_IDS, VARIANT_FLOORS, variantCost, variantOpen, gunDef, gunCap,
     BSM, ENEMIES, bsmRay, BSM_EYE, bsmHpMult, bsmDmgMult, bsmScrapMult, bsmBossFloor, bsmBoss, BSM_LAYOUTS, BSM_MODS, bsmPush, bsmBlocked, bsmInObs, bsmRayBox: rayBox, bsmFloorPlan, GUNS, GUN_IDS, GUN_MODS, WONDER_PARTS, wonderParts, gunChain, gunDps, GUN_MODSET, gunMod, gunSpinUp, gunSpread, gunBlast, gunSplash, gunRangeMult, OLD_MODCOST, gunLv, modCost, gunDmg, gunRate, PERKS, perkCost, bsmMaxFloor, bsmCheckpoint, bsmTowerMult, bsmCrit, bsmCritMult, bsmSpeed, bsmDodgeCd, bsmJumps,
     combatLevel, bsmMaxHp, bsmDmgBonus, BEST_TIERS, bestTier, bestReward, BOUNTY_KINDS, bountyText, bountyReward,
-    WORKS, WORK_IDS, WORK_STAGES, WORK_TARGETS, WORK_DAILY_FULL, WORK_OVER_CAP, workStage, workPoints, worksEffects, WORK_POINT_RATE, WORK_SHARE_DEFAULT, CONTRIB_RANKS, contribRank,
+    WORKS, WORK_IDS, WORK_STAGES, WORK_TARGETS, WORK_FLOOR_K, workFloorTarget, workFloorStage, floorsBuiltOf, WORK_DAILY_FULL, WORK_OVER_CAP, workStage, workPoints, worksEffects, WORK_POINT_RATE, WORK_SHARE_DEFAULT, CONTRIB_RANKS, contribRank,
   };
 });
