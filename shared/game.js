@@ -1738,6 +1738,20 @@
   const FEEDBACK_MIN_PLAY = 15 * 60;   /* 💌 seconds of playtime before a player can send feedback (keeps out drive-by spam) */
   // 📰 What's new list is below.
   const CHANGELOG = [
+    { id: '2026-12-06a', date: 'Dec 6, 2026', title: '🌿 The world comes alive', items: [
+      'Townsfolk stroll the sidewalks and the hub plazas. Walk up to one and they stop and wave.',
+      'Pigeons peck around the Capital and the streets, and scatter with a flutter when you run at them.',
+      'Bird flocks circle overhead and butterflies flit about by day; at night fireflies glow and bats come out.',
+      'Every place has its own air now: dust in the Mine and inside towers, embers in the Basement, gold sparkles in the Casino, gulls and sea spray at Fishing, birds and butterflies on the Farm.',
+      'Too busy for your computer? Menu → Settings → Ambient life turns it off (it also thins out on lower graphics).',
+    ] },
+    { id: '2026-12-05a', date: 'Dec 5, 2026', title: '🏃 Smoother movement', items: [
+      'Other players glide smoothly instead of stepping, even on a shaky connection.',
+      'Walking has a bit of weight now: you speed up and slow down over a split second instead of snapping.',
+      'First person: a light head bob in step with your footsteps, a wider view while sprinting, a small lean when you strafe and a springy dip when you land. Turn it off in Menu → Settings → Camera motion.',
+      'Pressing Space just before you land now jumps again instead of ragdolling you (double-tap in the air still ragdolls).',
+      'Fewer hitches: the game prepares its shaders in the background right after you log in.',
+    ] },
     { id: '2026-11-29a', date: 'Nov 29, 2026', title: '📦 New props everywhere', items: [
       'Streets: fire hydrants, traffic lights and bollards at the crossings. Tower yards: fuel drums, plank and brick stacks, bushes by the door; tower floors: spare parts and fuel drums.',
       'The Mine camp has lit torches, a grindstone, an ale keg, tools and a stack of gold bars. The Casino has a cabinet, a shelf of coins and standing lamps. The Farm has planks, an axe, a saw and a chair by the fire.',

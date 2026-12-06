@@ -29,6 +29,23 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-12-06 (claude) — 🌿 Ambient life everywhere (user: "now do this for every aspect of the game make it feel like it has more life"). Deployed 2026-12-06
+- New `public/life.js` (createLife), wired in client.js: import, `const life` + `lifePlace()` above the Fishing section, `life.update(...)` in frame() before trackPerf, Settings → Ambient life (`SETTINGS.life`), `window.__ct.life` (`life.stats()` for tests). `sfx.js`: new synth sound 'flap'.
+- Overworld by day: 18 townsfolk (instanced: legs, arms, torso, head, hair, eyes; they idle, look around, wave when you walk up, step around you), pigeons in groups (peck/walk/hop, scatter when you're < 2.6 m or sprint within 6.5 m), a bird flock, butterflies, pollen. Night: fireflies, bats, fewer townsfolk, no pigeons/butterflies. Inside a tower / upstairs: dust only.
+- Walk map: the area (128 m) rendered from above with MeshDepthMaterial into a 256² target, read back once (rebuilt after ~29 m of travel or 30 s). Townsfolk only walk on sidewalks (roadAt = 1) of unclaimed chunks and hub plazas; pigeons on open unclaimed ground.
+- Other places: Mine dust, Basement embers, Casino sparkles, Fishing gulls + spray, Farm birds/butterflies (fireflies/bats at night), Parkour birds + sparkles.
+- Cost: ~0.06 ms CPU/frame (max 0.3), ~20 draw calls. Counts × 0.7 on Medium, × 0.4 on Low.
+- Checked: npm run check passes; scratch test visits Capital + all 6 modes (no errors, right ambience), screenshots of the Capital (townsperson, pigeons, birds), Farm at night, Basement embers. Pigeon scattering is not screenshot-verified (the test ran at night once).
+
+### 2026-12-05 (claude) — 🏃 Engine feel + performance (user: "refine the game engine itself for more performance and to make it feel less stiff"). Deployed 2026-12-05
+- `public/client.js` only. `damp(k, dt)` (next to `stepper`): frame-rate independent smoothing (`1 - exp(-k dt)`); used for movement, camera follow, avatar turning/limbs.
+- 👥 Other players: `remoteGlide()` + `REMOTE_DELAY` (150 ms) above updateWorld. The 'w' handler keeps `o.buf` (last 8 samples, stamped on the server's 10 Hz beat, drifting toward arrival time); players are drawn between samples, coast up to 110 ms past the newest. `p.rz` = smoothed Sky Climb height. Floor change / >20 m = snap. Measured with injected 0-45 ms jitter: per-frame speed jitter 34.5% → 7.9%.
+- 🎥 `CAMFX` + `tickCamFx()`: head bob tied to `stepper` (dips on each footstep sound), strafe roll, sprint FOV +7, spring landing dip. Only first person (no bob in a vehicle / third person / free cam). Setting `SETTINGS.camfx` (Settings → Camera motion).
+- Movement: ground accel damp 15, stop 22 (was an instant-ish 30), air 5. ⏱️ Jump buffer: `landingIn()` < 0.14 s when Space is pressed falling → `S.jumpBuf`, jumps on landing (was: ragdoll). On the Sky Climb any late press is buffered.
+- ⚡ `warmShaders()` (above frame()): 1.2 s after `S.me`, `renderer.compile` over the scene in 4 ms slices, once (compiles ~76 hidden-content shaders that used to stall their first appearance). `compileAsync` throws on some of our materials in r170: don't use it. PlayerView caches its animated cosmetic nodes (`animParts`, reset in applyLook) instead of traversing the body every frame.
+- Profiled (RTX 5070 Ti, headless): ~2 ms CPU/frame, 426 draw calls, 2.3k objects; three.js scene traversal dominates. Remaining one-off hitches (100-800 ms) happen in the first seconds while chunks/props stream in; not fixed.
+- Checked: npm run check passes; scratch feel test (jitter, FOV 72→79 sprinting, ~4 cm bob, late-Space jump, double-tap ragdoll still works).
+
 ### 2026-11-29 (claude) — 📦 More asset packs in every mode (user: "implement more assets into the game. do it for all the gamemodes"). Deployed 2026-11-29
 - New model folders (all CC0, credits in public/models/CREDITS.txt): kaykit-city, kaykit-furniture, quaternius-scifi, quaternius-downtown; more files in kaykit-dungeon/-platformer/-resources/-tools. Quaternius glTFs were rewritten to keep only the colour map (512 px JPG, decals PNG; normal/ORM dropped, 1-4 MB each). Extracted with a scratch script; unused picks were pruned again.
 - models.js: PROPS cc*/fu*/kd*/pk*/r*/t*/sf*/dt* (+ SMALL), and `unskin()` in load(): skinned props (the SciFi chest is rigged) are drawn as plain meshes in rest pose; a plain clone of a SkinnedMesh renders NOTHING. bsm-models.js `place()` still clones raw, so don't give the Basement skinned files.

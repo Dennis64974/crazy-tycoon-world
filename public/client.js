@@ -12,6 +12,7 @@ import { createMusic } from './music.js';
 import { createSfx } from './sfx.js';
 import { createRanchUI } from './ranch.js';   // 🐾 Critter Ranch menu (public/ranch.js)
 import { createFishMode } from './fish.js';   // 🎣 Fishing: 3D spot, HUD and menu (public/fish.js)
+import { createLife } from './life.js';   // 🌿 ambient life: townsfolk, pigeons, birds, butterflies, motes (public/life.js)
 import { createParkourMode } from './parkour.js';   // 🏃 Parkour: courses, moves, HUD and menu (public/parkour.js)
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -391,8 +392,10 @@ function surfaceHere() {
   if (S.inMine) return 'stone'; if (S.f > 0 || S.towerChunk) return 'metal';
   const c = chunkAtTile(Math.floor(S.x), Math.floor(S.y)); return c && (c.owner || G.isHubChunk(c.cx, c.cy)) ? 'concrete' : 'grass';
 }
-const stepper = { d: 0 };
-function footsteps(moved, sprint) { stepper.d += moved; const stride = sprint ? 3.1 : 2.4; /* walking is brisk (9 m/s): long strides keep steps at 3-4 a second */ if (stepper.d >= stride) { stepper.d = 0; audioFx.step(surfaceHere(), sprint); } }
+const stepper = { d: 0, n: 0, s: 2.4 };
+/* ⚡ frame-rate independent smoothing: x += (target - x) * damp(k, dt) feels the same at 30, 60 or 240 FPS */
+function damp(k, dt) { return 1 - Math.exp(-k * dt); }
+function footsteps(moved, sprint) { stepper.d += moved; const stride = sprint ? 3.1 : 2.4; stepper.s = stride; /* walking is brisk (9 m/s): long strides keep steps at 3-4 a second */ if (stepper.d >= stride) { stepper.d -= stride; if (stepper.d > stride) stepper.d = 0; stepper.n++; audioFx.step(surfaceHere(), sprint); } }
 // ambience: what's around you (checked a few times a second)
 const ambState = { where: 'outdoor', night: 0, busy: 0, belt: 0, next: 0 };
 function tickAudio(now) {
@@ -2184,6 +2187,7 @@ class PlayerView {
     }
     if (legs.style === 'kilt') { put(this.lower, cyl(0.27, 0.36, 0.29, 12), mLegs, 0, 0.75, 0); put(this.lower, cyl(0.305, 0.365, 0.05, 12), std(legs.col2 || '#dc2626', { rough: 0.85 }), 0, 0.62, 0); }
     if (eq.back && C(eq.back)) this.upper.add(makeBack(C(eq.back)));
+    this.animParts = null;   /* ⚡ rebuilt on the next update (see update) */
     const au = C(eq.aura);
     for (const o of [...this.aura.children]) { this.aura.remove(o); disposeTree(o); }
     this.aura.visible = !!au; this.auraDef = au || null; this.auraMeshes = []; this.auraParts = [];
@@ -2211,7 +2215,7 @@ class PlayerView {
     if (!f.self) { if (f.rg && f.rg !== this.rgSeen && !this.rag) { const v = f.rv || [0, 0, 0]; this.startRagdoll(v[0], v[1], f.rg, v[2]); } this.rgSeen = f.rg || 0; }
     if (this.rag) { this.tickRagdoll(dt, x, y, f); return; }
     const dx = x - this.g.position.x, dz = y - this.g.position.z, d = Math.hypot(dx, dz), tele = d > 5;
-    this.spd += ((tele || dt <= 0 ? 0 : Math.min(16, d / dt)) - this.spd) * Math.min(1, dt * 10);
+    this.spd += ((tele || dt <= 0 ? 0 : Math.min(16, d / dt)) - this.spd) * damp(10, dt);
     if (f.face !== undefined) this.yaw = f.face; else if (f.a !== undefined) this.yaw = Math.atan2(Math.cos(f.a), -Math.sin(f.a)); else if (d > 0.004 && !tele) this.yaw = Math.atan2(-dz, dx);
     { const want = f.l !== undefined && !f.self ? Math.max(-1.1, Math.min(1.1, f.l)) : 0; this.pitch = (this.pitch || 0) + (want - (this.pitch || 0)) * Math.min(1, dt * 12);   /* look up / down: mostly the head, a bit the chest */
       this.head.rotation.z = this.pitch * 0.75; this.upper.rotation.z = this.pitch * 0.18; }
@@ -2222,10 +2226,10 @@ class PlayerView {
     } else { if (this.lastJz > 0 && jz === 0) this.squash = 1; this.lastJz = jz; }
     const air = jz > 0.02;
     this.g.position.set(x, (f.yOff || 0) + jz, y);
-    let dy = this.yaw - this.g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); this.g.rotation.y += dy * Math.min(1, dt * 14);
+    let dy = this.yaw - this.g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); this.g.rotation.y += dy * damp(14, dt);
     const run = Math.min(1, this.spd / (G.walkSpeed * G.SPRINT)), moving = this.spd > 0.6 && !air;
     this.walk += this.spd * dt * 1.15;
-    const amp = moving ? 0.35 + 0.6 * run : 0, k = Math.min(1, dt * 14);
+    const amp = moving ? 0.35 + 0.6 * run : 0, k = damp(14, dt);
     this.swing += (Math.sin(this.walk) * amp - this.swing) * k;
     const breathe = Math.sin(t * 2.2), bob = moving ? Math.abs(Math.sin(this.walk)) * (0.04 + 0.07 * run) : breathe * 0.008;
     this.squash = Math.max(0, this.squash - dt * 5);
@@ -2246,14 +2250,15 @@ class PlayerView {
     if (this.blink > 0) this.blink = Math.max(0, this.blink - dt * 7);
     if (this.eyes) { const sy = this.blink > 0.45 ? 0.006 : 0.05; for (const e of this.eyes) e.scale.y = sy; }
     // cosmetics that move: capes flutter with speed, wings flap, flames flicker, propellers spin
-    for (const root of [this.upper, this.lower]) root.traverse((o) => {
-      const u = o.userData; if (!u) return;
+    if (!this.animParts) { const L = (this.animParts = []); for (const root of [this.upper, this.lower]) root.traverse((o) => { const u = o.userData; if (u && (u.cape || u.wing || u.flick !== undefined || u.spinY || u.rainbow)) L.push(o); }); }   /* ⚡ only the parts that move */
+    for (const o of this.animParts) {
+      const u = o.userData;
       if (u.cape) o.rotation.z = 0.08 + Math.min(0.9, this.spd * 0.07) + Math.sin(t * 6) * 0.03 * (moving ? 1 : 0.3);
       else if (u.wing) o.rotation.x = u.wing * (0.45 + Math.sin(t * (air ? 14 : 2.5)) * (air ? 0.35 : 0.08));
       else if (u.flick !== undefined) o.scale.y = 0.8 + Math.sin(t * 24 + u.flick * 2) * 0.25;
       else if (u.spinY) o.rotation.y = t * u.spinY;
       else if (u.rainbow) o.material = glow(`hsl(${(Math.floor(t * 6) % 36) * 10}, 100%, 60%)`, 2.2);   // 36 cached hues
-    });
+    }
     if (this.aura.visible) {
       const a = this.auraDef, s = 1 + Math.sin(t * 3) * 0.05; this.aura.scale.set(s, s, s);
       const rainbow = a.col === 'rainbow' || a.anim === 'rainbow';
@@ -3715,6 +3720,9 @@ function enterRanchView(on) {
   if (on) { buildRanch(); RAN.x = 0; RAN.y = RAN.d / 2 + 6; S.cam.yaw = 0; S.cam.look = -0.1; fpHand.visible = false; fpPick.visible = false; fpGun.visible = false; RAN.sig = ''; FARM_V.shedK = ''; syncRanchCritters(); sfx('open'); ranchHudUpdate(true);
     FARM_V.sig = ''; syncFarm(true); const n = cachedSprite(`🌾 ${S.me.name}'s Farm`, { color: '#fef3c7', size: 44, scale: 0.6 }); RAN.sign.material = n.material; RAN.sign.scale.copy(n.scale); }
 }
+// ===================== 🌿 AMBIENT LIFE (public/life.js does the work) =====================
+const life = createLife({ THREE, scene, camera, renderer, G, S, CH, chunkAt: (cx, cy) => S.chunks.get(G.ck(cx, cy)), sfx: (n, o) => sfx(n, o) });
+const lifePlace = () => (!S.connected ? null : S.map ? 'map' : S.inBsm ? 'bsm' : S.inPkr ? 'pkr' : S.inFish ? 'fish' : S.inCas ? 'cas' : S.inRanch ? 'ranch' : S.inMine ? 'mine' : 'world');
 // ===================== 🎣 FISHING (public/fish.js does the work) =====================
 let _fishMode = null;
 const fishMode = () => _fishMode || (_fishMode = createFishMode({ S, send, el, fmt, toast, sfx, scene, camera, setFov, moveFR, moveK, footsteps, cachedSprite, disposeTree, $, openModal, renderModal, closeModal, modalOpen: () => !!modalKind, typing: () => document.activeElement === chatInput }));
@@ -4416,8 +4424,13 @@ function handle(m) {
       for (const p of m.players) {
         if (p.id === S.myId) { S.myFlags = p; continue; }
         seen.add(p.id); let o = S.players.get(p.id);
-        if (!o) { o = { rx: p.x, ry: p.y }; S.players.set(p.id, o); }
-        if (Math.hypot(o.rx - p.x, o.ry - p.y) > 20) { o.rx = p.x; o.ry = p.y; }
+        if (!o) { o = { rx: p.x, ry: p.y, rz: p.pz || 0 }; S.players.set(p.id, o); }
+        if (Math.hypot(o.rx - p.x, o.ry - p.y) > 20 || (o.f || 0) !== (p.f || 0)) { o.rx = p.x; o.ry = p.y; o.rz = p.pz || 0; o.buf = null; }   /* teleport / elevator: no glide */
+        { const now = performance.now(), B = o.buf || (o.buf = []), last = B.length ? B[B.length - 1].t : 0;
+          /* the server samples everyone 10 times a second: stamp each sample on that steady beat (drifting slowly toward when it
+             really arrived) so network jitter doesn't turn into stutter */
+          let st = now; if (last && now - last < 400) { st = last + 100; st += (now - st) * 0.12; st = Math.max(last + 20, Math.min(now, Math.max(now - 90, st))); }
+          B.push({ t: st, x: p.x, y: p.y, z: p.pz || 0 }); if (B.length > 8) B.shift(); }
         o.rg = 0; Object.assign(o, p);   // rg (ragdoll seed) is only in the packet while it lasts
         if (!playerViews.has(p.id)) playerViews.set(p.id, new PlayerView(p.n, p.c));
       }
@@ -6131,6 +6144,8 @@ function renderModal() {
     };
     const pct = (x) => `${Math.round(x * 100)}%`;
     const fpsCb = el('input', { type: 'checkbox' }); fpsCb.checked = SETTINGS.fps; fpsCb.onchange = () => { SETTINGS.fps = fpsCb.checked; saveSettings(); };
+    const lifeCb = el('input', { type: 'checkbox' }); lifeCb.checked = SETTINGS.life !== false; lifeCb.onchange = () => { SETTINGS.life = lifeCb.checked; saveSettings(); };
+    const cfxCb = el('input', { type: 'checkbox' }); cfxCb.checked = camMotion(); cfxCb.onchange = () => { SETTINGS.camfx = cfxCb.checked; saveSettings(); };
     const tpCb = el('input', { type: 'checkbox' }); tpCb.checked = !!SETTINGS.tpad; tpCb.onchange = () => { SETTINGS.tpad = tpCb.checked; SETTINGS.tpadAsked = true; saveSettings(); setAutoFire(false); S.mouse.ads = false; renderModal(); };
     const SEC_IC = { Graphics: 'graphics', Look: 'look', Display: 'display', Audio: 'audio', Keys: 'keys', Controls: 'controls' };   /* outline icons (Icon collection pack) replace the emoji */
     const section = (title, ...rows) => { const w = title.split(' ').slice(1).join(' '), ic = SEC_IC[w]; return el('div', { class: 'set-sec' }, el('div', { class: 'set-title' }, ...(ic ? [el('img', { class: 'set-ic', src: `ui/icons/o-${ic}.png`, alt: '', draggable: 'false' }), w] : [title])), ...rows); };
@@ -6182,6 +6197,8 @@ function renderModal() {
       row('', el('button', { class: 'btn', onclick: () => { SETTINGS.look = {}; saveSettings(); applyQuality(qualityLevel); renderModal(); } }, '↺ Default look')));
     const displaySec = section('📊 Display',
       row('FPS counter', el('label', { class: 'toggle' }, fpsCb, 'Show')),
+      row('Camera motion', el('label', { class: 'toggle' }, cfxCb, 'Head bob, sprint view, lean')),
+      row('Ambient life', el('label', { class: 'toggle' }, lifeCb, 'Townsfolk, birds, critters, motes')),
       (() => { const c = el('select', { class: 'txt set-select' }); for (const [v, l] of [['0', 'Off (as fast as the screen)'], ['240', '240 FPS'], ['165', '165 FPS'], ['144', '144 FPS'], ['120', '120 FPS'], ['60', '60 FPS'], ['30', '30 FPS (saves battery)']]) { const o = el('option', { value: v }, l); if (String(SETTINGS.fpsCap || 0) === v) o.selected = true; c.append(o); }
         c.onchange = () => { SETTINGS.fpsCap = +c.value; saveSettings(); perf.lowFor = perf.dynLow = 0; }; return row('FPS limit', c); })());
     body.append(el('div', { class: 'set-grid' }, gfxSec, el('div', {}, lookSec, displaySec),
@@ -6542,14 +6559,25 @@ function findInteract() {
 let lastSend = 0, lastSX = 0, lastSY = 0, lastT = performance.now(), shadowAt = 0;
 const camTarget = new THREE.Vector3(), v3 = new THREE.Vector3();
 let lastDraw = 0; const _sunAt = new THREE.Vector3(1e9, 0, 0);
+/* ⚡ shader warm-up: ~1 s after you're in, compile the shaders of everything already in the scene (hidden rooms, effects,
+   bosses), a few ms per frame, so they don't stall a frame the first time they appear. Once per page load (a full pass
+   costs ~10 ms even when nothing is new). renderer.compileAsync is not used: it throws on some of our materials (r170). */
+let warmAt = 0, warmQ = null;
+function warmShaders(now) {
+  if (warmQ && !warmQ.length) return; if (!S.me) return; if (!warmAt) { warmAt = now + 1200; return; } if (now < warmAt) return;
+  if (!warmQ) { warmQ = []; const add = (o, d) => { let n = 0; o.traverse(() => n++); if (n > 150 && d < 4) for (const c of o.children) add(c, d + 1); else warmQ.push(o); }; for (const c of scene.children) add(c, 0); }
+  const t0 = performance.now();
+  while (warmQ.length && performance.now() - t0 < 4) { const o = warmQ.pop(); if (o.parent || o === scene) { try { renderer.compile(o, camera, scene); } catch (e) { console.warn('shader warm-up', e); warmQ.length = 0; } } }
+}
 function frame(now) {
   requestAnimationFrame(frame);
   { const cap = +SETTINGS.fpsCap || 0; if (cap && now - lastDraw < 1000 / cap - 1.5) return; lastDraw = now; }   /* ⚡ FPS cap (Settings): skip frames, saves battery and heat */
   const _t0 = performance.now(), dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; const t = now / 1000; SHADER_TIME.value = t;
-  if (S.connected) { updatePropBatches(); updateHaulUi(now); }
+  if (S.connected) { updatePropBatches(); updateHaulUi(now); warmShaders(now); }
   if (S.recPending && S.me && !modalKind) { S.recPending = false; openModal('reccode'); }   /* 🔑 show a new recovery code once nothing else is open */
   if (MOMO.hud && (!S.inMine || S.inBsm || !S.connected) && !MOMO.hud.classList.contains('hidden')) MOMO.hud.classList.add('hidden');   /* the Momentum HUD only updates inside the mine: hide it on the way out */
   if (S.connected) { if (S.inBsm) updateBsm(dt, now, t); else if (S.inPkr) updatePkr(dt, now, t); else if (S.inFish) updateFish(dt, now, t); else if (S.inCas) updateCas(dt, now, t); else if (S.inRanch) updateRanch(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else updateWorld(dt, now, t); updateCommon(dt, now, t); pumpChunkQueue(6); updateFarTerrain(now); treeRebuild(); tickCrate(dt); tickAudio(now); }
+  life.update(dt, now, t, lifePlace(), { enabled: SETTINGS.life !== false, quality: qualityLevel, night: S.night || 0 });
   trackPerf(dt);
   stylePreviewTick(dt, t);
   if (sun.castShadow) { const hz = SHADOW_HZ;   /* ⚡ cached shadows: redraw when the sun box moved, else 20-60 times a SECOND for moving players and machines (per frame cost 120-240 redraws/s on fast screens) */
@@ -6668,8 +6696,11 @@ function worldJump() {
   if (S.free || S.inMine || !S.connected || S.map || modalKind || S.rag || (S.me && S.me.stunLeft > 0)) return;
   if (!S.air) { S.air = true; S.jvz = 7.2; S.jz = (S.jz || 0) + 0.001; S.jumps = 1; sfx('jump'); send({ t: 'jump' }); hand.jump = 1; }
   else if (S.jumps === 1 && pkNear() && S.jvz <= 0 && performance.now() - (S.offAt || 0) < 180) { S.jvz = 7.2; S.jumps = 1; S.offAt = 0; sfx('jump'); send({ t: 'jump' }); hand.jump = 1; }   /* 🧗 coyote time: you just stepped off an edge, the jump still counts */
+  else if (S.air && S.jvz <= 0 && landingIn() < 0.14) S.jumpBuf = performance.now();   /* ⏱️ jump buffer: about to land, so jump on landing (not the ragdoll) */
+  else if (S.jumps === 1 && pkNear()) S.jumpBuf = performance.now();   /* 🧗 on the climb a late press still counts when you land */
   else if (S.jumps === 1 && !pkNear()) { S.jumps = 2; startMyRagdoll(); }
 }
+function landingIn() { const h = S.air ? S.pkz || 0 : S.jz || 0, z = (S.jz || 0) - h, v = S.jvz || 0; return z <= 0 ? 0 : (v + Math.sqrt(v * v + 48 * z)) / 24; }   /* seconds until you touch down (gravity 24) */
 function startMyRagdoll() {
   if (!myView) return; const V = S.vel || { x: 0, y: 0 }, seed = 1 + Math.floor(Math.random() * 2e9);
   myView.startRagdoll(V.x, V.y, seed, S.jvz); S.rag = { until: performance.now() + RAG_MS };
@@ -6687,10 +6718,12 @@ function placeRagCam() {
 }
 function setThird(d) { const was = S.tpd || 0; S.tpd = d > 0 ? Math.max(3, Math.min(14, d)) : 0; if (!was && S.tpd && !store.get('ct3_tp')) { store.set('ct3_tp', '1'); toast('📷 Third person: scroll in (or F5) to go back to first person.', 'good'); } }
 function placeFirstPerson() {
-  setFov(72);
-  camera.position.set(S.x, S.camY + (EYE - 0.7) + (S.jz || 0) - (S.landKick || 0) * 0.12 + (VEH_SEAT[myHaul().k] || 0), S.y);
-  camera.rotation.set(S.cam.look, S.cam.yaw, 0, 'YXZ');
-  if (S.free) { camera.position.set(S.free.x, S.free.y, S.free.z); return; }
+  const fp = !(S.tpd > 0) && !S.free, veh = VEH_SEAT[myHaul().k] || 0, A = fp && !veh ? CAMFX.amp : 0;
+  setFov(72 + Math.round(CAMFX.fov * 20) / 20);
+  const ph = stepper.d / stepper.s, bobY = -A * 0.032 * (0.5 + 0.5 * Math.cos(ph * Math.PI * 2)), sway = A * 0.022 * Math.sin(Math.PI * ph) * (stepper.n & 1 ? 1 : -1);   /* lowest when a foot lands */
+  camera.position.set(S.x + Math.cos(S.cam.yaw) * sway, S.camY + (EYE - 0.7) + (S.jz || 0) + CAMFX.land * 0.1 + bobY + veh, S.y - Math.sin(S.cam.yaw) * sway);
+  camera.rotation.set(S.cam.look + CAMFX.land * 0.04, S.cam.yaw, fp ? CAMFX.roll + sway * 0.12 : 0, 'YXZ');
+  if (S.free) { camera.position.set(S.free.x, S.free.y, S.free.z); camera.rotation.z = 0; return; }
   if (S.tpd > 0) {   /* 📷 pull back behind your shoulder along where you look (shorter indoors so the walls don't swallow it) */
     const inside = S.f > 0 || (S.me && blockedTower()), d = inside ? Math.min(S.tpd, 3.2) : S.tpd, cl = Math.cos(S.cam.look);
     camera.position.x += Math.sin(S.cam.yaw) * cl * d + Math.cos(S.cam.yaw) * 0.55; camera.position.z += Math.cos(S.cam.yaw) * cl * d - Math.sin(S.cam.yaw) * 0.55; camera.position.y = Math.max(S.camY + (S.jz || 0) + 0.3, camera.position.y - Math.sin(S.cam.look) * d + 0.35);
@@ -6741,6 +6774,33 @@ function pkTick(t) {   /* move the sliders/lifts, fade the ghost tiles (they fli
       d.mat.opacity = st.on ? (warn ? 0.45 + 0.4 * (Math.sin(t * 40) > 0) : 1) : 0.1; d.rimMat.opacity = st.on ? 1 : 0.25; d.mat.depthWrite = st.on && !warn; d.slab.castShadow = st.on; } }
   if (G.PARKOUR.cup) G.PARKOUR.cup.rotation.y = t * 1.5;
 }
+/* 👥 other players: draw them REMOTE_DELAY ms in the past and glide between the two server samples around that time
+   (the server sends 10 a second). Past the newest sample they coast on their last speed for a moment, then hold. */
+const REMOTE_DELAY = 150;
+function remoteGlide(p, now, dt) {
+  const B = p.buf; let tx = p.x, ty = p.y, tz = p.pz || 0;
+  if (B && B.length) {
+    const rt = now - REMOTE_DELAY; let i = B.length - 1; while (i > 0 && B[i].t > rt) i--;
+    const a = B[i], b = B[i + 1];
+    if (b && rt >= a.t) { const f = Math.min(1, (rt - a.t) / Math.max(1, b.t - a.t)); tx = a.x + (b.x - a.x) * f; ty = a.y + (b.y - a.y) * f; tz = a.z + (b.z - a.z) * f; }
+    else if (!b && i > 0) { const q = B[i - 1], over = Math.min(110, rt - a.t), span = Math.max(1, a.t - q.t);   /* past the newest: coast up to 110 ms */
+      if (over > 0 && Math.hypot(a.x - q.x, a.y - q.y) < 4) { tx = a.x + ((a.x - q.x) / span) * over; ty = a.y + ((a.y - q.y) / span) * over; } else { tx = a.x; ty = a.y; } tz = a.z; }
+    else { tx = a.x; ty = a.y; tz = a.z; }
+  }
+  const k = damp(30, dt); p.rx += (tx - p.rx) * k; p.ry += (ty - p.ry) * k; p.rz = (p.rz ?? tz) + (tz - (p.rz ?? tz)) * k;   /* a soft edge on coast corrections */
+}
+/* 🎥 first-person camera feel: head bob in step with the footstep sounds, a little lean into strafes, a wider view while
+   sprinting, a springy dip when you land. Menu → Settings → Camera motion turns the bob / lean / FOV kick off. */
+const CAMFX = { amp: 0, roll: 0, fov: 0, land: 0, landV: 0 };
+const camMotion = () => SETTINGS.camfx !== false;
+function tickCamFx(dt, V, sprinting) {
+  const sp = S.air || S.free ? 0 : Math.hypot(V.x, V.y), yaw = S.cam.yaw, on = camMotion();
+  CAMFX.amp += ((on ? Math.min(1.2, sp / G.walkSpeed) : 0) - CAMFX.amp) * damp(9, dt);
+  const side = (V.x * Math.cos(yaw) - V.y * Math.sin(yaw)) / (G.walkSpeed * G.SPRINT);   /* + = moving right */
+  CAMFX.roll += ((on ? -side * 0.03 : 0) - CAMFX.roll) * damp(7, dt);
+  CAMFX.fov += ((on && sprinting && sp > G.walkSpeed * 1.05 ? 7 : 0) - CAMFX.fov) * damp(5, dt); if (Math.abs(CAMFX.fov) < 0.02) CAMFX.fov = 0;
+  const h = Math.min(dt, 0.05); for (let left = dt; left > 1e-4; left -= h) { const st = Math.min(h, left); CAMFX.landV += (-110 * CAMFX.land - 13 * CAMFX.landV) * st; CAMFX.land += CAMFX.landV * st; }   /* spring back up */
+}
 function updateWorld(dt, now, t) {
   if (!pkBuilt && S.connected) buildParkour();
   pkTick(t);
@@ -6767,7 +6827,7 @@ function updateWorld(dt, now, t) {
     if (b && c && c.i === S.pkOn) { S.x += b.x - c.x; S.y += b.y - c.y; } S.pkCarry = b ? { i: S.pkOn, x: b.x, y: b.y } : null; }
   const pkBlk = (x, y) => climb && G.pkHit(x, y, S.jz || 0, pkT) && !G.pkHit(S.x, S.y, S.jz || 0, pkT);   /* already inside one (a slider pushed you)? you can walk out */
   if (!S.rag) {
-    const acc = Math.min(1, dt * (S.air ? 6 : 30)); V.x += (tvx - V.x) * acc; V.y += (tvy - V.y) * acc;
+    const acc = damp(S.air ? 5 : tvx || tvy ? 15 : 22, dt); V.x += (tvx - V.x) * acc; V.y += (tvy - V.y) * acc;   /* a little weight: ~0.15 s to full speed, ~0.1 s to stop */
     if (S.dash) { if (performance.now() < S.dash.until) { V.x = S.dash.vx; V.y = S.dash.vy; } else { S.dash = null; V.x *= 0.3; V.y *= 0.3; } }
     if (Math.abs(V.x) + Math.abs(V.y) > 0.02) {
       const ox = S.x, oy = S.y, nx = S.x + V.x * dt, ny = S.y + V.y * dt;
@@ -6780,7 +6840,8 @@ function updateWorld(dt, now, t) {
   if (S.air) { const z0 = S.jz || 0; S.jvz -= 24 * dt; S.jz += S.jvz * dt;
     if (climb && S.jvz > 0) { const c = G.pkCeil(S.x, S.y, z0, S.jz, pkT); if (c !== null) { S.jz = c; S.jvz = 0; sfx('land'); } }
     const sp = S.jvz <= 0 && climb ? G.pkSupport(S.x, S.y, z0 + 0.12, pkT) : { i: -1, h: 0 };
-    if (S.jz <= sp.h) { const hard = -S.jvz; S.jz = sp.h; S.jvz = 0; S.air = false; S.jumps = 0; S.pkOn = sp.i; S.landKick = Math.min(1, hard / 9); if (hard > 3) sfx('land'); } }
+    if (S.jz <= sp.h) { const hard = -S.jvz; S.jz = sp.h; S.jvz = 0; S.air = false; S.jumps = 0; S.pkOn = sp.i; S.landKick = Math.min(1, hard / 9); CAMFX.landV = -Math.min(1, hard / 9) * (camMotion() ? 1.7 : 1.1); if (hard > 3) sfx('land');
+      if (S.jumpBuf && now - S.jumpBuf < 220) { S.jumpBuf = 0; worldJump(); } } }   /* ⏱️ Space pressed just before landing: jump again right away */
   else if (climb || (S.jz || 0) > 0) { const q = S.pkOn >= 0 && G.PARKOUR.P[S.pkOn], zp = Math.max((S.jz || 0) + 0.12, q && q.mv ? G.pkAt(q, pkT).h + 0.01 : 0);   /* a lift that moved a lot since last frame (low fps) still holds you */
     const sp = climb ? G.pkSupport(S.x, S.y, zp, pkT) : { i: -1, h: 0 };
     const drop = (S.jz || 0) - sp.h, fall = (sp.i < 0 || (sp.i !== S.pkOn && drop > 0.35)) && (S.jz || 0) > 0.01;   /* 🧗 never snap down: a platform further below is landed on by falling (a lift going down still carries you) */
@@ -6793,14 +6854,15 @@ function updateWorld(dt, now, t) {
     if (q.cp) S.pkCpBest = Math.max(S.pkCpBest || 0, q.cp); }
   { if (!S.air && S.pkOn === G.PARKOUR.P.length - 1 && now - pkSentAt > 30000) { pkSentAt = now; send({ t: 'pkTop', ms: S.pkRun ? Math.round(now - S.pkRun.t0) : 0 }); S.pkRun = null; } }
   S.landKick = Math.max(0, (S.landKick || 0) - dt * 4);
+  tickCamFx(dt, V, !!S.keys.shift && !!(tvx || tvy));
   if (S.rag) tickMyRagdoll(now);
   { const a = +S.cam.yaw.toFixed(2), l = +S.cam.look.toFixed(2), turned = Math.abs(a - (S.sentA ?? 99)) > 0.03 || Math.abs(l - (S.sentL ?? 99)) > 0.04;   /* where you look travels with your moves */
     if (now - lastSend > 66 && (S.x !== lastSX || S.y !== lastSY || (turned && now - lastSend > 110))) { lastSend = now; lastSX = S.x; lastSY = S.y; S.sentA = a; S.sentL = l; send({ t: 'move', x: +S.x.toFixed(3), y: +S.y.toFixed(3), a, l, z: +(S.pkz || 0).toFixed(2) }); } }
-  if (!S.map) { S.cam.tx += (S.x - S.cam.tx) * Math.min(1, dt * 18); S.cam.ty += (S.y - S.cam.ty) * Math.min(1, dt * 18); }
+  if (!S.map) { const k = damp(18, dt); S.cam.tx += (S.x - S.cam.tx) * k; S.cam.ty += (S.y - S.cam.ty) * k; }
   // which tower am I inside? (drives the cut-away view)
   if (S.f === 0) { const c0 = chunkAtTile(Math.floor(S.x), Math.floor(S.y)); S.towerChunk = c0 && c0.foot && G.inFoot(c0.foot, S.x, S.y) ? c0.k : null; }
-  S.camY = (S.camY ?? 0) + ((S.f * G.TOWER.FH + 0.8) - (S.camY ?? 0)) * Math.min(1, dt * 8);
-  if (S.map) updateMapView(dt, now); else if (S.rag && myView && myView.rag) placeRagCam(); else if (firstPerson()) placeFirstPerson(); else { S.camPk = (S.camPk || 0) + ((S.pkz || 0) - (S.camPk || 0)) * Math.min(1, dt * 6); camTarget.set(S.cam.tx, S.camY + S.camPk, S.cam.ty); placeCamera(camTarget, S.cam.pitch); }
+  S.camY = (S.camY ?? 0) + ((S.f * G.TOWER.FH + 0.8) - (S.camY ?? 0)) * damp(8, dt);
+  if (S.map) updateMapView(dt, now); else if (S.rag && myView && myView.rag) placeRagCam(); else if (firstPerson()) placeFirstPerson(); else { S.camPk = (S.camPk || 0) + ((S.pkz || 0) - (S.camPk || 0)) * damp(6, dt); camTarget.set(S.cam.tx, S.camY + S.camPk, S.cam.ty); placeCamera(camTarget, S.cam.pitch); }
   { const ch = $('crosshair'), hide = !firstPerson() || !!modalKind; if (ch.classList.contains('hidden') !== hide) ch.classList.toggle('hidden', hide); }
   dayNight(now);
   // world boss
@@ -6874,10 +6936,10 @@ function updateWorld(dt, now, t) {
   if (myView && me) { myView.update(dt, t, S.x, S.y, { vh: _mh.k, cg: _mh.cg, sn: stunned, yOff: S.f * G.TOWER.FH + 0.1 + (S.pkz || 0), ...myStyle(), self: true, jz: Math.max(0, (S.jz || 0) - (S.pkz || 0)), face: Math.atan2(Math.cos(S.cam.yaw), -Math.sin(S.cam.yaw)) }); if (!myView.rag) myView.g.visible = !firstPerson() || S.tpd > 0 || !!S.free; }
   updateHand(dt, t);
   for (const [id, p] of S.players) {
-    const v = playerViews.get(id); if (!v) continue; const k = Math.min(1, dt * 12); p.rx += (p.x - p.rx) * k; p.ry += (p.y - p.ry) * k;
+    const v = playerViews.get(id); if (!v) continue; remoteGlide(p, now, dt);
     const pc = chunkAtTile(Math.floor(p.x), Math.floor(p.y)), pf = p.f || 0;
     v.g.visible = !v.rag && !(pc && pc.cut !== undefined && pf > pc.cut);   // while ragdolled the body is drawn by the ragdoll instead
-    v.update(dt, t, p.rx, p.ry, { ...p, look: lookFor(id, p.lq) || undefined, yOff: pf * G.TOWER.FH + 0.1 + (p.pz || 0) });
+    v.update(dt, t, p.rx, p.ry, { ...p, look: lookFor(id, p.lq) || undefined, yOff: pf * G.TOWER.FH + 0.1 + (p.rz ?? p.pz ?? 0) });
   }
   // chunks animate
   S.frameN = (S.frameN || 0) + 1;
@@ -7187,4 +7249,4 @@ function zAudit(root = scene) {
   }
   return out;
 }
-window.__ct = { bsmGallery, bsmPose, fishMode: () => fishMode(), pkMode: () => pkMode(), S, send, HOLD, BTN, clouds, openModal, closeModal, pkUseDay, music, mining, RAN, MP, fpGun, fpHand, BSM, camera, scene, crack, zAudit, startMyRagdoll, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts
+window.__ct = { life, bsmGallery, bsmPose, fishMode: () => fishMode(), pkMode: () => pkMode(), S, send, HOLD, BTN, clouds, openModal, closeModal, pkUseDay, music, mining, RAN, MP, fpGun, fpHand, BSM, camera, scene, crack, zAudit, startMyRagdoll, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts

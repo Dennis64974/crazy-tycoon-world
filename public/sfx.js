@@ -187,6 +187,7 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
     drop: (t, out, k) => { tone({ t, out, f: R(185, 0.12), to: 105, dec: 0.07, vol: 0.09 * k }); burst({ t, out, d: 0.035, vol: 0.045 * k, f: R(1300, 0.2), q: 1.5 }); },
     dock: (t, out, k) => { burst({ t, out, d: 0.01, vol: 0.03 * k, ft: 'highpass', f: 5000 }); bell({ t, out, f: R(1760, 0.03), ratio: 2.76, index: 0.6, dec: 0.12, vol: 0.035 * k }); },
     dockGild: (t, out, k) => { bell({ t, out, f: R(2349, 0.02), ratio: 2.76, index: 0.8, dec: 0.18, vol: 0.04 * k }); bell({ t: t + 0.05, out, f: R(3136, 0.02), ratio: 2.76, index: 0.8, dec: 0.3, vol: 0.045 * k }); },
+    flap: (t, out, k) => { for (let i = 0; i < 8; i++) burst({ t: t + i * 0.05 + Math.random() * 0.012, out, att: 0.004, d: 0.035, vol: 0.06 * k * (1 - i * 0.09), ft: 'lowpass', f: R(1000, 0.25) }); },   /* 🕊️ pigeons taking off */
     jump: (t, out, k) => burst({ t, out, att: 0.01, d: 0.1, vol: 0.04 * k, f: 900, to: 1800, q: 0.8 }),
     land: (t, out, k) => { tone({ t, out, f: 120, to: 60, dec: 0.08, vol: 0.12 * k }); burst({ t, out, d: 0.05, vol: 0.07 * k, ft: 'lowpass', f: 900 }); },
     step_grass: (t, out, k) => { burst({ t, out, att: 0.008, d: R(0.08), vol: 0.07 * k, ft: 'lowpass', f: R(1100, 0.2) }); burst({ t: t + 0.01, out, d: 0.05, vol: 0.03 * k, ft: 'highpass', f: R(5000, 0.2) }); },

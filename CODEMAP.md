@@ -64,6 +64,7 @@ Section titles (the line after each `// =====` header):
 - `shared/fish.js` 🎣 Fishing rules (global FISH): ZONES, CREATURES, ITEMS, TROPHIES, RODS/ARMOR/EQUIP/CHARMS/PETS/PARTS/BAITS, CREW, BUOY, `stats`, `waitMs`, `harpoonHits`
 - `fish-server.js` 🎣 Fishing server (makeFish): `resolve` (trophy → creature → treasure → fish), `tick` (creature AI, boss slams), handlers `fish*`
 - `public/fish.js` 🎣 Fishing client (createFishMode): `buildZone`/`decorate` islands, `makeCreature` models, cast/reel/harpoon, HUD, `renderModal` menu
+- `public/life.js` 🌿 Ambient life (createLife; client.js calls `life.update(dt, now, t, lifePlace(), …)` in frame()): motes per place (MOTES), flyers (FLYERS: bird/gull/bat), butterflies, townsfolk (`tickPeds`, `pedOk` = sidewalks + hub plazas), pigeons (`tickPigeons`, scatter + sfx 'flap'), walk map (`buildWalkMap`: top-down depth render, >40 cm = blocked). `plan(place, night)` says what lives where. Visual only.
 - `public/bsm-models.js` Basement enemy models (procedural + glTF characters) and zone dressing (`makeBsmKit`)
 - `public/index.html` HUD markup · `public/style.css` styles · `public/sfx.js` sound effects · `public/music.js` music
 - `public/tex/` CC0 textures (credits inside)
