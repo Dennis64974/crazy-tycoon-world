@@ -187,6 +187,8 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
     drop: (t, out, k) => { tone({ t, out, f: R(185, 0.12), to: 105, dec: 0.07, vol: 0.09 * k }); burst({ t, out, d: 0.035, vol: 0.045 * k, f: R(1300, 0.2), q: 1.5 }); },
     dock: (t, out, k) => { burst({ t, out, d: 0.01, vol: 0.03 * k, ft: 'highpass', f: 5000 }); bell({ t, out, f: R(1760, 0.03), ratio: 2.76, index: 0.6, dec: 0.12, vol: 0.035 * k }); },
     dockGild: (t, out, k) => { bell({ t, out, f: R(2349, 0.02), ratio: 2.76, index: 0.8, dec: 0.18, vol: 0.04 * k }); bell({ t: t + 0.05, out, f: R(3136, 0.02), ratio: 2.76, index: 0.8, dec: 0.3, vol: 0.045 * k }); },
+    doorOpen: (t, out, k) => { burst({ t, out, att: 0.06, d: 0.4, vol: 0.045 * k, f: 420, to: 220, q: 0.7 }); tone({ t: t + 0.36, out, f: 120, to: 70, dec: 0.12, vol: 0.07 * k }); bell({ t: t + 0.12, out, f: 784, ratio: 2.4, index: 1.4, dec: 0.9, vol: 0.025 * k }); },   /* 🚪 a portal door swings open */
+    portal: (t, out, k) => { tone({ t, out, f: 180, to: 900, glide: 0.45, type: 'sine', att: 0.03, dec: 0.6, vol: 0.06 * k }); burst({ t, out, att: 0.08, d: 0.55, vol: 0.05 * k, f: 2400, to: 350, q: 1.6 }); sparkle(t + 0.2, out, 784, 5, 0.05, 0.03 * k); },   /* 🌀 stepping through */
     flap: (t, out, k) => { for (let i = 0; i < 8; i++) burst({ t: t + i * 0.05 + Math.random() * 0.012, out, att: 0.004, d: 0.035, vol: 0.06 * k * (1 - i * 0.09), ft: 'lowpass', f: R(1000, 0.25) }); },   /* 🕊️ pigeons taking off */
     jump: (t, out, k) => burst({ t, out, att: 0.01, d: 0.1, vol: 0.04 * k, f: 900, to: 1800, q: 0.8 }),
     land: (t, out, k) => { tone({ t, out, f: 120, to: 60, dec: 0.08, vol: 0.12 * k }); burst({ t, out, d: 0.05, vol: 0.07 * k, ft: 'lowpass', f: 900 }); },

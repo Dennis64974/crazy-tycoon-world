@@ -18,7 +18,7 @@ const fail = (msg) => { failed = true; console.log('❌ ' + msg); };
 const ok = (msg) => console.log('✅ ' + msg);
 
 // 1. syntax
-for (const f of ['server.js', 'shared/game.js', 'scripts/online.js']) { try { execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' }); ok('syntax ' + f); } catch (e) { fail(`syntax ${f}\n${e.stderr}`); } }
+for (const f of ['server.js', 'save-store.js', 'shared/game.js', 'scripts/online.js']) { try { execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' }); ok('syntax ' + f); } catch (e) { fail(`syntax ${f}\n${e.stderr}`); } }
 { const mjs = path.join(TMP, 'client.mjs'); fs.copyFileSync(path.join(ROOT, 'public', 'client.js'), mjs);
   try { execFileSync(process.execPath, ['--check', mjs], { stdio: 'pipe' }); ok('syntax public/client.js'); } catch (e) { fail(`syntax public/client.js\n${e.stderr}`); } }
 if (failed) process.exit(1);

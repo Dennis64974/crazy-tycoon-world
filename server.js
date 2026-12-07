@@ -12,6 +12,7 @@ const makeRanch = require('./ranch-server.js');
 const makeFish = require('./fish-server.js');   // 🎣 Fishing (rules: shared/fish.js)
 const makeParkour = require('./parkour-server.js');   // 🏃 Parkour (rules: shared/parkour.js, design: PARKOUR-DESIGN.md)
 const makeRaid = require('./raid-server.js');   /* ⚔️ base defence & PvP raiding (all of it lives in raid-server.js) */
+const { createSaveStore } = require('./save-store.js');   /* 💾 the save: one file per player (TASKS P2) */
 const makePrison = require('./prison-server.js');   // ⛓️ Prison 3.0: Momentum, Mana + Nuke, Tokens, Runes, polls   // 🐾 Critter Ranch (all of it lives in ranch-server.js)
 
 const PORT = Number(process.env.PORT) || 3001;
@@ -20,14 +21,10 @@ const SAVE_FILE = process.env.SAVE_FILE ? path.resolve(process.env.SAVE_FILE) : 
 
 // ===================== Persistence =====================
 const db = { accounts: {}, players: {}, world: { districts: 1, claims: {}, market: {}, project: { level: 0, progress: {} }, contributors: {}, guilds: {} } };
-try {
-  if (fs.existsSync(SAVE_FILE)) {
-    const loaded = JSON.parse(fs.readFileSync(SAVE_FILE, 'utf8'));
-    Object.assign(db.accounts, loaded.accounts || {});
-    Object.assign(db.players, loaded.players || {});
-    Object.assign(db.world, loaded.world || {});
-  }
-} catch (e) { console.error('Failed to load save:', e); }
+/* 💾 one file per player + a world file, written a few at a time (save-store.js); world3.json is still kept up to date */
+const saveStore = createSaveStore({ file: SAVE_FILE, db });
+try { const from = saveStore.load(); if (from !== 'new') console.log(`💾 Loaded ${Object.keys(db.players).length} players from ${from === 'dir' ? saveStore.dir : SAVE_FILE}`); }
+catch (e) { console.error('Failed to load save, NOT starting (so an empty world can never overwrite it):', e); process.exit(1); }
 const W = db.world, market = W.market;
 W.works ??= {}; W.workBy ??= {}; for (const id of G.WORK_IDS) { W.works[id] ??= { pts: 0 }; W.workBy[id] ??= {}; }
 /* Floors Works (2026-11-24): stages now come from the server's total floors built. Stages already finished with points are kept
@@ -45,16 +42,12 @@ if (!W.worksV5) {   // v5: the share now defaults to 0%, so start the Works over
 const tokens = new Map();
 for (const p of Object.values(db.players)) for (const t of p.tokens || []) tokens.set(t, p.id);
 
+const prepSave = (p) => { if (sessions.has(p.id)) { p.lastSeen = Date.now(); storeMine(p); } };   /* online: the mine lives in a buffer until stored */
+/* everything, now (shutdown, password recovery); the regular saving runs by itself in saveStore.start */
 function save() {
-  try {
-    for (const s of sessions.values()) { s.p.lastSeen = Date.now(); storeMine(s.p); }
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    const tmp = SAVE_FILE + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(db));
-    fs.renameSync(tmp, SAVE_FILE);
-  } catch (e) { console.error('Save failed:', e); }
+  try { const ms = saveStore.flushAll(prepSave); if (ms > 250) console.log(`💾 Full save took ${ms} ms`); } catch (e) { console.error('Save failed:', e); }
 }
-setInterval(save, 30000);
+saveStore.start({ online: () => Array.from(sessions.values(), (s) => s.p), prep: prepSave });
 // Graceful shutdown: players get a "restarting" notice, the world saves, and their browsers reconnect to the new
 // server by themselves. Triggered by Ctrl+C / SIGTERM (systemd on the cloud server) or, on Windows where child
 // processes get no real SIGTERM, by the online launcher over IPC ({ cmd: 'shutdown' }).
@@ -62,8 +55,8 @@ let shuttingDown = false;
 function shutdown() {
   if (shuttingDown) return; shuttingDown = true;
   try { broadcast({ t: 'restarting' }); } catch {}
-  save();
-  setTimeout(() => { for (const s of sessions.values()) { try { s.ws.close(4001, 'restart'); } catch {} } process.exit(0); }, 150);
+  saveStore.close();   /* no more background saves; wait for the ones in flight, then write everything */
+  saveStore.idle().then(() => { save(); setTimeout(() => { for (const s of sessions.values()) { try { s.ws.close(4001, 'restart'); } catch {} } process.exit(0); }, 150); });
 }
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, shutdown);
 process.on('message', (m) => { if (m && m.cmd === 'shutdown') shutdown(); });
@@ -167,7 +160,19 @@ function grantMilestoneCos(p, s) {
 const COUNT_ACT = { jump: 'jumps', rag: 'ragdolls', chat: 'chatMessages', travel: 'travels', elevator: 'elevatorRides', equip: 'outfitChanges', setLook: 'lookChanges', hit: 'bossSwings', dodge: 'dodgeRolls', enterMine: 'mineTrips', guildJoin: 'guildsJoined' };
 const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
 const today = () => new Date().toISOString().slice(0, 10);
-const send = (s, msg) => { if (s.ws.readyState === 1) s.ws.send(JSON.stringify(msg)); };
+const send = (s, msg) => { if (s.ws.readyState !== 1) return; if (msg && msg.t === 'me') return sendMe(s, msg); s.ws.send(JSON.stringify(msg)); };
+/* 📉 `me` goes out 4x a second, but most of it rarely changes: the first one after login is whole, then only the top-level
+   fields whose value changed ({ t:'me', d:1, ...changed, del:[gone keys] }; the client merges it into what it has). Nothing
+   changed = nothing sent. */
+function sendMe(s, msg) {
+  const first = !s.meLast, last = s.meLast || (s.meLast = Object.create(null)), parts = [];
+  for (const k in msg) { if (k === 't' || msg[k] === undefined) continue; const j = JSON.stringify(msg[k]); if (j === undefined) continue; if (last[k] !== j) { last[k] = j; parts.push(JSON.stringify(k) + ':' + j); } }
+  const del = []; for (const k in last) if (msg[k] === undefined) { del.push(k); delete last[k]; }
+  if (first) return s.ws.send(JSON.stringify(msg));
+  if (!parts.length && !del.length) return;
+  if (del.length) parts.push('"del":' + JSON.stringify(del));
+  s.ws.send('{"t":"me","d":1,' + parts.join(',') + '}');
+}
 const sendRaw = (s, d) => { if (s.ws.readyState === 1) s.ws.send(d); };
 function broadcast(msg) { const d = JSON.stringify(msg); for (const s of sessions.values()) sendRaw(s, d); }
 const toast = (s, text, kind = 'info') => s && send(s, { t: 'toast', text, kind });
@@ -181,8 +186,11 @@ function depCount(cx, cy) {
   if (n === undefined) { n = 0; for (const v of G.chunkTiles(cx, cy).dep) if (v) n++; depCounts.set(k, n); }
   return n;
 }
-const districtOpen = (dx, dy) => { for (let i = 0; i < W.districts; i++) { const [x, y] = G.spiral(i); if (x === dx && y === dy) return true; } return false; };
-const districtIndex = (dx, dy) => { for (let i = 0; i < 4096; i++) { const [x, y] = G.spiral(i); if (x === dx && y === dy) return i; } return -1; };
+/* district (dx,dy) -> its place in the opening spiral, remembered: G.spiral(i) walks the whole spiral, and calling it for every
+   district on every plot check made sign-ups take seconds once the world had a few thousand towers (load test, TASKS P16) */
+const spiralIdx = new Map(); let spiralN = 0;
+const districtIndex = (dx, dy) => { const k = dx + ',' + dy; while (!spiralIdx.has(k) && spiralN < 4096) { const [x, y] = G.spiral(spiralN); spiralIdx.set(x + ',' + y, spiralN++); } return spiralIdx.has(k) ? spiralIdx.get(k) : -1; };
+const districtOpen = (dx, dy) => { const i = districtIndex(dx, dy); return i >= 0 && i < W.districts; };
 function claimable(cx, cy) { const [dx, dy] = G.districtOfChunk(cx, cy); return districtOpen(dx, dy) && !G.isHubChunk(cx, cy) && !G.isRoadChunk(cx, cy) && !W.claims[G.ck(cx, cy)]; }
 /* the closest free plot to a chunk (for towers that had to make way for a street) */
 function nearestFreePlot(cx, cy) {
@@ -846,6 +854,35 @@ function leaderboard() {
       .sort((a, b) => b.on - a.on || b.lv - a.lv).slice(0, 300) };   /* 👥 everyone: online first */
 }
 
+/* 🏆 The HUD shows one board (top 10-12 + your own row); the full boards (top 100-300 + player info) go only to players who have
+   the Ranks screen (Tab) or the Top Delvers tab open. The client says which with { t:'lbWant', tab, full }. Each player gets a
+   message only when what they see changed. */
+/* the parts of a player in the world snapshot that rarely change, worked out once per snapshot tick */
+let wTickN = 0; const W_MAX = 40;
+function wStatic(o) {
+  if (o.wStT === wTickN) return; o.wStT = wTickN;
+  const p = o.p, g = p.guild && W.guilds[p.guild]; o.wSt = { n: p.name, c: p.color, lv: p.level, lq: p.cos.v || 1, tr: p.cos.eq.trail || null, tg: g ? g.tag : null, pk: p.pick };
+  o.wStK = JSON.stringify(o.wSt);
+}
+const LB_BOARDS = ['players', 'top', 'miners', 'builders', 'delvers', 'runners', 'anglers', 'climbers', 'played', 'ranchers'], LB_HUD = 12;
+let lbNow = null;
+function lbTick() { const full = leaderboard(); lbNow = { full, fullStr: null, idx: {}, lite: {} }; for (const s of sessions.values()) lbSend(s); }
+function lbSend(s) {
+  if (!lbNow) return;
+  let d;
+  if (s.lbFull) d = lbNow.fullStr || (lbNow.fullStr = JSON.stringify(lbNow.full));
+  else {
+    const tab = LB_BOARDS.includes(s.lbTab) ? s.lbTab : 'top', F = lbNow.full, list = F[tab] || [];
+    if (!lbNow.lite[tab]) { const rows = list.slice(0, LB_HUD), info = {}; if (tab === 'top') for (const r of rows) if (F.info[r.n]) info[r.n] = F.info[r.n];
+      lbNow.lite[tab] = JSON.stringify({ t: 'lb', lite: 1, tab, online: F.online, total: F.total, districts: F.districts, pkDay: F.pkDay, [tab]: rows, info }).slice(0, -1); }
+    if (!lbNow.idx[tab]) lbNow.idx[tab] = new Map(list.map((r, i) => [r.n, i]));
+    const i = lbNow.idx[tab].get(s.p.name), you = i !== undefined && i >= LB_HUD ? { i, r: list[i], info: tab === 'top' ? F.info[s.p.name] || null : null } : null;
+    d = lbNow.lite[tab] + ',"you":' + JSON.stringify(you) + '}';
+  }
+  if (d === s.lbLast) return;
+  s.lbLast = d; sendRaw(s, d);
+}
+
 // ===================== Area of interest =====================
 for (const p of Object.values(db.players)) ensurePlayer(p); // upgrade players saved by older versions
 function setPos(s, x, y) {
@@ -920,6 +957,7 @@ async function onAuth(ws, m) {
         if (db.accounts[lname]) return ws.send(JSON.stringify({ t: 'authErr', text: 'That username is taken.' }));
         p = newPlayer(user);
         db.accounts[lname] = { id: p.id, salt, hash }; code = { code: await newRecovery(db.accounts[lname]), why: 'signup' };
+        saveStore.playerNow(p);   /* a new account is on disk right away */
       } else {
         if (!acct) return ws.send(JSON.stringify({ t: 'authErr', text: 'Wrong username or password.' }));
         const hash = await scryptAsync(pass, acct.salt);
@@ -2292,6 +2330,11 @@ const handlers = {
 
   // per-line income ([floor, slot, $/s, ore/s]) for the Stats tab and the Lines panel; only sent when asked for
   view(s, m) { s.inCas = !!(m && m.cas); },   /* 🎰 the client says when it is in the Casino (only used for the Playtime split) */
+  lbWant(s, m) {   /* which leaderboard this player looks at (see lbSend) */
+    const tab = m && typeof m.tab === 'string' && LB_BOARDS.includes(m.tab) ? m.tab : 'top', full = !!(m && m.full);
+    if (tab === s.lbTab && full === !!s.lbFull) return;
+    s.lbTab = tab; s.lbFull = full; lbSend(s);
+  },
   lineIncome(s) { const sim = sims.get(s.p.id); if (!sim) return; send(s, { t: 'lineIncome', lines: sim.lines.map((L) => [L.f, L.slot, +(L.ips || 0).toPrecision(4), +Math.min(L.rate, L.cap).toFixed(2)]) }); },
   look(s, m) { const p = db.players[m && m.id]; if (p) send(s, { t: 'look', id: p.id, v: p.cos.v || 1, look: lookOf(p) }); },
   guildList(s) {
@@ -2619,17 +2662,20 @@ setInterval(() => {
     }
   }
   // world snapshot: nearby players only
+  wTickN++;
   for (const s of sessions.values()) {
     if (s.inMine) continue;
-    const near = nearbySessions(s).filter((o) => !o.inMine);
+    let near = nearbySessions(s).filter((o) => !o.inMine);
+    if (near.length > W_MAX) near = near.sort((a, b) => (a === s ? -1 : b === s ? 1 : dist(a.x, a.y, s.x, s.y) - dist(b.x, b.y, s.x, s.y))).slice(0, W_MAX);   /* 👥 big crowds: the nearest 40 (you first) */
     const towers = []; { const [cx, cy] = G.parseCk(s.chunk); for (let dy = -G.AOI; dy <= G.AOI; dy++) for (let dx = -G.AOI; dx <= G.AOI; dx++) { const o = db.players[W.claims[G.ck(cx + dx, cy + dy)]]; if (o && o.home && o.home[0] === cx + dx && o.home[1] === cy + dy) towers.push(o); } }
+    const known = s.wKnown || (s.wKnown = new Map()), nearIds = new Set();   /* 📉 name/colour/look only when someone appears or changes (the client keeps them) */
     send(s, { t: 'w', ...raid.snap(s, towers), players: near.map((o) => {
-      const g = o.p.guild && W.guilds[o.p.guild];
-      return { id: o.p.id, n: o.p.name, c: o.p.color, x: +o.x.toFixed(2), y: +o.y.toFixed(2), sn: o.stunUntil > now ? 1 : 0,
-        lv: o.p.level, lq: o.p.cos.v || 1, tr: o.p.cos.eq.trail || null, tg: g ? g.tag : null, pk: o.p.pick, f: o.f, jn: o.jumpN || 0, ...(o.pz > 0 ? { pz: +o.pz.toFixed(2) } : {}), ...(o.lookA !== undefined ? { a: +o.lookA.toFixed(2), l: +(o.lookL || 0).toFixed(2) } : {}),
+      wStatic(o); nearIds.add(o.p.id); const full = o === s || known.get(o.p.id) !== o.wStK; if (o !== s) known.set(o.p.id, o.wStK);
+      return { id: o.p.id, ...(full ? o.wSt : null), x: +o.x.toFixed(2), y: +o.y.toFixed(2), sn: o.stunUntil > now ? 1 : 0, f: o.f, jn: o.jumpN || 0, ...(o.pz > 0 ? { pz: +o.pz.toFixed(2) } : {}), ...(o.lookA !== undefined ? { a: +o.lookA.toFixed(2), l: +(o.lookL || 0).toFixed(2) } : {}),
         ...(now - (o.ragAt || 0) < 3000 ? { rg: o.ragSeed, rv: o.ragV } : {}), ...(haulVeh(o) ? { vh: haulVeh(o), cg: Math.min(1, ranch.F.countOf(o.p.ranch.farm.cargo) / ranch.F.vehicleOf(o.p.ranch.farm).cap) } : {}) };
     }),
       meteors: s.chunk && G.parseCk(s.chunk).every((v) => Math.abs(v - 3.5) < 6) ? meteors.map((m) => ({ id: m.id, x: m.x, y: m.y, age: now - m.born })) : [], shields: {} });
+    for (const id of known.keys()) if (!nearIds.has(id)) known.delete(id);
   }
   // 1 Hz
   secAcc += dt;
@@ -2654,14 +2700,15 @@ setInterval(() => {
   slowAcc += dt;
   if (slowAcc >= 2) {
     slowAcc = 0;
-    broadcast(leaderboard());
+    lbTick();
     if (event) broadcast({ t: 'event', event: eventState() });
   }
 }, 100);
 
 // ===================== WebSocket =====================
 const ANYWHERE = { buyBsmPerk: 1, buyPrisonPerk: 1 };
-const wss = new WebSocketServer({ server, maxPayload: 4096 });
+const wss = new WebSocketServer({ server, maxPayload: 4096, perMessageDeflate: process.env.COMPRESS !== '1' ? false : {   /* off by default: ~3x less data but ~2x the CPU, and CPU is what the VM runs out of first (TASKS P16) */
+  threshold: 512, serverNoContextTakeover: true, clientNoContextTakeover: true, serverMaxWindowBits: 11, zlibDeflateOptions: { level: 3, memLevel: 7 }, concurrencyLimit: 4 } });
 wss.on('connection', (ws) => {
   let n = 0, windowStart = Date.now();
   ws.on('message', (raw) => {

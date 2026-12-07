@@ -29,6 +29,45 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-12-07 (claude) — 🌍 Go-public plan + load test (user: "take this project from fun little game I play with some of my friends to website that has 500 concurrent visitors"; then "potentially 500 at once, my account dennis should be moderator")
+- TASKS.md "Go public" section P1–P16 (phase 1 before announcing). P7 tutorial waits for the conveyor/dropper rework (U9, Roblox-style tycoon ideas).
+- New `scripts/load-test.js`: throwaway server (temp save, port 4512) + bot players; prints loop delay, cpu, memory, save time,
+  round trip, KB/s per player and traffic by message type. `--deflate` tries compression without changing server.js. Results in TASKS P1.
+- Findings: VM is ~9.4x slower than the dev PC and has 1 GB → lags past ~100–150 players. Leaderboard + `me` were ~2/3 of all traffic.
+- P16 part 1 (user: "start it"), deployed 2026-12-07: `me` diffs (server sendMe, client merges), leaderboard per player (lbWant), snapshot
+  name/look only on change + nearest 40, cached district lookups (sign-ups were quadratic: 3000 accounts froze the server).
+  500 players: 25 KB/s each (was 99). CPU unchanged. Load test: --offline N, --prof dir, COMPRESS=1. npm run check passes.
+- P2 save store (user: "do p2"), deployed 2026-12-07 20:25 UTC (cloud imported 13 players into data/world3-live): save-store.js, data/world3-live/ (one file per player), world3.json kept as a
+  10-min/shutdown pack, tool edits imported on start. scripts/test-save.js passes (14 checks, on a copy of the cloud save);
+  npm run check and test-recovery pass. First start after deploying imports world3.json by itself. Longest save step 6.6 ms.
+  deploy.js uploads save-store.js and restarts the server when it changes.
+- Portal doors showing the real places: parked as U8 (user: "keep this idea on the back burner").
+
+### 2026-12-06 (claude) — 🚪 Portal doors (user: "make the gamemodes accessable by doors in the bottom floor of the players tower make the doors open portals that you can see through" + "each player should have their own"). Deployed 2026-12-06
+- public/portals.js (new): 6 doors on the INSIDE of the SOUTH (front) wall of YOUR tower's ground floor, 3 each side of the entrance
+  (lx 2.2/5.0/7.8 | 16.2/19.0/21.8): Mine, Basement, Farm (locked until ranchOpen), Casino, Fishing, Sky Run (pkr). Not on the
+  north wall: the build-floor console and the Upgrade Station live there. Every tower has its own set (built for the tower you stand in, PORTAL_OPTS.towerHere, else
+  yours); only the owner can use them: visitors see them shut with a 🔒 label ("only <name> can use these").
+- Within 3.4 m the hinged leaves swing open (sfx doorOpen); walking into the portal (|dx|<0.62, <0.8 from the wall) enters via
+  action(d.act) (sfx portal); re-arms once you are 1.8 m away (so coming back does not bounce you in again). F works too.
+- See-through: each place is a small separate scene (BUILD.*); portal camera = anchor × inverse(portal) × camera, rendered to a
+  HalfFloat target at 40-70% of the screen (by quality), max 2 doors a frame, only open + in view + camera on the room side. The
+  shader samples at its own screen position, adds a coloured rim. Shadow needsUpdate is preserved around the portal renders.
+  Places are built + compiled one per 0.4 s while you are inside (no stall on first open).
+- floorSpots: on floor 0 the 2nd crate (x 1.35) and 2nd propane (x 23) are skipped, they stood in the end doors.
+- Tested: screenshots of every door open + an angled view (parallax ok), walking into the Mine door enters the mine, zAudit clean
+  facing the doors (closed and open), npm run check passes.
+
+### 2026-12-06 (claude) — ✋ First-person hand + mine pickaxe (user: "make the hand model a bit better and less blocky. the pickaxe is rotated in an awkward direction"). Deployed 2026-12-06
+- Mine: the box pickaxe / Kenney pickaxe model and the unlit box fist are gone. fpPick = fpPickTool (buildPickTool(lv): tapered
+  wooden handle, leather grip, pommel, metal collar, curved head from pickArm(): long point toward -Z, flat chisel behind, colour from
+  G.PICKAXES; gem in the collar from Diamond on) + fpGrip (buildGrip(look): torus-arc fingers wrapped round the grip, thumb across,
+  palm, wrist + sleeve/forearm from your look; rebuilt on lookKey change). All lit (std), so the lantern lights them.
+- Pose FP_PICK (also on window.__ct): handle rises from the bottom right, the point aims left toward the crosshair. Swing
+  (mining.sw): strike lands as each dig registers, recoil into a held wind-up, eases back to rest when you let go; walk bob.
+- World hand (buildHand): the flat rbox palm is now a domed palm + knuckle ridge + thumb pad.
+- Tested: screenshots of rest / wind-up / strike / world hand; npm run check passes.
+
 ### 2026-12-06 (claude) — 🌿 Ambient life everywhere (user: "now do this for every aspect of the game make it feel like it has more life"). Deployed 2026-12-06
 - New `public/life.js` (createLife), wired in client.js: import, `const life` + `lifePlace()` above the Fishing section, `life.update(...)` in frame() before trackPerf, Settings → Ambient life (`SETTINGS.life`), `window.__ct.life` (`life.stats()` for tests). `sfx.js`: new synth sound 'flap'.
 - Overworld by day: 18 townsfolk (instanced: legs, arms, torso, head, hair, eyes; they idle, look around, wave when you walk up, step around you), pigeons in groups (peck/walk/hop, scatter when you're < 2.6 m or sprint within 6.5 m), a bird flock, butterflies, pollen. Night: fireflies, bats, fewer townsfolk, no pigeons/butterflies. Inside a tower / upstairs: dust only.
@@ -415,7 +454,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 - Not used: Kenney game-icons (monochrome, would replace the colourful emoji toolbar), crosshair pack (Basement has its own dynamic one).
 
 ### 2026-11-16 @claude: 🏡 more Kenney packs (user: "i also put way more kenny assets in the folder use what you can"). Deployed 2026-11-16
-- Used: Survival Kit (fpPick: kenneyPick(lv), plain/upgraded model from Diamond on, head tinted by vertex colours; mine camp sTent/sFire/
+- Used: Survival Kit (fpPick: was kenneyPick(lv), replaced 2026-12-06 by buildPickTool; mine camp sTent/sFire/
   sFireStand/sBedroll/sAnvil/sBench/sWood/sStone/sSign), Car Kit (parked cars in streetSpots park(); toolMesh k>=3 = tractor /
   tractor-shovel via TRACTOR_K), City Kit Suburban (house() in the roadside lot code: 50% of lots, sometimes two; hA..hO + hTree/hPlanter),
   Graveyard Kit (gHay/gHayB/gPumpkin/gPumpkinT on the farm), Cube Pets (pDog/pCat/pBunny on the farm). models.js loadModel(path).

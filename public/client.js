@@ -12,7 +12,8 @@ import { createMusic } from './music.js';
 import { createSfx } from './sfx.js';
 import { createRanchUI } from './ranch.js';   // 🐾 Critter Ranch menu (public/ranch.js)
 import { createFishMode } from './fish.js';   // 🎣 Fishing: 3D spot, HUD and menu (public/fish.js)
-import { createLife } from './life.js';   // 🌿 ambient life: townsfolk, pigeons, birds, butterflies, motes (public/life.js)
+import { createLife } from './life.js';
+import { createPortals } from './portals.js';   // 🌿 ambient life: townsfolk, pigeons, birds, butterflies, motes (public/life.js)
 import { createParkourMode } from './parkour.js';   // 🏃 Parkour: courses, moves, HUD and menu (public/parkour.js)
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -1024,8 +1025,8 @@ function floorSpots(F, f) {
   if (r(1) > 0.35) out.push({ key: 'shelves', x: X(0.45), y, z: Z(14.5), ry: Math.PI / 2 });
   if (r(2) > 0.35) out.push({ key: 'shelves', x: X(23.55), y, z: Z(18.5), ry: -Math.PI / 2 });
   const nc = 1 + Math.floor(r(3) * 3); for (let i = 0; i < nc; i++) out.push({ key: 'pcrate', x: X(0.7), y: y + i * 0.25, z: Z(22.9), ry: (r(4 + i) - 0.5) * 0.4 });
-  if (r(8) > 0.4) out.push({ key: 'pcrate', x: X(1.35), y, z: Z(23), ry: 0.3 });
-  out.push({ key: 'propane', x: X(23.45), y, z: Z(22.95), ry: r(9) * 6 }); if (r(10) > 0.3) out.push({ key: 'propane', x: X(23), y, z: Z(23.2), ry: r(11) * 6 });
+  if (r(8) > 0.4 && f > 0) out.push({ key: 'pcrate', x: X(1.35), y, z: Z(23), ry: 0.3 });
+  out.push({ key: 'propane', x: X(23.45), y, z: Z(22.95), ry: r(9) * 6 }); if (r(10) > 0.3 && f > 0) out.push({ key: 'propane', x: X(23), y, z: Z(23.2), ry: r(11) * 6 });
   out.push({ key: 'handtruck', x: X(23.1), y, z: Z(1.1), ry: -0.7 });
   out.push({ key: 'jerrycan', x: X(23.6), y, z: Z(2.4), ry: -Math.PI / 2 }); if (r(12) > 0.5) out.push({ key: 'jerrycan', x: X(23.6), y, z: Z(2.85), ry: -Math.PI / 2 });
   out.push({ key: 'utility2', x: X(18.5), y, z: Z(0.3), ry: 0 });
@@ -2669,37 +2670,74 @@ const CRACK_TEX = [];
 }
 const crackSkin = new THREE.Mesh(boxRaw(1.008, 1.008, 1.008), new THREE.MeshBasicMaterial({ map: CRACK_TEX[0], transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
 crackSkin.visible = false; mineRoot.add(crackSkin);
-// the pickaxe in your hand (first person): its head takes your pickaxe's colour
+/* ⛏️ The pickaxe in your hand (first person, in the mine): lit and rounded. A tapered wooden handle with a leather grip and a
+   pommel, a curved head in your pickaxe's colour (a long point in front, a flat chisel behind), held by a hand that wraps its
+   fingers round the handle, built from your look (skin, hand cosmetic, sleeve). Pick-local axes: handle along +Y, point
+   toward -Z. FP_PICK is the resting pose; the swing rotates it about its own X axis. */
 scene.add(camera);
-const FACE_SHADE = [0.78, 0.62, 1, 0.45, 0.88, 0.7];   // +x -x +y -y +z -z
-const shadedMats = (hex) => FACE_SHADE.map((k) => new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(k), fog: false }));
-const fpPick = new THREE.Group(), fpHead = new THREE.Mesh(box(0.4, 0.075, 0.075), shadedMats('#9ca3af'));
-{ const handle = new THREE.Mesh(box(0.045, 0.56, 0.045), shadedMats('#8b5a2b')); handle.position.y = -0.06;
-  fpHead.position.y = 0.2; const tip1 = new THREE.Mesh(box(0.09, 0.05, 0.05), fpHead.material), tip2 = new THREE.Mesh(box(0.09, 0.05, 0.05), fpHead.material);
-  tip1.position.set(0.23, 0.175, 0); tip2.position.set(-0.23, 0.175, 0); tip1.userData.tip = tip2.userData.tip = true;
-  fpPick.add(handle, fpHead, tip1, tip2); fpPick.traverse((o) => { o.renderOrder = 10; }); }
-fpPick.scale.setScalar(0.75); fpPick.visible = false; camera.add(fpPick);
-/* ⛏️ Kenney Survival Kit pickaxe (plain one, the "upgraded" one from the Diamond Pickaxe on). The head is tinted with the
-   pickaxe's colour through vertex colours (handle stays white = untinted). Until it loads, the box pickaxe above is used. */
-const PICK_K = {};
-Promise.all([loadModel('kenney-survival/tool-pickaxe.glb'), loadModel('kenney-survival/tool-pickaxe-upgraded.glb')]).then(([a, b]) => { PICK_K.a = a; PICK_K.b = b; fpPickLv = -1; });
-function kenneyPick(lv) {
-  const src = lv >= 4 ? PICK_K.b || PICK_K.a : PICK_K.a; if (!src) return false;
-  if (PICK_K.mesh) { fpPick.remove(PICK_K.mesh); PICK_K.mesh.geometry.dispose(); PICK_K.mesh.material.dispose(); }
-  let sm = null; src.traverse((o) => { if (o.isMesh && !sm) sm = o; }); if (!sm) return false;
-  const geo = sm.geometry.clone(), pos = geo.attributes.position, tint = new THREE.Color(G.PICKAXES[lv].color), col = new Float32Array(pos.count * 3);
-  for (let i = 0; i < pos.count; i++) { const head = pos.getY(i) > 0.165, c = head ? tint : null; col[i * 3] = c ? Math.min(1, c.r * 1.25) : 1; col[i * 3 + 1] = c ? Math.min(1, c.g * 1.25) : 1; col[i * 3 + 2] = c ? Math.min(1, c.b * 1.25) : 1; }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.userData.keep = false;
-  const mat = sm.material.clone(); mat.vertexColors = true; mat.userData.keep = false;
-  const m = new THREE.Mesh(geo, mat); m.scale.setScalar(2.4); m.position.y = -0.34; m.renderOrder = 10; PICK_K.mesh = m; fpPick.add(m);
-  for (const o of fpPick.children) if (o !== m && o !== fpFist) o.visible = false;
-  return true;
+const fpPick = new THREE.Group(), fpPickTool = new THREE.Group(), fpGrip = new THREE.Group();
+fpPick.add(fpPickTool, fpGrip); fpPick.scale.setScalar(0.82); fpPick.visible = false; camera.add(fpPick);
+const FP_PICK = { x: 0.27, y: -0.13, z: -0.5, rx: 0.25, ry: 0.55, rz: 0.22 };
+const fpAdd = (parent, geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.renderOrder = 10; parent.add(m); return m; };
+/* a capsule from point a to point b (Vector3s) */
+const fpLimb = (parent, a, b, r, mat) => { const d = b.clone().sub(a), len = d.length(); const m = fpAdd(parent, capsule(r, len + 2 * r), mat); m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); return m; };
+/* one arm of the pick head: a tapered spike from the middle along dir (-1 front / +1 back), bending down toward its tip;
+   sx / sy widen or flatten it (the chisel end is wide and thin) */
+function pickArm(len, r0, r1, bend, dir, sx = 1, sy = 1) {
+  const g = new THREE.CylinderGeometry(r1, r0, len, 14, 10); g.translate(0, len / 2, 0);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const cx = p.getX(i), L = p.getY(i), cz = p.getZ(i), t = L / len; p.setXYZ(i, cx * sx, cz * sy - bend * t * t * len, dir * L); }
+  if (dir > 0) { const ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const k = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = k; } }   /* that mapping mirrors: keep the faces outward */
+  g.computeVertexNormals(); return g;
+}
+function buildPickTool(lv) {
+  for (const o of [...fpPickTool.children]) { fpPickTool.remove(o); disposeTree(o); }
+  const P = G.PICKAXES[lv] || G.PICKAXES[0], col = P.color;
+  const mWood = std('#9a6233', { rough: 0.72 }), mLeather = std('#3b2416', { rough: 0.9 }), mHead = lv === 0 ? std(col, { rough: 0.7 }) : std(col, { metal: 0.75, rough: 0.28 }), mCollar = std('#374151', { metal: 0.7, rough: 0.35 });
+  fpAdd(fpPickTool, new THREE.CylinderGeometry(0.019, 0.024, 0.62, 16), mWood, 0, -0.05, 0);                       // handle
+  fpAdd(fpPickTool, new THREE.CylinderGeometry(0.0275, 0.0275, 0.2, 18), mLeather, 0, -0.17, 0);                     // leather grip
+  for (const y of [-0.27, -0.07]) fpAdd(fpPickTool, new THREE.TorusGeometry(0.028, 0.005, 6, 20), mLeather, 0, y, 0).rotation.x = Math.PI / 2;   // its bound ends
+  fpAdd(fpPickTool, ball(0.03, 16, 12), mWood, 0, -0.365, 0).scale.set(1, 0.7, 1);                                   // pommel
+  fpAdd(fpPickTool, rbox(0.062, 0.07, 0.078, 0.018, 3), mCollar, 0, 0.25, 0);                                        // collar round the handle top
+  fpAdd(fpPickTool, ball(0.021, 12, 8), mWood, 0, 0.287, 0).scale.set(1, 0.55, 1);                                   // wedged handle end
+  fpAdd(fpPickTool, pickArm(0.25, 0.027, 0.003, 0.2, -1), mHead, 0, 0.25, -0.03);                                   // the point
+  fpAdd(fpPickTool, pickArm(0.16, 0.027, 0.012, 0.16, 1, 1.45, 0.5), mHead, 0, 0.25, 0.03);                         // the chisel
+  if (lv >= 4) for (const x of [-0.032, 0.032]) fpAdd(fpPickTool, ball(0.014, 12, 8), glow(col, 2.2), x, 0.25, 0); // Diamond and up: a gem in the collar
+}
+/* the gripping hand: four fingers curl round the leather grip (index on top), the thumb lies across the near side, the
+   back of the hand on the right; the wrist and forearm (or sleeve) run back toward the bottom-right of the screen */
+let gripKey = '';
+function buildGrip(L) {
+  const key = lookKey(L); if (key === gripKey) return; gripKey = key;
+  for (const o of [...fpGrip.children]) { fpGrip.remove(o); disposeTree(o); }
+  const eq = L.eq || {}, skin = G.SKIN_TONES[L.sk] || G.SKIN_TONES[1], top = (eq.top && G.COS[eq.top]) || { style: 'tee', col: L.col }, h = eq.hand && G.COS[eq.hand];
+  const mSkin = std(skin, { rough: 0.6 }), mH = handMat(h, skin), sl = SLEEVES[top.style] ?? 1, mSleeve = sl >= 2 ? topMat(top) : mSkin, V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const GR = 0.0275, A0 = -0.35, ARC = 4.45;   /* grip radius; fingers start front-right and wrap ~255 degrees */
+  [[-0.118, 0.0128], [-0.145, 0.0132], [-0.172, 0.0126], [-0.197, 0.0112]].forEach(([y, r], i) => {
+    const R = GR + r * 0.9, g = new THREE.TorusGeometry(R, r, 8, 26, ARC); g.rotateX(-Math.PI / 2); g.rotateY(-A0);
+    fpAdd(fpGrip, g, mH, 0, y, 0);
+    const at = (a) => V(R * Math.cos(A0 - a), y, R * Math.sin(A0 - a));
+    fpAdd(fpGrip, ball(r * 1.18, 12, 8), mH).position.copy(at(0));          // knuckle
+    fpAdd(fpGrip, ball(r, 12, 8), mH).position.copy(at(ARC));               // fingertip
+    if (h && h.kind === 'ring' && i === 2) fpAdd(fpGrip, new THREE.TorusGeometry(r * 1.2, 0.0045, 6, 14), std(h.col, { metal: 0.95, rough: 0.15 })).position.copy(at(0.5));
+  });
+  fpAdd(fpGrip, ball(1, 18, 14), mH, 0.034, -0.162, 0.018).scale.set(0.03, 0.062, 0.04);                          // back of the hand / palm
+  fpAdd(fpGrip, ball(1, 14, 10), mH, 0.024, -0.2, 0.034).scale.set(0.026, 0.03, 0.026);                           // heel of the palm
+  fpLimb(fpGrip, V(0.04, -0.15, 0.03), V(0.012, -0.112, 0.046), 0.0155, mH);                                      // thumb, across the near side
+  fpLimb(fpGrip, V(0.012, -0.112, 0.046), V(-0.02, -0.104, 0.038), 0.0138, mH);
+  const d = V(0.3, -0.72, 0.62).normalize(), w = V(0.04, -0.2, 0.03);                                          // forearm direction, wrist
+  const along = (len, r0, r1, mat, from = 0, seg = 18) => { const m = fpAdd(fpGrip, new THREE.CylinderGeometry(r0, r1, len, seg), mat); m.position.copy(w).addScaledVector(d, from + len / 2); m.quaternion.setFromUnitVectors(V(0, 1, 0), d); return m; };
+  along(0.14, 0.032, 0.038, mSkin, -0.01);                                                                        // wrist
+  if (sl >= 2) { along(1.5, 0.05, 0.09, mSleeve, 0.1, 20);
+    for (let i = 0; i < 3; i++) { const c = fpAdd(fpGrip, new THREE.TorusGeometry(0.05 + i * 0.002, 0.008, 6, 22), mSleeve); c.position.copy(w).addScaledVector(d, 0.1 + i * 0.016); c.quaternion.setFromUnitVectors(V(0, 0, 1), d); } }
+  else along(1.5, 0.036, 0.075, mSkin, 0.08);
+  if (h && h.kind === 'watch') { along(0.035, 0.041, 0.041, std('#1f2937', { rough: 0.4 }), 0.05); }
+  if (h && (h.kind === 'iron' || h.kind === 'goldg')) along(0.16, 0.05, 0.056, mH, 0.03);                         // gauntlet cuff
 }
 // First-person hand (bottom right): a sleeve in your colour and a skin-toned hand, flat-shaded like the pickaxe. It bobs
 // with your steps, lags a little behind mouse look, rises on a jump, dips on landing and pokes forward when you use
 // something (F, or pressing a button). In the mine a fist grips the pickaxe instead.
-const fpHand = new THREE.Group(), fpFist = new THREE.Mesh(rbox(0.1, 0.12, 0.1, 0.035, 3), shadedMats('#f1c27d'));
-fpFist.position.set(0, -0.27, 0); fpFist.renderOrder = 10; fpPick.add(fpFist);
+const fpHand = new THREE.Group();
 fpHand.visible = false; fpHand.scale.setScalar(1.22); camera.add(fpHand);
 const hand = { ph: 0, swX: 0, swY: 0, lastYaw: 0, lastLook: 0, poke: 9, jump: 0 };
 // First-person hand: built from your look (skin, the sleeve of your top, your hand cosmetic) with lit materials, so it
@@ -2723,7 +2761,9 @@ function buildHand(L) {
   const wr = new THREE.Group(); wr.position.z = -0.03; wr.rotation.x = 0.15; fpHand.add(wr);                    // wrist: the hand tips up a little
   const hg = new THREE.Group(); hg.rotation.z = -0.35; wr.add(hg);                                              // back of the hand toward you, thumb side raised
   const addH = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, parent = hg) => { const m = add(geo, mat, x, y, z, rx, ry, rz); parent.add(m); return m; };
-  addH(rbox(0.092, 0.04, 0.1, 0.019, 3), mG, 0, 0, -0.05);                                                      // the hand
+  addH(ball(1, 20, 14), mG, 0, 0.002, -0.052).scale.set(0.05, 0.021, 0.056);                                    // the hand: a rounded, slightly domed back
+  addH(capsule(0.016, 0.1), mG, 0, 0.002, -0.094, 0, 0, Math.PI / 2).scale.set(1, 1, 0.9);                       // knuckle ridge the fingers grow from
+  addH(ball(1, 14, 10), mG, -0.03, -0.006, -0.036).scale.set(0.022, 0.017, 0.032);                               // thumb pad
   const joint = (parent, x, y, z, curl) => { const j = new THREE.Group(); j.position.set(x, y, z); j.rotation.x = -curl; parent.add(j); return j; };
   const seg = (j, rad, len, mat) => { const m = new THREE.Mesh(capsule(rad, len), mat); m.rotation.x = Math.PI / 2; m.position.z = -len / 2 + rad * 0.6; m.renderOrder = 10; j.add(m); return m; };
   const FINGERS = [[-0.033, 0.05, 0.034, 0.026, 0.0098, 0.12], [-0.011, 0.057, 0.037, 0.028, 0.0104, 0.1], [0.011, 0.055, 0.036, 0.027, 0.0102, 0.12], [0.032, 0.044, 0.029, 0.023, 0.009, 0.17]];   // x, 3 lengths, radius, curl
@@ -2738,7 +2778,6 @@ function buildHand(L) {
   if (h && h.kind === 'watch') { add(box(0.112, 0.112, 0.035), std('#1f2937', { rough: 0.4 }), 0, 0, 0.025); add(box(0.05, 0.01, 0.045), glow(h.col, 2), 0, 0.057, 0.025); }
   if (h && h.kind === 'robot') for (const x of [-0.03, 0, 0.03]) addH(box(0.012, 0.012, 0.012), glow('#22d3ee', 3), x, 0.033, -0.11);
   if (h && (h.kind === 'iron' || h.kind === 'goldg')) add(box(0.114, 0.114, 0.18), mHand, 0, 0, 0.06);   // gauntlet cuff
-  fpFist.material = mHand;
 }
 function handPoke() { hand.poke = 0; }
 function updateHand(dt, t) {
@@ -3721,6 +3760,9 @@ function enterRanchView(on) {
     FARM_V.sig = ''; syncFarm(true); const n = cachedSprite(`🌾 ${S.me.name}'s Farm`, { color: '#fef3c7', size: 44, scale: 0.6 }); RAN.sign.material = n.material; RAN.sign.scale.copy(n.scale); }
 }
 // ===================== 🌿 AMBIENT LIFE (public/life.js does the work) =====================
+/* 🚪 portal doors on the ground floor of your tower (public/portals.js): walk up, they open onto a live view of each place */
+const portals = createPortals({ THREE, parent: worldRoot, camera, renderer, G, S, sfx: (n) => sfx(n), textSprite: (t, o) => textSprite(t, o) });
+const PORTAL_OPTS = { towerHere: () => { const c = S.chunks.get(G.ck(...G.chunkOf(S.x, S.y))); return c && c.foot && c.owner ? { home: [c.cx, c.cy], mine: c.owner.id === S.myId, name: c.owner.name } : null; }, lock: (d) => (d.id === 'farm' && !(S.me && S.me.ranchOpen) ? 'still being built' : null), enter: (d) => action(d.act) };
 const life = createLife({ THREE, scene, camera, renderer, G, S, CH, chunkAt: (cx, cy) => S.chunks.get(G.ck(cx, cy)), sfx: (n, o) => sfx(n, o) });
 const lifePlace = () => (!S.connected ? null : S.map ? 'map' : S.inBsm ? 'bsm' : S.inPkr ? 'pkr' : S.inFish ? 'fish' : S.inCas ? 'cas' : S.inRanch ? 'ranch' : S.inMine ? 'mine' : 'world');
 // ===================== 🎣 FISHING (public/fish.js does the work) =====================
@@ -4348,7 +4390,7 @@ function handle(m) {
       send({ t: 'farView', r: VIEW_NOW.far });   // how far this graphics setting wants to see
       if (reconnecting) { reconnecting = false; serverRestarting = false; netNotice(null); resetWorldView(); toast('Back online!', 'good'); }
       if (m.pkDay) pkUseDay(m.pkDay, false);
-      S.connected = true; S.myId = m.id; S.x = m.x; S.y = m.y; S.f = 0; S.towerChunk = null; S.cam.tx = S.x; S.cam.ty = S.y; S.districts = m.districts;
+      lbWantSent = ''; S.connected = true; S.myId = m.id; S.x = m.x; S.y = m.y; S.f = 0; S.towerChunk = null; S.cam.tx = S.x; S.cam.ty = S.y; S.districts = m.districts;
       sess.set('ct3_token', m.token); store.set('ct3_user', m.name); saveLogin();
       $('login').classList.add('hidden'); $('hud').classList.remove('hidden'); $('loginStatus').textContent = '';
       $('chatLog').innerHTML = ''; for (const c of m.chat) addChat(c);
@@ -4365,6 +4407,7 @@ function handle(m) {
     case 'recoveryCode': S.recAt = m.at || Date.now(); S.recCode = m; if (S.me && (!modalKind || modalKind === 'base')) openModal('reccode'); else S.recPending = true; break;
     case 'passChanged': if (modalKind === 'base') renderModal(); break;
     case 'me': {
+      if (m.d) { const b = S.me ? { ...S.me } : {}; for (const k in m) if (k !== 'd' && k !== 'del') b[k] = m[k]; if (m.del) for (const k of m.del) delete b[k]; m = b; }   /* 📉 only the changed fields came (server sendMe) */
       if (S.inCas && (m.inMine || m.inBsm)) enterCasView(false);
       if (S.inRanch && (m.inMine || m.inBsm)) enterRanchView(false);
       if (m.mine) { const sz = G.mineSize(m.mine); if (S.mineSzShown && sz > S.mineSzShown) toast(`⛏️ Your mine grew to ${sz} × ${sz} blocks!`, 'good'); S.mineSzShown = sz; if (sz !== MW) resizeMine(sz); if (!S.reMineDone) { S.reMineDone = true; let re = null; try { re = sessionStorage.getItem('ct3_reMine'); sessionStorage.removeItem('ct3_reMine'); } catch {} if (re && !m.inMine) setTimeout(() => send({ t: 'enterMine' }), 800); } }
@@ -4444,7 +4487,7 @@ function handle(m) {
       if (site && !S.inMine && dist(S.x, S.y, site.x, site.y) < 90) { sfx('achievement'); for (let i = 0; i < 4; i++) setTimeout(() => burstWorld(site.x + (Math.random() - 0.5) * 8, site.y + (Math.random() - 0.5) * 8, WORK_DEF[m.id].color, 40, 6 + Math.random() * 8), i * 250); }
       break;
     }
-    case 'lb': S.lb = m; S.districts = m.districts; if (m.pkDay) pkUseDay(m.pkDay, false); renderLB(); break;
+    case 'lb': if (m.you && m.you.info && S.me) m.info[S.me.name] = m.you.info; S.lb = m; S.districts = m.districts; if (m.pkDay) pkUseDay(m.pkDay, false); renderLB(); if (!m.lite && modalKind === 'armory' && armoryTab === 'top') liveRefresh(); break;
     case 'pkDay': pkUseDay(m.d, true); break;
     case 'districts': S.districts = m.n; break;
     case 'chat': addChat(m); break;
@@ -4827,28 +4870,36 @@ function renderLB() {
   const ol = $('lbList'); ol.innerHTML = '';
   if (!LB_TABS[lbTab]) lbTab = 'top';
   /* 🏆 one board at a time: ◀ ▶ (or the mouse wheel over the title) step through them, — folds the panel down to its title */
-  const keys = Object.keys(LB_TABS), idx = keys.indexOf(lbTab), go = (d) => { lbTab = keys[(idx + d + keys.length) % keys.length]; uiRemember(); renderLB(); sfx('click'); };
+  const keys = Object.keys(LB_TABS), idx = keys.indexOf(lbTab), go = (d) => { lbTab = keys[(idx + d + keys.length) % keys.length]; uiRemember(); renderLB(); lbWantCheck(); sfx('click'); };
   const T = LB_TABS[lbTab], tabs = $('lbTabs'); tabs.innerHTML = ''; $('lb').classList.toggle('min', lbMin);
   const ttl = el('div', { class: 'lbttl', title: `${T.title}: ${T.by} · scroll or ◀ ▶ for the other boards` }, `${T.icon} ${T.title}`, el('small', {}, `${idx + 1}/${keys.length}`));
   ttl.onwheel = (e) => { e.preventDefault(); go(e.deltaY > 0 ? 1 : -1); };
   tabs.append(el('button', { class: 'lbnav', title: 'Previous board', onclick: () => go(-1) }, '◀'), ttl, el('button', { class: 'lbnav', title: 'Next board', onclick: () => go(1) }, '▶'),
     el('button', { class: 'lbnav', title: lbMin ? 'Show the board' : 'Fold the board away', onclick: () => { lbMin = !lbMin; uiRemember(); renderLB(); sfx('click'); } }, lbMin ? '▾' : '—'));
   $('lbBy').textContent = T.by;
-  const list = lbTab === 'players' ? lbList(lb, 'players').filter((r) => r.on) : lbList(lb, lbTab), myName = S.me && S.me.name, mi = list.findIndex((r) => r.n === myName);   /* 👥 on the HUD: everyone online */
+  const stale = lb.lite && lb.tab !== lbTab;   /* just switched boards: the server sends the new one in a moment */
+  const list = stale ? [] : lbTab === 'players' ? lbList(lb, 'players').filter((r) => r.on) : lbList(lb, lbTab), myName = S.me && S.me.name, mi = list.findIndex((r) => r.n === myName);   /* 👥 on the HUD: everyone online */
   const row = (r, i) => el('li', { class: 'lbr' + (r.n === myName ? ' me' : '') + (i < 3 ? ' top' + (i + 1) : '') + (T.sub ? ' sub' : '') }, el('span', { class: 'lbpos' }, lbPos(i)),
     T.sub ? el('span', { class: 'lbwho2' }, lbWho(r), el('span', { class: 'lbsub' }, T.sub(r))) : lbWho(r), el('b', { class: 'lbval' }, T.val(r)));
   const N = lbMin ? 0 : lbTab === 'players' ? 12 : 10;   /* 🏆 top 10 on the HUD (Tab: the full board) */
   list.slice(0, N).forEach((r, i) => ol.append(row(r, i)));
+  const you = mi < 0 && !stale && lbTab !== 'players' && lb.you ? lb.you : null;   /* you, further down than the rows the HUD got */
   if (mi >= N && !lbMin) ol.append(el('li', { class: 'lbgap' }, '⋯'), row(list[mi], mi));
-  if (!list.length && !lbMin) ol.append(el('li', { class: 'lbempty' }, 'Nobody yet. Be the first!'));
+  else if (you && !lbMin) ol.append(el('li', { class: 'lbgap' }, '⋯'), row(you.r, you.i));
+  if (!list.length && !lbMin) ol.append(el('li', { class: 'lbempty' }, stale ? 'Loading…' : 'Nobody yet. Be the first!'));
   $('online').textContent = `🟢 ${lb.online} online · Tab: every board`;
-  if (lbMin) ttl.append(el('small', { class: 'lbme' }, mi >= 0 ? ` · you #${mi + 1}` : ''));
+  if (lbMin) ttl.append(el('small', { class: 'lbme' }, mi >= 0 ? ` · you #${mi + 1}` : you ? ` · you #${you.i + 1}` : ''));
+  lbWantCheck();
   if (modalKind === 'ranks') liveRefresh();   /* guarded: not while you scroll or hold the mouse (it used to snap the scrollbar back every 2 s) */
 }
+/* 🏆 tell the server which board the HUD shows and whether a full board is open (Ranks screen, Top Delvers): it only sends that */
+let lbWantSent = '';
+function lbWantCheck() { if (!S.connected) return; const full = modalKind === 'ranks' || (modalKind === 'armory' && armoryTab === 'top'), k = lbTab + (full ? '+' : ''); if (k !== lbWantSent) { lbWantSent = k; send({ t: 'lbWant', tab: lbTab, full }); } }
+setInterval(lbWantCheck, 300);
 // Full leaderboard (Tab): every board, top 20, with the stats behind each rank
 let ranksTab = null;
 function renderRanks(body) {
-  const lb = S.lb; if (!lb) { body.append(el('div', { class: 'small muted' }, 'Loading…')); return; }
+  const lb = S.lb; if (!lb || lb.lite) { body.append(el('div', { class: 'small muted' }, 'Loading…')); return; }
   const cur = ranksTab || lbTab, T = LB_TABS[cur] || LB_TABS.top, list = lbList(lb, cur), myName = S.me && S.me.name;
   body.append(el('div', { class: 'lbtabs' }, ...Object.entries(LB_TABS).map(([k, X]) => el('button', { class: 'lbtab' + (cur === k ? ' on' : ''), onclick: () => { ranksTab = k; sfx('click'); renderModal(); } }, `${X.icon} ${X.title}`))),
     el('h2', {}, `${T.icon} Top ${T.title}`), el('div', { class: 'small muted' }, `Ranked by ${T.by} · 🟢 ${lb.online} online · ${lb.total} players`));
@@ -5907,7 +5958,7 @@ function renderModal() {
             won || d <= b.best + 10 ? el('div', { class: 'small' }, E.boss.title) : null,
             el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: !won, onclick: () => go(d) }, won ? (S.inBsm && BSM.depth === d ? '🔁 Restart' : '🔁 Replay') : `🔒 Reach B${d}`))); })));
     } else if (armoryTab === 'top') {
-      const L = (S.lb && S.lb.delvers) || [], myName = S.me && S.me.name, mine = L.findIndex((r) => r.n === myName);
+      const L = (S.lb && !S.lb.lite && S.lb.delvers) || [], myName = S.me && S.me.name, mine = L.findIndex((r) => r.n === myName);
       body.append(el('div', { class: 'notice' }, `🏆 The deepest delvers in the world (deepest floor, then kills). Your best: B${b.best}${mine >= 0 ? ` · you're #${mine + 1}!` : ''}`),
         el('ol', { class: 'lblist', style: 'max-height:none' }, ...(L.length ? L.map((r, i) => el('li', { class: 'lbr' + (r.n === myName ? ' me' : '') + (i < 3 ? ' top' + (i + 1) : '') },
           el('span', { class: 'lbpos' }, i < 3 ? ['🥇', '🥈', '🥉'][i] : String(i + 1)), el('span', { class: 'lblv', title: 'Combat level' }, String(r.cl || 1)),
@@ -6526,6 +6577,7 @@ function findInteract() {
   }
   { const tc = S.f > 0 ? S.chunks.get(S.towerChunk) : chunkAtTile(Math.floor(S.x), Math.floor(S.y));
     if (tc && tc.foot && G.inFoot(tc.foot, S.x, S.y)) { const de = dist(S.x, S.y, tc.foot.elev.x + 1, tc.foot.elev.y + 1); if (de < 2.4) consider(de - 1, `⇅ Elevator (floor ${S.f + 1} of ${tc.floors})`, () => openModal('elevator', tc)); } }  for (const b of BTN.list) if (b.big && btnRoot.visible) { const d = dist(S.x, S.y, b.x, b.z); if (d < 1.4) consider(d - 0.5, `Press: ${b.title} (${b.cost > 0 ? '$' + fmt(b.cost) : 'maxed'})`, () => pressButton(b)); }
+  if (S.f === 0) portals.interact(consider, PORTAL_OPTS);
   if (S.pkCpBest && S.f === 0 && (S.pkz || 0) < 0.6) { const P0 = G.PARKOUR.start, d = dist(S.x, S.y, P0.x, P0.y); if (d < 5) consider(d - 1, `🚩 Back up to checkpoint ${S.pkCpBest} (${G.PARKOUR.SECS[S.pkCpBest] || 'top'} next; not timed)`, () => send({ t: 'pkCp' })); }
   { const fm = S.me && S.me.ranch && S.me.ranch.farm, M = G.hubSites(0, 0).market, d = dist(S.x, S.y, M.x, M.y);
     if (fm && S.f === 0 && d < 9 && window.FARM.countOf(fm.cargo) > 0) consider(d - 2, `🎪 Sell your cargo (${window.FARM.countOf(fm.cargo)} goods) at the Farmers Market`, () => send({ t: 'farmSellTown' })); }
@@ -6577,11 +6629,13 @@ function frame(now) {
   if (S.recPending && S.me && !modalKind) { S.recPending = false; openModal('reccode'); }   /* 🔑 show a new recovery code once nothing else is open */
   if (MOMO.hud && (!S.inMine || S.inBsm || !S.connected) && !MOMO.hud.classList.contains('hidden')) MOMO.hud.classList.add('hidden');   /* the Momentum HUD only updates inside the mine: hide it on the way out */
   if (S.connected) { if (S.inBsm) updateBsm(dt, now, t); else if (S.inPkr) updatePkr(dt, now, t); else if (S.inFish) updateFish(dt, now, t); else if (S.inCas) updateCas(dt, now, t); else if (S.inRanch) updateRanch(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else updateWorld(dt, now, t); updateCommon(dt, now, t); pumpChunkQueue(6); updateFarTerrain(now); treeRebuild(); tickCrate(dt); tickAudio(now); }
+  portals.update(dt, t, S.connected && !S.inMine && !S.inBsm && !S.inCas && !S.inRanch && !S.inFish && !S.inPkr, PORTAL_OPTS);
   life.update(dt, now, t, lifePlace(), { enabled: SETTINGS.life !== false, quality: qualityLevel, night: S.night || 0 });
   trackPerf(dt);
   stylePreviewTick(dt, t);
   if (sun.castShadow) { const hz = SHADOW_HZ;   /* ⚡ cached shadows: redraw when the sun box moved, else 20-60 times a SECOND for moving players and machines (per frame cost 120-240 redraws/s on fast screens) */
     if (now - shadowAt >= 1000 / hz - 1 || _sunAt.distanceToSquared(sun.position) > 1e-6) { shadowAt = now; _sunAt.copy(sun.position); renderer.shadowMap.needsUpdate = true; } }
+  if (S.connected) portals.render(qualityLevel);
   if (qualityLevel > 0) composer.render(); else renderer.render(scene, camera);
   perf.cpu += performance.now() - _t0;   /* 📊 time the game's own code + draw submission took this frame (the FPS counter shows the average) */
 }
@@ -7019,11 +7073,17 @@ function updateMine(dt, now, t) {
   // blocks the server never confirmed (backpack full, too fast...) come back after a moment
   if (mining.opt.length && now - mining.opt[0].t > 1500) { for (const o of mining.opt.filter((o) => now - o.t > 1500)) if (!mineBlocks[o.idx]) mineBlocks[o.idx] = o.id; mining.opt = mining.opt.filter((o) => now - o.t <= 1500); rebuildMine(); }
   // the pickaxe in your hand: swings while you mine, sways a little otherwise
-  if (fpPickLv !== S.me.pick) { fpPickLv = S.me.pick; kenneyPick(S.me.pick); const mats = shadedMats(G.PICKAXES[S.me.pick].color); for (const m of fpHead.material) m.dispose(); fpPick.traverse((o) => { if (o === fpHead || o.userData.tip) o.material = mats; }); }
+  if (fpPickLv !== S.me.pick) { fpPickLv = S.me.pick; buildPickTool(S.me.pick); }
+  { const L = myLook(); if (L) buildGrip(L); }
   fpPick.visible = !modalKind;
-  { const ph = holding ? mining.swing % 1 : 0, blow = holding ? Math.sin(Math.min(1, ph * 1.6) * Math.PI) : 0;
+  { const ph = mining.swing % 1, sm = (u) => u * u * (3 - 2 * u);
+    const sw = !holding ? 0 : ph < 0.3 ? 1 - sm(ph / 0.3) * 1.32 : ph < 0.8 ? -0.32 - (ph - 0.3) * 0.08 : -0.36 + 1.36 * ((ph - 0.8) / 0.2) ** 2;   /* 1 = strike, < 0 = wound up */
     if (!holding) mining.swing = 0;
-    fpPick.rotation.set(0.15 - blow * 1.2, -0.35, 0.55 + blow * 0.2); fpPick.position.set(0.34 - blow * 0.06, -0.3 + Math.sin(t * 2) * 0.006 - blow * 0.05, -0.62 - blow * 0.1); }
+    mining.sw = holding ? sw : (mining.sw || 0) * Math.exp(-dt * 10);
+    const b = mining.sw, P = FP_PICK, V = S.vel || { x: 0, y: 0 }, walk = Math.min(1, Math.hypot(V.x, V.y) / G.walkSpeed); mining.bob = (mining.bob || 0) + dt * 9 * walk;
+    const bx = Math.sin(mining.bob) * 0.012 * walk, by = -Math.abs(Math.cos(mining.bob)) * 0.016 * walk + Math.sin(t * 1.8) * 0.005;
+    fpPick.rotation.set(P.rx - b * 1.05, P.ry - Math.max(0, b) * 0.12, P.rz + bx * 2, 'YXZ');
+    fpPick.position.set(P.x + bx - Math.max(0, b) * 0.05, P.y + by - Math.max(0, b) * 0.07 + Math.max(0, -b) * 0.04, P.z - b * 0.07); }
   mining.kick = Math.max(0, mining.kick - dt * 6);
   if (mining.kick > 0) camera.rotation.x += Math.sin(mining.kick * 9) * 0.005 * mining.kick;
   // particles
@@ -7249,4 +7309,4 @@ function zAudit(root = scene) {
   }
   return out;
 }
-window.__ct = { life, bsmGallery, bsmPose, fishMode: () => fishMode(), pkMode: () => pkMode(), S, send, HOLD, BTN, clouds, openModal, closeModal, pkUseDay, music, mining, RAN, MP, fpGun, fpHand, BSM, camera, scene, crack, zAudit, startMyRagdoll, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts
+window.__ct = { life, portals, bsmGallery, bsmPose, fishMode: () => fishMode(), pkMode: () => pkMode(), S, send, HOLD, BTN, clouds, openModal, closeModal, pkUseDay, music, mining, RAN, MP, fpGun, fpHand, fpPick, FP_PICK, BSM, camera, scene, crack, zAudit, startMyRagdoll, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts

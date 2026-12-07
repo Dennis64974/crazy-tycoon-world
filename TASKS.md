@@ -63,6 +63,64 @@ Physical (later, bigger; plan with the user/Claude first)
 - [RP2] ✅ DONE 2026-11-13 @claude. Walk-in ranch room like the Casino (`CAS_ORIGIN` pattern): pen with wandering resting critters, incubator console. · L
 - [RP3] One companion critter that follows you in the world (Style menu toggle). · M
 
+## Open — 🌍 Go public (user 2026-12-07: "take this from a game I play with friends to a website with 500 visitors a day")
+DECIDED (user 2026-12-07): target is up to 500 players AT ONCE. Moderator = the account "dennis".
+Measured 2026-12-07 on the cloud VM: 2 vCPU, 956 MB RAM, 13 players, save 1.7 MB (avg 133 KB per player, mostly `machines`),
+whole save written with one sync JSON.stringify every 30 s. No per-IP limits, no chat filter, no mute/ban/report, no tutorial,
+no privacy page, client download ~62 MB (models 31 MB, music 24 MB). Do phase 1 before announcing anywhere.
+Phase 1 — must have before launch
+- [P16] 🟡 part 1 done 2026-12-07 @claude, deployed 2026-12-07. Server sends less:
+  `me` only changed top-level fields (sendMe; client merges m.d / m.del), the HUD gets one short board (lbWant {tab, full}: top 12
+  + your own row; full boards only while Ranks/Top Delvers is open), world snapshots send name/colour/look only when someone
+  appears or changes, at most the 40 nearest players, and district lookups are cached (sign-ups were O(districts²): 3000
+  accounts made the server stop responding). Compression is opt-in (COMPRESS=1): ~3x less data but ~2x CPU.
+  Result at 500 players: 99 -> 25 KB/s per player (387 -> 97 Mbit/s); 3000 offline accounts + 500 online now runs (was dead).
+  CPU did NOT drop (~45-60% of one dev-PC core at 500 = several VM cores; Node uses one). Still needed for 500 at once:
+  part 2 = cut CPU: one combined message per tick, lower snapshot rate for far players, leaderboard/sims not over every
+  account ever (offline accounts are simulated every 333 ms), then P3 (faster cores). 100-150 at once is realistic before that.
+- [P1] ✅ 2026-12-07 @claude: `node scripts/load-test.js` (options: --steps 25,50 --hold 30 --capital 0.3 --deflate). Results on
+  the dev PC (bots walk at the client's rate, chat, 30% stand in the Capital):
+    bots  loop p99  cpu   rss    round trip p99  per player       total out
+     100   26 ms     7%   108 MB    7 ms          49 KB/s          38 Mbit/s
+     200   35 ms    14%   145 MB   20 ms          68 KB/s         106 Mbit/s
+     500   72 ms    44%   177 MB   65 ms          99 KB/s         387 Mbit/s
+    with compression (--deflate): 500 bots = 12 KB/s per player (47 Mbit/s) but 122% cpu and 462 MB.
+  Traffic is leaderboard 37-44% (every top-100 board to everyone every 2 s), `me` 17-33% (full state 4x/s), `w` ~30-37%.
+  The cloud VM's cores are ~9.4x slower than the PC (same JSON benchmark): it lags past ~100-150 players and has 1 GB RAM.
+  Save write stayed small (18 ms at 5.5 MB) because new players are ~11 KB; real veterans are ~133 KB, so P2 still matters.
+- [P2] ✅ 2026-12-07 @claude, deployed 2026-12-07: save-store.js. Live save = data/world3-live/ (world.json + players/<id>.json,
+  online players every 20 s, everyone at least every 5 min, a few per 250 ms, async + temp/rename); world3.json is still
+  rewritten every 10 min and on shutdown by joining the text already written, so backups/download-save/admin scripts work;
+  a world3.json changed with the server stopped (mtime vs meta.json) is imported on start. Unreadable save = server exits
+  instead of starting empty. Tests: node scripts/test-save.js [world3.json] (14 checks, passes on a copy of the cloud save).
+  Load test, 3000 accounts + 500 online: longest save step 6.6 ms (old full save: 129 ms freeze every 30 s, ~1 s on the VM).
+  Costs ~+60-90 MB RAM (last written text per player). Cloud backups copy world3.json, so they can be up to 10 min old.
+  Later (scale): offline players change every sim tick, so they are rewritten every 5 min; lazy offline sims (P16 part 2)
+  would let them sit untouched, and lazy-loading players would keep RAM flat.
+- [P3] REQUIRED for 500 (P1). Bigger free server: move to Oracle Always Free Ampere A1 (up to 4 cores / 24 GB, still $0) if P1 shows the micro VM can't
+  hold the target; update deploy/setup-server.sh for arm64. Needs the user (Oracle console). · deploy · M
+- [P4] Abuse limits: per-IP caps on connections, signups per hour and login attempts (behind Caddy: X-Forwarded-For); auth
+  attempts survive reconnects; message flood -> disconnect. · server.js · S-M
+- [P5] Chat & names safety: word filter for chat, usernames, guild names/tags; /mute, /report (to a file like feedback), mod
+  role with mute/kick/ban (by account + IP); chat off / hide-chat toggle; rename forced for bad names. · server.js, client.js · M
+- [P6] Inactive accounts: plots of accounts never played past ~10 min free up after N days, guest throwaway accounts cleaned,
+  so the world map doesn't fill with empty towers. · server.js · M
+- [P8] Load time: show the world before every model/music file is in; lazy-load music and per-mode models, compress textures,
+  long cache headers in Caddy; measure time to first frame on a slow phone/laptop. · client.js, music.js, deploy · M
+- [P9] Legal basics: privacy page (what's stored: name, password hash, IP in logs; no email), rules/terms page, link from login;
+  licence audit of every asset pack in public/ with a CREDITS page. · public, new pages · S
+- [P10] Ops: uptime alert (free monitor pinging /health), crash/error log you can read with `npm run deploy -- logs`, off-VM
+  backup copy (daily backup already runs on the PC). · server.js, scripts · S
+- [P11] Staging: a second service on the VM (other port/subdomain) to try deploys before the public one; deploy goes to
+  staging first. · deploy · M
+Phase 2 — after launch
+- [P7] First 5 minutes: guided tutorial for new players. WAITS (user 2026-12-07: "p7 can wait until everything is solid")
+  for the rest of phase 1 AND the conveyor/dropper rework (U9), since the tutorial teaches that loop. · client.js, shared/game.js · M
+- [P12] Guest play: try without signing up, keep progress when you pick a name. · server.js, client.js · M
+- [P13] Analytics without paid tools: daily signups, day-1/day-7 return, where new players quit (server log -> report script). · server.js, scripts · S-M
+- [P14] Real domain + landing page with screenshots/trailer (domain ~$10/yr: needs the user, see stay-free). · deploy, public · S
+- [P15] Mobile pass with real devices; low-quality default on weak GPUs. · client.js · M
+
 ## Open — measure first (do these before balance changes)
 - [T3] Faucet/sink telemetry (R14): count currency in/out per source each hour into `data/telemetry.jsonl`, plus a
   `npm run deploy -- telemetry` download. · server.js (new section), scripts/deploy.js · M
@@ -105,9 +163,19 @@ Physical (later, bigger; plan with the user/Claude first)
 - [U4] Seasons with leaderboard resets (R21)?
 - [U5] Full UI overhaul + feature gating for new players (R24)? CLOSED 2026-11-18 (user: mark the feedback as worked on): per-mode HUDs, leaderboard redesign, settings rebuild, UI polish (2026-11-16).
 - [U6] Combiner/Smelter machines (R11): big change to lines, packets and sim.
+- [U8] BACK BURNER (user, 2026-12-07): portal doors show the REAL places instead of stand-in scenes. Casino/Farm/Fish/Sky Run
+  roots already sit in the main scene at far origins (CAS_ORIGIN, RAN_ORIGIN, FISH_ORIGIN, PK_ORIGIN): render the main scene with
+  only that root visible from a camera at its spawn. Mine/Basement contents come from the server only on entry, so they keep the
+  stand-ins unless the server sends a preview. Other players inside won't show (area of interest). Costs a second real-scene draw
+  per open portal. Don't start until the user asks. · public/portals.js, client.js · M
+- [U9] Rework how conveyors and droppers work, to make the tower part of the tycoon more engaging. User 2026-12-07: wants it,
+  "not sure what that will mean yet". Direction: ideas from popular Roblox-style tycoons (genre mechanics only,
+  never a copy of a specific game). NOT routing puzzles / processing chains / jams / flow visuals. Design talk with the user first; no code until a direction is picked. Blocks P7.
 - [U7] Turn the project into a git repo? Three agents editing at once would be much safer with it (diffs, undo).
 
 ## Done
+- [E4] ✅ 2026-12-06 @claude: portal doors to every mode on your tower's ground floor (public/portals.js, see-through portals). See NOTES 2026-12-06.
+- [E3] ✅ 2026-12-06 @claude: first-person hand + mine pickaxe (buildPickTool / buildGrip, FP_PICK pose, new swing; rounder world hand). See NOTES 2026-12-06.
 - [E2] ✅ 2026-12-06 @claude: ambient life everywhere (public/life.js: townsfolk, pigeons, flocks, butterflies, motes per place). See NOTES 2026-12-06.
 - [E1] ✅ 2026-12-05 @claude: engine feel + perf (remote snapshot interpolation, damp(), momentum, jump buffer, CAMFX camera motion + setting, shader warm-up, cached avatar anim parts). See NOTES 2026-12-05.
 - [A9] 📦 More asset packs in every mode (2026-11-29 @claude): KayKit City/Furniture/Dungeon/Platformer/Resources/Tools + Quaternius SciFi/Downtown props in streets, yards, floors, Capital, mine, casino, farm, fishing, parkour, Basement zones 0/6/7/8, raid drops/pad crates. See NOTES.

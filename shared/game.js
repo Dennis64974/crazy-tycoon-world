@@ -1738,6 +1738,12 @@
   const FEEDBACK_MIN_PLAY = 15 * 60;   /* 💌 seconds of playtime before a player can send feedback (keeps out drive-by spam) */
   // 📰 What's new list is below.
   const CHANGELOG = [
+    { id: '2026-12-06b', date: 'Dec 6, 2026', title: '🚪 Portal doors in your tower', items: [
+      'Six doors now line the front wall of your tower’s ground floor: Prison Mine, Basement, Farm, Casino, Fishing Lake and Sky Run.',
+      'Walk up and a door swings open onto a portal: a live window into that place. Move around and the view shifts like a real doorway.',
+      'Walk into the portal (or press F) to go there.',
+      'Your hand and pickaxe got a makeover too: a rounder hand, and a proper pickaxe that points at what you mine.',
+    ] },
     { id: '2026-12-06a', date: 'Dec 6, 2026', title: '🌿 The world comes alive', items: [
       'Townsfolk stroll the sidewalks and the hub plazas. Walk up to one and they stop and wave.',
       'Pigeons peck around the Capital and the streets, and scatter with a flutter when you run at them.',

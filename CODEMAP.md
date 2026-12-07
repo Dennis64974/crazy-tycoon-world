@@ -7,21 +7,21 @@ Line numbers in brackets are rough (2026-11-12) and change all the time.
 ## server.js (Node: HTTP + WebSocket, all game logic the client can't be trusted with)
 | Section anchor | What's there |
 |---|---|
-| `// ===================== Persistence` | load/save `data/world3.json` (`SAVE_FILE`), autosave every 30 s |
+| `// ===================== Persistence` | `saveStore.load()` at start, `save()` = write everything now (shutdown, recovery), regular saving runs by itself; the files: save-store.js (live folder data/world3-live, world3.json pack, imports tool edits) |
 | `Static files` | `ROUTES`: `/shared/`, `/vendor/three/` (node_modules/three), `/` = public/ |
 | `Live client updates` | fingerprint of public/ + shared/, `reload` broadcast |
 | `Runtime state` | events table, player stats counters (`p.stats.c`) |
 | `World / districts` | district spiral, `sysChat` |
 | `Players & accounts` | `function ensurePlayer` (defaults for new fields: keep old saves working), `giveKey`, scrypt login |
 | `Bases` | `class BaseSim`: item-by-item factory sim vs rate mode |
-| `Economy` / `Payloads` | `pledgePoints` (Great Works), `meState` (the `me` message) |
+| `Economy` / `Payloads` | `pledgePoints` (Great Works), `meState` (the `me` message; `send` routes it through `sendMe`, which sends only changed fields) |
 | `Area of interest` / `Connections` | 5x5 chunk subscriptions, snapshots |
 | `Prison mine` | mine blocks, `rollCrate`, `mineHandlers` (ignored while in the Basement unless `ANYWHERE`), contracts, Ore Rush |
 | `World handlers` | tower/world actions |
 | `THE BASEMENT` | shooter side mode: `bsmTick` (enemy AI, bolts, rings, sweeps, puddles), `bsmBossTick` / `bsmBossPat` (boss moves), `bsmTel` / `bsmTelHit` (telegraphs), `bsmDeal` / `bsmFinish` (all damage you deal), `bsmPjStep` (rockets, saws), `bsmKill`, `bsmHandlers` |
 | `Guilds, daily quests, achievements` | |
 | `World Boss` | Scrap Titan |
-| `World systems` | world events, Great Works stages, leaderboards |
+| `World systems` | world events, Great Works stages, leaderboards (`leaderboard` builds them; `lbTick`/`lbSend` send each player one HUD board or the full set, see `lbWant`) |
 | `WebSocket` | `const handlers = {` dispatch: `handlers[m.t]` for every client message |
 | `World migrations` | one-time migrations, flagged in the save |
 
@@ -64,6 +64,7 @@ Section titles (the line after each `// =====` header):
 - `shared/fish.js` 🎣 Fishing rules (global FISH): ZONES, CREATURES, ITEMS, TROPHIES, RODS/ARMOR/EQUIP/CHARMS/PETS/PARTS/BAITS, CREW, BUOY, `stats`, `waitMs`, `harpoonHits`
 - `fish-server.js` 🎣 Fishing server (makeFish): `resolve` (trophy → creature → treasure → fish), `tick` (creature AI, boss slams), handlers `fish*`
 - `public/fish.js` 🎣 Fishing client (createFishMode): `buildZone`/`decorate` islands, `makeCreature` models, cast/reel/harpoon, HUD, `renderModal` menu
+- `public/portals.js` 🚪 Portal doors (createPortals; client.js: `portals.update(dt, t, inWorld, PORTAL_OPTS)` + `portals.render(qualityLevel)` just before composer.render, `portals.interact(consider, PORTAL_OPTS)` in findInteract): DOORS (6 on the inside of your tower's south wall, lx offsets), buildDoor (frame, hinged leaves, portal ShaderMaterial sampling a render target at its screen position), BUILD (one small THREE.Scene per place: mine/basement/farm/casino/fish/run, anchor = doorway, everything at z < 0). Portal camera = anchor × inverse(portal) × camera. PORTAL_OPTS.lock / .enter → action(d.act).
 - `public/life.js` 🌿 Ambient life (createLife; client.js calls `life.update(dt, now, t, lifePlace(), …)` in frame()): motes per place (MOTES), flyers (FLYERS: bird/gull/bat), butterflies, townsfolk (`tickPeds`, `pedOk` = sidewalks + hub plazas), pigeons (`tickPigeons`, scatter + sfx 'flap'), walk map (`buildWalkMap`: top-down depth render, >40 cm = blocked). `plan(place, night)` says what lives where. Visual only.
 - `public/bsm-models.js` Basement enemy models (procedural + glTF characters) and zone dressing (`makeBsmKit`)
 - `public/index.html` HUD markup · `public/style.css` styles · `public/sfx.js` sound effects · `public/music.js` music

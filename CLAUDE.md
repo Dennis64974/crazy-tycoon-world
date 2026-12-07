@@ -16,7 +16,10 @@ are in the big files; `GAMEPLAY-RESEARCH.txt` holds researched improvement ideas
   `modalKind`), input, first-person/map/build cameras, physical upgrade buttons.
 - `public/sfx.js` — all sound effects + ambience (synthesised: FM bells, filtered noise, swept tones; reverb per place, world-positioned sounds, footsteps). `public/music.js` — the soundtrack: CC0 Abstraction Music loops in `public/music/` (TRACKS playlist per place, crossfades; `music.duck()` dips it under big stingers). The full loop bundles (zips) stay in the project root and are not deployed.
 - `public/index.html`, `public/style.css` — HUD markup and styles. `public/tex/` — CC0 surface textures (credits inside; used by `texDetail`). `scripts/online.js` (tunnel), `scripts/check.js` (tests).
-- `data/world3.json` — THE save (accounts, players, world). Gitignored. `data/backups/` — automatic copies.
+- The save (gitignored), see `save-store.js`: the server works in `data/world3-live/` (`world.json` = accounts + world, `players/<id>.json`,
+  written a few at a time) and rewrites `data/world3.json` (everything in one file) every 10 min and on shutdown. Tools and backups use
+  world3.json; edit it only with the server STOPPED: on start the server sees it changed (mtime vs `meta.json`) and imports it.
+  `data/backups/` — automatic copies. `node scripts/test-save.js [world3.json]` tests all of this on a temp copy.
 
 ## Commands
 - `npm start` — server only on http://localhost:3001 (`PORT`, `SAVE_FILE`, `DEV_CASH` env vars).
@@ -54,7 +57,7 @@ are in the big files; `GAMEPLAY-RESEARCH.txt` holds researched improvement ideas
   geometry/material constants only after the helpers they use (`std`, `glow`, `box`, `cyl` live near the top of client.js).
 - **`renderModal` returns early when `S.me` is not loaded yet.** A modal opened from the `welcome` message must be
   re-rendered when the first `me` arrives (already handled for any open modal on first `me`).
-- **Never edit or reset `data/world3.json` without asking.** Back it up first (`data/backups/`). Test with `SAVE_FILE`
+- **Never edit or reset `data/world3.json` (or `data/world3-live/`) without asking.** Back it up first (`data/backups/`). Test with `SAVE_FILE`
   pointing at a temp file and `DEV_CASH` for money; test servers use your own ports from AGENTS.md (never 3990/3001).
 - **Server changes need a server restart; client changes only need a page refresh** (both automatic under `npm run online`;
   saving a broken server.js is caught by the syntax check, but a runtime crash on start still takes the game down). Stop the live server with Ctrl+C
