@@ -29,7 +29,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
-### 2026-12-10 (claude) — 🖐️ Hand: no more clipping / see-through parts (user: "the hand model has a lot of clipping and see through parts"). Not deployed
+### 2026-12-10 (claude) — 🖐️ Hand: no more clipping / see-through parts (user: "the hand model has a lot of clipping and see through parts"). Deployed 2026-12-10
 - **Viewmodel pass** (client.js, after the GTAO pass): `fpHand` now lives under `vmCam` in its own `vmScene`; `vmDraw(target)` copies the world camera's
   transform/fov, the sun, hemi light and environment, clears depth and draws the hand with a 1 cm near plane. So it never sinks into walls and the
   world camera's 25 cm near plane no longer slices the forearm open. Quality 0 (no composer) calls `vmDraw(null)` after the world render.
