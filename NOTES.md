@@ -29,7 +29,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
-### 2026-12-10 (claude) — ☀️ Daytime ground no longer glows (user: "the ground outside is glowing way too bright during the day"). Not deployed
+### 2026-12-10 (claude) — ☀️ Daytime ground no longer glows (user: "the ground outside is glowing way too bright during the day"). Deployed 2026-12-10
 - Cause: the old texDetail averages (avg: 0.42 concrete, 0.3 grass…) were 2-4x the textures' real linear averages, so grass/concrete/metal/rock/
   wood/asphalt drew at 30-70% of their colour up close, and the world was tuned around that. E7 computed true averages → near ground 2-3x brighter.
 - Fix: DETAIL_SETS[*].gain (grass .47, concrete .30, metal .71, rock .38, wood .51, asphalt .47, others 1) = the old near-surface factor,
