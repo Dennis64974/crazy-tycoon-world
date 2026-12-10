@@ -29,7 +29,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
-### 2026-12-10 (claude) — 🧤 First-person hand rebuilt (user: "the hand is top tier ai slop and looks nothing like the reference"). Not deployed
+### 2026-12-10 (claude) — 🧤 First-person hand rebuilt (user: "the hand is top tier ai slop and looks nothing like the reference"). Deployed 2026-12-10
 - New `public/fphand.js` `buildFpHand()`: the hand is no longer spheres + capsules. Fingers, thumb, wrist and forearm are
   smooth swept tubes (`sweep()`: tapered, joint bulges, rounded tips), the palm is one flat arched superellipsoid
   (`palmGeo()`, mergeVertices for smooth normals). Glove: back-of-hand stitch outline, flat knuckle guard, padded cuff with
