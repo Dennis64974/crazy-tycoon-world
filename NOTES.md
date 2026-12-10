@@ -29,6 +29,16 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-12-10 (claude) — 🖼️ New textures + skies (user: "generate new textures for everything"; picked free CC0 + "more realistic"). Not deployed
+- All 12 `public/tex` sets replaced with Poly Haven CC0 sets (list + authors in public/tex/CREDITS.txt): diffuse 2k for grass,
+  concrete, asphalt, metal, rock, 1k for the rest; normals 1k; recompressed with ffmpeg (public/tex 4.7 MB → ~7 MB).
+- Skies (public/tex/sky): Poly Haven pure-sky HDRIs, tonemapped JPG 2048x1024 (night darkened/cooled). Was Kenney cartoon skies.
+- `DETAIL_SETS` now carry `rgb` (the texture's linear average colour, measured with ffmpeg) and `hue`; `avg` (luminance) is
+  derived. `texDetail` shader: the texture's own colour variation shows (hue part, normalised to keep brightness; 0 for
+  metal/plaster so painted colours stay), an anti-tiling macro sample (same texture ×0.17, offset), fade 35..200 m (was 25..140).
+  New option `brownOnly` (trees): bark only on trunk colours, not on the green leaves.
+- To swap a set again: download diffuse + nor_gl, resize, measure the linear average colour (64x64 area downscale) → `rgb`.
+
 ### 2026-12-10 (claude) — 🧤 First-person hand rebuilt (user: "the hand is top tier ai slop and looks nothing like the reference"). Deployed 2026-12-10
 - New `public/fphand.js` `buildFpHand()`: the hand is no longer spheres + capsules. Fingers, thumb, wrist and forearm are
   smooth swept tubes (`sweep()`: tapered, joint bulges, rounded tips), the palm is one flat arched superellipsoid

@@ -126,7 +126,7 @@ const skyMat = new THREE.ShaderMaterial({
   fragmentShader: 'uniform sampler2D tDay; uniform sampler2D tDawn; uniform sampler2D tNight; uniform vec3 wSky; uniform float skyK; uniform vec3 top; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunAmt; varying vec3 vP; void main(){ vec3 d = normalize(vP - cameraPosition); float h = d.y; vec3 c = mix(bottom, top, smoothstep(-0.05, 0.5, h)); if (skyK > 0.) { vec2 su = vec2(atan(d.z, d.x) / 6.2831853 + 0.5, asin(clamp(h, -1., 1.)) / 3.14159265 + 0.5); vec3 tx = texture2D(tDay, su).rgb * wSky.x + texture2D(tDawn, su).rgb * wSky.y + texture2D(tNight, su).rgb * wSky.z; c = mix(c, tx, smoothstep(0.03, 0.32, h) * skyK); } float s = max(dot(d, sunDir), 0.); c += sunCol * (pow(s, 900.) * 6. + pow(s, 24.) * 0.35 + pow(s, 4.) * 0.08) * sunAmt; gl_FragColor = vec4(c, 1.); }',
 });
 { const skyLoader = new THREE.TextureLoader(), L = (n, k) => skyLoader.load('tex/sky/' + n + '.jpg', (t) => { t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; skyMat.uniforms[k].value = t; if (skyMat.uniforms.tDay.value && skyMat.uniforms.tDawn.value && skyMat.uniforms.tNight.value) skyMat.uniforms.skyK.value = 0.7; });
-  L('day', 'tDay'); L('morning', 'tDawn'); L('night', 'tNight'); }   /* 🌅 Kenney skyboxes (CC0, public/tex/sky): no mipmaps, so the panorama seam doesn't show */
+  L('day', 'tDay'); L('morning', 'tDawn'); L('night', 'tNight'); }   /* 🌅 Poly Haven sky panoramas (CC0, public/tex/sky): no mipmaps, so the panorama seam doesn't show */
 const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), skyMat); sky.frustumCulled = false; sky.onBeforeRender = () => sky.position.copy(camera.position); scene.add(sky);
 sky.renderOrder = -2;
 /* 🦖 Sky kaiju: a giant lizard monster standing in the haze on the horizon. A child of the sky (follows the camera, hides with it).
@@ -559,20 +559,23 @@ function detailMat(m) {
 // distance so the tiling never shows. Only surfaces facing up get the normal map (floors, ground, paving).
 const texLoader = new THREE.TextureLoader();
 function fileTex(url, srgb) { const t = texLoader.load(url); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MAX_ANISO; t.userData.keep = true; return t; }
+/* rgb: the texture's average colour in linear space (from scripts in the 2026-12-10 NOTES entry); avg = its luminance.
+   hue: how much of the texture's own colour variation shows (0 = brightness only, for painted metal / plaster) */
 const DETAIL_SETS = {
-  grass:    { map: { value: fileTex('tex/grass_diff.jpg', true) },    nor: { value: fileTex('tex/grass_nor.jpg') },    avg: 0.3,  scale: 1 / 5, col: 0.9,  bump: 0.8 },
-  concrete: { map: { value: fileTex('tex/concrete_diff.jpg', true) }, nor: { value: fileTex('tex/concrete_nor.jpg') }, avg: 0.42, scale: 1 / 3, col: 1.0,  bump: 0.9 },
-  metal:    { map: { value: fileTex('tex/metal_diff.jpg', true) },    nor: { value: fileTex('tex/metal_nor.jpg') },    avg: 0.2,  scale: 1 / 4, col: 0.45, bump: 0.8 },
-  rock:     { map: { value: fileTex('tex/rock_diff.jpg', true) },     nor: { value: fileTex('tex/rock_nor.jpg') },     avg: 0.3,  scale: 1 / 4, col: 0.9,  bump: 1.0 },
-  wood:     { map: { value: fileTex('tex/wood_diff.jpg', true) },     nor: { value: fileTex('tex/wood_nor.jpg') },     avg: 0.3,  scale: 1 / 2, col: 0.8,  bump: 0.7 },
-  asphalt:  { map: { value: fileTex('tex/asphalt_diff.jpg', true) },  nor: { value: fileTex('tex/asphalt_nor.jpg') },  avg: 0.25, scale: 1 / 4, col: 0.9,  bump: 0.7 },
-  plaster:  { map: { value: fileTex('tex/plaster_diff.jpg', true) },  nor: { value: fileTex('tex/plaster_nor.jpg') },  avg: 0.378, scale: 1 / 3, col: 0.9, bump: 0.6 },
-  fabric:   { map: { value: fileTex('tex/fabric_diff.jpg', true) },   nor: { value: fileTex('tex/fabric_nor.jpg') },   avg: 0.067, scale: 1 / 1.5, col: 0.6, bump: 0.9 },
-  bark:     { map: { value: fileTex('tex/bark_diff.jpg', true) },     nor: { value: fileTex('tex/bark_nor.jpg') },     avg: 0.093, scale: 1 / 1.2, col: 0.8, bump: 1.0 },
-  soil:     { map: { value: fileTex('tex/soil_diff.jpg', true) },     nor: { value: fileTex('tex/soil_nor.jpg') },     avg: 0.054, scale: 1 / 2, col: 0.9, bump: 1.0 },
-  panels:   { map: { value: fileTex('tex/panels_diff.jpg', true) },   nor: { value: fileTex('tex/panels_nor.jpg') },   avg: 0.241, scale: 1 / 3, col: 0.9, bump: 0.9 },
-  steel:    { map: { value: fileTex('tex/steel_diff.jpg', true) },    nor: { value: fileTex('tex/steel_nor.jpg') },    avg: 0.03, scale: 1 / 1.5, col: 0.5, bump: 1.0 },
+  grass:    { map: { value: fileTex('tex/grass_diff.jpg', true) }, nor: { value: fileTex('tex/grass_nor.jpg') }, rgb: [0.0793, 0.0484, 0.008], scale: 1 / 5, col: 1, bump: 0.8, hue: 0.8 },
+  concrete: { map: { value: fileTex('tex/concrete_diff.jpg', true) }, nor: { value: fileTex('tex/concrete_nor.jpg') }, rgb: [0.1903, 0.1592, 0.1059], scale: 1 / 3, col: 1, bump: 0.9, hue: 0.6 },
+  metal:    { map: { value: fileTex('tex/metal_diff.jpg', true) }, nor: { value: fileTex('tex/metal_nor.jpg') }, rgb: [0.0231, 0.0503, 0.0744], scale: 1 / 4, col: 0.5, bump: 0.8, hue: 0 },
+  rock:     { map: { value: fileTex('tex/rock_diff.jpg', true) }, nor: { value: fileTex('tex/rock_nor.jpg') }, rgb: [0.2291, 0.1449, 0.0828], scale: 1 / 4, col: 1, bump: 1, hue: 0.8 },
+  wood:     { map: { value: fileTex('tex/wood_diff.jpg', true) }, nor: { value: fileTex('tex/wood_nor.jpg') }, rgb: [0.1905, 0.1005, 0.0416], scale: 1 / 2, col: 0.9, bump: 0.8, hue: 0.7 },
+  asphalt:  { map: { value: fileTex('tex/asphalt_diff.jpg', true) }, nor: { value: fileTex('tex/asphalt_nor.jpg') }, rgb: [0.0999, 0.0829, 0.063], scale: 1 / 4, col: 1, bump: 0.8, hue: 0.5 },
+  plaster:  { map: { value: fileTex('tex/plaster_diff.jpg', true) }, nor: { value: fileTex('tex/plaster_nor.jpg') }, rgb: [0.435, 0.3975, 0.3362], scale: 1 / 3, col: 0.9, bump: 0.6, hue: 0 },
+  fabric:   { map: { value: fileTex('tex/fabric_diff.jpg', true) }, nor: { value: fileTex('tex/fabric_nor.jpg') }, rgb: [0.0357, 0.0292, 0.0187], scale: 1 / 1.5, col: 0.7, bump: 0.9, hue: 0.3 },
+  bark:     { map: { value: fileTex('tex/bark_diff.jpg', true) }, nor: { value: fileTex('tex/bark_nor.jpg') }, rgb: [0.1193, 0.0974, 0.0573], scale: 1 / 1.2, col: 0.9, bump: 1, hue: 0.8 },
+  soil:     { map: { value: fileTex('tex/soil_diff.jpg', true) }, nor: { value: fileTex('tex/soil_nor.jpg') }, rgb: [0.125, 0.0866, 0.0487], scale: 1 / 2, col: 1, bump: 1, hue: 0.8 },
+  panels:   { map: { value: fileTex('tex/panels_diff.jpg', true) }, nor: { value: fileTex('tex/panels_nor.jpg') }, rgb: [0.629, 0.4984, 0.3553], scale: 1 / 3, col: 0.9, bump: 0.9, hue: 0.5 },
+  steel:    { map: { value: fileTex('tex/steel_diff.jpg', true) }, nor: { value: fileTex('tex/steel_nor.jpg') }, rgb: [0.0483, 0.0336, 0.0124], scale: 1 / 1.5, col: 0.6, bump: 1, hue: 0.3 },
 };
+for (const D of Object.values(DETAIL_SETS)) D.avg = 0.2126 * D.rgb[0] + 0.7152 * D.rgb[1] + 0.0722 * D.rgb[2];
 /* o.tri: also on walls and slopes (each face samples the texture along its own plane: triplanar by dominant axis).
    o.road: 1 = a north-south street runs through this chunk, 2 = east-west, 3 = both: the street gets asphalt, the
    sidewalks concrete (same bands as G.roadAt: road 10..22, walk 8..24 tiles inside the 32-tile chunk). */
@@ -602,17 +605,23 @@ function texDetail(m, setName, o = {}) {
         ${road & 1 ? 'dRd = max(dRd, (dLc.x >= 10. && dLc.x < 22.) ? 2. : (dLc.x >= 8. && dLc.x < 24.) ? 1. : 0.);' : ''}
         ${road & 2 ? 'dRd = max(dRd, (dLc.y >= 10. && dLc.y < 22.) ? 2. : (dLc.y >= 8. && dLc.y < 24.) ? 1. : 0.);' : ''}` : 'float dRd = 0.;';
     const pick = (map, Dset, uv) => `texture2D(${map}, ${uv} * ${f4(Dset.scale)})`;
+    /* a big, offset second sample of the same texture varies the first one's brightness: no visible repeats */
+    const pickT = (map, Dset, uv) => `(${pick(map, Dset, uv)}.rgb * mix(1., clamp(dot(texture2D(${map}, ${uv} * ${f4(Dset.scale * 0.17)} + vec2(.37, .71)).rgb, vec3(0.2126, 0.7152, 0.0722)) / ${Dset.avg.toFixed(4)}, 0.6, 1.5), 0.4))`;
+    const v3 = (a) => `vec3(${a.map((x) => x.toFixed(4)).join(', ')})`;
     sh.fragmentShader = head + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float dFade = uDStr * (1. - smoothstep(25., 140., distance(vDW, cameraPosition)));
+        float dFade = uDStr * (1. - smoothstep(35., 200., distance(vDW, cameraPosition)));${o.brownOnly ? `
+        dFade *= smoothstep(0.0, 0.04, diffuseColor.r - diffuseColor.g);   /* only on brown (trunk) colours, not the green leaves */` : ''}
         ${plane}
         ${bands}
-        vec3 dTex; float dAvg, dCol;
-        if (dRd > 1.5) { dTex = ${road ? pick('uAMap', A, 'dP') + '.rgb' : 'vec3(0.)'}; dAvg = ${A.avg.toFixed(3)}; dCol = ${A.col.toFixed(2)}; }
-        else if (dRd > 0.5) { dTex = ${road ? pick('uCMap', C, 'dP') + '.rgb' : 'vec3(0.)'}; dAvg = ${C.avg.toFixed(3)}; dCol = ${C.col.toFixed(2)}; }
-        else { dTex = ${pick('uDMap', D, 'dP')}.rgb; dAvg = ${D.avg.toFixed(3)}; dCol = ${D.col.toFixed(2)}; }
-        float dLum = dot(dTex, vec3(0.2126, 0.7152, 0.0722)) / dAvg;
-        diffuseColor.rgb *= mix(1., clamp(dLum, 0.35, 1.9), dCol * dFade);`)
+        vec3 dTex, dRgb; float dAvg, dCol, dHue;
+        if (dRd > 1.5) { dTex = ${road ? pickT('uAMap', A, 'dP') : 'vec3(0.)'}; dRgb = ${v3(A.rgb)}; dAvg = ${A.avg.toFixed(4)}; dCol = ${A.col.toFixed(2)}; dHue = ${A.hue.toFixed(2)}; }
+        else if (dRd > 0.5) { dTex = ${road ? pickT('uCMap', C, 'dP') : 'vec3(0.)'}; dRgb = ${v3(C.rgb)}; dAvg = ${C.avg.toFixed(4)}; dCol = ${C.col.toFixed(2)}; dHue = ${C.hue.toFixed(2)}; }
+        else { dTex = ${pickT('uDMap', D, 'dP')}; dRgb = ${v3(D.rgb)}; dAvg = ${D.avg.toFixed(4)}; dCol = ${D.col.toFixed(2)}; dHue = ${D.hue.toFixed(2)}; }
+        /* brightness relative to the texture's average, times its colour shift (hue part, normalised so it keeps the brightness) */
+        float dLum = clamp(dot(dTex, vec3(0.2126, 0.7152, 0.0722)) / dAvg, 0.3, 2.0);
+        vec3 dRel = (dTex + 0.03) / (dRgb + 0.03); dRel /= max(dot(dRel, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+        diffuseColor.rgb *= mix(vec3(1.), dLum * mix(vec3(1.), clamp(dRel, 0.5, 1.6), dHue), dCol * dFade);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           vec3 wN = (vec4(normal, 0.) * viewMatrix).xyz;   // view -> world (rotation only)
@@ -633,7 +642,7 @@ function texDetail(m, setName, o = {}) {
           }
         }`);
   };
-  m.customProgramCacheKey = () => prevKey + '|tex-' + setName + (tri ? '-tri' : '') + (road ? '-road' + road : '');
+  m.customProgramCacheKey = () => prevKey + '|tex-' + setName + (tri ? '-tri' : '') + (road ? '-road' + road : '') + (o.brownOnly ? '-brown' : '');
   m.needsUpdate = true;
   return m;
 }
@@ -1086,7 +1095,7 @@ const TREE_GEO2 = (() => {   /* broad-leaf: a trunk with a fork and a cloud of r
     part(new THREE.IcosahedronGeometry(0.66, 1), -0.5, 2.6, -0.3, '#4a9a3a')]);   /* ~300 triangles: thousands of these are on screen */
   g.userData.keep = true; return g;
 })();
-const TREE_MAT = keep(texDetail(swayMat(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.85 }), 0.022, 0), 'bark', { tri: true }));   /* 🌲 bark grain + bumps */
+const TREE_MAT = keep(texDetail(swayMat(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.85 }), 0.022, 0), 'bark', { tri: true, brownOnly: true }));   /* 🌲 bark grain + bumps */
 // Ground texture: 8 px per tile. Wild land blends smoothly between biomes (bilinear across tile centres, including the
 // neighbouring chunks' edge tiles so there are no seams) with grass speckle; owned land is stone paving with grout lines.
 function paintGround(cv, d) {

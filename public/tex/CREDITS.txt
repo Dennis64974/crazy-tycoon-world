@@ -1,13 +1,16 @@
-Textures in this folder are CC0 (public domain) from Poly Haven (https://polyhaven.com):
-- grass_*: "Aerial Grass Rock" by Rob Tuytel
-- concrete_*: "Concrete Floor Worn 001" by Dimitrios Savva, Rico Cilliers
-- metal_*: "Metal Plate 02" by Rob Tuytel
-1k JPG, diffuse + OpenGL normal maps. Used as luminance detail + normals in public/client.js (DETAIL_SETS).
-- rock_*: "Rock Wall 08" by Amal Kumar (mine walls and rocks, triplanar)
-- wood_*: "Wood Planks" by Amal Kumar (Ranch fence and barn, market stalls)
-- asphalt_*: "Asphalt 02" by Rob Tuytel (streets; sidewalks use concrete_*)
-Added 2026-11-15 (512 px), also CC0 from Poly Haven:
-- plaster_*: "Painted Plaster Wall" (generic painted surfaces on every solid material, via detailMat)
-- panels_*: "Concrete Panels" (Basement walls) · steel_*: "Metal Plate" (Basement tread-plate floor)
-- fabric_*: "Quatrefoil Jacquard Fabric" (casino carpet weave) · bark_*: "Pine Bark" (trees) · soil_*: "Farm Soil" (farm plots)
-sky/: Kenney "Skyboxes" (CC0, www.kenney.nl): day / morning / night panoramas, resized to 2048x1024 JPG.
+Textures in this folder are CC0 (public domain) from Poly Haven (https://polyhaven.com). Replaced 2026-12-10.
+Diffuse (2k for the big surfaces, 1k for the rest) + OpenGL normal maps (1k), recompressed with ffmpeg.
+Used as world-space detail over the game's own colours in public/client.js (DETAIL_SETS: brightness, colour variation, normals).
+- grass_*:    "Sparse Grass" by Amal Kumar (world ground, farm field)
+- concrete_*: "Concrete Floor 02" by Rob Tuytel (plazas, sidewalks, paving)
+- asphalt_*:  "Asphalt 01" by Dario Barresi, Charlotte Baglioni (streets)
+- metal_*:    "Blue Metal Plate" by Rob Tuytel (tower floors, every metallic material)
+- rock_*:     "Rock Face 03" by Dario Barresi, Rico Cilliers (mine walls and rocks)
+- wood_*:     "Wood Planks" by Amal Kumar (fences, barns, stalls, casino walls)
+- plaster_*:  "Plastered Wall" by Amal Kumar (every other painted surface)
+- bark_*:     "Bark Brown 02" by Rob Tuytel (tree trunks)
+- soil_*:     "Dirt" by Charlotte Baglioni (farm plots)
+- panels_*:   "Concrete Wall 003" by Dimitrios Savva, Rico Cilliers (Basement walls)
+- steel_*:    "Metal Plate" by Rob Tuytel (Basement tread-plate floor)
+- fabric_*:   "Dirty Carpet" by Rohit Seervi (casino carpet and rugs)
+sky/: Poly Haven HDRIs (CC0), tonemapped JPG resized to 2048x1024 (see sky/License.txt).
