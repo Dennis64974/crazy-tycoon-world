@@ -184,8 +184,18 @@ const skyKaiju = (() => {
     tail.forEach((p, i) => { p.rotation.y = Math.sin(t * 0.5 - i * 0.45) * 0.07; p.rotation.z = base[i] + Math.sin(t * 0.35 - i * 0.3) * 0.02; });
     g.position.y = -30 + Math.sin(t * 0.6) * 0.6;
   };
-  sky.add(g); return g;
+  g.visible = false; sky.add(g); return g;
 })();
+/* 🦖 The kaiju is rare: each in-game day (G.DAY_MS) has a 1 in 200 chance, picked by a hash of the day number so every player
+   sees the same days. localStorage ctKaiju = '1' forces it on (testing). Called every frame from dayNight(). */
+const KAIJU_ODDS = 1 / 200; let _kaijuDay = -1;
+function kaijuDayRoll(d) { let h = (d ^ 0x9e3779b9) >>> 0; h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0; h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0; h = (h ^ (h >>> 16)) >>> 0; return h / 4294967296 < KAIJU_ODDS; }
+function kaijuTick() {
+  const d = Math.floor(Date.now() / G.DAY_MS); if (d === _kaijuDay) return; _kaijuDay = d;
+  let force = false; try { force = localStorage.getItem('ctKaiju') === '1'; } catch (e) { /* storage blocked */ }
+  const on = force || kaijuDayRoll(d), was = skyKaiju.visible; skyKaiju.visible = on;
+  if (on && !was) setTimeout(() => toast('🦖 Something enormous is standing on the horizon… look around!', 'good'), 4000);
+}
 // stars: fade in at night, follow the camera like the sky
 const stars = (() => {
   const n = 900, pos = new Float32Array(n * 3);
@@ -2711,7 +2721,7 @@ function buildGrip(L) {
   const key = lookKey(L); if (key === gripKey) return; gripKey = key;
   for (const o of [...fpGrip.children]) { fpGrip.remove(o); disposeTree(o); }
   const eq = L.eq || {}, skin = G.SKIN_TONES[L.sk] || G.SKIN_TONES[1], top = (eq.top && G.COS[eq.top]) || { style: 'tee', col: L.col }, h = eq.hand && G.COS[eq.hand];
-  const mSkin = std(skin, { rough: 0.6 }), mH = handMat(h, skin), sl = SLEEVES[top.style] ?? 1, mSleeve = sl >= 2 ? topMat(top) : mSkin, V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const mSkin = std(skin, { rough: 0.6 }), mH = !h || h.kind === 'glove' ? std(h ? h.col : '#2b2d31', { rough: 0.85 }) : handMat(h, skin), sl = SLEEVES[top.style] ?? 1, mSleeve = sl >= 2 ? topMat(top) : mSkin, V = (x, y, z) => new THREE.Vector3(x, y, z);   /* the same tactical glove as the world hands (buildHand) */
   const GR = 0.0275, A0 = -0.35, ARC = 4.45;   /* grip radius; fingers start front-right and wrap ~255 degrees */
   [[-0.118, 0.0128], [-0.145, 0.0132], [-0.172, 0.0126], [-0.197, 0.0112]].forEach(([y, r], i) => {
     const R = GR + r * 0.9, g = new THREE.TorusGeometry(R, r, 8, 26, ARC); g.rotateX(-Math.PI / 2); g.rotateY(-A0);
@@ -2728,6 +2738,7 @@ function buildGrip(L) {
   const d = V(0.3, -0.72, 0.62).normalize(), w = V(0.04, -0.2, 0.03);                                          // forearm direction, wrist
   const along = (len, r0, r1, mat, from = 0, seg = 18) => { const m = fpAdd(fpGrip, new THREE.CylinderGeometry(r0, r1, len, seg), mat); m.position.copy(w).addScaledVector(d, from + len / 2); m.quaternion.setFromUnitVectors(V(0, 1, 0), d); return m; };
   along(0.14, 0.032, 0.038, mSkin, -0.01);                                                                        // wrist
+  if (!h || h.kind === 'glove') { along(0.06, 0.041, 0.043, std('#' + new THREE.Color(h ? h.col : '#2b2d31').multiplyScalar(0.62).getHexString(), { rough: 0.5 }), 0.0); }   // glove cuff
   if (sl >= 2) { along(1.5, 0.05, 0.09, mSleeve, 0.1, 20);
     for (let i = 0; i < 3; i++) { const c = fpAdd(fpGrip, new THREE.TorusGeometry(0.05 + i * 0.002, 0.008, 6, 22), mSleeve); c.position.copy(w).addScaledVector(d, 0.1 + i * 0.016); c.quaternion.setFromUnitVectors(V(0, 0, 1), d); } }
   else along(1.5, 0.036, 0.075, mSkin, 0.08);
@@ -2750,11 +2761,21 @@ function buildHand(L) {
   const mSkin = std(skin, { rough: 0.6 }), mHand = handMat(h, skin), sl = SLEEVES[top.style] ?? 1, mSleeve = sl >= 2 ? topMat(top) : mSkin;
   const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.renderOrder = 10; fpHand.add(m); return m; };
   /* First-person arm after the user's reference (reference/hands.webp): the forearm comes up from the bottom-right corner;
-     an open bare hand (skin, or the hand cosmetic you wear), fingers together and gently curved, thumb spread inward; the
-     sleeve ends in a ribbed cuff. */
-  const mG = mHand;
-  add(new THREE.CylinderGeometry(0.034, 0.042, 0.2, 18), mSkin, 0, 0, 0.04, Math.PI / 2);                       // bare wrist, from the heel of the hand to the sleeve
-  add(ball(0.036, 14, 10), mSkin, 0, 0, -0.06).scale.set(1.15, 0.8, 1);                                         // rounded wrist joint under the hand
+     a dark tactical glove (or the glove cosmetic's colour) with a
+     raised back panel, knuckle armour, padded fingers and a strapped cuff; a strip of bare wrist; the sleeve ends in a
+     ribbed cuff. Other hand cosmetics (rings, watches, gauntlets, crystal...) replace the glove as before. */
+  const glove = !h || h.kind === 'glove', gCol = h ? h.col : '#2b2d31';
+  const mG = glove ? std(gCol, { rough: 0.85 }) : mHand, mPad = glove ? std('#' + new THREE.Color(gCol).multiplyScalar(0.62).getHexString(), { rough: 0.5, metal: 0.05 }) : mHand;
+  if (glove) { add(new THREE.CylinderGeometry(0.034, 0.042, 0.14, 18), mSkin, 0, 0, 0.07, Math.PI / 2);          // bare wrist between the glove cuff and the sleeve
+    add(new THREE.CylinderGeometry(0.041, 0.04, 0.08, 18), mG, 0, 0, -0.035, Math.PI / 2); }                     // the glove's wrist, up to the hand
+  else add(new THREE.CylinderGeometry(0.034, 0.042, 0.2, 18), mSkin, 0, 0, 0.04, Math.PI / 2);                  // bare wrist, from the heel of the hand to the sleeve
+  add(ball(0.036, 14, 10), glove ? mG : mSkin, 0, 0, -0.06).scale.set(1.15, 0.8, 1);                            // rounded wrist joint under the hand
+  if (glove) {   /* the glove's cuff: a padded band, a strap across the top with a press stud, a rolled rim */
+    add(new THREE.CylinderGeometry(0.044, 0.049, 0.085, 22), mPad, 0, 0, 0.0, Math.PI / 2);
+    add(new THREE.TorusGeometry(0.048, 0.0065, 8, 26), mPad, 0, 0, 0.043);
+    add(rbox(0.07, 0.014, 0.04, 0.005, 2), mG, -0.004, 0.047, -0.004, 0, 0, -0.08);
+    add(new THREE.CylinderGeometry(0.008, 0.008, 0.006, 12), std('#9ca3af', { metal: 0.85, rough: 0.3 }), 0.026, 0.053, -0.004, 0, 0, -0.08);
+  }
   if (sl >= 2) { add(new THREE.CylinderGeometry(0.05, 0.08, 0.9, 20), mSleeve, 0, 0, 0.58, Math.PI / 2);         // sleeve (long enough to leave the screen)
     for (let i = 0; i < 3; i++) add(new THREE.TorusGeometry(0.05 + i * 0.002, 0.008, 6, 22), mSleeve, 0, 0, 0.135 + i * 0.016); }   // ribbed cuff
   else add(new THREE.CylinderGeometry(0.042, 0.066, 0.9, 18), mSkin, 0, 0, 0.58, Math.PI / 2);                  // bare forearm
@@ -2764,11 +2785,16 @@ function buildHand(L) {
   addH(ball(1, 20, 14), mG, 0, 0.002, -0.052).scale.set(0.05, 0.021, 0.056);                                    // the hand: a rounded, slightly domed back
   addH(capsule(0.016, 0.1), mG, 0, 0.002, -0.094, 0, 0, Math.PI / 2).scale.set(1, 1, 0.9);                       // knuckle ridge the fingers grow from
   addH(ball(1, 14, 10), mG, -0.03, -0.006, -0.036).scale.set(0.022, 0.017, 0.032);                               // thumb pad
-  const joint = (parent, x, y, z, curl) => { const j = new THREE.Group(); j.position.set(x, y, z); j.rotation.x = -curl; parent.add(j); return j; };
+  if (glove) {
+    addH(ball(1, 18, 12), mPad, 0.002, 0.013, -0.05).scale.set(0.038, 0.013, 0.04);                              // raised panel on the back of the hand
+    addH(capsule(0.0115, 0.088), mPad, 0, 0.011, -0.094, 0, 0, Math.PI / 2).scale.set(1, 1.05, 0.95);           // knuckle armour
+  }
+  const joint = (parent, x, y, z, curl, spread = 0) => { const j = new THREE.Group(); j.position.set(x, y, z); j.rotation.set(-curl, spread, 0, 'YXZ'); parent.add(j); return j; };
   const seg = (j, rad, len, mat) => { const m = new THREE.Mesh(capsule(rad, len), mat); m.rotation.x = Math.PI / 2; m.position.z = -len / 2 + rad * 0.6; m.renderOrder = 10; j.add(m); return m; };
   const FINGERS = [[-0.033, 0.05, 0.034, 0.026, 0.0098, 0.12], [-0.011, 0.057, 0.037, 0.028, 0.0104, 0.1], [0.011, 0.055, 0.036, 0.027, 0.0102, 0.12], [0.032, 0.044, 0.029, 0.023, 0.009, 0.17]];   // x, 3 lengths, radius, curl
   FINGERS.forEach(([x, l1, l2, l3, rad, c], i) => {
-    const j1 = joint(hg, x, 0, -0.098, c); seg(j1, rad * 1.06, l1, mG);
+    const j1 = joint(hg, x, 0, -0.098, c, [0.09, 0.02, -0.06, -0.15][i]); seg(j1, rad * 1.06, l1, mG);   /* fingers fan out a little */
+    if (glove) { addH(rbox(rad * 1.9, rad * 0.9, l1 * 0.5, rad * 0.4, 2), mPad, 0, rad * 0.8, -l1 * 0.5, 0, 0, 0, j1); }   /* padded finger backs */
     const j2 = joint(j1, 0, 0, -l1 + rad * 0.6, c * 1.3); seg(j2, rad, l2, mG);
     const j3 = joint(j2, 0, 0, -l2 + rad * 0.6, c * 1.1); seg(j3, rad * 0.93, l3, mG);
     if (h && h.kind === 'ring' && i === 2) addH(new THREE.TorusGeometry(rad * 1.25, 0.0045, 6, 14), std(h.col, { metal: 0.95, rough: 0.15 }), 0, 0, -l1 * 0.55, 0, 0, 0, j1);
@@ -6683,7 +6709,7 @@ function dayNight(now) {
   for (const fm of [FLOOR_MATS.ground, FLOOR_MATS.upper]) fm.emissiveIntensity = (1 - day) * 0.42;
   CEIL_MAT.emissiveIntensity = 1.1 + (1 - day) * 0.9;
   const lamp = _lampMat || (_lampMat = matCache.get(LAMP_KEY)); if (lamp) lamp.emissiveIntensity = 1.5 + (1 - day) * 4;
-  S.night = 1 - day; skyMat.uniforms.sunAmt.value = day; { const wn = 1 - day, wd = Math.min(1 - wn, dusk), wa = Math.max(0, 1 - wn - wd); skyMat.uniforms.wSky.value.set(wa, wd, wn); } refreshSkyEnv(now); skyMat.uniforms.sunCol.value.set(0xfff2d0).lerp(_c2.set(0xff9a5a), dusk * 0.8);
+  kaijuTick(); S.night = 1 - day; skyMat.uniforms.sunAmt.value = day; { const wn = 1 - day, wd = Math.min(1 - wn, dusk), wa = Math.max(0, 1 - wn - wd); skyMat.uniforms.wSky.value.set(wa, wd, wn); } refreshSkyEnv(now); skyMat.uniforms.sunCol.value.set(0xfff2d0).lerp(_c2.set(0xff9a5a), dusk * 0.8);
   // stars come out, tower windows glow warm and the neon reads from far away
   stars.material.opacity = Math.max(0, S.night - 0.35) * 1.5 * (0.85 + 0.15 * Math.sin(now / 900)); stars.visible = stars.material.opacity > 0.02 && !S.inMine;
   for (const gm of [TOWER_MATS.glass, TOWER_MATS.glass0, TOWER_MATS.glassTint]) { gm.emissive.set(0xffc26b); gm.emissiveIntensity = S.night * 0.55; } TOWER_MATS.glassTint.emissiveIntensity = S.night * 0.08;   /* tinted glass keeps its colours at night */

@@ -171,9 +171,16 @@ Phase 2 — after launch
 - [U9] Rework how conveyors and droppers work, to make the tower part of the tycoon more engaging. User 2026-12-07: wants it,
   "not sure what that will mean yet". Direction: ideas from popular Roblox-style tycoons (genre mechanics only,
   never a copy of a specific game). NOT routing puzzles / processing chains / jams / flow visuals. Design talk with the user first; no code until a direction is picked. Blocks P7.
+  User 2026-12-08 picked: ONE conveyor loop per floor (near the walls, starts and ends by the elevator, one sell point), the player buys
+  droppers + upgraders for spots along it, and there must be STRATEGY in what to buy so each floor feels different (not the same
+  10 lines again). Proposed (awaiting OK): choice of machine type per spot, order matters (+flat before ×mult), a random floor
+  trait per floor, unlock the next floor by reaching a target income instead of a fixed checklist, sell back for a partial refund.
+  Simulate each loop as a timed queue (cheap for P16).
 - [U7] Turn the project into a git repo? Three agents editing at once would be much safer with it (diffs, undo).
 
 ## Done
+- [E6] ✅ 2026-12-10 @claude: gloved first-person hand after reference/hands.webp (buildHand, buildGrip). See NOTES 2026-12-10.
+- [E5] ✅ 2026-12-10 @claude: sky kaiju is now rare (1 in 200 game days, same for everyone). See NOTES 2026-12-10.
 - [E4] ✅ 2026-12-06 @claude: portal doors to every mode on your tower's ground floor (public/portals.js, see-through portals). See NOTES 2026-12-06.
 - [E3] ✅ 2026-12-06 @claude: first-person hand + mine pickaxe (buildPickTool / buildGrip, FP_PICK pose, new swing; rounder world hand). See NOTES 2026-12-06.
 - [E2] ✅ 2026-12-06 @claude: ambient life everywhere (public/life.js: townsfolk, pigeons, flocks, butterflies, motes per place). See NOTES 2026-12-06.

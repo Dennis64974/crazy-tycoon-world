@@ -29,6 +29,19 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-12-10 (claude) — 🧤 Gloved first-person hand (user: "make the hand model look closer to the reference image of the hands", reference/hands.webp). Not deployed
+- `public/client.js` `buildHand`: with no hand cosmetic (or a Gloves cosmetic, in its colour) the hand wears a dark tactical glove:
+  raised back panel, knuckle armour, padded finger backs, padded cuff with a strap + press stud and a rolled rim, then a strip of
+  bare wrist before the sleeve. Fingers fan out a little (`joint(..., spread)`). Rings/watches/gauntlets/crystal etc. keep the old look.
+- Right hand only (a mirrored left hand was tried and removed at the user's request).
+- `buildGrip` (mine pickaxe hand) wears the same glove + cuff. Check passed; screenshots compared with the reference.
+
+### 2026-12-10 (claude) — 🦖 Rare sky kaiju (user: "make godzilla have a very small chance of appearing in the skybox each day"). Not deployed
+- `public/client.js` `kaijuTick()` (after `skyKaiju`, called from `dayNight()`): the kaiju is hidden by default and shows on 1 in 200
+  in-game days (`KAIJU_ODDS`, 12-min days → about one sighting every ~40 h of real time). The day is picked by a hash of
+  `floor(Date.now() / G.DAY_MS)`, so all players see the same days. A toast announces it once. `localStorage.ctKaiju = '1'` forces it on.
+  No changelog entry on purpose (a secret). Check passed.
+
 ### 2026-12-07 (claude) — 🌍 Go-public plan + load test (user: "take this project from fun little game I play with some of my friends to website that has 500 concurrent visitors"; then "potentially 500 at once, my account dennis should be moderator")
 - TASKS.md "Go public" section P1–P16 (phase 1 before announcing). P7 tutorial waits for the conveyor/dropper rework (U9, Roblox-style tycoon ideas).
 - New `scripts/load-test.js`: throwaway server (temp save, port 4512) + bot players; prints loop delay, cpu, memory, save time,
