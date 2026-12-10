@@ -29,7 +29,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
-### 2026-12-10 (claude) — ⛏️🔫 Pickaxe + Basement gun in the viewmodel pass too (user: "give the pickaxe and gun the same fix"). Not deployed
+### 2026-12-10 (claude) — ⛏️🔫 Pickaxe + Basement gun in the viewmodel pass too (user: "give the pickaxe and gun the same fix"). Deployed 2026-12-10
 - fpPick and fpGun are now children of `vmCam` (like fpHand): drawn after the world with cleared depth and a 1 cm near plane, so they no longer
   poke into mine walls, Basement walls or enemies. vmDraw also copies the `lantern` (mine/Basement light) and `muzzleLight` onto vmLamp/vmFlash.
 - `vmSync()` (split out of vmDraw) moves vmCam to the world camera; bsmFire calls it before reading the muzzle / ejection port world positions
