@@ -29,6 +29,12 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-12-10 (claude) — ⛏️🔫 Pickaxe + Basement gun in the viewmodel pass too (user: "give the pickaxe and gun the same fix"). Not deployed
+- fpPick and fpGun are now children of `vmCam` (like fpHand): drawn after the world with cleared depth and a 1 cm near plane, so they no longer
+  poke into mine walls, Basement walls or enemies. vmDraw also copies the `lantern` (mine/Basement light) and `muzzleLight` onto vmLamp/vmFlash.
+- `vmSync()` (split out of vmDraw) moves vmCam to the world camera; bsmFire calls it before reading the muzzle / ejection port world positions
+  (tracers, shell casings). Any new code that reads a viewmodel part's world position must call vmSync() first.
+
 ### 2026-12-10 (claude) — ☀️ Daytime ground no longer glows (user: "the ground outside is glowing way too bright during the day"). Deployed 2026-12-10
 - Cause: the old texDetail averages (avg: 0.42 concrete, 0.3 grass…) were 2-4x the textures' real linear averages, so grass/concrete/metal/rock/
   wood/asphalt drew at 30-70% of their colour up close, and the world was tuned around that. E7 computed true averages → near ground 2-3x brighter.

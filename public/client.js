@@ -263,16 +263,22 @@ gtaoPass.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, r
 // renders at native res and is stretched over the bigger frame. (Full-res GTAO at 1.5x cost ~70% of Extreme's frame.)
 let aoScale = 1; { const setSz = gtaoPass.setSize.bind(gtaoPass); gtaoPass.setSize = (w, h) => setSz(Math.max(1, Math.round(w * aoScale)), Math.max(1, Math.round(h * aoScale))); }
 composer.addPass(gtaoPass);
-/* 🖐️ viewmodel pass: the first-person hand draws in its own small scene after the world (and its AO), with the depth
-   cleared and a 1 cm near plane, so it never clips into walls and is never sliced open by the world camera's 25 cm near
-   plane. Its lights copy the world's sun, sky light and environment every frame. */
+/* 🖐️ viewmodel pass: the first-person hand, the mine pickaxe and the Basement gun draw in their own small scene after the
+   world (and its AO), with the depth cleared and a 1 cm near plane, so they never clip into walls and are never sliced
+   open by the world camera's near plane. Its lights copy the world's sun, sky light, environment, the mine/Basement
+   lantern and the muzzle flash every frame. vmSync() puts vmCam where the world camera is (call it before reading a
+   viewmodel part's world position). */
 const vmScene = new THREE.Scene(), vmCam = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.01, 20); vmScene.add(vmCam);
-const vmHemi = new THREE.HemisphereLight(), vmSun = new THREE.DirectionalLight(); vmScene.add(vmHemi, vmSun, vmSun.target);
+const vmHemi = new THREE.HemisphereLight(), vmSun = new THREE.DirectionalLight(), vmLamp = new THREE.PointLight(), vmFlash = new THREE.PointLight(); vmScene.add(vmHemi, vmSun, vmSun.target, vmLamp, vmFlash);
 const _vmD = new THREE.Vector3();
+function vmSync() { camera.updateMatrixWorld(); camera.matrixWorld.decompose(vmCam.position, vmCam.quaternion, vmCam.scale); vmCam.updateMatrixWorld(true); }
+/* copy a world point light (colour, strength, range, world position) onto its viewmodel twin */
+function vmCopyLight(dst, src) { const on = !!src && src.visible && src.intensity > 0; dst.visible = on; if (!on) return; dst.color.copy(src.color); dst.intensity = src.intensity; dst.distance = src.distance; dst.decay = src.decay; src.getWorldPosition(dst.position); }
 function vmDraw(target) {
   if (!vmCam.children.some((c) => c.visible)) return;
-  camera.updateMatrixWorld(); camera.matrixWorld.decompose(vmCam.position, vmCam.quaternion, vmCam.scale);
+  vmSync();
   if (vmCam.fov !== camera.fov || vmCam.aspect !== camera.aspect) { vmCam.fov = camera.fov; vmCam.aspect = camera.aspect; vmCam.updateProjectionMatrix(); }
+  vmCopyLight(vmLamp, lantern); vmCopyLight(vmFlash, muzzleLight);   /* both defined further down; vmDraw only runs from frame() */
   vmHemi.color.copy(hemi.color); vmHemi.groundColor.copy(hemi.groundColor); vmHemi.intensity = hemi.visible ? hemi.intensity : 0;
   vmSun.color.copy(sun.color); vmSun.intensity = sun.visible ? sun.intensity : 0; _vmD.subVectors(sun.position, sun.target.position).normalize();
   vmSun.target.position.copy(vmCam.position); vmSun.position.copy(vmCam.position).add(_vmD);
@@ -2721,7 +2727,7 @@ crackSkin.visible = false; mineRoot.add(crackSkin);
    toward -Z. FP_PICK is the resting pose; the swing rotates it about its own X axis. */
 scene.add(camera);
 const fpPick = new THREE.Group(), fpPickTool = new THREE.Group(), fpGrip = new THREE.Group();
-fpPick.add(fpPickTool, fpGrip); fpPick.scale.setScalar(0.82); fpPick.visible = false; camera.add(fpPick);
+fpPick.add(fpPickTool, fpGrip); fpPick.scale.setScalar(0.82); fpPick.visible = false; vmCam.add(fpPick);   /* drawn by the viewmodel pass */
 const FP_PICK = { x: 0.27, y: -0.13, z: -0.5, rx: 0.25, ry: 0.55, rz: 0.22 };
 const fpAdd = (parent, geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.renderOrder = 10; parent.add(m); return m; };
 /* a capsule from point a to point b (Vector3s) */
@@ -3173,7 +3179,7 @@ function bsmGallery(on = true) {
 }
 function bsmPose(yaw, look, high) { S.cam.yaw = yaw; S.cam.look = look; BSM.camOv = high ? [BW / 2, Math.min(4.35, high), BD - 0.7, -Math.atan2(Math.min(4.35, high) - 0.5, BD / 2 - 0.7), 0] : null; }
 // first-person guns
-const fpGun = new THREE.Group(); fpGun.visible = false; fpGun.scale.setScalar(0.42); camera.add(fpGun);
+const fpGun = new THREE.Group(); fpGun.visible = false; fpGun.scale.setScalar(0.42); vmCam.add(fpGun);   /* drawn by the viewmodel pass */
 const flareTex = canvasTex(128, 128, (g2, w, h) => { g2.translate(64, 64); const gr = g2.createRadialGradient(0, 0, 0, 0, 0, 60); gr.addColorStop(0, 'rgba(255,255,240,1)'); gr.addColorStop(0.25, 'rgba(255,210,120,.85)'); gr.addColorStop(1, 'rgba(255,120,30,0)'); g2.fillStyle = gr;
   for (let i = 0; i < 6; i++) { g2.rotate(Math.PI / 3); g2.beginPath(); g2.moveTo(0, -9); g2.lineTo(i % 2 ? 40 : 62, 0); g2.lineTo(0, 9); g2.fill(); } g2.beginPath(); g2.arc(0, 0, 22, 0, 7); g2.fill(); });
 const flareMat = new THREE.MeshBasicMaterial({ map: flareTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffffff });
@@ -3358,6 +3364,7 @@ function bsmFire(now) {
   // recoil: the view really kicks up (and a little sideways), then settles back by itself
   { const kick = (GUN_KICK[id] || 0.02) * (1 - 0.45 * BSM.ads); S.cam.look = Math.min(1.45, S.cam.look + kick); S.cam.yaw += (Math.random() - 0.5) * kick * (id === 'smg' || id === 'minigun' ? 0.25 : 0.6); BSM.rec += kick; }
   muzzle.userData.front.rotation.z = Math.random() * 6.28; muzzle.userData.front.scale.setScalar(D.pellets > 1 && id !== 'flamer' ? 1.4 : id === 'smg' || id === 'minigun' || beamy ? 0.75 : 1);
+  vmSync(); fpGun.updateWorldMatrix(false, true);   /* the gun lives under vmCam: put it where the camera is now before reading the muzzle / ejection port */
   if (id === 'pistol' || id === 'smg' || id === 'shotgun' || id === 'minigun' || id === 'rail') { const ex = new THREE.Vector3(0.05, 0.06, -0.12); fpGun.localToWorld(ex); ex.sub(BSM_ORIGIN); const cy = Math.cos(S.cam.yaw), sy = Math.sin(S.cam.yaw);
     BSM.parts.push({ x: ex.x, y: ex.y, z: ex.z, vx: cy * (1.6 + Math.random()) - sy * 0.3, vy: 2 + Math.random(), vz: -sy * (1.6 + Math.random()) - cy * 0.3, t: 0, c: new THREE.Color(id === 'shotgun' ? '#dc2626' : '#d4a537') }); }
   const nid = D.nade ? (BSM.nadeId = ((BSM.nadeId || 0) + 1) % 1e6) + 1 : undefined;
