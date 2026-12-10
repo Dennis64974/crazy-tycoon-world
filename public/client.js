@@ -6,6 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { createMusic } from './music.js';
@@ -262,6 +263,24 @@ gtaoPass.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, r
 // renders at native res and is stretched over the bigger frame. (Full-res GTAO at 1.5x cost ~70% of Extreme's frame.)
 let aoScale = 1; { const setSz = gtaoPass.setSize.bind(gtaoPass); gtaoPass.setSize = (w, h) => setSz(Math.max(1, Math.round(w * aoScale)), Math.max(1, Math.round(h * aoScale))); }
 composer.addPass(gtaoPass);
+/* 🖐️ viewmodel pass: the first-person hand draws in its own small scene after the world (and its AO), with the depth
+   cleared and a 1 cm near plane, so it never clips into walls and is never sliced open by the world camera's 25 cm near
+   plane. Its lights copy the world's sun, sky light and environment every frame. */
+const vmScene = new THREE.Scene(), vmCam = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.01, 20); vmScene.add(vmCam);
+const vmHemi = new THREE.HemisphereLight(), vmSun = new THREE.DirectionalLight(); vmScene.add(vmHemi, vmSun, vmSun.target);
+const _vmD = new THREE.Vector3();
+function vmDraw(target) {
+  if (!vmCam.children.some((c) => c.visible)) return;
+  camera.updateMatrixWorld(); camera.matrixWorld.decompose(vmCam.position, vmCam.quaternion, vmCam.scale);
+  if (vmCam.fov !== camera.fov || vmCam.aspect !== camera.aspect) { vmCam.fov = camera.fov; vmCam.aspect = camera.aspect; vmCam.updateProjectionMatrix(); }
+  vmHemi.color.copy(hemi.color); vmHemi.groundColor.copy(hemi.groundColor); vmHemi.intensity = hemi.visible ? hemi.intensity : 0;
+  vmSun.color.copy(sun.color); vmSun.intensity = sun.visible ? sun.intensity : 0; _vmD.subVectors(sun.position, sun.target.position).normalize();
+  vmSun.target.position.copy(vmCam.position); vmSun.position.copy(vmCam.position).add(_vmD);
+  vmScene.environment = scene.environment; vmScene.environmentIntensity = scene.environmentIntensity;
+  const ac = renderer.autoClear; renderer.autoClear = false; renderer.setRenderTarget(target); renderer.clearDepth(); renderer.render(vmScene, vmCam); renderer.autoClear = ac;
+}
+const vmPass = new Pass(); vmPass.needsSwap = false; vmPass.render = (r, w, read) => vmDraw(read);
+composer.addPass(vmPass);
 // subtle glow on genuinely bright things only (neon, gems, lamps); no haze over the whole screen
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.42, 0.3, 0.92);
 composer.addPass(bloomPass);
@@ -2759,7 +2778,7 @@ function buildGrip(L) {
 // with your steps, lags a little behind mouse look, rises on a jump, dips on landing and pokes forward when you use
 // something (F, or pressing a button). In the mine a fist grips the pickaxe instead.
 const fpHand = new THREE.Group();
-fpHand.visible = false; fpHand.scale.setScalar(1.22); camera.add(fpHand);
+fpHand.visible = false; fpHand.scale.setScalar(1.22); vmCam.add(fpHand);   /* drawn by the viewmodel pass (vmDraw) */
 const hand = { ph: 0, swX: 0, swY: 0, lastYaw: 0, lastLook: 0, poke: 9, jump: 0 };
 // First-person hand: built from your look (skin, the sleeve of your top, your hand cosmetic) with lit materials, so it
 // sits in the scene's light. Two-segment fingers curl a little, the thumb tucks in on the left (it's your right hand).
@@ -6640,7 +6659,7 @@ function frame(now) {
   if (sun.castShadow) { const hz = SHADOW_HZ;   /* ⚡ cached shadows: redraw when the sun box moved, else 20-60 times a SECOND for moving players and machines (per frame cost 120-240 redraws/s on fast screens) */
     if (now - shadowAt >= 1000 / hz - 1 || _sunAt.distanceToSquared(sun.position) > 1e-6) { shadowAt = now; _sunAt.copy(sun.position); renderer.shadowMap.needsUpdate = true; } }
   if (S.connected) portals.render(qualityLevel);
-  if (qualityLevel > 0) composer.render(); else renderer.render(scene, camera);
+  if (qualityLevel > 0) composer.render(); else { renderer.render(scene, camera); vmDraw(null); }
   perf.cpu += performance.now() - _t0;   /* 📊 time the game's own code + draw submission took this frame (the FPS counter shows the average) */
 }
 function dailyGrid(me) {   /* the daily quest cards, shown in 📜 Goals (J) and ⭐ Profile (P) */

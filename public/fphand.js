@@ -76,23 +76,23 @@ export function buildFpHand(THREE, utils, o) {
       if (i === 2 && b === 0) at.ring = { p: mid.clone(), d: d.clone(), r: rm };
       p = end;
     });
-    mesh(sweep(THREE, pts, rad.map((r) => r * 1.12), { fx: 1.1, fy: 0.92, capStart: false, capLen: 0.9, steps: 30 }), M.glove);
+    mesh(sweep(THREE, pts, rad.map((r) => r * 1.12), { fx: 1.1, fy: 0.92, capLen: 0.9, steps: 30 }), M.glove);
   });
   /* thumb: from inside the palm near the wrist, out to the side and forward, pointing in toward the middle of the screen */
   mesh(sweep(THREE, [V(-0.018, -0.006, -0.022), V(-0.038, -0.009, -0.038), V(-0.054, -0.01, -0.056), V(-0.066, -0.006, -0.074), V(-0.075, -0.001, -0.093)],
-    [0.017, 0.0145, 0.012, 0.0112, 0.0092], { fx: 1.12, fy: 0.9, capStart: false, steps: 24 }), M.glove);
+    [0.017, 0.0145, 0.012, 0.0112, 0.0092], { fx: 1.12, fy: 0.9, steps: 24 }), M.glove);
   /* the heel of the thumb (the fleshy pad between thumb and wrist) */
   mesh(sweep(THREE, [V(-0.012, -0.008, -0.012), V(-0.03, -0.01, -0.03), V(-0.04, -0.008, -0.046)], [0.016, 0.016, 0.012], { fx: 1, fy: 0.8, steps: 10 }), M.glove);
 
   /* wrist (glove) → cuff → bare wrist → forearm / sleeve */
-  mesh(sweep(THREE, [V(0, -0.001, -0.05), V(0, -0.002, -0.02), V(0, -0.002, 0.016)], [0.03, 0.026, 0.026], { fx: 1.3, fy: 0.78, capStart: false }), M.glove);
+  mesh(sweep(THREE, [V(0, -0.001, -0.05), V(0, -0.002, -0.024), V(0, -0.003, 0.0)], [0.03, 0.026, 0.024], { fx: 1.3, fy: 0.78 }), M.glove);   /* ends inside the cuff even with the wrist bent */
   if (o.glove) {
     par = g;
-    mesh(sweep(THREE, [V(0, -0.002, -0.004), V(0, -0.002, 0.03), V(0, -0.002, 0.058)], [0.03, 0.0315, 0.033], { fx: 1.28, fy: 0.86, capStart: false, capEnd: false, seg: 28 }), M.panel);   /* padded cuff */
-    const rim = new THREE.TorusGeometry(0.033, 0.0042, 8, 36); rim.scale(1.28, 0.86, 1); mesh(rim, M.panel).position.set(0, -0.002, 0.058);   /* rolled edge */
-    /* a strap band round the cuff, with a press stud on top */
-    const band = new THREE.TorusGeometry(0.0322, 0.0042, 8, 40); band.scale(1.28, 0.86, 2.2); mesh(band, M.glove).position.set(0, -0.002, 0.024);
-    const stud = new THREE.CylinderGeometry(0.0045, 0.0045, 0.004, 16); mesh(stud, M.seam).position.set(0.012, 0.0322 * 0.86 - 0.002 + 0.0032, 0.024);
+    /* the cuff is ONE closed shape: padded band, a raised strap across it, the rolled edge, then it tucks in onto the bare
+       wrist (no separate rings, so nothing hollow or see-through at any angle) */
+    const cz = [-0.004, 0.008, 0.015, 0.019, 0.031, 0.035, 0.045, 0.054, 0.059, 0.064, 0.069], cr = [0.0295, 0.031, 0.0318, 0.0352, 0.0356, 0.0322, 0.0326, 0.0336, 0.0342, 0.0318, 0.0262];
+    mesh(sweep(THREE, cz.map((z) => V(0, -0.002, z)), cr, { fx: 1.28, fy: 0.86, capStart: false, capEnd: false, seg: 32, steps: 70 }), M.panel);
+    const stud = new THREE.CylinderGeometry(0.0045, 0.0045, 0.004, 16); mesh(stud, M.seam).position.set(0.012, 0.0356 * 0.86 - 0.002 + 0.0008, 0.025);   /* press stud on the strap */
     par = hg;
     /* knuckle guard: a flat padded strip across the knuckles, following the arch */
     const kz = PZ - L / 2 + 0.016, kp = []; for (let k = -4; k <= 4; k++) { const x = k * 0.0095; kp.push(V(x, palmTop(x, W, T) + 0.001, kz - (x / 0.04) ** 2 * 0.004)); }

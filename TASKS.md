@@ -179,6 +179,7 @@ Phase 2 — after launch
 - [U7] Turn the project into a git repo? Three agents editing at once would be much safer with it (diffs, undo).
 
 ## Done
+- [E8] ✅ 2026-12-10 @claude: hand clipping fix: viewmodel render pass + solid cuff. See NOTES 2026-12-10.
 - [E7] ✅ 2026-12-10 @claude: new CC0 textures + realistic skies, colour-variation + anti-tiling in texDetail. See NOTES 2026-12-10.
 - [E6] ✅ 2026-12-10 @claude: gloved first-person hand after reference/hands.webp (buildHand, buildGrip). See NOTES 2026-12-10.
 - [E5] ✅ 2026-12-10 @claude: sky kaiju is now rare (1 in 200 game days, same for everyone). See NOTES 2026-12-10.

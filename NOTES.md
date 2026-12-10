@@ -29,6 +29,14 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-12-10 (claude) — 🖐️ Hand: no more clipping / see-through parts (user: "the hand model has a lot of clipping and see through parts"). Not deployed
+- **Viewmodel pass** (client.js, after the GTAO pass): `fpHand` now lives under `vmCam` in its own `vmScene`; `vmDraw(target)` copies the world camera's
+  transform/fov, the sun, hemi light and environment, clears depth and draws the hand with a 1 cm near plane. So it never sinks into walls and the
+  world camera's 25 cm near plane no longer slices the forearm open. Quality 0 (no composer) calls `vmDraw(null)` after the world render.
+  fpPick / fpGun are still children of the world camera (unchanged).
+- fphand.js: the cuff is one closed swept shape (padded band, raised strap, rolled edge, tucks in onto the wrist) instead of a tube + 2 loose tori
+  that read as hollow hoops; finger/thumb roots are capped; the glove's wrist tube ends inside the cuff even with the wrist bent.
+
 ### 2026-12-10 (claude) — 🖼️ New textures + skies (user: "generate new textures for everything"; picked free CC0 + "more realistic"). Deployed 2026-12-10
 - All 12 `public/tex` sets replaced with Poly Haven CC0 sets (list + authors in public/tex/CREDITS.txt): diffuse 2k for grass,
   concrete, asphalt, metal, rock, 1k for the rest; normals 1k; recompressed with ffmpeg (public/tex 4.7 MB → ~7 MB).
