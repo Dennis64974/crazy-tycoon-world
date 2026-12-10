@@ -29,7 +29,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
-### 2026-12-10 (claude) — 🖼️ New textures + skies (user: "generate new textures for everything"; picked free CC0 + "more realistic"). Not deployed
+### 2026-12-10 (claude) — 🖼️ New textures + skies (user: "generate new textures for everything"; picked free CC0 + "more realistic"). Deployed 2026-12-10
 - All 12 `public/tex` sets replaced with Poly Haven CC0 sets (list + authors in public/tex/CREDITS.txt): diffuse 2k for grass,
   concrete, asphalt, metal, rock, 1k for the rest; normals 1k; recompressed with ffmpeg (public/tex 4.7 MB → ~7 MB).
 - Skies (public/tex/sky): Poly Haven pure-sky HDRIs, tonemapped JPG 2048x1024 (night darkened/cooled). Was Kenney cartoon skies.
