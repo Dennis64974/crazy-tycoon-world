@@ -2787,11 +2787,13 @@ function buildHand(L) {
   const key = lookKey(L); if (key === handKey) return; handKey = key;
   for (const o of [...fpHand.children]) { fpHand.remove(o); disposeTree(o); }
   const eq = L.eq || {}, skin = G.SKIN_TONES[L.sk] || G.SKIN_TONES[1], top = (eq.top && G.COS[eq.top]) || { style: 'tee', col: L.col }, h = eq.hand && G.COS[eq.hand];
-  const sl = SLEEVES[top.style] ?? 1, glove = !h || h.kind === 'glove', gCol = h && glove ? h.col : '#303236';
+  const sl = SLEEVES[top.style] ?? 1, glove = !h || h.kind === 'glove', gCol = h && glove ? h.col : '#3a3c41';
   /* the hand itself lives in public/fphand.js (smooth swept fingers, flat arched palm; after reference/hands.webp). A dark
      tactical glove unless you wear another hand cosmetic (ring, watch, crystal, gauntlet...), which keeps its own look. */
-  const mGlove = glove ? std(gCol, { rough: 0.78 }) : handMat(h, skin);
-  const mats = { glove: mGlove, panel: std('#' + new THREE.Color(gCol).multiplyScalar(0.7).getHexString(), { rough: 0.42, metal: 0.05 }), seam: std('#' + new THREE.Color(gCol).lerp(new THREE.Color('#9aa0a8'), 0.14).getHexString(), { rough: 0.6 }), skin: std(skin, { rough: 0.6 }), sleeve: sl >= 2 ? topMat(top) : null };
+  /* own plain materials: the shared std() ones carry world-space triplanar detail, which would slide over a hand that moves with the camera */
+  const plain = (m) => { const c = m.clone(); c.userData = {}; c.normalMap = null; c.onBeforeCompile = () => {}; return c; };
+  const mGlove = glove ? new THREE.MeshStandardMaterial({ color: gCol, roughness: 0.6, metalness: 0.04, vertexColors: true }) : plain(handMat(h, skin));
+  const mats = { glove: mGlove, skin: new THREE.MeshStandardMaterial({ color: skin, roughness: 0.62, metalness: 0 }), sleeve: sl >= 2 ? topMat(top) : null };
   const arm = buildFpHand(THREE, { mergeVertices }, { mats, glove, wrist: HAND_WRIST, extras: (g, at, mesh, hg) => {
     if (h && h.kind === 'ring') { const r = mesh(new THREE.TorusGeometry(at.ring.r * 1.25, 0.0022, 8, 20), std(h.col, { metal: 0.95, rough: 0.15 })); r.position.copy(at.ring.p); r.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), at.ring.d); hg.add(r); }
     if (h && h.kind === 'watch') { const w = mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.022, 24), std('#1f2937', { rough: 0.4 })); w.scale.set(1.2, 1, 0.9); w.rotation.x = Math.PI / 2; w.position.set(0, -0.002, 0.045); const f = mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.004, 20), glow(h.col, 2)); f.position.set(0, 0.031, 0.045); }
@@ -2802,7 +2804,7 @@ function buildHand(L) {
 }
 function handPoke() { hand.poke = 0; }
 const HAND_WRIST = [0.55, 0.15];   /* the hand bends up and in at the wrist, like the reference */
-const HAND_P0 = { x: 0.33, y: -0.235, z: -0.45, rx: 0.45, ry: 0.3, rz: 0.0 };   /* resting pose of the first-person arm (camera space) */
+const HAND_P0 = { x: 0.33, y: -0.235, z: -0.45, rx: 0.7, ry: 0.3, rz: 0.7 };   /* rolled so you see the back of the hand, like the reference */   /* resting pose of the first-person arm (camera space) */
 function updateHand(dt, t) {
   { const L = myLook(); if (L) buildHand(L); }
   const show = !S.inMine && !S.inBsm && !S.inCas && !S.inRanch && firstPerson() && !S.tpd && !S.free && !S.rag && !modalKind; fpHand.visible = show;
@@ -7332,4 +7334,4 @@ function zAudit(root = scene) {
   }
   return out;
 }
-window.__ct = { life, portals, bsmGallery, bsmPose, fishMode: () => fishMode(), pkMode: () => pkMode(), S, send, HOLD, BTN, clouds, openModal, closeModal, pkUseDay, music, mining, RAN, MP, fpGun, fpHand, fpPick, FP_PICK, BSM, camera, scene, crack, zAudit, startMyRagdoll, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts
+window.__ct = { handP0: HAND_P0, life, portals, bsmGallery, bsmPose, fishMode: () => fishMode(), pkMode: () => pkMode(), S, send, HOLD, BTN, clouds, openModal, closeModal, pkUseDay, music, mining, RAN, MP, fpGun, fpHand, fpPick, FP_PICK, BSM, camera, scene, crack, zAudit, startMyRagdoll, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts

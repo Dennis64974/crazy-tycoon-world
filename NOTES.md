@@ -29,6 +29,16 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-12-10 (claude) — 🧤 Hand is one continuous surface (user: "the model itself has its own parts clipping into itself… make it look as close to the reference image as possible"). Not deployed
+- public/fphand.js rewritten: the glove is a signed distance field (rounded palm slab, finger bones as round cones, thumb, heel, oval wrist,
+  cuff with strap ridge / groove / rolled edge / recess, press stud; knuckle guard with one bump per knuckle, pads on the first finger bones,
+  seam piping) joined with smooth blends, polygonized with surface nets (coarse 8 mm pass, fine 2 mm only near the surface), vertices snapped
+  to the surface with gradient normals. No overlapping shells, no open tube ends. Panel shading is a vertex colour (material vertexColors).
+  Cached per (glove, wrist bend): ~0.3 s once per session, ~49k tris. Forearm/sleeve stay swept tubes (other materials, start inside the cuff).
+- client.js buildHand: hand materials are fresh plain MeshStandardMaterials (the cached std() ones carry world-space triplanar detail, which slid
+  over a hand that moves with the camera). Glove #3a3c41, rough 0.6. HAND_P0 rolled (rx 0.7, rz 0.7) so you see the back of the hand like the
+  reference. Debug: window.__ct.handP0 (live pose object).
+
 ### 2026-12-10 (claude) — 🖐️ Hand: no more clipping / see-through parts (user: "the hand model has a lot of clipping and see through parts"). Deployed 2026-12-10
 - **Viewmodel pass** (client.js, after the GTAO pass): `fpHand` now lives under `vmCam` in its own `vmScene`; `vmDraw(target)` copies the world camera's
   transform/fov, the sun, hemi light and environment, clears depth and draws the hand with a 1 cm near plane. So it never sinks into walls and the
