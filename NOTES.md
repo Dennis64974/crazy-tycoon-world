@@ -29,7 +29,14 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
-### 2026-12-10 (claude) — 🧤 Hand is one continuous surface (user: "the model itself has its own parts clipping into itself… make it look as close to the reference image as possible"). Not deployed
+### 2026-12-10 (claude) — ☀️ Daytime ground no longer glows (user: "the ground outside is glowing way too bright during the day"). Not deployed
+- Cause: the old texDetail averages (avg: 0.42 concrete, 0.3 grass…) were 2-4x the textures' real linear averages, so grass/concrete/metal/rock/
+  wood/asphalt drew at 30-70% of their colour up close, and the world was tuned around that. E7 computed true averages → near ground 2-3x brighter.
+- Fix: DETAIL_SETS[*].gain (grass .47, concrete .30, metal .71, rock .38, wood .51, asphalt .47, others 1) = the old near-surface factor,
+  measured from the old textures (mean of clamp(lum/oldAvg, .3, 2), with the old col). Shader: `* mix(1., dGain, dFade)`. Old vs new at noon
+  compared side by side (old build run from a git worktree).
+
+### 2026-12-10 (claude) — 🧤 Hand is one continuous surface (user: "the model itself has its own parts clipping into itself… make it look as close to the reference image as possible"). Deployed 2026-12-10
 - public/fphand.js rewritten: the glove is a signed distance field (rounded palm slab, finger bones as round cones, thumb, heel, oval wrist,
   cuff with strap ridge / groove / rolled edge / recess, press stud; knuckle guard with one bump per knuckle, pads on the first finger bones,
   seam piping) joined with smooth blends, polygonized with surface nets (coarse 8 mm pass, fine 2 mm only near the surface), vertices snapped

@@ -595,6 +595,12 @@ const DETAIL_SETS = {
   steel:    { map: { value: fileTex('tex/steel_diff.jpg', true) }, nor: { value: fileTex('tex/steel_nor.jpg') }, rgb: [0.0483, 0.0336, 0.0124], scale: 1 / 1.5, col: 0.6, bump: 1, hue: 0.3 },
 };
 for (const D of Object.values(DETAIL_SETS)) D.avg = 0.2126 * D.rgb[0] + 0.7152 * D.rgb[1] + 0.0722 * D.rgb[2];
+/* ☀️ near-surface brightness. The old shader divided by averages that were 2-4x too high, so these six sets drew at 30-70% of
+   their colour up close, and the world's colours and lights were tuned around that. With correct averages the ground came
+   out 2-3x brighter ("glowing" at noon), so each set keeps its old near brightness here (fades to 1 with the detail). */
+Object.assign(DETAIL_SETS.grass, { gain: 0.47 }); Object.assign(DETAIL_SETS.concrete, { gain: 0.3 }); Object.assign(DETAIL_SETS.metal, { gain: 0.71 });
+Object.assign(DETAIL_SETS.rock, { gain: 0.38 }); Object.assign(DETAIL_SETS.wood, { gain: 0.51 }); Object.assign(DETAIL_SETS.asphalt, { gain: 0.47 });
+for (const D of Object.values(DETAIL_SETS)) D.gain = D.gain ?? 1;
 /* o.tri: also on walls and slopes (each face samples the texture along its own plane: triplanar by dominant axis).
    o.road: 1 = a north-south street runs through this chunk, 2 = east-west, 3 = both: the street gets asphalt, the
    sidewalks concrete (same bands as G.roadAt: road 10..22, walk 8..24 tiles inside the 32-tile chunk). */
@@ -633,14 +639,14 @@ function texDetail(m, setName, o = {}) {
         dFade *= smoothstep(0.0, 0.04, diffuseColor.r - diffuseColor.g);   /* only on brown (trunk) colours, not the green leaves */` : ''}
         ${plane}
         ${bands}
-        vec3 dTex, dRgb; float dAvg, dCol, dHue;
-        if (dRd > 1.5) { dTex = ${road ? pickT('uAMap', A, 'dP') : 'vec3(0.)'}; dRgb = ${v3(A.rgb)}; dAvg = ${A.avg.toFixed(4)}; dCol = ${A.col.toFixed(2)}; dHue = ${A.hue.toFixed(2)}; }
-        else if (dRd > 0.5) { dTex = ${road ? pickT('uCMap', C, 'dP') : 'vec3(0.)'}; dRgb = ${v3(C.rgb)}; dAvg = ${C.avg.toFixed(4)}; dCol = ${C.col.toFixed(2)}; dHue = ${C.hue.toFixed(2)}; }
-        else { dTex = ${pickT('uDMap', D, 'dP')}; dRgb = ${v3(D.rgb)}; dAvg = ${D.avg.toFixed(4)}; dCol = ${D.col.toFixed(2)}; dHue = ${D.hue.toFixed(2)}; }
+        vec3 dTex, dRgb; float dAvg, dCol, dHue, dGain;
+        if (dRd > 1.5) { dTex = ${road ? pickT('uAMap', A, 'dP') : 'vec3(0.)'}; dRgb = ${v3(A.rgb)}; dAvg = ${A.avg.toFixed(4)}; dCol = ${A.col.toFixed(2)}; dHue = ${A.hue.toFixed(2)}; dGain = ${A.gain.toFixed(2)}; }
+        else if (dRd > 0.5) { dTex = ${road ? pickT('uCMap', C, 'dP') : 'vec3(0.)'}; dRgb = ${v3(C.rgb)}; dAvg = ${C.avg.toFixed(4)}; dCol = ${C.col.toFixed(2)}; dHue = ${C.hue.toFixed(2)}; dGain = ${C.gain.toFixed(2)}; }
+        else { dTex = ${pickT('uDMap', D, 'dP')}; dRgb = ${v3(D.rgb)}; dAvg = ${D.avg.toFixed(4)}; dCol = ${D.col.toFixed(2)}; dHue = ${D.hue.toFixed(2)}; dGain = ${D.gain.toFixed(2)}; }
         /* brightness relative to the texture's average, times its colour shift (hue part, normalised so it keeps the brightness) */
         float dLum = clamp(dot(dTex, vec3(0.2126, 0.7152, 0.0722)) / dAvg, 0.3, 2.0);
         vec3 dRel = (dTex + 0.03) / (dRgb + 0.03); dRel /= max(dot(dRel, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
-        diffuseColor.rgb *= mix(vec3(1.), dLum * mix(vec3(1.), clamp(dRel, 0.5, 1.6), dHue), dCol * dFade);`)
+        diffuseColor.rgb *= mix(vec3(1.), dLum * mix(vec3(1.), clamp(dRel, 0.5, 1.6), dHue), dCol * dFade) * mix(1., dGain, dFade);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           vec3 wN = (vec4(normal, 0.) * viewMatrix).xyz;   // view -> world (rotation only)

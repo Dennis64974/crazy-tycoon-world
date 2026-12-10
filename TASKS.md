@@ -179,6 +179,7 @@ Phase 2 — after launch
 - [U7] Turn the project into a git repo? Three agents editing at once would be much safer with it (diffs, undo).
 
 ## Done
+- [E10] ✅ 2026-12-10 @claude: daytime ground too bright: per-set detail gain restores the old near brightness. See NOTES 2026-12-10.
 - [E9] ✅ 2026-12-10 @claude: hand rebuilt as one SDF surface (no self-clipping), back-of-hand pose. See NOTES 2026-12-10.
 - [E8] ✅ 2026-12-10 @claude: hand clipping fix: viewmodel render pass + solid cuff. See NOTES 2026-12-10.
 - [E7] ✅ 2026-12-10 @claude: new CC0 textures + realistic skies, colour-variation + anti-tiling in texDetail. See NOTES 2026-12-10.
