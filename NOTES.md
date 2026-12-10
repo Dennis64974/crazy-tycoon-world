@@ -29,6 +29,14 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-12-10 (claude) — 🧤 First-person hand rebuilt (user: "the hand is top tier ai slop and looks nothing like the reference"). Not deployed
+- New `public/fphand.js` `buildFpHand()`: the hand is no longer spheres + capsules. Fingers, thumb, wrist and forearm are
+  smooth swept tubes (`sweep()`: tapered, joint bulges, rounded tips), the palm is one flat arched superellipsoid
+  (`palmGeo()`, mergeVertices for smooth normals). Glove: back-of-hand stitch outline, flat knuckle guard, padded cuff with
+  a strap band + stud and a rolled rim, bare wrist, forearm / sleeve with ribbed cuff. The hand bends at the wrist (`HAND_WRIST`).
+- `client.js` `buildHand` only picks materials + cosmetic extras (ring, watch, robot, gauntlet) and calls it; `HAND_P0` is the
+  resting pose (tuned against reference/hands.webp with screenshots). The mine grip hand (`buildGrip`) is unchanged.
+
 ### 2026-12-10 (claude) — 🧤 Gloved first-person hand (user: "make the hand model look closer to the reference image of the hands", reference/hands.webp). Deployed 2026-12-10
 - `public/client.js` `buildHand`: with no hand cosmetic (or a Gloves cosmetic, in its colour) the hand wears a dark tactical glove:
   raised back panel, knuckle armour, padded finger backs, padded cuff with a strap + press stud and a rolled rim, then a strip of
