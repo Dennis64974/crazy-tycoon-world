@@ -110,24 +110,27 @@
       <button data-act="tower" title="Your tower, floors and medals"><i><img src="ui/icons/tower.png" alt="🏙️" draggable="false"></i>Tower<kbd>V</kbd></button>
       <button data-act="prestige" title="Permanent perks (Prestige Shop)"><i><img src="ui/icons/perks.png" alt="🌟" draggable="false"></i>Perks<kbd>K</kbd></button>
       <span class="tb-sep"></span>
-      <button data-act="mine" title="Your mine"><i><img src="ui/icons/mine.png" alt="⛏️" draggable="false"></i>Mine<kbd>2</kbd></button>
-      <button data-act="basement" title="The Basement shooter"><i><img src="ui/icons/basement.png" alt="🔫" draggable="false"></i>Basement<kbd>3</kbd></button>
-      <button data-act="ranch" id="tbRanch" class="hidden" title="Your farm: crops, animals, critter farmhands. Haul your harvest to the Capital market"><i><img src="ui/icons/farm.png" alt="🌾" draggable="false"></i>Farm<kbd>4</kbd></button>
-      <button data-act="casino" title="The Casino: slots, wheel, coin flip"><i><img src="ui/icons/casino.png" alt="🎰" draggable="false"></i>Casino<kbd>6</kbd></button>
-      <button data-act="fish" title="Fishing: cast, reel in, fight sea creatures, sail to new islands (menu: I)"><i><img src="ui/icons/fish.png" alt="🎣" draggable="false"></i>Fish<kbd>7</kbd></button>
-      <button data-act="pkr" title="Parkour: worlds of courses, time trials and the Endless Spire; unlock moves (menu: I)"><i><img src="ui/icons/run.png" alt="🏃" draggable="false"></i>Run<kbd>8</kbd></button>
-      <button data-act="works" title="Great Works of the Capital"><i><img src="ui/icons/works.png" alt="🏛️" draggable="false"></i>Works<kbd>L</kbd></button>
+      <div class="tb-travel" id="tbTravelWrap">
+        <button id="tbTravel" class="tb-trig" title="Go somewhere: mine, Basement, farm, casino, fishing, parkour, Great Works, raids (number keys 1-8)"><i class="tb-svg">🧭</i>Travel</button>
+        <div class="tb-pop" id="tbPop">
+          <button data-act="mine" title="Your mine"><i><img src="ui/icons/mine.png" alt="⛏️" draggable="false"></i>Mine<kbd>2</kbd></button>
+          <button data-act="basement" title="The Basement shooter"><i><img src="ui/icons/basement.png" alt="🔫" draggable="false"></i>Basement<kbd>3</kbd></button>
+          <button data-act="ranch" id="tbRanch" class="hidden" title="Your farm: crops, animals, critter farmhands. Haul your harvest to the Capital market"><i><img src="ui/icons/farm.png" alt="🌾" draggable="false"></i>Farm<kbd>4</kbd></button>
+          <button data-act="casino" title="The Casino: slots, wheel, coin flip"><i><img src="ui/icons/casino.png" alt="🎰" draggable="false"></i>Casino<kbd>6</kbd></button>
+          <button data-act="fish" title="Fishing: cast, reel in, fight sea creatures, sail to new islands (menu: I)"><i><img src="ui/icons/fish.png" alt="🎣" draggable="false"></i>Fish<kbd>7</kbd></button>
+          <button data-act="pkr" title="Parkour: worlds of courses, time trials and the Endless Spire; unlock moves (menu: I)"><i><img src="ui/icons/run.png" alt="🏃" draggable="false"></i>Run<kbd>8</kbd></button>
+          <button data-act="works" title="Great Works of the Capital"><i><img src="ui/icons/works.png" alt="🏛️" draggable="false"></i>Works<kbd>L</kbd></button>
+          <button data-act="raid" title="Raids: your laser door, blaster and cash crates"><i><img src="ui/icons/raid.png" alt="⚔️" draggable="false"></i>Raid</button>
+        </div>
+      </div>
       <span class="tb-sep"></span>
       <button data-act="crates" title="Crates and boosts"><i><img src="ui/icons/crates.png" alt="🎁" draggable="false"></i>Crates<kbd>C</kbd><span class="dotc hidden" id="crateDot"></span></button>
       <button data-act="style" title="Your look and tower cosmetics"><i><img src="ui/icons/style.png" alt="🧍" draggable="false"></i>Style<kbd>G</kbd></button>
       <button data-act="profile" title="Level, daily quests, achievements, stats"><i><img src="ui/icons/profile.png" alt="⭐" draggable="false"></i>Profile<kbd>P</kbd></button>
       <button data-act="guild" title="Guilds"><i><img src="ui/icons/guild.png" alt="🛡️" draggable="false"></i>Guild<kbd>O</kbd></button>
-      <button data-act="raid" title="Raids: your laser door, blaster and cash crates"><i><img src="ui/icons/raid.png" alt="⚔️" draggable="false"></i>Raid</button>
       <span class="tb-sep"></span>
       <button data-act="ranks" title="Leaderboards"><i><img src="ui/icons/ranks.png" alt="🏆" draggable="false"></i>Ranks<kbd>Tab</kbd></button>
       <button data-act="map" title="World map"><i><img src="ui/icons/map.png" alt="🌍" draggable="false"></i>Map<kbd>M</kbd></button>
-      <button data-act="news" title="What's new: the latest updates"><i><img src="ui/icons/news.png" alt="📰" draggable="false"></i>News</button>
-      <button data-act="feedback" title="Send feedback: bugs, ideas, balance"><i><img src="ui/icons/feedback.png" alt="💌" draggable="false"></i>Feedback</button>
       <button data-act="menu" title="Settings, keys, help, feedback"><i><img src="ui/icons/menu.png" alt="⚙️" draggable="false"></i>Menu</button>
     </div>
 
@@ -186,6 +189,7 @@
   <script src="/shared/prison.js"></script>
   <script src="/shared/fish.js"></script>
   <script src="/shared/parkour.js"></script>
+  <script type="module" src="icons.js"></script>
   <script type="module" src="client.js"></script>
 </body>
 </html>

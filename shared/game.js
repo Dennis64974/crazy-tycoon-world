@@ -1738,6 +1738,13 @@
   const FEEDBACK_MIN_PLAY = 15 * 60;   /* 💌 seconds of playtime before a player can send feedback (keeps out drive-by spam) */
   // 📰 What's new list is below.
   const CHANGELOG = [
+    { id: '2026-12-11a', date: 'Dec 11, 2026', title: '🎨 A cleaner look', items: [
+      'The whole world has one clean, stylized look: smooth colours instead of photo textures, a clear sky, softer tower floors and a tidier mine with round ore spots.',
+      'A lighter screen: the places (Mine, Basement, Farm, Casino, Fish, Run, Works, Raid) sit under one 🧭 Travel button, News and Feedback are in the Menu, and hotkeys show when you hover a button.',
+      'Chat fades away while nobody is talking (hover it or press Enter), and the leaderboard starts folded (Tab shows every board).',
+      'New icons everywhere in the menus and panels, all drawn in one style.',
+      'You no longer see your own nametag, and other players\u2019 tags are smaller.',
+    ] },
     { id: '2026-12-06b', date: 'Dec 6, 2026', title: '🚪 Portal doors in your tower', items: [
       'Six doors now line the front wall of your tower’s ground floor: Prison Mine, Basement, Farm, Casino, Fishing Lake and Sky Run.',
       'Walk up and a door swings open onto a portal: a live window into that place. Move around and the view shifts like a real doorway.',

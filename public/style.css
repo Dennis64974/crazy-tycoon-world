@@ -1059,3 +1059,40 @@ img.gl { width: 55%; height: 55%; object-fit: contain; pointer-events: none; use
 .set-ic { width: 20px; height: 20px; object-fit: contain; opacity: .9; user-select: none; }
 .ic-btn { display: inline-flex; align-items: center; gap: 7px; }
 .tile-ic { width: 20px; height: 20px; border-radius: 4px; image-rendering: pixelated; user-select: none; }
+
+/* =====================================================================
+   🎨 V1 stylized HUD pass (2026-12-11): fewer things on screen, quieter chrome
+   ===================================================================== */
+/* toolbar: one row of chunky buttons, hotkey shown on hover only */
+#toolbar { padding: 6px; border-radius: 20px; background: rgba(10,16,30,.55); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,.08); gap: 4px; }
+#toolbar button { background: transparent; border-color: transparent; border-radius: 14px; min-width: 60px; }
+#toolbar button:hover { background: rgba(255,255,255,.08); border-color: transparent; }
+#toolbar button.active { background: rgba(255,210,63,.16); border-color: rgba(255,210,63,.5); }
+#toolbar button kbd { position: absolute; top: -9px; right: 4px; opacity: 0; transition: opacity .12s; background: rgba(10,16,30,.92); border: 1px solid rgba(255,255,255,.15); }
+#toolbar button:hover kbd { opacity: 1; }
+#toolbar .tb-sep { height: 28px; background: rgba(148,163,184,.18); }
+/* 🧭 Travel pop-up */
+.tb-travel { position: relative; display: flex; }
+.tb-travel.open > .tb-trig { background: rgba(255,210,63,.16); }
+.tb-pop { display: none; position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%); gap: 4px; padding: 6px;
+  background: rgba(10,16,30,.9); border: 1px solid rgba(255,255,255,.1); border-radius: 18px; box-shadow: 0 12px 34px rgba(0,0,0,.45); backdrop-filter: blur(12px); }
+.tb-travel.open > .tb-pop { display: flex; animation: tbPop .14s ease-out; }
+@keyframes tbPop { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+body.touch .tb-travel, body.touch .tb-pop { display: contents; }
+body.touch .tb-trig { display: none !important; }
+/* 💬 chat: fades to just a slim input when idle */
+#chat { transition: background .4s, border-color .4s, box-shadow .4s; }
+#chat #chatLog, #chat input { transition: opacity .4s; }
+#chat.idle { background: transparent; border-color: transparent; box-shadow: none; backdrop-filter: none; }
+#chat.idle::before { opacity: 0; }
+#chat.idle #chatLog { opacity: 0; pointer-events: none; }
+#chat.idle input { opacity: .45; }
+/* 🏆 folded board: a slim pill */
+#lb.min { width: auto; min-width: 180px; padding: 8px 10px; }
+/* 🏷️ stats: less noise */
+#stats .row.small { opacity: .8; }
+/* 🎨 icons.js: the game's own SVG icons in place of emoji */
+svg.ico { width: 1.15em; height: 1.15em; vertical-align: -0.22em; display: inline-block; flex-shrink: 0; overflow: visible; filter: drop-shadow(0 1px 0 rgba(0,0,0,.35)); }
+#toolbar button i.tb-svg { font-size: 26px; line-height: 1; height: 28px; display: flex; align-items: center; }
+#toolbar button i.tb-svg svg.ico { width: 26px; height: 26px; vertical-align: 0; }
+#stats .row.small b { text-align: right; margin-left: 10px; }

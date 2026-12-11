@@ -2,7 +2,6 @@
 
 Search for the **anchor** text (grep), don't trust line numbers. The big files are split into sections that start
 with a `// =====…` header line; the title is on the next line (client.js) or the same line (server.js).
-Line numbers in brackets are rough (2026-11-12) and change all the time.
 
 ## server.js (Node: HTTP + WebSocket, all game logic the client can't be trusted with)
 | Section anchor | What's there |
@@ -67,6 +66,7 @@ Section titles (the line after each `// =====` header):
 - `public/portals.js` 🚪 Portal doors (createPortals; client.js: `portals.update(dt, t, inWorld, PORTAL_OPTS)` + `portals.render(qualityLevel)` just before composer.render, `portals.interact(consider, PORTAL_OPTS)` in findInteract): DOORS (6 on the inside of your tower's south wall, lx offsets), buildDoor (frame, hinged leaves, portal ShaderMaterial sampling a render target at its screen position), BUILD (one small THREE.Scene per place: mine/basement/farm/casino/fish/run, anchor = doorway, everything at z < 0). Portal camera = anchor × inverse(portal) × camera. PORTAL_OPTS.lock / .enter → action(d.act).
 - `public/life.js` 🌿 Ambient life (createLife; client.js calls `life.update(dt, now, t, lifePlace(), …)` in frame()): motes per place (MOTES), flyers (FLYERS: bird/gull/bat), butterflies, townsfolk (`tickPeds`, `pedOk` = sidewalks + hub plazas), pigeons (`tickPigeons`, scatter + sfx 'flap'), walk map (`buildWalkMap`: top-down depth render, >40 cm = blocked). `plan(place, night)` says what lives where. Visual only.
 - `public/bsm-models.js` Basement enemy models (procedural + glTF characters) and zone dressing (`makeBsmKit`)
+- `public/icons.js` 🎨 the SVG icon set + MutationObserver that swaps known emoji in page text for icons (`ICONS` list, `window.__icons`)
 - `public/index.html` HUD markup · `public/style.css` styles · `public/sfx.js` sound effects · `public/music.js` music
 - `public/tex/` CC0 textures (credits inside)
 - `scripts/test-basement-server.js` (`npm run test:basement`), `scripts/shot-basement.js` (Basement screenshots)

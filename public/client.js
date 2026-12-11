@@ -69,6 +69,7 @@ THREE.ShaderChunk.lights_fragment_end += `
 #endif
 `;
 // ---------- custom shader effects (patched into the standard materials, so lighting/shadows/fog still work) ----------
+const STYLIZED = true, STY_BIAS = 5.5;   // 🎨 clean stylized look (see DETAIL_SETS)
 const SHADER_TIME = { value: 0 }, DETAIL_STR = { value: 1 };   // DETAIL_STR: how strongly the real surface textures show (per quality)
 const GLSL_HASH = 'float hash13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }\n';
 // Wind: foliage leans and sways a little, each plant a bit out of step with its neighbours
@@ -126,8 +127,8 @@ const skyMat = new THREE.ShaderMaterial({
   vertexShader: 'varying vec3 vP; void main(){ vP = (modelMatrix*vec4(position,1.)).xyz; gl_Position = projectionMatrix*viewMatrix*vec4(vP,1.); }',
   fragmentShader: 'uniform sampler2D tDay; uniform sampler2D tDawn; uniform sampler2D tNight; uniform vec3 wSky; uniform float skyK; uniform vec3 top; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunAmt; varying vec3 vP; void main(){ vec3 d = normalize(vP - cameraPosition); float h = d.y; vec3 c = mix(bottom, top, smoothstep(-0.05, 0.5, h)); if (skyK > 0.) { vec2 su = vec2(atan(d.z, d.x) / 6.2831853 + 0.5, asin(clamp(h, -1., 1.)) / 3.14159265 + 0.5); vec3 tx = texture2D(tDay, su).rgb * wSky.x + texture2D(tDawn, su).rgb * wSky.y + texture2D(tNight, su).rgb * wSky.z; c = mix(c, tx, smoothstep(0.03, 0.32, h) * skyK); } float s = max(dot(d, sunDir), 0.); c += sunCol * (pow(s, 900.) * 6. + pow(s, 24.) * 0.35 + pow(s, 4.) * 0.08) * sunAmt; gl_FragColor = vec4(c, 1.); }',
 });
-{ const skyLoader = new THREE.TextureLoader(), L = (n, k) => skyLoader.load('tex/sky/' + n + '.jpg', (t) => { t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; skyMat.uniforms[k].value = t; if (skyMat.uniforms.tDay.value && skyMat.uniforms.tDawn.value && skyMat.uniforms.tNight.value) skyMat.uniforms.skyK.value = 0.7; });
-  L('day', 'tDay'); L('morning', 'tDawn'); L('night', 'tNight'); }   /* 🌅 Poly Haven sky panoramas (CC0, public/tex/sky): no mipmaps, so the panorama seam doesn't show */
+if (!STYLIZED) { const skyLoader = new THREE.TextureLoader(), L = (n, k) => skyLoader.load('tex/sky/' + n + '.jpg', (t) => { t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; skyMat.uniforms[k].value = t; if (skyMat.uniforms.tDay.value && skyMat.uniforms.tDawn.value && skyMat.uniforms.tNight.value) skyMat.uniforms.skyK.value = 0.7; });
+  L('day', 'tDay'); L('morning', 'tDawn'); L('night', 'tNight'); }   /* 🎨 stylized: the clean gradient sky only (skyK stays 0). 🌅 Poly Haven sky panoramas (CC0, public/tex/sky): no mipmaps, so the panorama seam doesn't show */
 const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), skyMat); sky.frustumCulled = false; sky.onBeforeRender = () => sky.position.copy(camera.position); scene.add(sky);
 sky.renderOrder = -2;
 /* 🦖 Sky kaiju: a giant lizard monster standing in the haze on the horizon. A child of the sky (follows the camera, hides with it).
@@ -455,12 +456,12 @@ const TEX = {
 };
 // Tower floors: light warm tiles (bright albedo: indoors they sit in the shadow of the floor above, lit only by sky fill)
 const FLOOR_TEX = canvasTex(128, 128, (g, w, h) => {
-  g.fillStyle = '#9a948a'; g.fillRect(0, 0, w, h);
+  g.fillStyle = STYLIZED ? '#c9c3b8' : '#9a948a'; g.fillRect(0, 0, w, h);
   for (let ty = 0; ty < 2; ty++) for (let tx = 0; tx < 2; tx++) {
     const v = 206 + ((tx + ty) % 2 ? 8 : -6) + Math.floor(Math.random() * 6); g.fillStyle = `rgb(${v + 6},${v + 3},${v})`; g.fillRect(tx * 64 + 2, ty * 64 + 2, 60, 60);
-    for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.06})`; g.fillRect(tx * 64 + 2 + Math.random() * 58, ty * 64 + 2 + Math.random() * 58, 2, 2); }
+    for (let i = 0; i < (STYLIZED ? 0 : 160); i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.06})`; g.fillRect(tx * 64 + 2 + Math.random() * 58, ty * 64 + 2 + Math.random() * 58, 2, 2); }
   }
-  g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2); g.beginPath(); g.moveTo(64, 0); g.lineTo(64, h); g.moveTo(0, 64); g.lineTo(w, 64); g.stroke();
+  g.strokeStyle = STYLIZED ? 'rgba(60,50,40,.13)' : 'rgba(0,0,0,.35)'; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2); g.beginPath(); g.moveTo(64, 0); g.lineTo(64, h); g.moveTo(0, 64); g.lineTo(w, 64); g.stroke();
 });
 FLOOR_TEX.repeat.set(12, 12);
 // Normal maps, painted on canvases at start-up: fine grain + scuffs for every solid surface, tile edges for the floors.
@@ -476,7 +477,7 @@ function normalTex(size, height, strength) {
 }
 const _nh = (x, y, s) => G.hash2(Math.floor(x / s), Math.floor(y / s), 13);
 const DETAIL_NORMAL = normalTex(256, (x, y) => (_nh(x, y, 1) * 0.35 + _nh(x, y, 4) * 0.4 + _nh(x, y, 16) * 0.25) + (G.hash2(x, y, 5) > 0.997 ? 3 : 0), 1.6);
-const FLOOR_NORMAL = normalTex(128, (x, y) => { const gx = Math.min(x % 64, 63 - (x % 64)), gy = Math.min(y % 64, 63 - (y % 64)), groove = Math.min(gx, gy) < 2 ? -1 : 0; return groove * 2 + G.hash2(x, y, 3) * 0.15; }, 2.2);
+const FLOOR_NORMAL = normalTex(128, (x, y) => { const gx = Math.min(x % 64, 63 - (x % 64)), gy = Math.min(y % 64, 63 - (y % 64)), groove = Math.min(gx, gy) < 2 ? -1 : 0; return groove * (STYLIZED ? 0.8 : 2) + G.hash2(x, y, 3) * (STYLIZED ? 0 : 0.15); }, 2.2);
 const FLOOR_MATS = {
   ground: detailMat(new THREE.MeshStandardMaterial({ map: FLOOR_TEX, normalMap: FLOOR_NORMAL, normalScale: new THREE.Vector2(0.7, 0.7), color: 0xb3ab9c, roughness: 0.7, metalness: 0.05, envMapIntensity: 0.45 })),
   upper: detailMat(new THREE.MeshStandardMaterial({ map: FLOOR_TEX, normalMap: FLOOR_NORMAL, normalScale: new THREE.Vector2(0.7, 0.7), color: 0xa39d90, roughness: 0.7, metalness: 0.05, envMapIntensity: 0.45 })),
@@ -484,10 +485,11 @@ const FLOOR_MATS = {
 /* 💡 the ceiling of every floor: soft off-white panels with a glowing light panel in each, 2 cm under the slab above */
 const CEIL_TEX = canvasTex(128, 128, (g, w, h) => {
   g.fillStyle = '#d9d6cf'; g.fillRect(0, 0, w, h);
-  g.fillStyle = '#c4c0b8'; for (const v of [0, 64]) { g.fillRect(v, 0, 3, h); g.fillRect(0, v, w, 3); }
-  g.fillStyle = '#fffaf0'; g.fillRect(18, 18, 28, 28); g.fillRect(82, 82, 28, 28);
+  if (STYLIZED) { g.fillStyle = '#fffaf0'; g.beginPath(); g.roundRect(14, 26, 36, 12, 6); g.roundRect(78, 90, 36, 12, 6); g.fill(); }
+  else { g.fillStyle = '#c4c0b8'; for (const v of [0, 64]) { g.fillRect(v, 0, 3, h); g.fillRect(0, v, w, 3); }
+  g.fillStyle = '#fffaf0'; g.fillRect(18, 18, 28, 28); g.fillRect(82, 82, 28, 28); }
 }); CEIL_TEX.repeat.set(6, 6); CEIL_TEX.userData.keep = true;
-const CEIL_GLOW = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.fillRect(18, 18, 28, 28); g.fillRect(82, 82, 28, 28); });
+const CEIL_GLOW = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; if (STYLIZED) { g.beginPath(); g.roundRect(14, 26, 36, 12, 6); g.roundRect(78, 90, 36, 12, 6); g.fill(); } else { g.fillRect(18, 18, 28, 28); g.fillRect(82, 82, 28, 28); } });
 CEIL_GLOW.repeat.set(6, 6); CEIL_GLOW.userData.keep = true;
 const CEIL_MAT = decal(new THREE.MeshStandardMaterial({ map: CEIL_TEX, emissive: 0xfff1d6, emissiveMap: CEIL_GLOW, emissiveIntensity: 1.25, roughness: 0.85 }));
 const CEIL_GEO = (() => { const g = new THREE.PlaneGeometry(24, 24); g.rotateX(Math.PI / 2); return g; })();   /* faces down */
@@ -534,7 +536,7 @@ function flushInst(mesh, n) {
 // so big flat surfaces and machine bodies don't look like flat plastic. One shared shader program ('detail').
 const GLSL_VNOISE = 'float vnoise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(mix(hash13(i), hash13(i + vec3(1,0,0)), f.x), mix(hash13(i + vec3(0,1,0)), hash13(i + vec3(1,1,0)), f.x), f.y), mix(mix(hash13(i + vec3(0,0,1)), hash13(i + vec3(1,0,1)), f.x), mix(hash13(i + vec3(0,1,1)), hash13(i + vec3(1,1,1)), f.x), f.y), f.z); }\n';
 function detailMat(m) {
-  if (!m.normalMap) { m.normalMap = DETAIL_NORMAL; m.normalScale.set(0.09, 0.09);   /* the real surface textures carry the detail now (was 0.22: looked fuzzy up close) */ }
+  if (!m.normalMap && !STYLIZED) { m.normalMap = DETAIL_NORMAL; m.normalScale.set(0.09, 0.09);   /* the real surface textures carry the detail now (was 0.22: looked fuzzy up close) */ }
   m.onBeforeCompile = (sh) => {
     /* 📷 surface texture (skipped when texDetail adds its own set): chosen by how metallic the material is */
     const surf = !m.userData.noSurf, met = m.metalness >= 0.45, SD = DETAIL_SETS[met ? 'metal' : 'plaster'], sc = met ? 1 / 2.4 : 1 / 2.6, sBump = met ? 0.16 : 0.1, sColK = met ? 0.7 : 0.5;
@@ -545,9 +547,9 @@ function detailMat(m) {
         int sAx = sAb.y > 0.6 ? 1 : (sAb.x > sAb.z ? 0 : 2);
         vec2 sP = (sAx == 1 ? vWP.xz : (sAx == 0 ? vWP.zy : vWP.xy)) * ${sc.toFixed(4)};
         float sFade = uSStr * (1. - smoothstep(10., 60., distance(vWP, cameraPosition)));
-        float sLum = dot(texture2D(uSMap, sP).rgb, vec3(0.2126, 0.7152, 0.0722)) / ${SD.avg.toFixed(3)};
+        float sLum = dot(texture2D(uSMap, sP${STYLIZED ? ', 5.' : ''}).rgb, vec3(0.2126, 0.7152, 0.0722)) / ${SD.avg.toFixed(3)};
         diffuseColor.rgb *= mix(1., clamp(sLum, 0.72, 1.35), ${(SD.col * sColK).toFixed(2)} * sFade);` : '';
-    const sNor = surf ? `
+    const sNor = surf && !STYLIZED ? `
         if (sFade > 0.) {
           vec3 tn = texture2D(uSNor, sP).xyz * 2. - 1., U, V, N;
           if (sAx == 1) { U = vec3(1., 0., 0.); V = vec3(0., 0., 1.); N = vec3(0., sign(sWN.y), 0.); }
@@ -566,15 +568,15 @@ function detailMat(m) {
     sh.fragmentShader = 'varying vec3 vWP;\nvarying vec2 vBUv;\nvarying float vBev;\n' + sHead + GLSL_HASH + GLSL_VNOISE + sh.fragmentShader
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + sNor)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float dn = vnoise(vWP * 2.7) * 0.55 + vnoise(vWP * 9.0) * 0.3 + vnoise(vWP * 31.0) * 0.15;
-        diffuseColor.rgb *= ${surf ? '0.92 + dn * 0.16' : '0.86 + dn * 0.26'};${sCol}
+        float dn = ${STYLIZED ? 'vnoise(vWP * 0.9) * 0.6 + vnoise(vWP * 2.7) * 0.4' : 'vnoise(vWP * 2.7) * 0.55 + vnoise(vWP * 9.0) * 0.3 + vnoise(vWP * 31.0) * 0.15'};
+        diffuseColor.rgb *= ${STYLIZED ? '0.95 + dn * 0.1' : surf ? '0.92 + dn * 0.16' : '0.86 + dn * 0.26'};${sCol}
         if (vBev > 0.5) {   // bevel: a thin bright edge and a soft darker band just inside it, on every box face
           vec2 fw = max(fwidth(vBUv), vec2(1e-5)), dd = min(vBUv, 1. - vBUv) / fw; float e = min(dd.x, dd.y), far = smoothstep(0.06, 0.18, max(fw.x, fw.y));
           float hl = (1. - smoothstep(0.6, 2.2, e)) * (1. - far), band = (1. - smoothstep(2.2, 7.0, e)) * (1. - far);
           diffuseColor.rgb = diffuseColor.rgb * (1. - 0.18 * band) + 0.16 * hl;
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + (dn - 0.5) * 0.3, 0.04, 1.0);`);
+        roughnessFactor = clamp(roughnessFactor + (dn - 0.5) * ${STYLIZED ? '0.12' : '0.3'}, 0.04, 1.0);`);
   };
   m.customProgramCacheKey = () => (m.userData.noSurf ? 'detail0' : 'detail-' + (m.metalness >= 0.45 ? 'm' : 'p'));
   return m;
@@ -586,6 +588,8 @@ const texLoader = new THREE.TextureLoader();
 function fileTex(url, srgb) { const t = texLoader.load(url); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MAX_ANISO; t.userData.keep = true; return t; }
 /* rgb: the texture's average colour in linear space (from scripts in the 2026-12-10 NOTES entry); avg = its luminance.
    hue: how much of the texture's own colour variation shows (0 = brightness only, for painted metal / plaster) */
+/* 🎨 STYLIZED (2026-12-11, user picked "clean stylized"): the photo textures are only sampled heavily blurred (mip bias),
+   so they give soft colour blotches, no grain, no photo hue and no bumpy normals. false = the old photo-real look. */
 const DETAIL_SETS = {
   grass:    { map: { value: fileTex('tex/grass_diff.jpg', true) }, nor: { value: fileTex('tex/grass_nor.jpg') }, rgb: [0.0793, 0.0484, 0.008], scale: 1 / 5, col: 1, bump: 0.8, hue: 0.8 },
   concrete: { map: { value: fileTex('tex/concrete_diff.jpg', true) }, nor: { value: fileTex('tex/concrete_nor.jpg') }, rgb: [0.1903, 0.1592, 0.1059], scale: 1 / 3, col: 1, bump: 0.9, hue: 0.6 },
@@ -635,9 +639,9 @@ function texDetail(m, setName, o = {}) {
         float dRd = 0.;
         ${road & 1 ? 'dRd = max(dRd, (dLc.x >= 10. && dLc.x < 22.) ? 2. : (dLc.x >= 8. && dLc.x < 24.) ? 1. : 0.);' : ''}
         ${road & 2 ? 'dRd = max(dRd, (dLc.y >= 10. && dLc.y < 22.) ? 2. : (dLc.y >= 8. && dLc.y < 24.) ? 1. : 0.);' : ''}` : 'float dRd = 0.;';
-    const pick = (map, Dset, uv) => `texture2D(${map}, ${uv} * ${f4(Dset.scale)})`;
+    const pick = (map, Dset, uv) => `texture2D(${map}, ${uv} * ${f4(Dset.scale)}${STYLIZED ? ', ' + STY_BIAS.toFixed(1) : ''})`;
     /* a big, offset second sample of the same texture varies the first one's brightness: no visible repeats */
-    const pickT = (map, Dset, uv) => `(${pick(map, Dset, uv)}.rgb * mix(1., clamp(dot(texture2D(${map}, ${uv} * ${f4(Dset.scale * 0.17)} + vec2(.37, .71)).rgb, vec3(0.2126, 0.7152, 0.0722)) / ${Dset.avg.toFixed(4)}, 0.6, 1.5), 0.4))`;
+    const pickT = (map, Dset, uv) => `(${pick(map, Dset, uv)}.rgb * mix(1., clamp(dot(texture2D(${map}, ${uv} * ${f4(Dset.scale * 0.17)} + vec2(.37, .71)${STYLIZED ? ', 2.' : ''}).rgb, vec3(0.2126, 0.7152, 0.0722)) / ${Dset.avg.toFixed(4)}, 0.6, 1.5), 0.4))`;
     const v3 = (a) => `vec3(${a.map((x) => x.toFixed(4)).join(', ')})`;
     sh.fragmentShader = head + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -652,12 +656,13 @@ function texDetail(m, setName, o = {}) {
         /* brightness relative to the texture's average, times its colour shift (hue part, normalised so it keeps the brightness) */
         float dLum = clamp(dot(dTex, vec3(0.2126, 0.7152, 0.0722)) / dAvg, 0.3, 2.0);
         vec3 dRel = (dTex + 0.03) / (dRgb + 0.03); dRel /= max(dot(dRel, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+        ${STYLIZED ? 'dHue = 0.; dCol *= 0.6; dLum = mix(1., dLum, 0.8);' : ''}
         diffuseColor.rgb *= mix(vec3(1.), dLum * mix(vec3(1.), clamp(dRel, 0.5, 1.6), dHue), dCol * dFade) * mix(1., dGain, dFade);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           vec3 wN = (vec4(normal, 0.) * viewMatrix).xyz;   // view -> world (rotation only)
           bool dOn = dAx == 1 ? wN.y > 0.85 : ${tri ? 'true' : 'false'};
-          if (dOn && dFade > 0.) {
+          if (dOn && dFade > 0. && ${STYLIZED ? 'false' : 'true'}) {
             vec3 tn; float bump;
             if (dRd > 1.5) { tn = ${road ? pick('uANor', A, 'dP') + '.xyz' : 'vec3(.5,.5,1.)'}; bump = ${A.bump.toFixed(2)}; }
             else if (dRd > 0.5) { tn = ${road ? pick('uCNor', C, 'dP') + '.xyz' : 'vec3(.5,.5,1.)'}; bump = ${C.bump.toFixed(2)}; }
@@ -2131,7 +2136,7 @@ class PlayerView {
     this.stars = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.05, 4, 12), glow('#fde047', 3)); this.stars.rotation.x = Math.PI / 2; this.stars.position.y = 2.05; this.stars.visible = false;
     this.pick = new THREE.Group(); const handle = new THREE.Mesh(box(0.06, 0.6, 0.06), std('#7c4a1e')); const headP = new THREE.Mesh(box(0.5, 0.1, 0.1), std('#5ef2ff', { metal: 0.8, rough: 0.2 })); headP.position.y = 0.3; this.pick.add(handle, headP); this.pick.position.set(0.1, 0.85, 0.36); this.pick.visible = false;
     this.aura = new THREE.Group(); this.aura.position.y = 0.06; this.aura.visible = false;
-    this.label = this.preview ? null : textSprite(name, { color, size: 56, scale: 0.9, bill: true });
+    this.label = this.preview ? null : textSprite(name, { color, size: 56, scale: 0.62, bill: true });
     this.rig.add(this.crate, this.stars, this.pick, this.aura);
     if (this.label) { this.label.position.y = 2.25; this.g.add(this.label); }
     if (!this.preview) scene.add(this.g);
@@ -2251,7 +2256,7 @@ class PlayerView {
     this.pick.children[1].material = std(G.PICKAXES[f.pk || 0].color, { metal: 0.8, rough: 0.2 });
     if (!this.label) return;
     this.g.remove(this.label); this.label.material.map.dispose();
-    this.label = textSprite(`${f.lv ? 'Lv' + f.lv + ' ' : ''}${f.tg ? '[' + f.tg + '] ' : ''}${this.name}`, { color: this.color, size: 56, scale: 0.9, bill: true }); this.label.position.y = 2.25; this.g.add(this.label);
+    this.label = textSprite(`${f.lv ? 'Lv' + f.lv + ' ' : ''}${f.tg ? '[' + f.tg + '] ' : ''}${this.name}`, { color: this.color, size: 56, scale: 0.62, bill: true }); this.label.position.y = 2.25; this.g.add(this.label);
   }
   /* 🚚 the vehicle you haul farm cargo in (k = tier, cg = how full 0..1) */
   setVehicle(k, cg) {
@@ -2450,7 +2455,7 @@ function raidFrame(t, dt) {
   flushInst(dropMesh, db); flushInst(dropBeam, dn);
   for (const b of RAIDV.beams) if (b.visible) { b.userData.life -= dt; b.material.opacity = Math.max(0, b.userData.life / 0.18) * 0.9; if (b.userData.life <= 0) b.visible = false; }
   const R = S.me && S.me.raid, hud = $('raidHud');
-  if (hud) { const txt = R && R.carry ? `💰 Stolen crate ($${fmt(R.carry)}): run out the front door!` : ''; if (hud.textContent !== txt) { hud.textContent = txt; hud.classList.toggle('hidden', !txt); } }
+  if (hud) { const txt = R && R.carry ? `💰 Stolen crate ($${fmt(R.carry)}): run out the front door!` : ''; if (hud.dataset.t !== txt) { hud.dataset.t = txt; hud.textContent = txt;   /* compared via dataset: icons.js swaps the emoji out of textContent */ hud.classList.toggle('hidden', !txt); } }
 }
 // =====================================================================
 // Prison mine (private instance, rendered far from the world)
@@ -2471,18 +2476,20 @@ mineVoxelMat.onBeforeCompile = (sh) => {
     .replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef USE_INSTANCING\nvWorld = (modelMatrix * instanceMatrix * vec4(position, 1.)).xyz;\n#else\nvWorld = (modelMatrix * vec4(position, 1.)).xyz;\n#endif');
   sh.fragmentShader = 'uniform float uTime;\nvarying float vKind;\nvarying vec3 vLocal;\nvarying vec3 vWorld;\nfloat oreGlow = 0.0;\n' + GLSL_HASH + sh.fragmentShader
     .replace('#include <color_fragment>', `#include <color_fragment>
-      vec3 cell = floor(vWorld * 8.0 + 0.001);
+      vec3 cell = ${STYLIZED ? 'floor((vWorld - vLocal) * 2.0 + 0.5)' : 'floor(vWorld * 8.0 + 0.001)'};   /* x2 + .5: never lands on a whole number, whether blocks sit on whole or half metres */   /* 🎨 stylized: one soft shade per block instead of a pixel grain */
       float n = hash13(cell), n2 = hash13(cell + 17.0);
       vec3 base = diffuseColor.rgb, col;
-      if (vKind < 1.5) col = base * (0.6 + n * 0.3);                                    // stone: grainy grey
+      if (vKind < 1.5) col = base * ${STYLIZED ? '(0.68 + n * 0.16)' : '(0.6 + n * 0.3)'};                                    // stone: grainy grey
       else if (vKind > 9.5 && vKind < 10.5) col = base * (0.8 + n * 0.3) * (1.0 - 0.35 * step(0.86, hash13(floor(vWorld * 4.0))));   // lucky block
-      else if (vKind > 10.5 && vKind < 11.5) { float pb = hash13(floor(vWorld * 6.0)); col = base * (0.5 + pb * 0.6); }                     // gravel: pebbles
+      else if (vKind > 10.5 && vKind < 11.5) { float pb = hash13(floor(vWorld * ${STYLIZED ? '2.0' : '6.0'})); col = base * ${STYLIZED ? '(0.65 + pb * 0.3)' : '(0.5 + pb * 0.6)'}; }                     // gravel: pebbles
       else if (vKind > 13.5 && vKind < 14.5) { col = base * (0.75 + 0.45 * n); oreGlow = 0.9; }                                              // shard crystal
       else if (vKind > 14.5 && vKind < 15.5) { float band = 1.0 - step(0.13, abs(vLocal.y)); col = mix(base * (0.85 + 0.2 * n), vec3(0.94, 0.92, 0.86), band); }   // TNT
       else if (vKind > 15.5 && vKind < 16.5) { float bone = step(0.74, hash13(floor(vWorld * 5.0) + 3.0)); col = mix(base * (0.8 + n * 0.3), vec3(0.93, 0.89, 0.78), bone); }   // fossil
       else if (vKind > 16.5) { float plank = step(0.5, fract(vLocal.y * 2.0 + 0.5)), gb = 1.0 - step(0.06, abs(vLocal.y)); col = mix(base * (0.72 + 0.22 * plank + 0.1 * n), vec3(1.0, 0.78, 0.2), gb); oreGlow = 0.35 * gb; }   // buried treasure
       else {
-        float vein = step(0.55, hash13(floor(vWorld * 3.0) + 5.0)) * step(0.4, n2);            // clustered veins of ore in stone
+        ${STYLIZED ? `vec3 al = abs(vLocal); vec2 fuv = (al.x > al.y && al.x > al.z) ? vWorld.yz : (al.y > al.z ? vWorld.xz : vWorld.xy);   /* 🎨 ore as round gem spots on each face */
+        vec2 fc = floor(fuv * 2.0), fo = vec2(hash13(vec3(fc, 1.) + cell * 7.), hash13(vec3(fc, 2.) + cell * 7.)) * 0.2 - 0.1;
+        float sd = length(fract(fuv * 2.0) - 0.5 - fo), sw = max(fwidth(sd), 0.01), sr = 0.13 + 0.13 * hash13(vec3(fc, 4.) + cell * 7.); float vein = step(0.38, hash13(vec3(fc, 3.) + cell * 7.)) * (1.0 - smoothstep(sr - sw, sr + sw, sd)); /* sr: each spot its own size */` : `float vein = step(0.55, hash13(floor(vWorld * 3.0) + 5.0)) * step(0.4, n2);`}            // clustered veins of ore in stone
         col = mix(vec3(0.36, 0.37, 0.41) * (0.75 + n * 0.3), base * (0.95 + n * 0.25), vein);
         oreGlow = vein * step(5.5, vKind);
       }
@@ -2804,7 +2811,7 @@ function buildHand(L) {
      tactical glove unless you wear another hand cosmetic (ring, watch, crystal, gauntlet...), which keeps its own look. */
   /* own plain materials: the shared std() ones carry world-space triplanar detail, which would slide over a hand that moves with the camera */
   const plain = (m) => { const c = m.clone(); c.userData = {}; c.normalMap = null; c.onBeforeCompile = () => {}; return c; };
-  const mGlove = glove ? new THREE.MeshStandardMaterial({ color: gCol, roughness: 0.6, metalness: 0.04, vertexColors: true }) : plain(handMat(h, skin));
+  const mGlove = glove ? new THREE.MeshStandardMaterial({ color: gCol, roughness: STYLIZED ? 0.82 : 0.6, metalness: STYLIZED ? 0 : 0.04, vertexColors: true }) : plain(handMat(h, skin));
   const mats = { glove: mGlove, skin: new THREE.MeshStandardMaterial({ color: skin, roughness: 0.62, metalness: 0 }), sleeve: sl >= 2 ? topMat(top) : null };
   const arm = buildFpHand(THREE, { mergeVertices }, { mats, glove, wrist: HAND_WRIST, extras: (g, at, mesh, hg) => {
     if (h && h.kind === 'ring') { const r = mesh(new THREE.TorusGeometry(at.ring.r * 1.25, 0.0022, 8, 20), std(h.col, { metal: 0.95, rough: 0.15 })); r.position.copy(at.ring.p); r.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), at.ring.d); hg.add(r); }
@@ -4878,7 +4885,7 @@ $('mpEnchant').onclick = () => openModal('enchants');
 $('mpMax').onclick = () => { send({ t: 'rankupMax' }); $('mpMax').blur(); };
 for (const id of ['mpSell', 'mpRankup', 'mpLeave', 'mpEnchant', 'mpMax']) $(id).addEventListener('mouseup', (e) => e.currentTarget.blur());
 
-let lbTab = 'top', lbMin = false, prestigeTab = 'tower';
+let lbTab = 'top', lbMin = true, prestigeTab = 'tower';
 const LB_TABS = {
   players:  { icon: '👥', title: 'Players',  by: 'online now, then level',          val: (r) => (r.on ? '🟢 online' : 'offline'),             cols: [['Level', (r) => 'Lv ' + (r.lv || 1)], ['Where', (r) => r.w || '—']], full: true },
   top:      { icon: '💰', title: 'Tycoons',  by: 'total earned',                    val: (r) => '$' + fmt(r.v),                                 cols: [['Level', (r) => 'Lv ' + (r.lv || 1)], ['🏙️ Floors', (r) => lbInfo(r.n) ? fmt(lbInfo(r.n)[1]) : '—'], ['💵 Cash', (r) => lbInfo(r.n) ? '$' + fmt(lbInfo(r.n)[3]) : '—'], ['Mine', (r) => r.m || '—']],
@@ -4958,7 +4965,7 @@ function addChat(c) {
   const log = $('chatLog'), div = document.createElement('div');
   if (c.from) { const n = document.createElement('b'); n.textContent = c.from + ': '; n.style.color = c.color || '#fff'; div.append(n, document.createTextNode(c.text)); }
   else { div.className = c.kind || 'sys'; div.textContent = c.text; }
-  const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 20; log.append(div); while (log.children.length > 120) log.firstChild.remove(); if (stick) log.scrollTop = log.scrollHeight;
+  const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 20; log.append(div); if (c.from) chatWake(); while (log.children.length > 120) log.firstChild.remove(); if (stick) log.scrollTop = log.scrollHeight;
 }
 function toast(text, kind = 'info') {
   const box = $('toasts'), last = box.lastElementChild;
@@ -4993,7 +5000,7 @@ const navTabs = (cur, list) => el('div', { class: 'lbtabs' }, ...list.map(([k, l
 // remembered per menu: scroll position (this session) and the tabs you were on (saved in the browser)
 const modalScroll = {}; let uiLoaded = false;
 function uiRemember() {
-  if (!uiLoaded) { uiLoaded = true; try { const u = JSON.parse(store.get('ct3_ui') || '{}'); if (u.p && u.p !== 'wardrobe') profileTab = u.p; if (u.pr) prestigeTab = u.pr; if (u.st) styleTab = u.st; if (u.ss) styleSlot = u.ss; if (u.ts) towerSlot = u.ts; if (u.tl !== undefined) towerShowLocked = u.tl; if (u.lb && LB_TABS[u.lb]) lbTab = u.lb; lbMin = !!u.lm; } catch {} return; }
+  if (!uiLoaded) { uiLoaded = true; try { const u = JSON.parse(store.get('ct3_ui') || '{}'); if (u.p && u.p !== 'wardrobe') profileTab = u.p; if (u.pr) prestigeTab = u.pr; if (u.st) styleTab = u.st; if (u.ss) styleSlot = u.ss; if (u.ts) towerSlot = u.ts; if (u.tl !== undefined) towerShowLocked = u.tl; if (u.lb && LB_TABS[u.lb]) lbTab = u.lb; lbMin = u.lm ?? true; } catch {} return; }   /* 🏆 folded until you open it (new players) */
   store.set('ct3_ui', JSON.stringify({ p: profileTab, pr: prestigeTab, st: styleTab, ss: styleSlot, ts: towerSlot, tl: towerShowLocked, lb: lbTab, lm: lbMin }));
 }
 function openModal(kind, arg) {
@@ -6084,8 +6091,7 @@ function renderModal() {
     const drops = (S.chunks.get(G.ck(me.home[0], me.home[1]))?.machines || []).filter((m) => m.k === 'dropper');
     const byOre = {}; for (const d of drops) { const o = G.oreOfFloor(G.absF(me.asc, d.f)); byOre[o] = (byOre[o] || 0) + G.TOWER.tiers[G.levelOf(d)].rate; }
     body.append(navTabs('tower', [['tower', '🏙️ Tower'], ['medals', '🏅 Medals']]), el('h2', {}, `🏙️ Your Tower: ${me.floors} floor${me.floors > 1 ? 's' : ''}`),
-      el('div', { class: 'small' }, `🏗️ ${fmt(G.floorsBuiltOf(me))} floors built in total (all runs, Ascensions keep it) · they count for the Great Works (L)`),
-      el('div', { class: 'small muted' }, `Each floor drops a ${G.ORE_STEP}x richer ore than the one below.`),
+      el('div', { class: 'small muted', title: `Floors built over all your runs (Ascensions keep it). They count for the Great Works (L). Each floor drops a ${G.ORE_STEP}x richer ore than the one below.` }, `🏗️ ${fmt(G.floorsBuiltOf(me))} built all-time · ${G.ORE_STEP}x richer ore per floor`),
       drops.length ? el('div', { class: 'grid' }, ...Object.keys(byOre).map((o) => el('div', { class: 'card' }, el('div', { class: 't' }, swatch(o), G.ITEMS[o].name), el('div', { class: 'small' }, `${byOre[o].toFixed(2)} ore/s · $${fmt(G.ITEMS[o].price)} base each`)))) : el('div', { class: 'small muted' }, 'No lines yet. Buy one at the 🛒 console on your floor.'),
       el('div', { class: 'small muted', style: 'margin-top:6px' }, `${drops.length} lines · ⭐ ${me.stars || 0} Prestige Stars (perks: K)`));
     const asc = me.asc || 0, cap = G.maxFloorsFor(asc), set = G.ERA_SETS[Math.min(asc, G.ERA_SETS.length - 1)], inSet = G.floorsInSet(me), pct = Math.min(100, (inSet / cap) * 100);
@@ -6388,8 +6394,17 @@ function action(a) {
   sfx('click');
 }
 for (const b of document.querySelectorAll('#toolbar button')) b.onclick = () => { action(b.dataset.act); b.blur(); };
+/* 🧭 Travel: the places sit in one pop-up above the toolbar (touch: the pop-up grid shows them all, see style.css) */
+{ const w = $('tbTravelWrap'), t = $('tbTravel');
+  t.onclick = (e) => { e.stopPropagation(); w.classList.toggle('open'); sfx('click'); t.blur(); };
+  for (const b of $('tbPop').querySelectorAll('button')) b.addEventListener('click', () => w.classList.remove('open'));
+  addEventListener('pointerdown', (e) => { if (!w.contains(e.target)) w.classList.remove('open'); }); }
 document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('.lbtab:not(.on), .tabs .btn:not(.on)'); if (b) sfx('tab'); }, true);   /* menu tabs: the pack's tab sound (plays before the button's own click) */
 const chatInput = $('chatInput');
+/* 💬 chat fades away when nobody is talking: a new line, hovering or typing brings it back */
+const chatIdle = { t: 0 };
+function chatWake(ms = 9000) { const c = $('chat'); c.classList.remove('idle'); clearTimeout(chatIdle.t); chatIdle.t = setTimeout(() => { if (document.activeElement !== chatInput && !c.matches(':hover')) c.classList.add('idle'); else chatWake(4000); }, ms); }
+chatInput.addEventListener('focus', () => chatWake()); chatInput.addEventListener('blur', () => chatWake(3000)); $('chat').addEventListener('pointerenter', () => chatWake()); chatWake(12000);
 addEventListener('keydown', (e) => {
   if (['userInput', 'passInput', 'recUser', 'recCode', 'recPass'].includes(document.activeElement.id)) return;
   if (document.activeElement === chatInput) { if (e.key === 'Enter') { if (chatInput.value.trim()) send({ t: 'chat', text: chatInput.value }); chatInput.value = ''; chatInput.blur(); } else if (e.key === 'Escape') chatInput.blur(); return; }
@@ -6710,7 +6725,8 @@ function refreshSkyEnv(now) {
 const LAMP_KEY = '#fff1b8' + JSON.stringify({ emissive: '#fff1b8', ei: 3, rough: 0.4 }); let _lampMat = null;   // street-lamp glow follows the night
 const SUN_DUSK = new THREE.Color(0xff9a5a), SUN_NIGHT = new THREE.Color(0x8fa8ff);   // reused every frame (no allocations)
 function dayNight(now) {
-  const ph = (Date.now() % G.DAY_MS) / G.DAY_MS, h = Math.sin(ph * Math.PI * 2); // h: 1 noon … -1 midnight
+  const ph = S.dayPh ?? (Date.now() % G.DAY_MS) / G.DAY_MS, h =   /* S.dayPh: debug/screenshot override (0.25 = noon) */
+    Math.sin(ph * Math.PI * 2); // h: 1 noon … -1 midnight
   const day = THREE.MathUtils.smoothstep(h, -0.25, 0.35), dusk = Math.max(0, 1 - Math.abs(h) / 0.3);
   const mix = (k) => _c1.copy(NIGHT[k]).lerp(DAY[k], day).lerp(DUSK[k], dusk * 0.6);
   skyMat.uniforms.top.value.copy(mix('top')); skyMat.uniforms.bottom.value.copy(mix('bottom')); FOG_WORLD.color.copy(mix('fog'));
@@ -7025,7 +7041,7 @@ function updateWorld(dt, now, t) {
   // players
   const ff = S.myFlags || {};
   const _mh = myHaul();
-  if (myView && me) { myView.update(dt, t, S.x, S.y, { vh: _mh.k, cg: _mh.cg, sn: stunned, yOff: S.f * G.TOWER.FH + 0.1 + (S.pkz || 0), ...myStyle(), self: true, jz: Math.max(0, (S.jz || 0) - (S.pkz || 0)), face: Math.atan2(Math.cos(S.cam.yaw), -Math.sin(S.cam.yaw)) }); if (!myView.rag) myView.g.visible = !firstPerson() || S.tpd > 0 || !!S.free; }
+  if (myView && me) { myView.update(dt, t, S.x, S.y, { vh: _mh.k, cg: _mh.cg, sn: stunned, yOff: S.f * G.TOWER.FH + 0.1 + (S.pkz || 0), ...myStyle(), self: true, jz: Math.max(0, (S.jz || 0) - (S.pkz || 0)), face: Math.atan2(Math.cos(S.cam.yaw), -Math.sin(S.cam.yaw)) }); if (!myView.rag) myView.g.visible = !firstPerson() || S.tpd > 0 || !!S.free; if (myView.label) myView.label.visible = false;   /* 🏷️ you never see your own nametag */ }
   updateHand(dt, t);
   for (const [id, p] of S.players) {
     const v = playerViews.get(id); if (!v) continue; remoteGlide(p, now, dt);

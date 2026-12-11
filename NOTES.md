@@ -29,6 +29,21 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-12-11 (claude) — 🎨 Stylized look pass V1 (user: "something about it still makes it feel very cheap"; picked "clean stylized"). NOT deployed
+- **Art direction** (client.js, switch `STYLIZED` next to DETAIL_STR; false = old photo look): texDetail/detailMat sample the photo textures
+  with a mip bias (`STY_BIAS` 5.5) = soft colour blotches, no hue, no photo normals, no fine vnoise grain. Photo sky panoramas not loaded
+  (gradient sky + cartoon clouds). Tower floor tiles lighter, faint grout; ceiling = rounded light strips. Glove rougher (0.82).
+  Mine blocks: one shade per block (`cell = floor((vWorld - vLocal) * 2 + .5)`: NOT +0.5 alone, that lands on whole numbers and streaks),
+  ore = round anti-aliased spots per face. Gravel softer.
+- **HUD**: toolbar = 12 buttons; the 8 places sit in a 🧭 Travel pop-up (`#tbTravelWrap`/`#tbPop`; touch: display:contents, so the grid
+  still shows them all). News/Feedback only in the Menu. kbd badges on hover. Chat fades when idle (`chatWake`, only player lines wake it).
+  Leaderboard starts folded for players without a saved choice. Own nametag hidden, others scale 0.62 (was 0.9).
+- **Icons**: new `public/icons.js` (loaded before client.js): ~94 hand-drawn SVG icons; a MutationObserver swaps known emoji in page text
+  for them (skips #chatLog, inputs, options, kbd). Code must not compare `textContent` with emoji strings (raid HUD now uses dataset.t).
+  Add icons to the ICONS list. Debug: `window.__icons`.
+- Tower panel header shortened (long text moved to a tooltip). `S.dayPh` (client) pins the time of day for screenshots (0.25 = noon).
+- Next ideas: more menu text trims, avatar/props pass, check the Basement/Fish/Parkour/Farm views with STYLIZED (not looked at yet).
+
 ### 2026-12-10 (claude) — ⛏️🔫 Pickaxe + Basement gun in the viewmodel pass too (user: "give the pickaxe and gun the same fix"). Deployed 2026-12-10
 - fpPick and fpGun are now children of `vmCam` (like fpHand): drawn after the world with cleared depth and a 1 cm near plane, so they no longer
   poke into mine walls, Basement walls or enemies. vmDraw also copies the `lantern` (mine/Basement light) and `muzzleLight` onto vmLamp/vmFlash.
