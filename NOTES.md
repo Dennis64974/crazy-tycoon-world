@@ -29,7 +29,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
-### 2026-12-11 (claude) — 🎨 Stylized pass V2: the other modes (user: "work the other modes out"). NOT deployed
+### 2026-12-11 (claude) — 🎨 Stylized pass V2: the other modes (user: "work the other modes out"). Deployed 2026-12-11
 - Looked at Basement, Farm, Casino, Fishing, Parkour with STYLIZED. Basement and Parkour already fit; changed the rest:
 - models.js `setStylized()` (called next to STYLIZED in client.js): photo-scanned Poly Haven props (folder entries in PROPS, not .glb/.gltf
   paths) get their colour map shrunk to an 8x8 canvas and lose normal/roughness/AO maps; `metalness = 0` when they had a metalness map
