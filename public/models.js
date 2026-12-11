@@ -218,6 +218,17 @@ export const PROPS = {
 };
 
 const loader = new GLTFLoader(), cache = new Map(), ready = new Map(), _box = new THREE.Box3(), _v = new THREE.Vector3();
+/* 🎨 stylized look (client.js STYLIZED calls setStylized): the photo-scanned Poly Haven props get their colour map shrunk to
+   8x8 (soft colour per part, no photo grain) and lose their normal / roughness / AO maps. Kenney, KayKit and Quaternius are low-poly already. */
+let STY = false;
+export function setStylized(on) { STY = !!on; }
+function flatten(m) {
+  const img = m.map && m.map.image;
+  if (img && img.width) { const c = document.createElement('canvas'); c.width = c.height = 8; c.getContext('2d').drawImage(img, 0, 0, 8, 8);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = m.map.colorSpace; t.flipY = m.map.flipY; t.wrapS = m.map.wrapS; t.wrapT = m.map.wrapT; t.channel = m.map.channel; t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.userData.keep = true; m.map = t; }
+  if (m.metalnessMap) m.metalness = 0;   /* the map held the real values (factor is usually 1): without it everything turned to dark metal */
+  m.normalMap = m.roughnessMap = m.metalnessMap = m.aoMap = null; m.roughness = Math.max(m.roughness, 0.75); m.needsUpdate = true;
+}
 const keepAll = (root) => root.traverse((o) => {
   if (!o.isMesh) return;
   o.castShadow = true; o.receiveShadow = true;
@@ -238,6 +249,7 @@ function load(key) {
   const def = PROPS[key]; if (!def) return Promise.resolve(null);
   if (!cache.has(key)) cache.set(key, loader.loadAsync(/\.gl(b|tf)$/.test(def[0]) ? `models/${def[0]}` : `models/${def[0]}/${def[0]}.gltf`).then((g) => {
     const root = g.scene; unskin(root); keepAll(root); root.updateMatrixWorld(true);
+    if (STY && !/\.gl(b|tf)$/.test(def[0])) root.traverse((o) => { if (o.isMesh) for (const m of Array.isArray(o.material) ? o.material : [o.material]) flatten(m); });   /* Poly Haven folders only */
     _box.setFromObject(root); const size = _box.getSize(new THREE.Vector3()), centre = _box.getCenter(new THREE.Vector3());
     const subs = []; root.traverse((o) => { if (o.isMesh) subs.push({ geo: o.geometry, mat: o.material, m: o.matrixWorld.clone() }); });
     const t = { root, size, base: new THREE.Vector3(centre.x, _box.min.y, centre.z), subs }; ready.set(key, t); return t;

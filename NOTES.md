@@ -29,6 +29,15 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-12-11 (claude) — 🎨 Stylized pass V2: the other modes (user: "work the other modes out"). NOT deployed
+- Looked at Basement, Farm, Casino, Fishing, Parkour with STYLIZED. Basement and Parkour already fit; changed the rest:
+- models.js `setStylized()` (called next to STYLIZED in client.js): photo-scanned Poly Haven props (folder entries in PROPS, not .glb/.gltf
+  paths) get their colour map shrunk to an 8x8 canvas and lose normal/roughness/AO maps; `metalness = 0` when they had a metalness map
+  (the factor is 1, without the map they went black). Affects farm, casino, tower floors and mine camp props.
+- Casino 3D signs are just the game names now (the "(click …)" instructions are gone; payouts in the panel).
+- Farm, Fishing and Casino panels: the how-to paragraph is a `<details class="howto">` "❓ How to play" fold (closed by default).
+- Not done: fern/shrub props still use their leaf textures (alpha cut-outs), the Farm's floating 3D labels are unchanged.
+
 ### 2026-12-11 (claude) — 🎨 Stylized look pass V1 (user: "something about it still makes it feel very cheap"; picked "clean stylized"). Deployed 2026-12-11
 - **Art direction** (client.js, switch `STYLIZED` next to DETAIL_STR; false = old photo look): texDetail/detailMat sample the photo textures
   with a mip bias (`STY_BIAS` 5.5) = soft colour blotches, no hue, no photo normals, no fine vnoise grain. Photo sky panoramas not loaded

@@ -19,7 +19,7 @@ import { createParkourMode } from './parkour.js';   // 🏃 Parkour: courses, mo
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildFpHand } from './fphand.js';   // 🧤 first-person hand mesh (public/fphand.js)
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { prop, createPropBatch, loadKenney, cullProps, loadBlasters, loadModel } from './models.js';
+import { prop, createPropBatch, loadKenney, cullProps, loadBlasters, loadModel, setStylized } from './models.js';
 import { makeBsmKit } from './bsm-models.js';   // 🔫 Basement 2.0 enemy models + zone dressing   // 📦 real 3D props (CC0 glTF models in public/models)
 
 const G = window.G, fmt = G.fmt, CH = G.CHUNK;
@@ -69,7 +69,7 @@ THREE.ShaderChunk.lights_fragment_end += `
 #endif
 `;
 // ---------- custom shader effects (patched into the standard materials, so lighting/shadows/fog still work) ----------
-const STYLIZED = true, STY_BIAS = 5.5;   // 🎨 clean stylized look (see DETAIL_SETS)
+const STYLIZED = true, STY_BIAS = 5.5; setStylized(STYLIZED);   // 🎨 clean stylized look (see DETAIL_SETS; models.js flattens the photo-scanned props)
 const SHADER_TIME = { value: 0 }, DETAIL_STR = { value: 1 };   // DETAIL_STR: how strongly the real surface textures show (per quality)
 const GLSL_HASH = 'float hash13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }\n';
 // Wind: foliage leans and sways a little, each plant a bit out of step with its neighbours
@@ -3593,7 +3593,7 @@ function buildCasino() {
     const top = add(new THREE.Mesh(box(1.9, 0.35, 1.05), glow('#facc15', 2.2))); top.position.set(x, 2.68, z);
     const lever = add(new THREE.Mesh(cyl(0.05, 0.05, 0.9, 8), std('#d4d4d8', { metal: 0.9 }))); lever.position.set(x + 1.05, 1.9, z); const knob = add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), glow('#ef4444', 2))); knob.position.set(x + 1.05, 2.38, z);
     const reels = [0, 1, 2].map((i) => { const sp = cachedSprite(C.slots.sym[i][0], CAS_SYM_OPTS); sp.position.set(x + (i - 1) * 0.48, 1.65, z + 0.62); casRoot.add(sp); return sp; });
-    const lbl = cachedSprite('🎰 Slots (click)', { color: '#fde68a', size: 40, scale: 0.45 }); lbl.position.set(x, 3.2, z); casRoot.add(lbl);
+    const lbl = cachedSprite('🎰 Slots', { color: '#fde68a', size: 40, scale: 0.45 }); lbl.position.set(x, 3.2, z); casRoot.add(lbl);
     CAS.slots.push({ reels, lever, knob }); CAS.pick.push(body, scr);
   }
   // the Wheel of Fortune on the west wall
@@ -3604,7 +3604,7 @@ function buildCasino() {
     const wheel = add(new THREE.Mesh(new THREE.CircleGeometry(2.4, 64), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, emissive: 0x222222 }))); wheel.position.set(-R.w / 2 + 0.45, 3, 0); wheel.rotation.y = Math.PI / 2; wheel.userData.act = 'wheel';
     const rim = add(new THREE.Mesh(new THREE.TorusGeometry(2.45, 0.1, 10, 64), gold)); rim.position.set(-R.w / 2 + 0.45, 3, 0); rim.rotation.y = Math.PI / 2;
     const ptr = add(new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 3), glow('#ef4444', 2.5))); ptr.position.set(-R.w / 2 + 0.6, 5.55, 0); ptr.rotation.z = Math.PI;
-    const lbl = cachedSprite('🎡 Wheel of Fortune (click)', { color: '#fde68a', size: 40, scale: 0.5 }); lbl.position.set(-R.w / 2 + 1.2, 0.9, -2.2); casRoot.add(lbl);
+    const lbl = cachedSprite('🎡 Wheel of Fortune', { color: '#fde68a', size: 40, scale: 0.45 }); lbl.position.set(-R.w / 2 + 1.2, 0.9, -2.2); casRoot.add(lbl);
     const free = add(new THREE.Mesh(box(1.1, 1, 0.8), std('#1f2937', { metal: 0.6 }))); free.position.set(-R.w / 2 + 1.4, 0.5, 2.6); free.userData.act = 'free';
     const ft = add(new THREE.Mesh(box(0.95, 0.1, 0.65), glow('#4ade80', 2.5))); ft.position.set(-R.w / 2 + 1.4, 1.05, 2.6); ft.userData.act = 'free';
     const fl = cachedSprite('🎁 Free daily spin', { color: '#86efac', size: 40, scale: 0.45 }); fl.position.set(-R.w / 2 + 1.4, 1.8, 2.6); casRoot.add(fl);
@@ -3614,11 +3614,11 @@ function buildCasino() {
     const edge = add(new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.07, 8, 40), gold)); edge.rotation.x = Math.PI / 2; edge.position.set(tx, 0.92, tz);
     const face = (txt, bg) => new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g2) => { g2.fillStyle = bg; g2.beginPath(); g2.arc(64, 64, 62, 0, 7); g2.fill(); g2.fillStyle = '#422006'; g2.font = 'bold 70px sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(txt, 64, 68); }), metalness: 0.8, roughness: 0.3 });
     const coin = add(new THREE.Mesh(cyl(0.45, 0.45, 0.07, 32), [std('#ca8a04', { metal: 0.9, rough: 0.3 }), face('H', '#facc15'), face('T', '#d4d4d8')])); coin.position.set(tx, 1.0, tz); coin.castShadow = true; CAS.coin = coin; CAS.coinBase = [tx, tz];
-    for (const [dz, call, col, txt] of [[-1.9, 'heads', '#facc15', '🟡 Heads (click)'], [1.9, 'tails', '#e5e7eb', '⚪ Tails (click)']]) {
+    for (const [dz, call, col, txt] of [[-1.9, 'heads', '#facc15', '🟡 Heads'], [1.9, 'tails', '#e5e7eb', '⚪ Tails']]) {
       const b = add(new THREE.Mesh(box(1, 0.9, 0.8), std('#1f2937', { metal: 0.6 }))); b.position.set(tx, 0.45, tz + dz); b.userData.act = call;
       const t2 = add(new THREE.Mesh(box(0.85, 0.1, 0.65), glow(col, 2.4))); t2.position.set(tx, 0.95, tz + dz); t2.userData.act = call;
       const l = cachedSprite(txt, { color: col, size: 40, scale: 0.45 }); l.position.set(tx, 1.7, tz + dz); casRoot.add(l); CAS.pick.push(b, t2); }
-    const l = cachedSprite('🪙 Coin Flip · pays x1.94', { color: '#fde68a', size: 40, scale: 0.5 }); l.position.set(tx, 2.4, tz); casRoot.add(l); }
+    const l = cachedSprite('🪙 Coin Flip', { color: '#fde68a', size: 40, scale: 0.45 }); l.position.set(tx, 2.4, tz); casRoot.add(l); }
   CAS.solid = [[CAS.coinBase[0], CAS.coinBase[1], 1.9]];
   // 🎲 roulette table (centre-left)
   { const rx = -4.2, rz = 2.2, RO = C.roulette, N = RO.order.length, tbl = add(new THREE.Mesh(box(3.2, 0.9, 3.2), std('#14532d', { rough: 0.8 }))); tbl.position.set(rx, 0.45, rz); tbl.userData.act = 'roulette';
@@ -3632,12 +3632,12 @@ function buildCasino() {
     const hub = new THREE.Mesh(cyl(0.12, 0.2, 0.25, 16), std('#d4af37', { metal: 0.9, rough: 0.2 })); hub.position.y = 0.12; wheelG.add(hub);
     const ballPivot = new THREE.Group(); ballPivot.position.set(rx, 1.16, rz); casRoot.add(ballPivot);
     const ball = new THREE.Mesh(new THREE.SphereGeometry(0.06, 14, 10), std('#f8fafc', { metal: 0.3, rough: 0.2 })); ball.position.set(1.05, 0, 0); ballPivot.add(ball);
-    const l = cachedSprite('🎲 Roulette (pick a bet on the right, then click)', { color: '#fde68a', size: 40, scale: 0.55 }); l.position.set(rx, 2.6, rz); casRoot.add(l);
+    const l = cachedSprite('🎲 Roulette', { color: '#fde68a', size: 40, scale: 0.45 }); l.position.set(rx, 2.6, rz); casRoot.add(l);
     CAS.rou = { wheelG, ballPivot, ball, x: rx, z: rz }; CAS.pick.push(tbl, bowl, disc); CAS.solid.push([rx, rz, 2.2]); }
   // 🃏 blackjack table (centre-right)
   { const bx = 3.6, bz = 2.6, tbl = add(new THREE.Mesh(cyl(1.7, 1.8, 0.9, 40, 1, false, 0, Math.PI), std('#166534', { rough: 0.8 }))); tbl.position.set(bx, 0.45, bz); tbl.rotation.y = Math.PI / 2; tbl.userData.act = 'bj';
     const felt = add(new THREE.Mesh(box(3.4, 0.9, 0.2), std('#3f2a14', { rough: 0.7 }))); felt.position.set(bx, 0.45, bz); felt.userData.act = 'bj';
-    const l = cachedSprite('🃏 Blackjack (click to deal)', { color: '#fde68a', size: 40, scale: 0.5 }); l.position.set(bx, 2.5, bz - 0.6); casRoot.add(l);
+    const l = cachedSprite('🃏 Blackjack', { color: '#fde68a', size: 40, scale: 0.45 }); l.position.set(bx, 2.5, bz - 0.6); casRoot.add(l);
     CAS.bjt = { x: bx, z: bz, cards: [] }; CAS.pick.push(tbl, felt); CAS.solid.push([bx, bz, 1.9]); }
   // 📈 crash screen on the front wall (facing into the room)
   { const cx = 5.5, cz = R.d / 2 - 0.3, cv2 = document.createElement('canvas'); cv2.width = 512; cv2.height = 256; const tex = new THREE.CanvasTexture(cv2); tex.colorSpace = THREE.SRGBColorSpace;
@@ -3859,7 +3859,7 @@ function ranchHud() {
     el('div', { class: 'small', id: 'ranEra', style: 'color:#fde68a' }, ''), el('div', { class: 'small', id: 'ranInfo' }, ''), el('div', { class: 'small muted', style: 'margin-top:4px' }, 'Seed to plant:'), el('div', { id: 'ranSeeds', class: 'ran-seeds' }),
     el('div', { class: 'lh-btns' }, el('button', { class: 'btn', onclick: go('farm') }, '🌾 Farm'), el('button', { class: 'btn', onclick: go('tools') }, '🚜 Gear'), el('button', { class: 'btn', onclick: go('market') }, '🏪 Market'), el('button', { class: 'btn', onclick: go('workers') }, '👷 Workers'),
       el('button', { class: 'btn danger', onclick: () => action('ranch') }, '🚪 Leave (4)')),
-    el('div', { class: 'small muted' }, 'Click a plot to plant, water and harvest (with a 🚜 tractor, just drive over them). Walk over eggs in the pens to pick them up, buy more animals at each pen’s 🪧 sign, and sell what you carry at the 🏪 stand. Load the rest at the dock and haul it to the Capital.'));
+    el('details', { class: 'howto small muted' }, el('summary', {}, '❓ How to play'), 'Click a plot to plant, water and harvest (with a 🚜 tractor, just drive over them). Walk over eggs in the pens to pick them up, buy more animals at each pen’s 🪧 sign, and sell what you carry at the 🏪 stand. Load the rest at the dock and haul it to the Capital.'));
   document.body.append(_ranchHud); return _ranchHud;
 }
 function ranchHudUpdate(force) {

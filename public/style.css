@@ -1096,3 +1096,9 @@ svg.ico { width: 1.15em; height: 1.15em; vertical-align: -0.22em; display: inlin
 #toolbar button i.tb-svg { font-size: 26px; line-height: 1; height: 28px; display: flex; align-items: center; }
 #toolbar button i.tb-svg svg.ico { width: 26px; height: 26px; vertical-align: 0; }
 #stats .row.small b { text-align: right; margin-left: 10px; }
+/* ❓ mode panels: the how-to text folds away */
+details.howto { margin-top: 6px; }
+details.howto > summary { cursor: pointer; list-style: none; color: var(--text); opacity: .75; font-weight: 600; user-select: none; }
+details.howto > summary::-webkit-details-marker { display: none; }
+details.howto > summary:hover { opacity: 1; }
+details.howto[open] > summary { margin-bottom: 4px; }

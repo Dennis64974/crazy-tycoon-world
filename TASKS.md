@@ -179,6 +179,7 @@ Phase 2 — after launch
 - [U7] Turn the project into a git repo? Three agents editing at once would be much safer with it (diffs, undo).
 
 ## Done
+- [V2] Stylized pass for the other modes (claude, 2026-12-11): flattened Poly Haven props, short casino signs, folded how-to text in Farm/Fishing/Casino panels. See NOTES.
 - [V1] Stylized look pass (claude, 2026-12-11): STYLIZED switch (soft textures, gradient sky, softer tower floor, mine ore spots), Travel pop-up toolbar, idle chat fade, folded board, icons.js SVG icon set, smaller nametags. See NOTES.
 - [E11] ✅ 2026-12-10 @claude: pickaxe + gun moved into the viewmodel pass (no wall clipping). See NOTES 2026-12-10.
 - [E10] ✅ 2026-12-10 @claude: daytime ground too bright: per-set detail gain restores the old near brightness. See NOTES 2026-12-10.
