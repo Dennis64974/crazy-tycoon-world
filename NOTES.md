@@ -29,7 +29,7 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
-### 2026-12-11 (claude) — 🎨 Stylized look pass V1 (user: "something about it still makes it feel very cheap"; picked "clean stylized"). NOT deployed
+### 2026-12-11 (claude) — 🎨 Stylized look pass V1 (user: "something about it still makes it feel very cheap"; picked "clean stylized"). Deployed 2026-12-11
 - **Art direction** (client.js, switch `STYLIZED` next to DETAIL_STR; false = old photo look): texDetail/detailMat sample the photo textures
   with a mip bias (`STY_BIAS` 5.5) = soft colour blotches, no hue, no photo normals, no fine vnoise grain. Photo sky panoramas not loaded
   (gradient sky + cartoon clouds). Tower floor tiles lighter, faint grout; ceiling = rounded light strips. Glove rougher (0.82).
