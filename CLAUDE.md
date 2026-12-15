@@ -21,7 +21,7 @@ are in the big files; `GAMEPLAY-RESEARCH.txt` holds researched improvement ideas
   layout, quests…). Loaded by Node via `require` and by the browser as a plain script (`G`).
 - `public/client.js` — the whole client (ES module, ~5.4k lines): rendering, HUD, modals (`renderModal` branches on
   `modalKind`), input, first-person/map/build cameras, physical upgrade buttons.
-- Feature modules (keep new side modes out of `client.js`): `parkour` (`shared/parkour.js`, `parkour-server.js`, `public/parkour.js`), `fish` (`shared/fish.js`, `fish-server.js`, `public/fish.js`), `public/portals.js`, `public/life.js`, `public/bsm-models.js` — see `CODEMAP.md`.
+- Feature modules (keep new side modes out of `client.js`): `parkour` (`shared/parkour.js`, `parkour-server.js`, `public/parkour.js`), `public/portals.js`, `public/life.js`, `public/bsm-models.js` — see `CODEMAP.md`.
 - `public/sfx.js` — all sound effects + ambience (synthesised: FM bells, filtered noise, swept tones; reverb per place, world-positioned sounds, footsteps). `public/music.js` — the soundtrack: CC0 Abstraction Music loops in `public/music/` (TRACKS playlist per place, crossfades; `music.duck()` dips it under big stingers). The full loop bundles (zips) stay in the project root and are not deployed.
 - `public/index.html`, `public/style.css` — HUD markup and styles. `public/tex/` — CC0 surface textures (credits inside; used by `texDetail`). `scripts/online.js` (tunnel), `scripts/check.js` (tests).
 - The save (gitignored), see `save-store.js`: the server works in `data/world3-live/` (`world.json` = accounts + world, `players/<id>.json`,

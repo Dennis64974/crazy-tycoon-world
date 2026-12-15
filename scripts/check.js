@@ -28,7 +28,7 @@ const BROWSERS = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/P
 const browserPath = BROWSERS.find((p) => fs.existsSync(p));
 if (!browserPath) { console.log('⚠️ No Chrome/Edge found; skipped the browser test.'); process.exit(0); }
 let srvLog = '', srv = null;
-const startSrv = () => { srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: { ...process.env, PORT: String(PORT), SAVE_FILE: path.join(TMP, 'world.json'), DEV_CASH: '200000', RANCH_OPEN: '1' } }); srv.stdout.on('data', (d) => (srvLog += d)); srv.stderr.on('data', (d) => (srvLog += d)); };
+const startSrv = () => { srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: { ...process.env, PORT: String(PORT), SAVE_FILE: path.join(TMP, 'world.json'), DEV_CASH: '200000' } }); srv.stdout.on('data', (d) => (srvLog += d)); srv.stderr.on('data', (d) => (srvLog += d)); };
 startSrv();
 const browser = spawn(browserPath, ['--headless=new', `--remote-debugging-port=${DBG}`, `--user-data-dir=${path.join(TMP, 'profile')}`, '--no-first-run', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=1280,800', 'about:blank']);
 const getJSON = (u) => new Promise((res, rej) => http.get(u, (r) => { let d = ''; r.on('data', (c) => (d += c)); r.on('end', () => { try { res(JSON.parse(d)); } catch (e) { rej(e); } }); }).on('error', rej));
@@ -73,9 +73,14 @@ const finish = (code) => { try { browser.kill(); } catch {} try { srv.kill(); } 
   (await modalText()).includes('Floor set') ? ok('Tower panel opens') : fail('Tower panel did not render');
   await key('Escape'); await wait(500);
   // every menu renders (catches menus that still use removed code)
-  { const kinds = ['pkr', 'fish', 'ranch', 'armory', 'boosts', 'crates', 'enchants', 'feedback', 'goals', 'guild', 'help', 'lines', 'medals', 'menu', 'news', 'prestige', 'profile', 'ranks', 'style', 'tower', 'travel', 'works'], empty = [];
+  { const kinds = ['pkr', 'armory', 'boosts', 'crates', 'enchants', 'feedback', 'goals', 'guild', 'help', 'lines', 'medals', 'menu', 'news', 'prestige', 'profile', 'ranks', 'style', 'tower', 'travel', 'works'], empty = [];
     for (const kd of kinds) { await ev(`window.__ct.openModal('${kd}'); true`); await wait(250); if (!(await modalText()).trim()) empty.push(kd); }
     await ev('window.__ct.closeModal(); true'); empty.length ? fail('menus rendered empty: ' + empty.join(', ')) : ok(`all ${kinds.length} menus open`); }
+  // 🐱 Purr Tycoon panel (key 4): opens, shows Laser Pointer + a ??? silhouette, a pet counts, closes
+  { await ev("window.__ct.purr().open(); true"); await wait(1500);
+    const st = await ev("(()=>{const r=window.__ct.purr().state(); document.getElementById('puCat').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:300,clientY:300})); return JSON.stringify({u:document.querySelectorAll('#puUnits [data-u]').length, fog:document.querySelectorAll('#puUnits .fog').length, b:r&&r.b});})()");
+    await wait(600); const pets = await ev("window.__ct.purr().state().pets"); await ev("window.__ct.purr().close(); true"); await wait(300);
+    const o = JSON.parse(st); (o.u >= 2 && o.fog >= 1 && pets >= 1 && !(await ev("window.__ct.purr().isOpen()"))) ? ok('Purr Tycoon opens (units + ??? fog), a pet counts, closes') : fail('Purr Tycoon panel: ' + st + ' pets=' + pets); }
   // an update restart (what npm run online does): the page must ride it out and come back logged in by itself
   { const old = srv, gone = new Promise((r) => old.once('exit', r)); old.send({ cmd: 'shutdown' }); await gone; await wait(600);
     const notice = await ev(`(document.getElementById('netNotice')||{}).textContent||''`); startSrv(); await wait(5000);

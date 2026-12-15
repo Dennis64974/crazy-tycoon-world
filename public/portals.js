@@ -1,7 +1,5 @@
-// 🚪 Portal doors: six doors on the inside of your tower's front wall (ground floor), three on each side of the entrance.
-// Walk up and a door swings open onto a portal: a live view into a little scene of that place (cave, basement, farm, casino,
-// lake, sky course), drawn from a camera that mirrors yours, so it has real depth and parallax like a window. Walk into it
-// (or press F) to go there.
+// Tower portals show the mine, basement and sky course with real parallax.
+// Walk into an open door or press F to travel.
 //
 // How the "window" works: each place is its own small THREE.Scene. Its anchor (origin, floor at y = 0, looking down -z)
 // stands for the doorway. The portal camera = anchor x inverse(door) x your camera, rendered into a render target with your
@@ -16,14 +14,11 @@ export function createPortals(ctx) {
   const DOORS = [
     { id: 'mine', act: 'mine', icon: '⛏️', name: 'Prison Mine', col: '#a78bfa', lx: 2.2 },
     { id: 'basement', act: 'basement', icon: '🔫', name: 'Basement', col: '#ef4444', lx: 5.0 },
-    { id: 'farm', act: 'ranch', icon: '🌾', name: 'Farm', col: '#4ade80', lx: 7.8 },
-    { id: 'casino', act: 'casino', icon: '🎰', name: 'Casino', col: '#facc15', lx: 16.2 },
-    { id: 'fish', act: 'fish', icon: '🎣', name: 'Fishing Lake', col: '#38bdf8', lx: 19.0 },
     { id: 'run', act: 'pkr', icon: '🏃', name: 'Sky Run', col: '#fb923c', lx: 21.8 },
   ];
   const root = new THREE.Group(); root.name = 'portals'; root.visible = false; parent.add(root);
   let builtFor = '', foot = null, owner = null;   /* owner: { mine, name } of the tower the doors are in */
-  /* every tower has its own six doors; only its owner can use them (visitors see them shut and locked) */
+  /* every tower has its own three doors; only its owner can use them (visitors see them shut and locked) */
   const lockOf = (d, o) => (owner && !owner.mine ? `only ${owner.name} can use these` : o.lock ? o.lock(d) : null);
   const matCache = new Map();
   const M = (col, o = {}) => { const k = col + JSON.stringify(o); let m = matCache.get(k); if (!m) { m = new THREE.MeshStandardMaterial({ color: col, roughness: o.rough ?? 0.6, metalness: o.metal ?? 0.05, emissive: o.em || 0x000000, emissiveIntensity: o.ei ?? 1, flatShading: !!o.flat }); matCache.set(k, m); } return m; };
@@ -135,81 +130,6 @@ export function createPortals(ctx) {
       const tube = new THREE.PointLight('#dbeafe', 7, 12, 1.3); tube.position.set(0, 3.1, -8); sc.add(tube); const tubeM = mesh(BOX(0.12, 0.06, 1.6), M('#e0f2fe', { em: '#e0f2fe', ei: 2 }), 0, 3.37, -8, sc);
       return { sc, tick: (t) => { const a = 0.5 + 0.5 * Math.sin(t * 4); alarms.forEach(({ l, b }, i) => { const k = i ? 1 - a : a; l.intensity = 3 + 7 * k; b.material.emissiveIntensity = 0.6 + 3 * k; });
         const fl = Math.sin(t * 31) > 0.93 || Math.sin(t * 2.3) > 0.97 ? 0.15 : 1; tube.intensity = 7 * fl; tubeM.material.emissiveIntensity = 2 * fl; } };
-    },
-    farm() {
-      const sc = new THREE.Scene(), R = rng(23); sc.background = new THREE.Color('#9fd4f5'); sc.fog = new THREE.Fog('#cfe8f5', 28, 90);
-      sc.add(new THREE.HemisphereLight('#e0f2ff', '#4d7a32', 1.0)); const sun = new THREE.DirectionalLight('#fff1d6', 1.6); sun.position.set(6, 12, 4); sc.add(sun);
-      mesh(BOX(90, 0.2, 90), M('#6aa84f', { rough: 0.95 }), 0, -0.1, -45, sc);
-      mesh(BOX(2, 0.04, 34), M('#a47148', { rough: 1 }), 0, 0.02, -17, sc);
-      const soil = M('#6b4226', { rough: 1 }), sprout = M('#4ade80', { rough: 0.7, flat: true }), wheat = M('#eab308', { rough: 0.7, flat: true });
-      const crops = [];
-      for (const side of [-1, 1]) for (let r = 0; r < 5; r++) { const x = side * (2.2 + r * 1.3); mesh(BOX(0.7, 0.18, 17), soil, x, 0.09, -11, sc);
-        for (let z = -3; z > -19; z -= 0.8) { const k = mesh(side < 0 ? new THREE.ConeGeometry(0.16, 0.5, 5) : new THREE.CylinderGeometry(0.04, 0.07, 0.8, 5), side < 0 ? sprout : wheat, x + (R() - 0.5) * 0.15, side < 0 ? 0.42 : 0.58, z, sc); crops.push(k); } }
-      const barn = new THREE.Group(); barn.position.set(7, 0, -27); sc.add(barn);
-      mesh(BOX(8, 4.5, 6), M('#b91c1c', { rough: 0.8 }), 0, 2.25, 0, barn);
-      const roof = mesh(new THREE.CylinderGeometry(4.6, 4.6, 6.2, 3), M('#3f3f46', { rough: 0.7, flat: true }), 0, 5.2, 0, barn); roof.rotation.set(Math.PI / 2, 0, Math.PI / 2); roof.scale.set(1, 1, 0.45);
-      mesh(BOX(2.4, 3, 0.05), M('#f8fafc', { rough: 0.7 }), 0, 1.5, 3.03, barn); mesh(BOX(2, 2.6, 0.05), M('#7f1d1d', { rough: 0.8 }), 0, 1.4, 3.08, barn);
-      mesh(new THREE.CylinderGeometry(1.4, 1.4, 7, 16), M('#d4d4d8', { metal: 0.5, rough: 0.4 }), 13, 3.5, -26, sc); mesh(new THREE.SphereGeometry(1.4, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), M('#94a3b8', { metal: 0.5, rough: 0.4 }), 13, 7, -26, sc);
-      const mill = new THREE.Group(); mill.position.set(-10, 0, -30); sc.add(mill);
-      mesh(new THREE.CylinderGeometry(0.6, 1.4, 9, 8), M('#f5f5f4', { rough: 0.8, flat: true }), 0, 4.5, 0, mill);
-      const blades = new THREE.Group(); blades.position.set(0, 8.4, 1); mill.add(blades);
-      for (let i = 0; i < 4; i++) { const b = mesh(BOX(0.5, 4, 0.08), M('#e7e5e4', { rough: 0.8 }), 0, 2, 0, new THREE.Group()); b.parent.rotation.z = (i * Math.PI) / 2; blades.add(b.parent); }
-      const post = M('#8b5a2b', { rough: 0.9 });
-      for (const x of [-12, 12]) { for (let z = -2; z > -40; z -= 2.5) mesh(BOX(0.15, 1.1, 0.15), post, x, 0.55, z, sc); for (const y of [0.45, 0.85]) mesh(BOX(0.08, 0.1, 38), post, x, y, -21, sc); }
-      for (let i = 0; i < 14; i++) { const x = (R() < 0.5 ? -1 : 1) * (15 + R() * 20), z = -6 - R() * 50, s = 1 + R() * 1.2;
-        mesh(new THREE.CylinderGeometry(0.2 * s, 0.3 * s, 2 * s, 7), M('#7c4a22'), x, s, z, sc); mesh(new THREE.IcosahedronGeometry(1.4 * s, 0), M('#3f8f3a', { flat: true }), x, 2.6 * s, z, sc); }
-      const clouds = []; for (let i = 0; i < 6; i++) { const cg = new THREE.Group(); cg.position.set(-30 + R() * 60, 14 + R() * 6, -25 - R() * 40); sc.add(cg); clouds.push(cg);
-        for (let j = 0; j < 4; j++) mesh(new THREE.IcosahedronGeometry(1.6 + R() * 1.4, 1), M('#ffffff', { rough: 1, flat: true }), j * 1.8, R() * 0.8, R() * 1.2, cg); }
-      return { sc, tick: (t, dt) => { blades.rotation.z = t * 0.8; crops.forEach((k, i) => (k.rotation.z = Math.sin(t * 1.6 + i * 0.37) * 0.08)); clouds.forEach((c) => { c.position.x += dt * 0.8; if (c.position.x > 40) c.position.x = -40; }); } };
-    },
-    casino() {
-      const sc = new THREE.Scene(), R = rng(31); sc.background = new THREE.Color('#12051f'); sc.fog = new THREE.Fog('#12051f', 8, 32);
-      sc.add(new THREE.HemisphereLight('#ffd6a0', '#2a0a20', 0.45));
-      mesh(BOX(14, 0.2, 25), M('#7f1d1d', { rough: 0.95 }), 0, -0.1, -12.5, sc);
-      for (const x of [-2.2, 2.2]) mesh(BOX(0.15, 0.02, 24), M('#facc15', { metal: 0.8, rough: 0.3, em: '#a16207', ei: 0.4 }), x, 0.01, -12.5, sc);
-      for (const x of [-7.15, 7.15]) mesh(BOX(0.3, 5, 25), M('#2e1065', { rough: 0.7 }), x, 2.5, -12.5, sc);
-      mesh(BOX(14, 5, 0.3), M('#2e1065', { rough: 0.7 }), 0, 2.5, -25.1, sc); mesh(BOX(14, 0.2, 25), M('#1e0a33', { rough: 0.8 }), 0, 5.05, -12.5, sc);
-      const gold = M('#fbbf24', { metal: 0.9, rough: 0.25 }), screens = [];
-      for (const side of [-1, 1]) for (let i = 0; i < 8; i++) { const m = new THREE.Group(); m.position.set(side * 5.6, 0, -3 - i * 2.4); m.rotation.y = -side * Math.PI / 2; sc.add(m);
-        mesh(BOX(1.2, 1.9, 0.9), M('#1f2937', { metal: 0.4, rough: 0.4 }), 0, 0.95, 0, m); mesh(BOX(1.25, 0.25, 0.95), gold, 0, 2.0, 0, m);
-        const sm = new THREE.MeshStandardMaterial({ color: '#000000', emissive: new THREE.Color().setHSL(R(), 0.9, 0.55), emissiveIntensity: 1.6 }); mesh(BOX(0.85, 0.6, 0.04), sm, 0, 1.35, 0.47, m); screens.push({ sm, h: R() });
-        mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6), gold, 0.68, 1.3, 0, m); mesh(new THREE.SphereGeometry(0.07, 8, 6), M('#ef4444', { em: '#ef4444', ei: 2 }), 0.68, 1.58, 0, m); }
-      for (const x of [-3, 3]) for (const z of [-6, -15]) mesh(new THREE.CylinderGeometry(0.28, 0.32, 5, 14), gold, x, 2.5, z, sc);
-      const table = new THREE.Group(); table.position.set(0, 0, -10.5); sc.add(table);
-      mesh(new THREE.CylinderGeometry(1.4, 1.2, 0.9, 24), M('#5b3a1e', { rough: 0.6 }), 0, 0.45, 0, table); mesh(new THREE.CylinderGeometry(1.32, 1.32, 0.04, 24), M('#166534', { rough: 0.9 }), 0, 0.92, 0, table);
-      const wheel = new THREE.Group(); wheel.position.y = 0.96; table.add(wheel);
-      for (let i = 0; i < 12; i++) { const s = mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.05, 3, 1, false, (i / 12) * Math.PI * 2, Math.PI / 6), M(i % 2 ? '#b91c1c' : '#111827', { rough: 0.5 }), 0, 0, 0, wheel); s.position.y = 0.01; }
-      mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.2, 10), gold, 0, 0.1, 0, wheel);
-      const lights = [[0, 4.2, -5], [0, 4.2, -16]].map(([x, y, z]) => { const l = new THREE.PointLight('#ffd08a', 9, 14, 1.3); l.position.set(x, y, z); sc.add(l);
-        for (let i = 0; i < 8; i++) mesh(new THREE.SphereGeometry(0.09, 8, 6), M('#fff7d6', { em: '#ffd08a', ei: 3 }), x + Math.cos(i * 0.785) * 0.7, y - 0.2, z + Math.sin(i * 0.785) * 0.7, sc);
-        mesh(new THREE.TorusGeometry(0.7, 0.04, 6, 24), gold, x, y - 0.12, z, sc).rotation.x = Math.PI / 2; return l; });
-      const neon = [mesh(BOX(6, 0.18, 0.06), M('#f472b6', { em: '#f472b6', ei: 3 }), 0, 3.6, -24.9, sc), mesh(BOX(6, 0.18, 0.06), M('#facc15', { em: '#facc15', ei: 3 }), 0, 3.1, -24.9, sc)];
-      return { sc, tick: (t) => { wheel.rotation.y = t * 2.2; screens.forEach((s, i) => s.sm.emissive.setHSL((s.h + t * 0.15 + (Math.sin(t * 3 + i) > 0.95 ? 0.5 : 0)) % 1, 0.9, 0.55)); neon.forEach((n, i) => (n.material.emissiveIntensity = Math.sin(t * 5 + i * 1.6) > -0.3 ? 3 : 0.4)); lights.forEach((l, i) => (l.intensity = 9 + Math.sin(t * 2 + i) * 0.8)); } };
-    },
-    fish() {
-      const sc = new THREE.Scene(), R = rng(41); sc.background = new THREE.Color('#8fd3ff'); sc.fog = new THREE.Fog('#c7ecff', 30, 130);
-      sc.add(new THREE.HemisphereLight('#e6f6ff', '#2f6f5f', 0.95)); const sun = new THREE.DirectionalLight('#fff3d6', 1.5); sun.position.set(-6, 10, -8); sc.add(sun);
-      const wg = new THREE.PlaneGeometry(140, 140, 48, 48); wg.rotateX(-Math.PI / 2); wg.translate(0, -0.55, -70);
-      const water = mesh(wg, new THREE.MeshStandardMaterial({ color: '#1d8fc4', roughness: 0.12, metalness: 0.15, flatShading: true }), 0, 0, 0, sc);
-      const wp = wg.attributes.position, base = Float32Array.from(wp.array);
-      const plank = M('#a0703f', { rough: 0.85 });
-      for (let i = 0; i < 18; i++) mesh(BOX(2.2, 0.1, 0.46), plank, 0, -0.05, -0.25 - i * 0.5, sc);
-      for (const x of [-1.15, 1.15]) for (let z = -0.5; z > -9.5; z -= 2.2) mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.6, 8), M('#6b4423'), x, -0.6, z, sc);
-      mesh(BOX(1.2, 0.08, 0.35), plank, 0.5, 0.45, -8.6, sc); for (const x of [0, 1]) mesh(BOX(0.08, 0.45, 0.3), plank, x, 0.22, -8.6, sc);   // bench
-      const lampP = mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 6), M('#334155', { metal: 0.6 }), -1, 1.1, -6, sc); mesh(new THREE.SphereGeometry(0.12, 10, 8), M('#fff7d6', { em: '#fde68a', ei: 2 }), -1, 2.25, -6, sc); void lampP;
-      const boat = new THREE.Group(); boat.position.set(5, -0.4, -15); boat.rotation.y = 0.6; sc.add(boat);
-      const hull = mesh(new THREE.CylinderGeometry(0.9, 0.5, 0.6, 4, 1), M('#b45309', { rough: 0.7, flat: true }), 0, 0.2, 0, boat); hull.scale.set(1, 1, 2.2); hull.rotation.y = Math.PI / 4;
-      mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.6, 6), M('#78350f'), 0, 1.5, 0, boat); const sail = mesh(new THREE.ConeGeometry(0.9, 2, 3), M('#f8fafc', { rough: 0.8, flat: true }), 0.35, 1.6, 0, boat); sail.scale.z = 0.1;
-      const bob = mesh(new THREE.SphereGeometry(0.1, 10, 8), M('#ef4444', { em: '#7f1d1d', ei: 0.5 }), 0.6, -0.5, -12, sc);
-      for (let i = 0; i < 10; i++) { const x = -70 + i * 15 + R() * 6, z = -95 - R() * 25, h = 10 + R() * 18; mesh(new THREE.ConeGeometry(h * 0.9, h, 6), M(i % 3 ? '#4b7f52' : '#6b7280', { flat: true, rough: 0.9 }), x, h / 2 - 0.6, z, sc); }
-      mesh(new THREE.SphereGeometry(5, 20, 14), new THREE.MeshBasicMaterial({ color: '#fff3c4', fog: false }), -30, 26, -125, sc);
-      const fishes = []; for (let i = 0; i < 4; i++) fishes.push({ x: -6 + R() * 12, z: -10 - R() * 20, ph: R() * 10, m: mesh(new THREE.SphereGeometry(0.18, 8, 6), M('#fbbf24', { em: '#92400e', ei: 0.4 }), 0, -2, 0, sc) });
-      return { sc, tick: (t) => {
-        for (let i = 0; i < wp.count; i++) { const x = base[i * 3], z = base[i * 3 + 2]; wp.array[i * 3 + 1] = base[i * 3 + 1] + Math.sin(x * 0.35 + t * 1.3) * 0.08 + Math.cos(z * 0.28 - t * 1.1) * 0.08; }
-        wp.needsUpdate = true; wg.computeVertexNormals();
-        boat.position.y = -0.4 + Math.sin(t * 1.2) * 0.08; boat.rotation.z = Math.sin(t * 0.9) * 0.06; bob.position.y = -0.48 + Math.sin(t * 2.4) * 0.04;
-        for (const f of fishes) { const p = (t * 0.45 + f.ph) % 3; f.m.visible = p < 0.9; if (f.m.visible) { const u = p / 0.9; f.m.position.set(f.x + u * 1.5, -0.55 + Math.sin(u * Math.PI) * 0.9, f.z); f.m.rotation.z = (0.5 - u) * 2; } }
-      } };
     },
     run() {
       const sc = new THREE.Scene(), R = rng(53); sc.background = new THREE.Color('#9ccbff'); sc.fog = new THREE.Fog('#e0f2fe', 25, 110);

@@ -14,7 +14,7 @@ const K = window.PKR;
 export const PK_ORIGIN = new THREE.Vector3(9000, 0, -9000);
 
 export function createParkourMode(ctx) {
-  const { S, send, el, fmt, toast, sfx, scene, camera, setFov, moveFR, moveK, footsteps, disposeTree, $ } = ctx;
+  const { S, send, el, fmt, sfx, scene, camera, setFov, moveFR, moveK, footsteps, disposeTree, $ } = ctx;
   const root = new THREE.Group(); root.position.copy(PK_ORIGIN); root.visible = false; scene.add(root);
   const world = new THREE.Group(); root.add(world); const fx = new THREE.Group(); root.add(fx);
   const P = K.PHYS;
@@ -40,9 +40,7 @@ export function createParkourMode(ctx) {
   const rnd = (a, b) => a + Math.random() * (b - a);
   /* a KayKit Platformer model (models.js PROPS pk*) at game coords (x, y, height z); never distance-culled */
   const kk = (par, key, x, y, z, o) => { const h = prop(par, key, x, z, y, o); h.userData.noCull = true; return h; };
-  const nowS = () => performance.now() / 1000;
   const pr = () => (S.me && S.me.pkr) || K.newPkr();
-  const keyBox = (b) => [b[0], b[1], b[2], b[3], b[4], b[5]];
   const theme = (th) => K.WORLDS[Math.max(0, Math.min(K.WORLDS.length - 1, th | 0))];
 
   // ---------------- materials (per theme, per kind; made once) ----------------
@@ -65,7 +63,6 @@ export function createParkourMode(ctx) {
   }
   // a chevron texture for conveyors (scrolls the way the belt moves)
   const chevTex = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#18181b'; g.fillRect(0, 0, 64, 64); g.strokeStyle = '#facc15'; g.lineWidth = 8; g.beginPath(); g.moveTo(14, 8); g.lineTo(44, 32); g.lineTo(14, 56); g.stroke(); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t; })();
-  const checkerTex = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 64; const g = c.getContext('2d'); for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { g.fillStyle = (i + j) % 2 ? '#111827' : '#f8fafc'; g.fillRect(i * 8, j * 8, 8, 8); } const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t; })();
 
   // ---------------- the hub: a plaza with practice pieces and three portals ----------------
   const HUB_PORTALS = [{ tab: 'worlds', name: '🗺️ Worlds', x: -9, y: -11, c: '#f97316' }, { tab: 'trials', name: '⏱️ Time Trials', x: 0, y: -13, c: '#38bdf8' }, { tab: 'endless', name: '🗼 Endless Spire', x: 9, y: -11, c: '#a855f7' }];
@@ -461,7 +458,7 @@ export function createParkourMode(ctx) {
     if (k === 'e') { e.preventDefault(); e.stopPropagation(); grapple(); return; }
     if (k === 'r' && !e.repeat) { e.preventDefault(); e.stopPropagation(); if (V.place !== 'hub' && !V.done) { if (V.place === 'end') { die('fall'); } else respawn(); } else if (V.place === 'hub') respawn(); return; }
     if (k === 't' && !e.repeat && V.place !== 'hub' && V.place !== 'end') { e.preventDefault(); e.stopPropagation(); send({ t: 'pkrStart', k: V.place, id: V.id }); return; }
-    if (e.key === 'F5' || (k === 'v' && !e.repeat)) { e.preventDefault(); e.stopPropagation(); toggleCam(e.shiftKey); return; }
+    if (e.key === 'F5' || (k === 'v' && !e.repeat)) { e.preventDefault(); e.stopPropagation(); toggleCam(e.shiftKey); }
   }, true);
   window.addEventListener('keyup', (e) => { if (V.on && e.key === ' ') { V.held = false; e.stopPropagation(); } }, true);
   function click(btn) { if (btn === 0) dash(); else if (btn === 2) grapple(); }

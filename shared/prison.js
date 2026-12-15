@@ -81,6 +81,30 @@
     return { out: 'fail' };
   }
 
-  return { TOKEN_ENCH, tLv, TOKEN_RATE, MOMENTUM, momentumMult, momentumSpeed, NUKE_COST, manaCap, manaRegen, MANA_PER_HIT, manaNow, nukeRadius,
+  // ===== Deepworks. Only direct swings build charge, companion bonds and pick levels.
+  const ARTS = [
+    { name: 'Fault line', icon: '✛', desc: 'Cut a cross through the current layer, three blocks in each direction.' },
+    { name: 'Core drill', icon: '▼', desc: 'Bore down six layers, cutting a cross on every other layer.' },
+    { name: 'Prospector', icon: '◆', desc: 'Collect up to 12 matching blocks within three blocks of your strike.' }
+  ];
+  const PETS = [
+    { name: 'Pip', kind: 'Cave bat', stat: 'Tokens', color: '#62e7db', unlock: 0 },
+    { name: 'Lux', kind: 'Lantern moth', stat: 'Mining XP', color: '#ffbc56', unlock: 25 },
+    { name: 'Nova', kind: 'Crystal owl', stat: 'Block drops', color: '#c4a1ff', unlock: 100 }
+  ];
+  const PATHS = [
+    { name: 'Resonance', perk: '−1 charge required', cap: 'Charged strikes also refill 10 Mana' },
+    { name: 'Appraisal', perk: '+3% Tokens', cap: 'Double Tokens on charged strikes' },
+    { name: 'Attunement', perk: '+4% Mining XP', cap: 'Double companion bonus' }
+  ];
+  const pickNeed = level => 5 * level * (level + 1);
+  const pickLevel = d => Math.min(15, Math.floor((Math.sqrt(1 + 0.8 * d.xp) - 1) / 2));
+  const points = d => pickLevel(d) - d.skills.reduce((n, x) => n + x, 0);
+  const bond = n => Math.min(10, 1 + Math.floor(Math.sqrt(n / 20)));
+  const petPct = d => (4 + bond(d.bonds[d.pet])) * (d.skills[2] === 5 ? 2 : 1);
+  const chargeMax = d => 15 - d.skills[0];
+  const GEODE = 180;
+  return { ARTS, PETS, PATHS, pickNeed, pickLevel, points, bond, petPct, chargeMax, GEODE,
+    TOKEN_ENCH, tLv, TOKEN_RATE, MOMENTUM, momentumMult, momentumSpeed, NUKE_COST, manaCap, manaRegen, MANA_PER_HIT, manaNow, nukeRadius,
     RUNES, RUNE_IDS, ROMAN, TOMES, tomeById, rollRune, RUNE_BAG, sockets, runeBonus, CHARM_COST, CHARM_MAX, RULES, applyRune };
 });

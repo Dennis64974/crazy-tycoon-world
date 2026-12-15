@@ -21,6 +21,7 @@ with a `// =====…` header line; the title is on the next line (client.js) or t
 | `Guilds, daily quests, achievements` | |
 | `World Boss` | Scrap Titan |
 | `World systems` | world events, Great Works stages, leaderboards (`leaderboard` builds them; `lbTick`/`lbSend` send each player one HUD board or the full set, see `lbWant`) |
+| `Tower VIPs & Shiny machines` | F3/F4: `shinyRoll` / `shinyParts` (called where droppers are bought/upgraded), `vipGild` (BaseSim), `vipTick` (own 1 s timer), `handlers.vipClaim`; test-only env `VIP_TEST=1`, `SHINY_TEST=1` |
 | `WebSocket` | `const handlers = {` dispatch: `handlers[m.t]` for every client message |
 | `World migrations` | one-time migrations, flagged in the save |
 
@@ -50,7 +51,6 @@ Section titles (the line after each `// =====` header):
 | `Players / meteors / ghost` | avatars, `applyLook`, cosmetics |
 | `Prison mine` | first-person mine (`MINE_ORIGIN`) |
 | `The Basement` | shooter (`BSM_ORIGIN`) |
-| `THE CASINO` | walk-in casino room (`CAS_ORIGIN`, `enterCasView`) |
 | `Network` | `function handle(m)`: one `case` per server message (`case 'it'` = items, 6 numbers each: change with server `packet()`) |
 | `HUD` | HUD updates |
 | `Modals` | `openModal(kind)`, `function renderModal()` (branches on `modalKind`; returns early until `S.me` exists) |
@@ -60,11 +60,13 @@ Section titles (the line after each `// =====` header):
 
 ## Other files
 - `shared/parkour.js` 🏃 Parkour rules (global PKR): PHYS, MOVES, WORLDS/LEVELS/TRIALS, UPGRADES, `physFor`, PIECES + `course` / `levelCourse` / `trialCourse` / `endless`, `towerMult`. Server: parkour-server.js. Client: public/parkour.js (createParkourMode; `step` = physics, `sim` = test hook)
-- `shared/fish.js` 🎣 Fishing rules (global FISH): ZONES, CREATURES, ITEMS, TROPHIES, RODS/ARMOR/EQUIP/CHARMS/PETS/PARTS/BAITS, CREW, BUOY, `stats`, `waitMs`, `harpoonHits`
-- `fish-server.js` 🎣 Fishing server (makeFish): `resolve` (trophy → creature → treasure → fish), `tick` (creature AI, boss slams), handlers `fish*`
-- `public/fish.js` 🎣 Fishing client (createFishMode): `buildZone`/`decorate` islands, `makeCreature` models, cast/reel/harpoon, HUD, `renderModal` menu
-- `public/portals.js` 🚪 Portal doors (createPortals; client.js: `portals.update(dt, t, inWorld, PORTAL_OPTS)` + `portals.render(qualityLevel)` just before composer.render, `portals.interact(consider, PORTAL_OPTS)` in findInteract): DOORS (6 on the inside of your tower's south wall, lx offsets), buildDoor (frame, hinged leaves, portal ShaderMaterial sampling a render target at its screen position), BUILD (one small THREE.Scene per place: mine/basement/farm/casino/fish/run, anchor = doorway, everything at z < 0). Portal camera = anchor × inverse(portal) × camera. PORTAL_OPTS.lock / .enter → action(d.act).
+- `shared/purr.js` 🐱 Purr Tycoon rules + engine (global PURR): UNITS, UP (kinds tier/pet/glob/yarn), ACH, BUFFS, GOLD; `bulkCost`, `sellValue`, `basePps`, `pps`, `ppc`, `settle` (piecewise at buff ends), `crate`, `revealed` (fog), `newAch`. Design: PURR-DESIGN.md
+- `purr-server.js` 🐱 Purr Tycoon server (makePurr): `ensure`, `login` / `logout` (offline catch-up), golden-dot timer, handlers `purrOpen/Close/Pet/Buy/Sell/Up/Dot`
+- `public/purr.js` 🐱 Purr Tycoon client (createPurrMode): full-screen panel (CSS inside), `open/close/toggle/isOpen/onMsg`, optimistic pets + `purrSync`, crate/tooltips/units/fog, golden dot
+- `public/portals.js` 🚪 Portal doors (createPortals; client.js: `portals.update(dt, t, inWorld, PORTAL_OPTS)` + `portals.render(qualityLevel)` just before composer.render, `portals.interact(consider, PORTAL_OPTS)` in findInteract): DOORS (3 on the inside of your tower's south wall, lx offsets), buildDoor (frame, hinged leaves, portal ShaderMaterial sampling a render target at its screen position), BUILD (one small THREE.Scene per place: mine/basement/run, anchor = doorway, everything at z < 0). Portal camera = anchor × inverse(portal) × camera. PORTAL_OPTS.lock / .enter → action(d.act).
 - `public/life.js` 🌿 Ambient life (createLife; client.js calls `life.update(dt, now, t, lifePlace(), …)` in frame()): motes per place (MOTES), flyers (FLYERS: bird/gull/bat), butterflies, townsfolk (`tickPeds`, `pedOk` = sidewalks + hub plazas), pigeons (`tickPigeons`, scatter + sfx 'flap'), walk map (`buildWalkMap`: top-down depth render, >40 cm = blocked). `plan(place, night)` says what lives where. Visual only.
+- `public/vip.js` 🎩 Tower VIPs + ✨ Shiny droppers (createVips): VIP figures by the elevator (`G.vipSpot`), `interact` (E), `onMsg` ('vipNew' / 'vipGot' / 'shiny'), `shinyDecor(view)` rainbow band (called at the end of buildMachines). Rules: G.VIP, G.SHINY
+- `public/codex.js` 📖 Ore Codex menu (createCodexUI: renderModal for modal 'codex', onMsg for 'codex' / 'codexEv'). Rules: shared/game.js `Ore Codex (F2)` block (CODEX, codexStars, codexPage, codexFamBonus); server: `// ===================== Ore Codex (F2)` (codexShip / codexGild / codexCheck / codexFlush / codexState, handler `codex`)
 - `public/bsm-models.js` Basement enemy models (procedural + glTF characters) and zone dressing (`makeBsmKit`)
 - `public/icons.js` 🎨 the SVG icon set + MutationObserver that swaps known emoji in page text for icons (`ICONS` list, `window.__icons`)
 - `public/index.html` HUD markup · `public/style.css` styles · `public/sfx.js` sound effects · `public/music.js` music

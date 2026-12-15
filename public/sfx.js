@@ -11,6 +11,8 @@
 //
 //   const fx = createSfx({ ctx: (create) => AudioContext|null, volume: () => 0..1, ambience: () => 0..1, onBig: (secs) => {} });
 //   fx.play('cash'); fx.play('stomp', { x, z }); fx.step('metal'); fx.listener(x, z, yaw); fx.tick({ where, night, busy });
+/* J3 ka-ching ladder: +1 semitone per purchase within `win` s of the last one, back to the root after a pause, capped at `cap` (1 octave). Pure. */
+export function ladderStep(lad, t, win = 1.5, cap = 12) { lad.n = t - lad.t < win ? Math.min(cap, lad.n + 1) : 0; lad.t = t; return lad.n; }
 export function createSfx({ ctx, volume, ambience, onBig }) {
   let a = null, bus, uiIn, worldIn, sendRoom, sendCave, noiseBuf, pinkBuf, amb = null, nextAmbEvent = 0, nextGust = 0;
   const L = { x: 0, z: 0, yaw: 0 }, last = {};
@@ -20,6 +22,8 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
   const recent = {};
   const N = (base, semis) => base * Math.pow(2, semis / 12);
   const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+  let pmul = 1;   /* J3: pitch multiplier of the sound being played (purchase ladder); tone/bell/samples read it, like vmul */
+  const LADDER = new Set(['buy', 'upgrade']), ladder = { t: -9, n: 0 };
 
   // ---------- set-up ----------
   function impulse(secs, decay, bright) {   // a generated reverb tail: filtered noise, a short pre-delay, a few early reflections
@@ -54,14 +58,14 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
   function env(g, t, peak, att, dec) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + att); g.gain.exponentialRampToValueAtTime(0.0001, t + att + dec); }
   function tone(o) {   // f, to, glide, type, att, dec, vol, lp, lpTo, q, det
     const t = o.t, att = o.att || 0.004, s = a.createOscillator(), g = a.createGain(); s.type = o.type || 'sine'; if (o.det) s.detune.value = o.det;
-    s.frequency.setValueAtTime(o.f, t); if (o.to) s.frequency.exponentialRampToValueAtTime(o.to, t + (o.glide || att + o.dec));
+    s.frequency.setValueAtTime(o.f * pmul, t); if (o.to) s.frequency.exponentialRampToValueAtTime(o.to * pmul, t + (o.glide || att + o.dec));
     env(g, t, o.vol, att, o.dec); let n = s;
     if (o.lp) { const f = a.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = o.q || 0.7; f.frequency.setValueAtTime(o.lp, t); if (o.lpTo) f.frequency.exponentialRampToValueAtTime(o.lpTo, t + att + o.dec); n.connect(f); n = f; }
     n.connect(g).connect(o.out); s.start(t); s.stop(t + att + o.dec + 0.05);
   }
   function bell(o) {   // FM bell: f, ratio, index, att, dec, vol
     const t = o.t, att = o.att || 0.002, c = a.createOscillator(), m = a.createOscillator(), mg = a.createGain(), g = a.createGain();
-    c.frequency.value = o.f; m.frequency.value = o.f * (o.ratio || 3.5);
+    c.frequency.value = o.f * pmul; m.frequency.value = o.f * pmul * (o.ratio || 3.5);
     mg.gain.setValueAtTime(o.f * (o.index || 2), t); mg.gain.exponentialRampToValueAtTime(o.f * 0.02 + 0.01, t + att + o.dec);
     m.connect(mg).connect(c.frequency); env(g, t, o.vol, att, o.dec); c.connect(g).connect(o.out);
     const end = t + att + o.dec + 0.05; c.start(t); m.start(t); c.stop(end); m.stop(end);
@@ -81,6 +85,15 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
   // ---------- the sounds ----------
   // each gets (start time, output node, loudness 0..1, options)
   const D = {
+    purr: (t, out, k) => {   /* 🐱 Purr Tycoon pet: a soft rumble (low pink-noise pulses ~24 Hz) + a quiet hum */
+      const n = 7 + Math.floor(Math.random() * 3), f = R(210, 0.12);
+      for (let i = 0; i < n; i++) burst({ t: t + i * 0.042, out, pink: true, ft: 'lowpass', f, q: 2.5, att: 0.012, d: 0.03, vol: 0.16 * k * (1 - i / (n + 2)) });
+      tone({ t, out, f: R(92, 0.05), to: 84, att: 0.03, dec: n * 0.042, vol: 0.03 * k, type: 'triangle', lp: 300 });
+    },
+    meow: (t, out, k) => {   /* 🐱 a small synth meow: rising then falling saw through a moving low-pass */
+      tone({ t, out, f: R(520, 0.08), to: 880, glide: 0.16, type: 'sawtooth', att: 0.03, dec: 0.16, vol: 0.035 * k, lp: 1200, lpTo: 2600, q: 4 });
+      tone({ t: t + 0.17, out, f: 880, to: 470, glide: 0.24, type: 'sawtooth', att: 0.01, dec: 0.26, vol: 0.03 * k, lp: 2600, lpTo: 900, q: 4 });
+    },
     click: (t, out, k) => { burst({ t, out, d: 0.016, vol: 0.1 * k, f: R(3400, 0.1), q: 2 }); tone({ t, out, f: R(1500, 0.04), dec: 0.025, vol: 0.04 * k }); },
     open: (t, out, k) => { burst({ t, out, att: 0.05, d: 0.14, vol: 0.05 * k, f: 500, to: 2800, q: 1.2 }); tone({ t: t + 0.03, out, f: 880, to: 1320, glide: 0.07, dec: 0.12, vol: 0.03 * k, type: 'triangle' }); },
     close: (t, out, k) => { burst({ t, out, att: 0.02, d: 0.12, vol: 0.04 * k, f: 2400, to: 500, q: 1.2 }); tone({ t, out, f: 1100, to: 700, glide: 0.07, dec: 0.09, vol: 0.025 * k, type: 'triangle' }); },
@@ -115,6 +128,13 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
       burst({ t, out, att: 0.45, d: 0.9, vol: 0.04 * k, ft: 'highpass', f: 6000 });
       tone({ t: t + 0.48, out, f: 70, to: 45, dec: 0.6, vol: 0.25 * k });
     },
+    ascend: (t, out, k) => {   /* ⭐ J7 Ascension: a 2 s rising sweep into a wide major chord, a sub drop and sparkles */
+      burst({ t, out, att: 1.6, d: 0.5, vol: 0.06 * k, f: 200, to: 9000, q: 1.2 });
+      for (const s of [0, 7, 12]) tone({ t, out, f: N(131, s), to: N(262, s), type: 'sawtooth', att: 1.5, dec: 0.4, vol: 0.022 * k, lp: 2600 });
+      for (const f of [262, 330, 392, 523, 659, 784]) brass(t + 1.7, out, f, 1.6, 0.05 * k);
+      tone({ t: t + 1.7, out, f: 82, to: 41, dec: 1.2, vol: 0.3 * k }); sparkle(t + 1.7, out, 1568, 14, 0.06, 0.035 * k, 1.2);
+      burst({ t: t + 1.7, out, att: 0.02, d: 1.4, vol: 0.05 * k, ft: 'highpass', f: 5000 });
+    },
     medal: (t, out, k) => {
       [0, 7, 12, 16].forEach((s, i) => bell({ t: t + i * 0.12, out, f: N(784, s), ratio: 3.5, index: 1.4, att: 0.003, dec: 1.4, vol: 0.06 * k }));
       burst({ t: t + 0.3, out, att: 0.3, d: 0.8, vol: 0.03 * k, ft: 'highpass', f: 7000 });
@@ -144,6 +164,16 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
     charge: (t, out, k) => { tone({ t, out, f: 220, to: 1400, glide: 0.6, type: 'sawtooth', att: 0.05, dec: 0.6, vol: 0.03 * k, lp: 900, lpTo: 3200, q: 3 }); },
     zap: (t, out, k) => { tone({ t, out, f: 1800, to: 300, type: 'sawtooth', att: 0.002, dec: 0.18, vol: 0.06 * k, lp: 5000 }); burst({ t, out, d: 0.12, vol: 0.12 * k, f: 3500, q: 1 }); },
     rumble: (t, out, k) => { tone({ t, out, f: 55, to: 35, dec: 0.9, vol: 0.25 * k }); burst({ t, out, att: 0.15, d: 0.8, vol: 0.12 * k, ft: 'lowpass', f: 260, pink: true }); },
+    puDrop: (t, out, k) => { [0, 7, 12].forEach((s, i) => bell({ t: t + i * 0.05, out, f: N(880, s), ratio: 2, index: 1, dec: 0.28, vol: 0.045 * k })); },
+    puGet: (t, out, k, o) => {
+      const kd = o && o.kind;
+      if (kd === 'nuke') { tone({ t, out, f: 90, to: 28, dec: 0.9, vol: 0.35 * k }); burst({ t, out, d: 0.7, vol: 0.26 * k, ft: 'lowpass', f: 900, pink: true }); [0, 4, 7, 12].forEach((s, i) => brass(t + 0.12 + i * 0.06, out, N(330, s), 0.45, 0.06 * k)); return; }
+      const base = kd === 'instakill' ? 440 : kd === 'overdrive' ? 587 : 523;
+      [0, 4, 7, 12].forEach((s, i) => { bell({ t: t + i * 0.045, out, f: N(base, s), ratio: 2.01, index: 1.1, dec: 0.32, vol: 0.06 * k }); tone({ t: t + i * 0.045, out, f: N(base / 2, s), type: 'triangle', dec: 0.22, vol: 0.05 * k }); });
+    },
+    pack: (t, out, k) => { [0, 4, 7, 11, 12, 16].forEach((s, i) => bell({ t: t + i * 0.045, out, f: N(523, s), ratio: 2.5, index: 1.4, dec: 0.45, vol: 0.055 * k })); tone({ t, out, f: 180, to: 720, glide: 0.25, type: 'sawtooth', dec: 0.3, vol: 0.06 * k, lp: 2800 }); },
+    mystery: (t, out, k) => { [0, 3, 7, 10, 12, 15].forEach((s, i) => bell({ t: t + i * 0.055, out, f: N(440, s), ratio: 2, index: 0.9, dec: 0.24, vol: 0.05 * k })); },
+    round: (t, out, k) => { tone({ t, out, f: 98, to: 65, dec: 0.6, vol: 0.22 * k }); [0, 7, 12].forEach((s, i) => brass(t + i * 0.09, out, N(220, s), 0.5, 0.06 * k)); },
     gun: (t, out, k, o) => {
       const g = o.kind || 'pistol';
       if (g === 'rail') { tone({ t, out, f: 2600, to: 120, type: 'sawtooth', att: 0.002, dec: 0.35, vol: 0.08 * k, lp: 6000 }); tone({ t, out, f: 60, to: 30, dec: 0.4, vol: 0.3 * k }); burst({ t, out, d: 0.3, vol: 0.12 * k, ft: 'highpass', f: 3000 }); return; }
@@ -183,10 +213,16 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
       tone({ t: t + 0.7, out, f: 85, to: 40, dec: 0.5, vol: 0.3 * k }); burst({ t: t + 0.7, out, d: 0.5, vol: 0.06 * k, ft: 'highpass', f: 5000 });
       for (const f of [262, 330, 392, 523]) brass(t + 0.7, out, f, 0.6, 0.05 * k);
     },
+    /* J5: a floor is built: a quick rising arpeggio landing on a soft chord; every 10th floor adds brass, sparkle and a low hit */
+    floorUp: (t, out, k) => { [0, 4, 7, 12].forEach((s, i) => { tone({ t: t + i * 0.06, out, f: N(392, s), type: 'triangle', att: 0.01, dec: 0.5 - i * 0.05, vol: 0.05 * k }); bell({ t: t + i * 0.06, out, f: N(784, s), ratio: 2, index: 0.7, dec: 0.4, vol: 0.02 * k }); }); burst({ t, out, att: 0.15, d: 0.2, vol: 0.03 * k, f: 400, to: 3000, q: 0.9 }); },
+    floorTen: (t, out, k) => { D.floorUp(t, out, k); for (const f of [392, 494, 587, 784]) brass(t + 0.26, out, f / 2, 0.8, 0.055 * k); sparkle(t + 0.3, out, 1568, 7, 0.05, 0.03 * k, 0.5); tone({ t: t + 0.26, out, f: 65, dec: 0.5, vol: 0.18 * k }); },
+    /* J4: something just became affordable: one soft, high two-note glint (the client plays it at most every 2.5 s) */
+    ready: (t, out, k) => { bell({ t, out, f: 2637, ratio: 3.01, index: 0.6, dec: 0.18, vol: 0.02 * k }); bell({ t: t + 0.07, out, f: 3520, ratio: 3.01, index: 0.6, dec: 0.3, vol: 0.022 * k }); },
     // factory lines (played with { near: true } at the machine's position)
     drop: (t, out, k) => { tone({ t, out, f: R(185, 0.12), to: 105, dec: 0.07, vol: 0.09 * k }); burst({ t, out, d: 0.035, vol: 0.045 * k, f: R(1300, 0.2), q: 1.5 }); },
-    dock: (t, out, k) => { burst({ t, out, d: 0.01, vol: 0.03 * k, ft: 'highpass', f: 5000 }); bell({ t, out, f: R(1760, 0.03), ratio: 2.76, index: 0.6, dec: 0.12, vol: 0.035 * k }); },
-    dockGild: (t, out, k) => { bell({ t, out, f: R(2349, 0.02), ratio: 2.76, index: 0.8, dec: 0.18, vol: 0.04 * k }); bell({ t: t + 0.05, out, f: R(3136, 0.02), ratio: 2.76, index: 0.8, dec: 0.3, vol: 0.045 * k }); },
+    /* o.tier 0..6 = the line's value tier (client lineTier): richer ore sells with a higher, longer ka-ching (R28) */
+    dock: (t, out, k, o) => { const v = Math.min(6, (o && o.tier) | 0); burst({ t, out, d: 0.01, vol: 0.03 * k, ft: 'highpass', f: 5000 }); bell({ t, out, f: R(N(1397, PENTA[v]), 0.03), ratio: 2.76, index: 0.6 + 0.08 * v, dec: 0.12 + 0.03 * v, vol: 0.035 * k }); if (v >= 3) bell({ t: t + 0.045, out, f: R(N(1397, PENTA[v] + 7), 0.02), ratio: 2.76, index: 0.5, dec: 0.1 + 0.02 * v, vol: 0.018 * k }); },
+    dockGild: (t, out, k, o) => { const v = Math.min(6, (o && o.tier) | 0) >> 1; bell({ t, out, f: R(N(2349, 2 * v), 0.02), ratio: 2.76, index: 0.8, dec: 0.18, vol: 0.04 * k }); bell({ t: t + 0.05, out, f: R(N(3136, 2 * v), 0.02), ratio: 2.76, index: 0.8, dec: 0.3, vol: 0.045 * k }); sparkle(t + 0.1, out, N(1760, 2 * v), 3 + v, 0.035, 0.016 * k, 0.25); },
     doorOpen: (t, out, k) => { burst({ t, out, att: 0.06, d: 0.4, vol: 0.045 * k, f: 420, to: 220, q: 0.7 }); tone({ t: t + 0.36, out, f: 120, to: 70, dec: 0.12, vol: 0.07 * k }); bell({ t: t + 0.12, out, f: 784, ratio: 2.4, index: 1.4, dec: 0.9, vol: 0.025 * k }); },   /* 🚪 a portal door swings open */
     portal: (t, out, k) => { tone({ t, out, f: 180, to: 900, glide: 0.45, type: 'sine', att: 0.03, dec: 0.6, vol: 0.06 * k }); burst({ t, out, att: 0.08, d: 0.55, vol: 0.05 * k, f: 2400, to: 350, q: 1.6 }); sparkle(t + 0.2, out, 784, 5, 0.05, 0.03 * k); },   /* 🌀 stepping through */
     flap: (t, out, k) => { for (let i = 0; i < 8; i++) burst({ t: t + i * 0.05 + Math.random() * 0.012, out, att: 0.004, d: 0.035, vol: 0.06 * k * (1 - i * 0.09), ft: 'lowpass', f: R(1000, 0.25) }); },   /* 🕊️ pigeons taking off */
@@ -209,8 +245,10 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
     level: { f: ['level_up_1', 'level_up_2', 'level_up_3'], g: 0.45 }, achievement: { f: ['achievement_1', 'achievement_2'], g: 0.45 },
     quest: { f: ['timer_complete'], g: 0.45 }, chest: { f: ['chest_open_1', 'chest_open_2'], g: 0.45 }, unlock: { f: ['unlock_new'], g: 0.45 },
     prestige: { f: ['prestige_1', 'prestige_2'], g: 0.5 }, overdrive: { f: ['boost_x5'], g: 0.4 },
+    /* 🐱 Purr Tycoon */ puTap: { f: ['tap_1', 'tap_2', 'tap_3', 'tap_4', 'tap_5', 'tap_6'], g: 0.3, vary: 0.08 }, puCrit: { f: ['tap_critical_1', 'tap_critical_2'], g: 0.35 }, puAdopt: { f: ['pop_1', 'pop_2'], g: 0.4 },
+    puSell: { f: ['coin_payout_small'], g: 0.4 }, puLucky: { f: ['coin_payout_large'], g: 0.5 }, puZoom: { f: ['boost_x2'], g: 0.45 }, puFrenzy: { f: ['boost_x10'], g: 0.5 }, puAway: { f: ['offline_earnings'], g: 0.45 }, puDot: { f: ['toggle_on'], g: 0.5 },
   };
-  const ALIAS = { tab: 'click', register: 'cash', buy: 'upgrade', chest: 'lucky', unlock: 'quest', prestige: 'achievement' };
+  const ALIAS = { puTap: 'click', puCrit: 'click', puAdopt: 'buy', puSell: 'cash', puLucky: 'win', puZoom: 'overdrive', puFrenzy: 'overdrive', puAway: 'collect', puDot: 'notify', tab: 'click', register: 'cash', buy: 'upgrade', chest: 'lucky', unlock: 'quest', prestige: 'achievement' };
   const BUF = {}, LOOPS = ['loop_factory_machine', 'loop_money_trickle'];   /* tower ambience loops (startAmb / tick) */
   function loadSamples() {
     const base = new URL('./sfx/', import.meta.url);
@@ -219,20 +257,20 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
   function sample(name, t, out, k) {
     const X = SAMPLES[name]; if (!X) return false;
     const got = X.f.filter((f) => BUF[f]); if (!got.length) return false;
-    let f = got[Math.floor(Math.random() * got.length)]; if (got.length > 1 && f === X.last) f = got[(got.indexOf(f) + 1) % got.length]; X.last = f;
+    let f = pmul !== 1 && BUF[X.last] ? X.last : got[Math.floor(Math.random() * got.length)]; if (pmul === 1 && got.length > 1 && f === X.last) f = got[(got.indexOf(f) + 1) % got.length]; X.last = f;   /* a ladder keeps one file so only the pitch climbs */
     const src = a.createBufferSource(), g = a.createGain(); src.buffer = BUF[f];
-    src.playbackRate.value = 1 + (Math.random() * 2 - 1) * (X.vary ?? 0.025);
+    src.playbackRate.value = pmul !== 1 ? pmul : 1 + (Math.random() * 2 - 1) * (X.vary ?? 0.025);
     g.gain.value = Math.min(1.2, X.g * k); src.connect(g).connect(out); src.start(t); return true;
   }
 
-  const UI = new Set(['click', 'open', 'close', 'notify', 'error', 'reel', 'tab', 'buy']);
-  const GAP = { drop: 0.09, dock: 0.12, dockGild: 0.2, cash: 0.06, notify: 0.15, collect: 0.4, error: 0.08, open: 0.06, close: 0.06, hit: 0.03 };   // seconds before the same sound may play again
+  const UI = new Set(['purr', 'meow', 'click', 'open', 'close', 'notify', 'error', 'reel', 'tab', 'buy']);
+  const GAP = { puTap: 0.045, puCrit: 0.06, puAdopt: 0.05, purr: 0.07, meow: 0.5, ready: 2, drop: 0.09, dock: 0.12, dockGild: 0.2, cash: 0.06, notify: 0.15, collect: 0.4, error: 0.08, open: 0.06, close: 0.06, hit: 0.03 };   // seconds before the same sound may play again
   // loudness trim so small frequent sounds (clicks, steps, digs) sit at a steady level under the big stingers
   const TRIM = { drop: 2, dock: 2.5, dockGild: 1.3, click: 3.5, open: 2, close: 3, reel: 1.5, dig: 2.6, hit: 2, jump: 4, land: 2, remove: 2, place: 1.6, cash: 1.5, notify: 1.2, step_grass: 2.6, step_concrete: 2.1, step_metal: 2.3, step_stone: 2.3 };
-  const BIG = { level: 1.6, achievement: 2, win: 1.4, medal: 1.4, overdrive: 1.5, boss: 1.4, prestige: 3, chest: 1.4, unlock: 1.2 };   // stingers that duck the music
+  const BIG = { puFrenzy: 1.3, puLucky: 1.2, floorTen: 1.3, level: 1.6, achievement: 2, win: 1.4, medal: 1.4, overdrive: 1.5, boss: 1.4, prestige: 3, chest: 1.4, unlock: 1.2, ascend: 4 };   // stingers that duck the music
   /* voice cap: at most MAXV sounds ring at once and MAX_SAME copies of one sound; big stingers and UI sounds always play.
      When it gets crowded, faint far-away sounds are dropped first. LEN is roughly how long a sound rings (seconds). */
-  const MAXV = 12, MAX_SAME = 3, LEN = { level: 1.6, achievement: 1.8, win: 1.4, medal: 1.4, overdrive: 1.4, boss: 1.6, lucky: 0.9, collect: 0.8 }, voices = [];
+  const MAXV = 12, MAX_SAME = 3, LEN = { floorUp: 0.6, floorTen: 1.4, ascend: 3.4, level: 1.6, achievement: 1.8, win: 1.4, medal: 1.4, overdrive: 1.4, boss: 1.6, lucky: 0.9, collect: 0.8 }, voices = [];
   function admit(name, t, k) {
     for (let i = voices.length - 1; i >= 0; i--) if (voices[i].end <= t) voices.splice(i, 1);
     if (!BIG[name] && !UI.has(name)) {
@@ -254,11 +292,12 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
       else { if (d > 80) return; k *= 1 / (1 + d / 12); } pan = d > 0.5 ? ((dx * Math.cos(L.yaw) - dz * Math.sin(L.yaw)) / d) * 0.8 : 0;
     }
     if (!admit(name, t, k)) return;
+    pmul = LADDER.has(name) ? Math.pow(2, ladderStep(ladder, t) / 12) : 1;   /* J3: held / quick repeat buys climb the scale (only admitted plays count) */
     { const r = recent[name] && t - recent[name].t < 1.5 ? recent[name] : (recent[name] = { t, n: 0 }); r.t = t; r.n = Math.min(10, r.n + 1); if (r.n > 3 && !BIG[name]) k *= 1 / (1 + 0.07 * (r.n - 3)); }   /* the same sound over and over gets a little softer */
     let out = UI.has(name) ? uiIn : worldIn;
     if (!UI.has(name) && VARY[name]) { const tf = a.createBiquadFilter(); tf.type = 'lowpass'; tf.frequency.value = 3500 + Math.random() * 9000; tf.Q.value = 0.5 + Math.random() * 0.6; tf.connect(out); out = tf; k *= 0.88 + Math.random() * 0.24; }   /* a slightly different colour every time */
     if (pan) { const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(out); out = p; }
-    vmul = VARY[name] || 1; try { if (!sample(name, t, out, k / (TRIM[name] || 1))) fn(t, out, k, o); } catch {} vmul = 1;
+    vmul = VARY[name] || 1; try { if (!sample(name, t, out, k / (TRIM[name] || 1))) fn(t, out, k, o); } catch {} vmul = 1; pmul = 1;
     if (BIG[name] && onBig) onBig(BIG[name]);
   }
   // how loud a machine is at distance d: 100% within 1 m, about half at 3.5 m, silent from 9 m (a tower floor is 24 m wide)

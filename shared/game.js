@@ -279,19 +279,31 @@
   const ascSellMult = (asc) => 1 + 0.5 * (asc || 0);
   // Fixed ore value (no market): base price x Ascensions x Mine Mastery x Golden Touch (world buffs are added on the server)
   // every side mode adds its own bonus to what the tower sells; they ADD (not multiply), so no single mode runs away with it
-  /* 🌾 Farm Mastery (user 2026-11-19): every farm level past 1 adds +2% tower sales up to level 26 (+50%), then grows slowly like the Basement */
-  const farmTowerMult = (p) => { const lv = Math.max(1, (p && p.ranch && p.ranch.farm && p.ranch.farm.lv) || 1) - 1; return 1 + (lv <= 25 ? 0.02 * lv : 0.5 + 0.5 * Math.log10(1 + (lv - 25) / 5)); };
-  /* 🎣 Angler Mastery, the same curve as the farm and the Basement: +2% tower sales per Fishing level up to 26, then slower (Lv 60: about +95%),
-     plus +1% per trophy fish tier caught (each of the 20 trophies x 4 tiers: up to +80%). fish-server.js keeps p.fish.lv. */
-  const fishTrophyTiers = (f) => Object.values((f && f.tro) || {}).reduce((a, r) => a + (Array.isArray(r) ? r.filter((n) => n > 0).length : 0), 0);
-  const fishTowerMult = (p) => { const f = p && p.fish, lv = Math.max(1, (f && f.lv) || 1) - 1, x = lv <= 25 ? 0.02 * lv : 0.5 + 0.5 * Math.log10(1 + (lv - 25) / 5); return 1 + x + 0.01 * fishTrophyTiers(f); };
   /* 🏃 Runner Mastery (Parkour, same formula as shared/parkour.js towerMult): +0.5% per star (120: +60%), +0.4% per trial medal tier,
      Endless Spire: 15% x log10(1 + best m / 50). parkour-server.js keeps p.pkr.stars / .med / .end. */
   const pkrTowerMult = (p) => { const r = p && p.pkr; return 1 + 0.005 * ((r && r.stars) || 0) + 0.004 * ((r && r.med) || 0) + 0.15 * Math.log10(1 + ((r && r.end) || 0) / 50); };
-  const sideMult = (p) => 1 + (masteryMult(p.mine) - 1) + (bsmTowerMult(p) - 1) + (farmTowerMult(p) - 1) + (fishTowerMult(p) - 1) + (pkrTowerMult(p) - 1) + ((p && p.ranchMastery) || 0);   /* ranchMastery: set by ranch-server.js */
+  const sideMult = (p) => 1 + (masteryMult(p.mine) - 1) + (bsmTowerMult(p) - 1) + (pkrTowerMult(p) - 1);
   const oreValue = (t, p) => ITEMS[t].price * (p ? ascSellMult(p.asc) * sideMult(p) * (1 + 0.1 * shopLv(p, 'ore')) * medalMult(p) : 1);
   // what the next floor costs you, with the Architect perk (server + client)
   const floorPrice = (p, f) => Math.round(TOWER.floorCost(absF(p.asc, f)) * 1);   /* Architect (cheaper floors) was removed: refunded once (archV1) */
+  // ===================== Ore Codex (F2) =====================
+  // 📖 Every tower ore (10 families x 5 grades per floor set, sets 1..MAX_ASC+1) plus its gilded variant. Shipped counts are
+  // p.stats.produced[id] (lifetime, never reset). Each ore has 5 mastery stars; a family with all 5 grades at ★3 sells for
+  // +2% (server sellPrice, added to the Sky Spire bonus). Each set is one Codex page of 100 entries (50 ores + 50 gilded):
+  // 10/25/50/95% of a page pay once (server codexCheck; p.codex = { g: { oreIdx: 1 } gilded seen, ck: { set: paid } }).
+  const CODEX = {
+    STARS: [1e3, 1e5, 1e7, 1e9, 1e11], FAM_STAR: 3, FAM_BONUS: 0.02, SETS: TOWER.MAX_ASC + 1, PER: ORE_BASE.length * GRADES.length,
+    CKS: [{ at: 0.1, key: 'common', n: 2 }, { at: 0.25, key: 'rare', n: 1 }, { at: 0.5, stars: 1 }, { at: 0.95, key: 'mythic', n: 1 }],
+  };
+  CODEX.PAGE = CODEX.PER * 2;
+  const codexStars = (n) => { let k = 0; while (k < CODEX.STARS.length && (n || 0) >= CODEX.STARS[k]) k++; return k; };
+  const codexFamIds = (era, tier) => GRADES.map((_, g) => ORE_LIST[(era * ORE_BASE.length + tier) * GRADES.length + g]);
+  const codexFamDone = (prod, era, tier) => !!prod && codexFamIds(era, tier).every((id) => (prod[id] || 0) >= CODEX.STARS[CODEX.FAM_STAR - 1]);
+  const codexFamBonus = (t, p) => { const it = ITEMS[t]; return it && it.era !== undefined && p && p.stats && codexFamDone(p.stats.produced, it.era, it.tier) ? CODEX.FAM_BONUS : 0; };
+  /* entries found on one page (0..CODEX.PAGE): ores shipped at least once + gilded variants seen */
+  const codexPage = (prod, gild, era) => { let n = 0; for (let i = era * CODEX.PER; i < (era + 1) * CODEX.PER; i++) n += ((prod && prod[ORE_LIST[i]]) > 0 ? 1 : 0) + (gild && gild[i] ? 1 : 0); return n; };
+  const codexNeed = (i) => Math.ceil(CODEX.CKS[i].at * CODEX.PAGE);
+  const codexReward = (c) => (c.stars ? `⭐ ${c.stars} Prestige Star${c.stars > 1 ? 's' : ''}` : `${c.n > 1 ? c.n + '× ' : ''}${CRATES[c.key].icon} ${CRATES[c.key].name} key${c.n > 1 ? 's' : ''}`);
   const ITEM_IDS = Object.keys(ITEMS);
   const ITEM_INDEX = {}; ITEM_IDS.forEach((k, i) => (ITEM_INDEX[k] = i));
   // ---------------- Machines ----------------
@@ -305,7 +317,6 @@
   const machineCost = (k, owned) => Math.round(MACHINES[k].cost * Math.pow(MACHINES[k].esc, owned || 0));
   const countOf = (machines, k) => { let n = 0; for (const m of machines) if (m.k === k) n++; return n; };
 
-  const claimCost = (owned) => Math.round(2500 * Math.pow(2.6, owned - 1)); // cost of the next chunk when you own `owned`
 
   // ---------------- Prison mine ----------------
   /* Prison-server style (user 2026-11-13): the mine starts small (W = 12 x 12) and grows +2 every 3 ranks (28 x 28 at rank Z),
@@ -450,7 +461,6 @@
   const breakTime = (blockId, eff, pick, mult = 1) => BLOCKS[blockId].hard / ((1 + 0.2 * (eff || 0)) * (PICKAXES[pick || 0] || PICKAXES[0]).speed * mult);
 
   // ---------------- Quests ----------------
-  const prod = (p, ...ks) => ks.reduce((a, k) => a + ((p.stats.produced || {})[k] || 0), 0);
   // The quest chain walks a new player through every system, then keeps going for a long time
   const lvlOf = (p, k) => p.machines.reduce((a, m) => (m.k === k ? Math.max(a, m.lv || 0) : a), 0);
   const QUESTS = [
@@ -538,6 +548,30 @@
   // them, and its Overdrive lever doubles production for a while, then needs to recharge.
   const CORE = { boostMs: 120000, rechargeMs: 15 * 60000, reach: 3.8 };
   const ascendStars = (asc) => 10 + 5 * asc;   // stars for your (asc+1)-th Ascension: the ONLY way to earn Prestige Stars
+  /* ⭐ F1 run bonus on top of ascendStars, shown live ("Ascend now: +X"): +1 per 1000x the run's first floor price (floor 2, 81.4K) earned
+     this run, +1 per 10 Floor Medals on this run's floors; the total bonus is at most half the base. Floor prices are the same in every run,
+     so the cash part lands at ~+3 at floor 50 and ~+5 at floor 100 (run 1), ~+10 at floor 200 (run 3); medals fill the rest.
+     earned = p.lifetime - p.rs.l (server run tracking), medals = this run's medal tiers. Server and client both call this. */
+  const ASC_BONUS = { earnStep: 1000, medalStep: 10, cap: 0.5 };
+  function ascendBonus(asc, earned, medals) {
+    const base = ascendStars(asc || 0), cap = Math.floor(base * ASC_BONUS.cap), s0 = TOWER.floorCost(absF(asc || 0, 1));
+    const e = Math.floor(Math.log10(Math.max(1, (earned || 0) / s0)) / Math.log10(ASC_BONUS.earnStep) + 1e-9), m = Math.floor((medals || 0) / ASC_BONUS.medalStep), bonus = Math.min(cap, e + m);
+    return { base, earn: e, medal: m, bonus, cap, total: base + bonus, nextCash: bonus < cap ? s0 * Math.pow(ASC_BONUS.earnStep, e + 1) : 0, nextMedals: bonus < cap ? ASC_BONUS.medalStep * (m + 1) : 0 };
+  }
+  const RUN_MARKS = (asc) => [10, 25, ...Array.from({ length: (asc || 0) + 1 }, (_, i) => 50 * (i + 1))];   /* F5: floors whose time-to-reach the run report compares */
+  // 🏁 Run milestones (T8/R4): goals for the CURRENT run only. They reset every Ascension and each pays once per run
+  // (server checkRunGoals; p.run = { a: asc, d: { goalId: 1 } }). Floors 5, 10, 25, then every 25 up to the run's top
+  // (every 50th: 👑 key + 1 ⭐); lines standing in the tower 10 → 2000 (only goals the run has room for).
+  const _rg = new Map();
+  function runGoals(asc) {
+    const a = asc || 0; if (_rg.has(a)) return _rg.get(a);
+    const cap = maxFloorsFor(a), out = [];
+    for (const n of [5, 10, 25, ...Array.from({ length: Math.floor(cap / 25) - 1 }, (_, i) => 50 + 25 * i)]) if (n <= cap)
+      out.push({ id: 'f' + n, kind: 'floors', n, icon: '🏗️', text: `Reach floor ${n}`, key: n % 50 === 0 ? 'legendary' : n >= 25 ? 'rare' : 'common', stars: n % 50 === 0 ? 1 : 0 });
+    [10, 50, 100, 250, 500, 1000, 2000].forEach((n, i) => { if (n <= cap * LINES.PER_FLOOR) out.push({ id: 'l' + n, kind: 'lines', n, icon: '🛒', text: `Have ${n} lines`, key: i < 2 ? 'common' : i < 4 ? 'rare' : 'legendary', stars: 0 }); });
+    _rg.set(a, out); return out;
+  }
+  const runGoalVal = (g, floors, lines) => (g.kind === 'floors' ? floors : lines) || 0;
   // ⭐ Tower perks (Perks menu, K → Tower), bought with Prestige Stars from Ascending. Levels live in p.shop.
   const holdBuyGap = (l) => +(1.0 * Math.pow(0.7, l || 0)).toFixed(3);   /* 1 s (slower than clicking) → 0.058 s at Lv 8 (~17 buys/s, faster than anyone clicks) */   /* seconds between buys while you hold click on a tower button (Quick Fingers perk) */
   const PRESTIGE_SHOP = [
@@ -731,22 +765,6 @@
       { id: 'key_bsm',  n: '🔩 Scrap Crate key',            r: 'uncommon',  w: 5 },
       { id: 'cos',      n: '🎨 Cosmetic',                   r: 'rare',      w: 8 },
     ],
-    farm: [
-      { id: 'f_coin',   n: '🪙 Farm Coins',                     r: 'common',    w: 34 },
-      { id: 'f_coin_m', n: '🪙 Sack of Farm Coins',             r: 'uncommon',  w: 13 },
-      { id: 'f_coin_l', n: '🪙 Barrel of Farm Coins',           r: 'rare',      w: 4 },
-      { id: 'f_bumper', n: '🌽 BUMPER HARVEST (x60 coins)',     r: 'legendary', w: 0.5 },
-      { id: 'f_grow',   n: '⏩ Every crop ripens right now',     r: 'uncommon',  w: 9 },
-      { id: 'f_coop',   n: '🥚 Every coop fills up',             r: 'uncommon',  w: 8 },
-      { id: 'f_animal', n: '🐔 A free animal for a pen',         r: 'rare',      w: 4 },
-      { id: 'f_train',  n: '🎓 Free farmhand training',          r: 'rare',      w: 2.5 },
-      { id: 'f_xp',     n: '🌱 Farm XP',                        r: 'common',    w: 12 },
-      { id: 'f_lvl',    n: '🆙 A whole farm level',              r: 'rare',      w: 1.5 },
-      { id: 'shards',   n: '💠 Shards',                        r: 'common',    w: 4 },
-      { id: 'cash',     n: '💵 Tower cash',                     r: 'common',    w: 4 },
-      { id: 'key_c',    n: '📦 Common Crate key',                r: 'uncommon',  w: 2 },
-      { id: 'cos',      n: '🎨 Cosmetic',                       r: 'rare',      w: 4 },
-    ],
     mythic: [
       { id: 'cos',      n: '🎨 Cosmetic (epic or better)',  r: 'legendary', w: 45 },
       { id: 'star3',    n: '⭐ 3 Prestige Stars',           r: 'legendary', w: 10 },
@@ -771,7 +789,6 @@
     bsm:       { name: 'Scrap Crate',     color: '#f97316', icon: '🔩', mult: 1, bsm: true },
     titan:     { name: 'Titan Crate',     color: '#ef4444', icon: '🤖', mult: 6 },                   // everyone who fights the Scrap Titan
     builder:   { name: "Builder's Crate", color: '#eab308', icon: '🏗️', mult: 3 },                   // Great Works stages you helped build
-    farm:      { name: 'Farm Crate',      color: '#84cc16', icon: '🌾', mult: 1, farm: true },        // farm level-ups, big hauls to the Capital market
     daily:     { name: 'Daily Crate',     color: '#10b981', icon: '📅', mult: 2 },                   // all three daily quests, 7-day streaks
     mythic:    { name: 'Mythic Crate',    color: '#ff3d7f', icon: '🌈', mult: 40 },                  // very rare: legendary crates, top achievements   // Sky Isles keys: rebirths, new isles, Index milestones, Sky Vaults   // Basement keys: every new 5th floor, Furnace Wardens, Bounties, rare drops
   };
@@ -817,6 +834,8 @@
       ['floorsBuilt', 'Tower', '🏗️', 'Architect', (n) => `Build ${fmt(n)} floors in total`, 'floorsBuilt', [1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500]],
       ['linesBought', 'Tower', '🧱', 'Line Tycoon', (n) => `Buy ${fmt(n)} conveyor lines in total`, 'linesBought', [5, 25, 100, 250, 500, 1000, 2500, 10000]],
       ['upgradesBought', 'Tower', '🔧', 'Tinkerer', (n) => `Buy ${fmt(n)} upgrade levels`, 'upgradesBought', [10, 100, 500, 2500, 10000, 50000, 250000]],
+      ['shinies', 'Tower', '✨', 'Shiny Hunter', (n) => n > 1 ? `Find ${fmt(n)} Shiny Droppers` : 'Find a Shiny Dropper', 'shiniesFound', [1, 3, 10, 25, 50]],
+      ['vips', 'Tower', '🎩', 'Host', (n) => `Welcome ${fmt(n)} tower VIPs`, 'vipsMet', [1, 10, 50, 200, 1000, 5000]],
       ['upgradersAdded', 'Tower', '🔮', 'Gatekeeper', (n) => `Add ${fmt(n)} Ore Upgraders`, 'upgradersAdded', [5, 25, 100, 500, 2000, 5000]],
       ['vaultCollects', 'Tower', '🏦', 'Collector', (n) => `Collect your Tower Core vault ${fmt(n)} times`, 'vaultCollects', [1, 10, 50, 200, 1000]],
       ['offlineCash', 'Wealth', '🌙', 'Sleep Earner', (n) => `Earn $${fmt(n)} while away`, 'offlineCash', [1e4, 1e6, 1e8, 1e10, 1e12, 1e15, 1e18]],
@@ -1023,7 +1042,7 @@
         { hp: 0.3, gap: [1000, 1600], spd: 1.3, text: 'THE VOID HERALD UNLEASHES THE VOID', pats: [{ k: 'pull', ms: 2400, str: 5.5, r: 4.2, m: 1.5 }, { k: 'rain', n: 9, r: 2, warn: 1100, m: 1.2 }, { k: 'spiral', arms: 5, ms: 3000, every: 110, turn: 0.22, bs: 7.5, c: 4, m: 0.6 }, { k: 'home', n: 8, bs: 6.5, turn: 2.2, c: 4, m: 0.9 }] },
       ] } },
   };
-  for (const [k, E] of Object.entries(ENEMIES)) { E.from = E.z * 10 + (E.boss ? 10 : E.at || 1); if (E.boss) E.ranged = E.ranged || null; }
+  for (const E of Object.values(ENEMIES)) { E.from = E.z * 10 + (E.boss ? 10 : E.at || 1); if (E.boss) E.ranged = E.ranged || null; }
   // Floor hazards (rectangles in a layout's haz list): water slows you, ice is slippery, acid / lava / void hurt every
   // moment you stand in them (jump over them!). dps = base damage per second at B1 (scaled like enemy damage).
   const BSM_HAZ = {
@@ -1141,7 +1160,7 @@
      24 x 24 layouts. A room = { W, D, obs, haz, name, spawn, hatch, chest }: obs/haz as in BSM_LAYOUTS, h >= BSM_WALL = a wall.
      Every room is checked: the arrival spot, the hatch and the chest are clear and you can walk to every open spot. */
   const BSM_WALL = 4.6;
-  const roomBase = (W, D) => ({ W, D, spawn: [W / 2, D - 3], hatch: [W / 2, 2.2], chest: [W / 2 + 4.5, D - 0.75] });
+  const roomBase = (W, D) => ({ W, D, spawn: [W / 2, D - 3], hatch: [W / 2, 2.2], chest: [W / 2 + 4.5, D - 0.75], box: [W / 2 - 4.2, D - 0.85], pap: [W / 2 - 4.2, 2.2] });
   const roomFromLayout = (i) => { const L = BSM_LAYOUTS[i] || BSM_LAYOUTS[0]; return { ...roomBase(24, 24), obs: L.obs.map((o) => o.slice()), haz: (L.haz || []).map((h) => h.slice()), name: L.name, lay: i }; };
   // where you can stand (0.5 m grid, cover blocks a player's circle; hazards don't). Returns { ok, cells } (cells = reachable [x, y])
   function bsmRoomCheck(R) {
@@ -1151,6 +1170,7 @@
     const at = (x, y) => Math.min(ny - 1, Math.max(0, Math.floor(y / S))) * nx + Math.min(nx - 1, Math.max(0, Math.floor(x / S)));
     const clearAround = (p, r) => !R.obs.some((o) => { const cx = Math.max(o[0], Math.min(o[2], p[0])), cy = Math.max(o[1], Math.min(o[3], p[1])); return Math.hypot(p[0] - cx, p[1] - cy) < r; });
     if (!clearAround(R.spawn, 2.2) || !clearAround(R.hatch, 2.0) || !clearAround(R.chest, 1.2) || R.chest[0] > R.W - 0.8) return { ok: false };
+    if ((R.box && !clearAround(R.box, 1.1)) || (R.pap && !clearAround(R.pap, 1.1))) return { ok: false };
     if ((R.haz || []).some((h) => Math.hypot(Math.max(h[0], Math.min(h[2], R.spawn[0])) - R.spawn[0], Math.max(h[1], Math.min(h[3], R.spawn[1])) - R.spawn[1]) < 2.2 || Math.hypot(Math.max(h[0], Math.min(h[2], R.hatch[0])) - R.hatch[0], Math.max(h[1], Math.min(h[3], R.hatch[1])) - R.hatch[1]) < 2)) return { ok: false };
     const seen = new Uint8Array(nx * ny), q = [at(R.spawn[0], R.spawn[1])]; if (!free[q[0]]) return { ok: false }; seen[q[0]] = 1;
     for (let k = 0; k < q.length; k++) { const c = q[k], i = c % nx, j = (c - i) / nx; for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= nx || b >= ny) continue; const n = b * nx + a; if (free[n] && !seen[n]) { seen[n] = 1; q.push(n); } } }
@@ -1418,6 +1438,23 @@
   const combatLevel = (xp) => skillLevel(xp, COMBAT_MAX);
   const bsmMaxHp = (b) => Math.round((BSM.baseHp + 20 * ((b.perks && b.perks.vitality) || 0) + 5 * (combatLevel(b.xp) - 1)) * (1 + 0.1 * bsmLv(b, 'armor')));
   const bsmDmgBonus = (b) => (1 + 0.02 * (combatLevel(b.xp) - 1)) * (1 + 0.06 * bsmLv(b, 'fire'));
+  // ===== Basement Arcade (CoD Zombies loop: kill combos, power-up drops, Mystery Box & Pack-a-Punch) =====
+  const BSM_COMBO = { ms: 4500, bossMs: 6000, tiers: [[3, 1.25, 'STREAK'], [6, 1.5, 'RAMPAGE'], [12, 2.0, 'MAYHEM'], [25, 2.5, 'UNSTOPPABLE!']] };
+  const bsmComboMult = (n) => { let m = 1; for (const [k, v] of BSM_COMBO.tiers) if ((n || 0) >= k) m = v; return m; };
+  const bsmComboLabel = (n) => { let l = ''; for (const [k, , s] of BSM_COMBO.tiers) if ((n || 0) >= k) l = s; return l; };
+  const BSM_DROPS = {
+    instakill: { id: 'instakill', name: 'Insta-Kill',   icon: '💀', color: '#ef4444', ms: 15000, desc: 'One-shot normal enemies, ×3 vs bosses' },
+    double:    { id: 'double',    name: 'Double Scrap', icon: '💰', color: '#facc15', ms: 20000, desc: '×2 Scrap and ×2 Combat XP' },
+    overdrive: { id: 'overdrive', name: 'Overdrive',    icon: '⚡', color: '#38bdf8', ms: 15000, desc: '+50% fire rate and +25% move speed' },
+    nuke:      { id: 'nuke',      name: 'Kaboom!',      icon: '💥', color: '#fb923c', ms: 0,     desc: 'Vaporizes non-boss enemies + bonus Scrap' },
+    medkit:    { id: 'medkit',    name: 'Max Health',   icon: '❤️', color: '#4ade80', ms: 4000,  desc: 'Full heal + 4 s shield' },
+  };
+  const BSM_DROP_IDS = Object.keys(BSM_DROPS);
+  const BSM_PAP_MAX = 3;
+  const bsmPapBonus = (lv) => ({ dmg: 1 + 0.45 * (lv || 0), rate: 1 + 0.15 * (lv || 0) });
+  const bsmPackCost = (d, lv) => Math.round(250 * bsmScrapMult(Math.max(1, d || 1)) * Math.pow(2.2, lv || 0));
+  const bsmMysteryCost = (d) => Math.round(140 * bsmScrapMult(Math.max(1, d || 1)));
+  const bsmLoanLv = (d) => ({ d: Math.min(35, Math.floor((d || 1) * 0.6)), r: Math.min(12, Math.floor((d || 1) * 0.25)), c: Math.min(12, Math.floor((d || 1) * 0.25)) });
   // Bestiary: kill milestones per enemy type: each tier +5% damage against it and +5% Scrap from it
   const BEST_TIERS = [25, 100, 500, 2000, 10000, 50000];
   const bestTier = (n) => { let t = 0; while (t < BEST_TIERS.length && (n || 0) >= BEST_TIERS[t]) t++; return t; };
@@ -1482,7 +1519,6 @@
   ];
   const COS = {};
   const cosAdd = (id, o) => { COS[id] = { id, ...o }; };
-  const rar = (i, n, list) => list[Math.min(list.length - 1, Math.floor((i / n) * list.length))];
   // ---- player: tops ----
   COLORS.slice(0, 24).forEach(([n, c], i) => cosAdd('top_tee_' + i, { slot: 'top', style: 'tee', name: n + ' Tee', col: c, rarity: i < 16 ? 'common' : 'rare' }));
   COLORS.slice(0, 12).forEach(([n, c], i) => cosAdd('top_tank_' + i, { slot: 'top', style: 'tank', name: n + ' Tank Top', col: c, rarity: 'common' }));
@@ -1710,34 +1746,116 @@
   const cosUnlocked = (p, c) => { const i = cosMilestone(c); return i >= 0 && msDone(p, i); };
   // what a crate can drop: player items + hand items + tower exclusives (not the shop's tower pieces)
   const CRATE_POOL = COS_LIST.filter((c) => !c.shop && !c.base && c.mil === undefined && !c.pk);
-  // 🎰 Casino: Slots (RTP ~97.9%), Wheel of Fortune (~96.5%), Coin Flip (pays x1.94 = 97%). Bets: up to 25% of your cash.
-  const CASINO = {
-    maxShare: 0.25, minBet: 10, gapMs: 1100,
-    slots: { sym: [['🍒', 30], ['🍋', 24], ['🔔', 18], ['⭐', 12], ['💎', 7], ['7️⃣', 4]], three: { '🍒': 4, '🍋': 8, '🔔': 15, '⭐': 30, '💎': 100, '7️⃣': 500 }, twoCherry: 1.5, oneCherry: 0.4, ms: 2400 },
-    wheel: { segs: [0, 1.2, 0, 0.5, 0, 2, 0, 1.2, 0, 6, 0, 0.5, 0, 1.2, 0, 3, 0, 0.5, 2, 1.2], ms: 3600 },   // 20 segments: 9 x0, 3 x0.5, 4 x1.2, 2 x2, 1 x3, 1 x6
-    coin: { pay: 1.94, ms: 1300 },
-    // European roulette: 37 pockets, pays like the real table (RTP 36/37 = 97.3%)
-    roulette: { ms: 4600, order: [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26],
-      red: [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36] },
-    // Crash: the multiplier grows e^(k t); the crash point is 0.97 / (1 - u) (3% of rounds crash at once), capped at 1000x
-    crash: { k: 0.09, edge: 0.97, max: 1000 },
-    // Blackjack: infinite shoe, dealer stands on all 17s, blackjack pays 3:2, double on any first two cards
-    bj: { bjPay: 2.5 },
-    // one free spin a day on the wheel: these prizes instead of multipliers
-    free: [['🔑 Common key', 'key_c', 6], ['💎 Rare key', 'key_r', 3], ['🎰 Cash (2 min of income)', 'cash', 6], ['🚀 Boost', 'boost', 4], ['👑 Legendary key', 'key_l', 1]],
-  };
-  const casinoMaxBet = (cash) => Math.max(0, Math.floor((cash || 0) * CASINO.maxShare));
-  // roulette bets: what a pick covers and what it pays (stake included)
-  const rouletteWin = (pick, n) => { const R = CASINO.roulette.red, t = pick && pick.type;
-    if (t === 'num') return (pick.n | 0) === n ? 36 : 0; if (n === 0) return 0;
-    if (t === 'red') return R.includes(n) ? 2 : 0; if (t === 'black') return !R.includes(n) ? 2 : 0; if (t === 'odd') return n % 2 ? 2 : 0; if (t === 'even') return n % 2 ? 0 : 2;
-    if (t === 'low') return n <= 18 ? 2 : 0; if (t === 'high') return n >= 19 ? 2 : 0; if (t === 'd1') return n <= 12 ? 3 : 0; if (t === 'd2') return n >= 13 && n <= 24 ? 3 : 0; if (t === 'd3') return n >= 25 ? 3 : 0; return 0; };
-  const crashMult = (ms) => Math.min(CASINO.crash.max, Math.exp(CASINO.crash.k * Math.max(0, ms) / 1000));
-  const bjValue = (cards) => { let v = 0, a = 0; for (const c of cards) { const r = c.slice(0, -1); if (r === 'A') { a++; v += 11; } else v += ['J', 'Q', 'K'].includes(r) ? 10 : +r; } while (v > 21 && a) { v -= 10; a--; } return v; };
   // 📰 What's new: shown once after each update (newest first). Add an entry at the TOP with a new id for every update.
   const FEEDBACK_MIN_PLAY = 15 * 60;   /* 💌 seconds of playtime before a player can send feedback (keeps out drive-by spam) */
   // 📰 What's new list is below.
+  // ---------------- Tower VIPs & Shiny machines (F3/F4, @claude-e) ----------------
+  // F4: every dropper bought or upgraded has a small chance to turn Shiny (m.sh = 1): +25% drop rate, rainbow band. Gone on Ascension.
+  const SHINY = { chance: 1 / 400, rate: 1.25 };
+  // F3: while you're online a VIP turns up by the elevator of one of your floors every 4-7 min (up to 3 wait). Walk up and press E.
+  const VIP = {
+    every: [4 * 60000, 7 * 60000], max: 3, reach: 3,
+    gildMs: 60000, gildMult: 5, gildMin: 0.05,   /* Prospector: x5 gilded chance (at least 5%) on that floor for 60 s */
+    spendSecs: 90, keyChance: 0.15,
+    TYPES: {
+      spender: { icon: '💼', name: 'Big Spender', col: '#22c55e', hat: '#14532d', desc: 'pays 90 s of this floor\'s income at once' },
+      prospector: { icon: '⛏️', name: 'Prospector', col: '#f59e0b', hat: '#78350f', desc: '×5 gilded ore on this floor for 60 s' },
+      inspector: { icon: '📋', name: 'Inspector', col: '#3b82f6', hat: '#1e3a8a', desc: 'a free machine upgrade on this floor' },
+      locksmith: { icon: '🗝️', name: 'Locksmith', col: '#a855f7', hat: '#4c1d95', desc: 'maybe a crate key (15%), or a tip' },
+    },
+  };
+  const VIP_IDS = Object.keys(VIP.TYPES);
+  /* where VIP number i (0-2 in the queue) stands on a floor: in a row just east of the elevator, north of the first line */
+  const vipSpot = (F, i) => ({ x: F.elev.x + 3.6 + (i || 0) * 1.4, y: F.elev.y + 1.2 });
+  // ===== Mountain Express. Rotate among the newest producing ores.
+  function freightOffer(rates, now, rush) {
+    const ores = Object.keys(rates).filter(t => ITEMS[t] && rates[t] > 0)
+      .sort((a, b) => ITEMS[b].price - ITEMS[a].price).slice(0, 3);
+    if (!ores.length) return null;
+    const ore = ores[Math.floor(now / 600000) % ores.length];
+    return { ore, rush, target: Math.ceil(rates[ore] * (rush ? 150 : 135)), seconds: rush ? 120 : 180 };
+  }
+  function freightTick(job, now, shipped, asc) {
+    if (job.result) return;
+    if (job.asc !== asc || now >= job.end) return job.result = 'missed';
+    job.count = Math.min(job.target, job.count + shipped);
+    if (job.count === job.target) return job.result = 'paid';
+  }
   const CHANGELOG = [
+    { id: '2026-12-15-mode-cleanup', date: 'Dec 15, 2026', title: 'Retired modes and refunds', items: [
+      'We removed the Farm, Critter Ranch, Fishing and Casino from the game. Older saves still get the one-time refund for Farm Coins, Shells, Farm Crate keys and level progress on login.'
+    ] },
+    { id: '2026-12-15-map-view', date: 'Dec 15, 2026', title: 'World map', items: ['Panning the map now loads the area you’re looking at.'] },
+    { id: '2026-12-15-bsm-arcade', date: 'Dec 15, 2026', title: '🧟 The Basement: Arcade Survival Overhaul', items: [
+      '💀 Power-Up Drops: enemies drop Insta-Kill, Double Scrap, Overdrive (+50% fire rate & +25% speed), Kaboom! Nukes and Full Medkits right in the arena.',
+      '🔥 Kill Combo & Chain Rounds: chain rapid kills up to ×2.5 Scrap, track the last stragglers with the target radar, and auto-chain straight into the next round (or toggle Chain off to pause).',
+      '🎲⚡ Mystery Crate & Pack-a-Punch: spend Scrap inside the room to roll Mystery Loaner guns or Pack-a-Punch your weapon up to Tier III (+135% dmg, +45% fire rate).'
+    ] },
+    { id: '2026-12-15-deepworks', date: 'Dec 15, 2026', title: '⛏ Deepworks • Prison Mine', items: [
+      'Open Deepworks in the mine to switch charged strikes, train three flying companions and build your pickaxe skill tree. Redistribute points for free.',
+      'Mine glowing targets for triple charge and pick XP. Every miner helps crack the server geode for a minute of double Tokens. Your build survives Prestige.'
+    ] },
+    { id: '2026-12-15-purr2', date: 'Dec 15, 2026', title: '🐾 Purr Tycoon: Synergies, Breeds & Thousand Paws', items: [
+      '🤝 Synergy upgrades (Vol. I at 15 & Vol. II at 75 of paired units) link units together with cross-production bonuses.',
+      '🐈 Breed Specializations unlock at 15 Alley Cats + 1 of a unit, doubling Alley Cats and boosting that unit per Alley Cat owned.',
+      '🔴 Thousand Paws (+0.1 per non-pointer unit, ×5 / ×10 / ×20) scales Laser Pointers and petting together, plus 5 new petting tools and 5 achievements.'
+    ] },
+    { id: '2026-12-15-express', date: 'Dec 15, 2026', title: '🚂 Mountain Express', items: [
+      'Open Goals (J) after building a line. Take a steady delivery or race the summit train for double pay. Upgrade your droppers and belts or use Overdrive to beat the clock.',
+      'Sales still pay normally. Stay online to load the train. A new contract opens ten minutes after departure.'
+    ] },
+    { id: '2026-12-15-purr1', date: 'Dec 15, 2026', title: '🐱 New: Purr Tycoon', items: [
+      '🐱 Press 4 (or Travel → Purr Tycoon) for a cosy clicker: pet the big cat for purrs, adopt Laser Pointers, Alley Cats, Cardboard Boxes, Cat Cafés and 4 more tiers that purr for you, even while you are away (at your offline rate).',
+      '🎁 Upgrades double each unit at 1, 5, 25, 50, 100, 150 and 200 owned; petting tools, treats and Yarn Balls (stronger with every achievement: +4% Affection each).',
+      '✨ Catch the Golden Laser Dot when it bounces by: Lucky purrs, Zoomies (×7 production) or Laser Frenzy (×777 petting). Buffs multiply when they overlap.',
+      '🏆 42 achievements to start with. More depth (synergies, Nine-Lives Ascension, minigames) is coming in stages.',
+    ] },
+    { id: '2026-12-15-retire', date: 'Dec 15, 2026', title: '🪦 Farm, Fishing and the Casino have closed', items: [
+      '🪦 The Farm, the Fishing Lake and the Casino are retired, so the game can focus on your tower, the Mine, the Basement and Parkour. Their doors, buttons and hotkeys are gone.',
+      '🏙️ Farm Mastery and Angler Mastery no longer add to tower sales, and the Farmers and Anglers leaderboards are closed.',
+      '💵 Refund (once, on your next login): leftover 🪙 Farm Coins and 🐚 Shells become cash (1 second of your tower production per 100, up to 2 hours), every 🌾 Farm Crate key becomes a Common Crate key, and you get 1 Rare Crate key per 10 Farm or Fishing levels.',
+      '💾 Your farm and fishing progress is kept in your save, just not playable.'
+    ] },
+    { id: '2026-12-14-mobile', date: 'Dec 14, 2026', title: '📱 Better on phones', items: [
+      '📱 The ⛶ ☰ 💬 buttons moved to the top-right corner: they no longer cover your cash panel or the mine / Basement / casino counters.',
+      '📱 Mode panels (mine, Basement, casino, farm, fishing) are bigger and readable on phones, sit below the counters and scroll instead of hiding under the action buttons.',
+      '📱 Parkour and fishing buttons sit beside the action buttons in landscape; the Basement health bar is back on screen in portrait; fishing tells you to tap instead of click.',
+      '⚡ Auto graphics now starts phones, tablets and weak graphics chips on Medium: smoother and cooler phones. Pick High in Menu → Graphics if yours can take it.',
+    ] },
+    { id: '2026-12-14-codex', date: 'Dec 14, 2026', title: '📖 The Ore Codex', items: [
+      '📖 New Ore Codex (Tower panel → 📖 Codex, or Menu): every tower ore of every floor set and its ✨ gilded variant. Ship an ore to discover it; unknown ones wait as dark ??? slots.',
+      '★ Each ore earns up to 5 mastery stars (1K / 100K / 10M / 1B / 100B shipped). All 5 grades of a family at ★3: +2% value for that family.',
+      '🎁 Every floor set is a Codex page: 10%, 25%, 50% and 95% of a page pay crate keys, a ⭐ Prestige Star and a 🌈 Mythic key, once each. The Codex is kept through Ascension.',
+    ] },
+    { id: '2026-12-14-juice', date: 'Dec 14, 2026', title: '✨ Juicier tower: rolling cash, shimmering buttons, floor and medal effects', items: [
+      '💵 Your cash counter now rolls up smoothly, and big one-off gains (vault, rewards, wins) make it pulse gold.',
+      '🎵 Quick purchases climb the scale: every buy within 1.5 s rings a semitone higher (up to an octave), held buys too.',
+      '✨ A button, console or Lines-menu row shimmers once the moment you can afford it.',
+      '🏗️ Building a floor sweeps a band of light up the glass, its ceiling lights flicker on and a rising chord plays. Every 10th floor fires a gold beacon from your roof.',
+      '🏅 New Floor Medals fly from you to their slots on the tower walls; Diamond medals keep the big fanfare.',
+    ] },
+    { id: '2026-12-14-ascend', date: 'Dec 14, 2026', title: '⭐ Bigger Ascensions: bonus Stars, run report and a ceremony', items: [
+      '⭐ Ascending now pays bonus Stars for how far your run got: +1 for every 1000x cash earned this run and +1 per 10 Floor Medals on this run\'s floors (up to +50% of the normal payout). The Tower panel (V) shows "Ascend now: +X ⭐" live and what gets you the next one.',
+      '📜 After every Ascension you get a run report: run time, cash earned, medals, every Star you got (base, bonus, run milestones) and your time to floor 10 / 25 / 50 against your last run and your personal best.',
+      '🌟 Ascending is a moment now: a flash, a rising fanfare and a beam of light from your tower into the sky that everyone nearby can see.',
+    ] },
+    { id: '2026-12-14-vip', date: 'Dec 14, 2026', title: '🎩 Tower VIPs and ✨ Shiny Droppers', items: [
+      '🎩 VIPs now visit your tower while you play: every few minutes one waits by the elevator on one of your floors. Walk up and press E. Big Spender pays 90 s of that floor\'s income, Prospector makes the floor\'s ore ×5 more likely to be gilded for a minute, Inspector upgrades a machine for free, Locksmith might hand you a crate key.',
+      '🎩 Up to 3 VIPs wait for you, so you never miss one by being busy. They don\'t pile up while you\'re offline.',
+      '✨ Every dropper you buy or upgrade has a 1 in 400 chance to turn Shiny: +25% drop rate and a rainbow band. The whole server hears about it! Shinies found is in Stats and has its own achievement.',
+    ] },
+    { id: '2026-12-14-goal', date: 'Dec 14, 2026', title: '🎯 Next goal and richer sales', items: [
+      '🎯 A new Next goal line under Next floor shows the cheapest thing left to buy in your tower (a machine level, an Ore Upgrader or a new line) and how long until you can afford it. Click it for the Tower panel.',
+      '💰 Higher lines sound and look richer: their ore glows brighter, their Export Docks pop more and bigger coins and ring a higher ka-ching. Gilded ore sparkles when it sells.',
+    ] },
+    { id: '2026-12-14-run', date: 'Dec 14, 2026', title: '🏁 Run milestones', items: [
+      '🏁 Every run now has its own milestones: reach floor 5, 10, 25 and every 25 floors after that, and have 10 → 2000 lines standing. Each pays a crate key, and every 50th floor also pays ⭐ 1 Prestige Star.',
+      '🔁 They start over every time you Ascend, so rewards keep coming after an Ascension. Progress shows in the Tower panel (V).',
+    ] },
+    { id: '2026-12-14-away', date: 'Dec 14, 2026', title: '👋 Welcome-back report and 📅 event calendar', items: [
+      'When you log in after a while, a report shows what your tower did while you were away: cash, ore shipped, Great Works points and keys. One button collects your Tower Core vault.',
+      'New 📅 Event calendar (Menu → Event calendar): the next world event and what it will be, the Scrap Titan\u2019s next attack and when the new day starts.',
+    ] },
     { id: '2026-12-11a', date: 'Dec 11, 2026', title: '🎨 A cleaner look', items: [
       'The whole world has one clean, stylized look: smooth colours instead of photo textures, a clear sky, softer tower floors and a tidier mine with round ore spots.',
       'A lighter screen: the places (Mine, Basement, Farm, Casino, Fish, Run, Works, Raid) sit under one 🧭 Travel button, News and Feedback are in the Menu, and hotkeys show when you hover a button.',
@@ -2236,22 +2354,24 @@
   /* the checkpoint pad you're standing on (1...), or 0 */
   const pkCpAt = (x, y, z) => { for (const q of PARKOUR.CP) if (Math.abs(z - q.h) < 0.4 && pkIn(q, q, x, y, 0.6)) return q.cp; return 0; };
   return {
-    CASINO, casinoMaxBet, rouletteWin, crashMult, bjValue, CHANGELOG, FEEDBACK_MIN_PLAY, PARKOUR, PK, PK_SECTIONS, PK_PER_DAY, pkDayKey, pkPick, pkBuild, pkSetDay, pkAt, pkSupport, pkGround, pkHit, pkCeil, pkStep, pkCpAt,
+    CHANGELOG, FEEDBACK_MIN_PLAY, PARKOUR, PK, PK_SECTIONS, PK_PER_DAY, pkDayKey, pkPick, pkBuild, pkSetDay, pkAt, pkSupport, pkGround, pkHit, pkCeil, pkStep, pkCpAt,
     MILESTONES, msDone, msCount, cosMilestone, cosUnlocked, achTiers,
     COS, COS_LIST, COS_RARITY, RARITY_ORDER, PLAYER_SLOTS, TOWER_SLOTS, SLOT_INFO, SKIN_TONES, HAIR_STYLES, HAIR_COLORS, cosOfSlot, climbOf, gateText, CRATE_POOL,
     TICK_MS, TICK, CHUNK, AOI, DIRS, ck, parseCk, chunkOf, districtOfChunk, dk, isHubChunk, isRoadChunk, roadAt, hubSites, spiral, districtName,
     hash2, vnoise, RAWS, tileInfo, chunkTiles, vaultOf, inVault, TOWER, footOf, inFoot, isElevTile, wallBlocks,
+    CODEX, codexStars, codexFamIds, codexFamDone, codexFamBonus, codexPage, codexNeed, codexReward, ORE_LIST,
     ITEMS, ITEM_IDS, LINES, LINE_SLOTS, V2_SLOTS, lineMachines, slotAt, usedSlots, lineCost, addonCost,
     absF, topFloorLines, topFloorReady, floorReqLv, floorReqUpg, floorReqExp, floorReqText, linePos, lineValueMult, floorOreMult, orePriceAt, beltTierFor, ORE_BASE, ERA_SETS, ORE_STEP, oreOfFloor, floorsInSet, maxFloorsFor, ascSellMult, oreValue, MACHINES, MACHINE_ORDER, machineCost, GILD_MULT, BELT_TIERS, TIER_COLORS, UPGRADER_MAX_PASSES, upgraderMult, exportBonus, holdBuyGap,
-    canUpgrade, maxLevel, tierName, tierStat, upgradeCost, levelOf, upgradesSpent, countOf, claimCost,
-    sideMult, farmTowerMult, fishTowerMult, fishTrophyTiers, pkrTowerMult,
+    canUpgrade, maxLevel, tierName, tierStat, upgradeCost, levelOf, upgradesSpent, countOf,
+    sideMult, pkrTowerMult,
     PRISON_SHOP, OLD_TOWER_PERKS, BSM_SHOP, BSM_CORES, bsmLv, prisonLv, pmShards, pmDrops, pmSpeed, enchMax, COMBO, comboMult, MINE_CONTRACTS, contractTarget, RUSH, pickCost, MINE, BLOCKS, RANKS, rankCost, prestigeCost, rankQuota, rankReady, MINE_PACE, prestigeTier, MINING_MAX, COMBAT_MAX, MINE_XP_RATE, SKILL_XP, skillLevel, mineSellMult, mineMastery, masteryMult, mineComposition, ENCHANTS, BACKPACK, bpCap, mineSize, mineExpandCost, breakTime,
-    QUESTS, walkSpeed, SPRINT, CORE, STAR_FLOOR_EVERY, ascendStars, PRESTIGE_SHOP, shopLv, offlineRate, floorPrice,
+    freightOffer, freightTick, QUESTS, walkSpeed, SPRINT, CORE, STAR_FLOOR_EVERY, ascendStars, ascendBonus, ASC_BONUS, RUN_MARKS, runGoals, runGoalVal, PRESTIGE_SHOP, shopLv, offlineRate, floorPrice,
     MEDALS, MEDAL_BONUS, lineProgress, floorProgress, medalOfProgress, medalCount, mineTheme, blockColor, sc, xpForLevel, FLOOR_XP, levelReward, PICKAXES, BOOSTS, BOOST_DESC, boostText, boostMult, pickBoost, CRATE_POOLS, poolOf, poolW, rollPool, poolOdds, CRATES, LEVEL_UNLOCKS, ACH_TRACKS, achReward, ACH_TIERS, achPoints, DAILY_POOL, sumProduced, GUILD, BOSS, bossHitDamage, DAY_MS,
     fmt, bossComboMult,
+    SHINY, VIP, VIP_IDS, vipSpot,
     BSM_WALL, bsmRoomGen, bsmRoomCheck, bsmFreeSpot, BSM_ZONES, bsmZone, bsmZoneIdx, bsmLoop, BSM_HAZ, bsmHazAt, GUN_TIERS, gunKills, gunTier, tierPerks, GUN_MASTERY, GUN_VARIANTS, VARIANT_IDS, VARIANT_FLOORS, variantCost, variantOpen, gunDef, gunCap,
     BSM, ENEMIES, bsmRay, BSM_EYE, bsmHpMult, bsmDmgMult, bsmScrapMult, bsmBossFloor, bsmBoss, BSM_LAYOUTS, BSM_MODS, bsmPush, bsmBlocked, bsmInObs, bsmRayBox: rayBox, bsmFloorPlan, GUNS, GUN_IDS, GUN_MODS, WONDER_PARTS, wonderParts, gunChain, gunDps, GUN_MODSET, gunMod, gunSpinUp, gunSpread, gunBlast, gunSplash, gunRangeMult, OLD_MODCOST, gunLv, modCost, gunDmg, gunRate, PERKS, perkCost, bsmMaxFloor, bsmCheckpoint, bsmTowerMult, bsmCrit, bsmCritMult, bsmSpeed, bsmDodgeCd, bsmJumps,
-    combatLevel, bsmMaxHp, bsmDmgBonus, BEST_TIERS, bestTier, bestReward, BOUNTY_KINDS, bountyText, bountyReward,
+    combatLevel, bsmMaxHp, bsmDmgBonus, BSM_COMBO, bsmComboMult, bsmComboLabel, BSM_DROPS, BSM_DROP_IDS, BSM_PAP_MAX, bsmPapBonus, bsmPackCost, bsmMysteryCost, bsmLoanLv, BEST_TIERS, bestTier, bestReward, BOUNTY_KINDS, bountyText, bountyReward,
     WORKS, WORK_IDS, WORK_STAGES, WORK_TARGETS, WORK_FLOOR_K, workFloorTarget, workFloorStage, floorsBuiltOf, WORK_DAILY_FULL, WORK_OVER_CAP, workStage, workPoints, worksEffects, WORK_POINT_RATE, WORK_SHARE_DEFAULT, CONTRIB_RANKS, contribRank,
   };
 });

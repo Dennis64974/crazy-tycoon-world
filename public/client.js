@@ -11,15 +11,16 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { createMusic } from './music.js';
 import { createSfx } from './sfx.js';
-import { createRanchUI } from './ranch.js';   // 🐾 Critter Ranch menu (public/ranch.js)
-import { createFishMode } from './fish.js';   // 🎣 Fishing: 3D spot, HUD and menu (public/fish.js)
 import { createLife } from './life.js';
-import { createPortals } from './portals.js';   // 🌿 ambient life: townsfolk, pigeons, birds, butterflies, motes (public/life.js)
+import { createPortals } from './portals.js';
+import { createVips } from './vip.js';   // 🎩 Tower VIPs + ✨ Shiny droppers (F3/F4)   // 🌿 ambient life: townsfolk, pigeons, birds, butterflies, motes (public/life.js)
+import { createCodexUI } from './codex.js';   // 📖 Ore Codex menu (public/codex.js, F2)
+import { createPurrMode } from './purr.js';   // 🐱 Purr Tycoon: full-screen clicker panel (public/purr.js, rules shared/purr.js)
 import { createParkourMode } from './parkour.js';   // 🏃 Parkour: courses, moves, HUD and menu (public/parkour.js)
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildFpHand } from './fphand.js';   // 🧤 first-person hand mesh (public/fphand.js)
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { prop, createPropBatch, loadKenney, cullProps, loadBlasters, loadModel, setStylized } from './models.js';
+import { prop, createPropBatch, loadKenney, cullProps, loadBlasters, setStylized } from './models.js';
 import { makeBsmKit } from './bsm-models.js';   // 🔫 Basement 2.0 enemy models + zone dressing   // 📦 real 3D props (CC0 glTF models in public/models)
 
 const G = window.G, fmt = G.fmt, CH = G.CHUNK;
@@ -216,7 +217,7 @@ const clouds = (() => {
   m.frustumCulled = false; m.renderOrder = -1; scene.add(m); return { m, list, towers: [] };
 })();
 function tickClouds(dt) {
-  const cx = camera.position.x, cz = camera.position.z, m = clouds.m; m.visible = !!GFX_NOW.clouds && !S.inMine && !S.inFish && !S.inPkr;
+  const cx = camera.position.x, cz = camera.position.z, m = clouds.m; m.visible = !!GFX_NOW.clouds && !S.inMine && !S.inPkr;
   if (!m.visible) return;
   /* 🏙️ towers tall enough to reach the clouds (refreshed every second): puffs shrink away as they drift up to a wall, so no cloud ever pokes inside a tower */
   const now = performance.now(), TW = clouds.towers;
@@ -391,6 +392,9 @@ const perf = { frames: 0, t: 0, fps: 60, lowFor: 0, highFor: 0, ups: 0, dyn: 1, 
    hardware acceleration off it's a software renderer) */
 const GPU_NAME = (() => { try { const gl = renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); return String((x && gl.getParameter(x.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || '?').replace(/^ANGLE \((.*)\)$/, '$1').replace(/\s*,?\s*(Direct3D|D3D|vs_\d)\S*.*$/i, '').replace(/^(NVIDIA|AMD|Intel), /, '').replace(/ \(0x[0-9a-f]+\)/gi, ''); } catch { return '?'; } })();
 const GPU_WEAK = /swiftshader|llvmpipe|software|basic render|microsoft basic|intel\(r\) (u?hd|iris)|intel.*graphics|radeon\(tm\) graphics|amd radeon graphics|vega \d+ graphics/i.test(GPU_NAME);
+/* 📱 Auto starts phones / tablets and weak chips on Medium (fewer pixels, hard 1024 shadows) instead of High, and never climbs past it */
+const AUTO_Q = GPU_WEAK || matchMedia('(pointer: coarse)').matches ? 1 : 2;
+if (SETTINGS.quality === 'auto') qualityLevel = AUTO_Q;
 function trackPerf(dt) {
   perf.frames++; perf.t += dt;
   if (perf.t >= 1) {
@@ -408,7 +412,7 @@ function trackPerf(dt) {
       // a short hitch (loading a big area) shouldn't leave you on low graphics forever: try one step back up after
       // 20 smooth seconds, at most twice per session so it can't keep flip-flopping
       perf.highFor = r > 0.96 ? perf.highFor + 1 : 0;
-      if (perf.highFor >= 20 && qualityLevel < 2 && perf.ups < 2 && !document.hidden) { perf.ups++; perf.highFor = 0; applyQuality(qualityLevel + 1); }
+      if (perf.highFor >= 20 && qualityLevel < AUTO_Q && perf.ups < 2 && !document.hidden) { perf.ups++; perf.highFor = 0; applyQuality(qualityLevel + 1); }
     }
   }
 }
@@ -418,8 +422,8 @@ let actx = null;
 function audio() { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return null; } } if (actx.state === 'suspended') actx.resume(); return actx; }
 addEventListener('pointerdown', () => audio(), { once: true });
 // 🎵 Background music: CC0 loops (public/music.js, public/music/), a playlist per place: day / night in the world, the mine, the Basement,
-// the farm, the casino, and up on the Sky Climb
-const music = createMusic({ ctx: () => actx, volume: () => SETTINGS.music, mood: () => (S.inPkr ? 'climb' : S.inBsm ? 'basement' : S.inMine ? 'mine' : S.inRanch ? 'farm' : S.inCas ? 'casino' : pkNear() && (S.pkz || 0) > 1.5 ? 'climb' : (S.night || 0) > 0.55 ? 'night' : 'day') });
+// and up on the Sky Climb
+const music = createMusic({ ctx: () => actx, volume: () => SETTINGS.music, mood: () => (S.inPkr ? 'climb' : S.inBsm ? 'basement' : S.inMine ? 'mine' : pkNear() && (S.pkz || 0) > 1.5 ? 'climb' : (S.night || 0) > 0.55 ? 'night' : 'day') });
 music.start();
 // Effects and ambience: layered synthesis, reverb that follows where you are, sounds placed in the world, footsteps.
 // Big stingers (level up, achievements, medals…) briefly duck the music.
@@ -973,7 +977,7 @@ function boardTexture(w, h) { const c = document.createElement('canvas'); c.widt
 // =====================================================================
 const S = {
   myId: null, me: null, x: 0, y: 0, chunks: new Map(), players: new Map(), meteors: [], shields: {}, items: new Map(),
-  market: null, contracts: [], project: null, lb: null, event: null, eventEnd: 0, districts: 1,
+  lb: null, event: null, eventEnd: 0, districts: 1,
   f: 0, towerChunk: null,
   keys: {}, mouse: { x: 0, y: 0, down: -1, rdrag: false },
   cam: { yaw: 0.6, pitch: 0.95, dist: 24, tx: 0, ty: 0, look: 0 }, connected: false, interact: null, floats: [], fx: [], inMine: false,
@@ -986,7 +990,7 @@ const streetProps = createPropBatch(worldRoot, { shadow: false }), floorProps = 
 let streetAt = 0;
 function updateStreetProps(now) {
   if (now - streetAt < 600) return; streetAt = now;
-  const R = Math.min(5, Math.max(PROP_K >= 1.5 ? 2 : 1, Math.ceil((45 * PROP_K - 16) / CH))), pcx = Math.floor(S.x / CH), pcy = Math.floor(S.y / CH), away = S.inMine || S.inBsm || S.inRanch || S.inCas || S.map;
+  const R = Math.min(5, Math.max(PROP_K >= 1.5 ? 2 : 1, Math.ceil((45 * PROP_K - 16) / CH))), pcx = Math.floor(S.x / CH), pcy = Math.floor(S.y / CH), away = S.inMine || S.inBsm || S.map;
   for (const cv of S.chunks.values()) { const near = !away && cv.streetSpots && Math.max(Math.abs(cv.cx - pcx), Math.abs(cv.cy - pcy)) <= R;
     if (near && !streetProps.has(cv.k)) streetProps.set(cv.k, cv.streetSpots); else if (!near && streetProps.has(cv.k)) streetProps.delete(cv.k); }
 }
@@ -1099,7 +1103,7 @@ function floorSpots(F, f) {
 }
 let floorPropsKey = '', cullN = 0;
 function updatePropBatches() {
-  const t = S.towerChunk && !S.inMine && !S.inBsm && !S.inRanch && !S.inCas && qualityLevel > 0 ? S.towerChunk : null, key = t ? t + '|' + S.f : '';
+  const t = S.towerChunk && !S.inMine && !S.inBsm && qualityLevel > 0 ? S.towerChunk : null, key = t ? t + '|' + S.f : '';
   if (key !== floorPropsKey) { floorPropsKey = key; if (!key) floorProps.delete('f'); else floorProps.set('f', floorSpots(G.footOf(G.parseCk(t)), S.f)); }
   updateStreetProps(performance.now());
   /* 👁️ props are only drawn near the camera (Low 25 m … Extreme 70 m; small ones at 55% of that) */
@@ -1201,8 +1205,7 @@ function groundCover(cv) {
   return out;
 }
 const depGeo = new THREE.DodecahedronGeometry(0.24), depMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.15 });
-const treeTrunk = cyl(0.16, 0.22, 1.1, 6), treeCrown = new THREE.ConeGeometry(1.0, 2.4, 7), treeMatT = std('#6b4423'), treeMatC = std('#2f7d32', { rough: 0.8 }), treeMatC2 = std('#a3b33a', { rough: 0.8 });
-for (const g of [...Object.values(TOWER_GEO), ...Object.values(ITEM_GEO), depGeo, treeTrunk, treeCrown]) keep(g);
+for (const g of [...Object.values(TOWER_GEO), ...Object.values(ITEM_GEO), depGeo]) keep(g);
 for (const m of [...Object.values(TOWER_MATS), ...Object.values(FLOOR_MATS), ...BELT_MATS, basicWhite, depMat]) keep(m);
 // 🌑 baked ambient occlusion: soft dark decals under every machine and along the foot of every tower wall. They give the
 // grounded look of real-time AO (GTAO) for one draw call per tower, so the presets no longer need the GTAO pass (which
@@ -1256,7 +1259,7 @@ function farGround(list) {
 function dropFarRegion(r) { worldRoot.remove(r.mesh); r.mesh.geometry.dispose(); for (const k of r.keys) if (!S.chunks.has(k)) treeSet(k, null); }
 function updateFarTerrain(now) {
   if (now - farAt < 700) return; farAt = now;
-  const on = GFX_NOW.view > 1.2 && !S.inMine && !S.inBsm && !S.inRanch && !S.inCas && !S.map && !S.f;
+  const on = GFX_NOW.view > 1.2 && !S.inMine && !S.inBsm && !S.map && !S.f;
   const want = new Map();
   if (on) { const [pcx, pcy] = G.chunkOf(S.cam.tx, S.cam.ty), RF = Math.min(40, Math.ceil(FOG_FAR / CH) + 1);
     for (let cy = pcy - RF; cy <= pcy + RF; cy++) for (let cx = pcx - RF; cx <= pcx + RF; cx++) { const k = G.ck(cx, cy); if (S.chunks.has(k)) continue;   /* queued chunks keep their far ground until they are built (it sits 2.5 cm under real ground) */
@@ -1327,7 +1330,6 @@ class ChunkView {
     for (const p of this.parts) { p.mesh.removeFromParent(); p.mesh.dispose(); }   // machine meshes live outside dyn
     this.near = undefined; this.nearOnly = []; this.detailShell = undefined;
     disposeTree(this.dyn); this.dyn.clear(); this.parts = []; this.shell = null; this.lines = null; this.texture = null; this.vaultGroup = this.roof = this.coreParts = null;
-    const mine = d.owner && d.owner.id === S.myId;
     // terrain texture
     const c = paintGround(this, d);
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = MAX_ANISO;
@@ -1419,6 +1421,7 @@ class ChunkView {
       else if (G.levelOf(m) > G.levelOf(o)) { this.pops.set(key, { t0: now, kind: 'up' }); burstWorld(m.x + 0.5, m.y + 0.5, G.TIER_COLORS[Math.min(G.levelOf(m), G.TIER_COLORS.length - 1)], 14, h); }
     }
     if (this.pops.size) for (const e of this.parts) this.writeMatrices(e, performance.now() / 1000);
+    vips.shinyDecor(this);   /* ✨ rainbow band on Shiny droppers (public/vip.js) */
   }
   // The Tower Core: a glowing reactor in the middle of the ground floor. Offline earnings wait here, the lever is Overdrive,
   // and the purple ring on its side is the portal to your mine.
@@ -1511,7 +1514,7 @@ class ChunkView {
     const roofG = new THREE.Group(); this.roof = roofG; this.dyn.add(roofG);
     const roof = new THREE.Mesh(box(N + 0.6, 0.35, N + 0.6), frame); roof.position.set(cx, floors * FH + 0.1, cz); roof.castShadow = true; roofG.add(roof);
     const topCol = G.ERA_SETS[setOf(floors - 1)].trim || owner.color;
-    const cB = TC('beacon'), cR = TC('roof'), cBn = TC('banner'), cS = TC('sign');
+    const cB = TC('beacon'), cR = TC('roof'), cBn = TC('banner');
     const beacon = makeBeacon(cB, (0.5 + Math.min(8, owner.asc || 0) * 0.25) * (cB ? cB.size || 1 : 1), cB ? cB.col : topCol); beacon.position.set(cx, floors * FH + 1.2, cz); beacon.userData.pulse = !(cB && cB.kind === 'skybeam'); roofG.add(beacon);
     if (cR) { roofG.add(makeRoof(cR, cx, floors * FH + 0.27, cz)); beacon.position.y += cR.kind === 3 ? 0 : 0.2; if (cR.kind !== 3 && cR.kind !== 6) beacon.position.x += 9; }
     { const cL = TC('lights'); if (cL) roofG.add(makeLights(cL, cx, floors * FH + 0.28, cz, N)); }
@@ -1572,7 +1575,7 @@ class ChunkView {
     }
     this.vlines = [...lines.values()].filter((L) => L.d >= 0 && L.e).map((L) => {
       const T = G.TOWER.tiers[Math.min(L.d, G.TOWER.tiers.length - 1)], spd = G.BELT_TIERS[Math.min(L.belt === 99 ? 0 : L.belt, G.BELT_TIERS.length - 1)].speed * 3;
-      return { f: L.f, x0: L.x0, y: L.y, t: G.oreOfFloor(G.absF(this.owner && this.owner.asc, L.f)), rate: T.rate, cap: spd, speed: spd, gildP: T.gild, len: G.LINES.LEN - 1.2, upAt: L.upAt.map((i) => i - 0.2), seed: L.slot * 7.13 + L.f * 3.7, lastArr: undefined };
+      return { f: L.f, x0: L.x0, y: L.y, t: G.oreOfFloor(G.absF(this.owner && this.owner.asc, L.f)), rate: T.rate, cap: spd, speed: spd, gildP: T.gild, len: G.LINES.LEN - 1.2, upAt: L.upAt.map((i) => i - 0.2), seed: L.slot * 7.13 + L.f * 3.7, vt: lineTier(L.f, L.slot), lastArr: undefined };
     });
   }
   // Which floors of this tower can you see right now? (inside: only yours; outside: the ones around your eye height)
@@ -1615,7 +1618,6 @@ class ChunkView {
     mesh.count = n; mesh.visible = n > 0; mesh.instanceMatrix.needsUpdate = true; if (part.tint && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;   /* batches with nothing on the visible floors are skipped */
   }
   animate(t) {
-    const dt = Math.min(0.1, t - (this.lastT || t)); this.lastT = t;
     if (this.pops && this.pops.size) {   // springing machines: rewrite every part until they settle
       const now = performance.now(); for (const e of this.parts) this.writeMatrices(e, t);
       for (const [k, pp] of this.pops) if (now - pp.t0 > 520) this.pops.delete(k);
@@ -1755,7 +1757,6 @@ function districtIdx(dx, dy) { const k = dx + ',' + dy; let v = _dIdx.get(k); if
 // =====================================================================
 const WORK_DEF = Object.fromEntries(G.WORKS.map((w) => [w.id, w]));
 const worksView = { items: {}, board: null };
-let worksFocus = null;
 function buildCapital(H, grp) {
   for (const w of G.WORKS) {
     const site = H.works[w.id], g = new THREE.Group(); g.position.set(site.x, 0, site.y); grp.add(g);
@@ -2258,15 +2259,7 @@ class PlayerView {
     this.g.remove(this.label); this.label.material.map.dispose();
     this.label = textSprite(`${f.lv ? 'Lv' + f.lv + ' ' : ''}${f.tg ? '[' + f.tg + '] ' : ''}${this.name}`, { color: this.color, size: 56, scale: 0.62, bill: true }); this.label.position.y = 2.25; this.g.add(this.label);
   }
-  /* 🚚 the vehicle you haul farm cargo in (k = tier, cg = how full 0..1) */
-  setVehicle(k, cg) {
-    k = k | 0; const n = k ? Math.round((cg || 0) * 6) : 0; if (k === (this.vehK || 0) && n === (this.vehN || 0)) return; this.vehK = k; this.vehN = n;
-    if (this.veh) { this.g.remove(this.veh); disposeTree(this.veh); this.veh = null; }
-    if (k) { this.veh = vehicleMesh(k, n); this.g.add(this.veh); }
-    this.rig.position.y = VEH_SEAT[k] || 0; if (this.label) this.label.position.y = 2.25 + (VEH_SEAT[k] || 0);
-  }
   update(dt, t, x, y, f) {
-    if (!this.preview) this.setVehicle(f.vh, f.cg);
     this.setStyle(f); if (f.look) this.applyLook(f.look);
     if (this.trail && Math.hypot(x - this.g.position.x, y - this.g.position.z) > 0.01) { this.trailT += dt; while (this.trailT > 0.03) { this.trailT -= 0.03; trailPuff(x, y, this.trail, t, f.yOff || 0); } }
     if (!f.self) { if (f.rg && f.rg !== this.rgSeen && !this.rag) { const v = f.rv || [0, 0, 0]; this.startRagdoll(v[0], v[1], f.rg, v[2]); } this.rgSeen = f.rg || 0; }
@@ -2416,7 +2409,7 @@ function raidBeam(m) {   /* server 'zap': a beam from the shooter to what they h
 }
 function raidZap() {
   const R = S.me && S.me.raid; if (!R || !R.gun) { toast('⚡ Buy a Blaster in ⚔️ Raid (toolbar) to zap laser doors and raiders.'); return; }
-  if (S.f > 0 || S.inMine || S.inCas || S.inRanch || S.map) return;
+  if (S.f > 0 || S.inMine || S.map) return;
   const now = performance.now(); if (now - RAIDV.zapAt < RAID.ZAP_CD * 1000) return;
   camera.getWorldDirection(v3); const fx = v3.x, fz = v3.z, fl = Math.hypot(fx, fz) || 1;
   let best = null; const cand = (x, y, msg) => { const dx = x - S.x, dy = y - S.y, dd = Math.hypot(dx, dy); if (dd > RAID.ZAP_RANGE || dd < 0.2) return;
@@ -2826,7 +2819,7 @@ const HAND_WRIST = [0.55, 0.15];   /* the hand bends up and in at the wrist, lik
 const HAND_P0 = { x: 0.33, y: -0.235, z: -0.45, rx: 0.7, ry: 0.3, rz: 0.7 };   /* rolled so you see the back of the hand, like the reference */   /* resting pose of the first-person arm (camera space) */
 function updateHand(dt, t) {
   { const L = myLook(); if (L) buildHand(L); }
-  const show = !S.inMine && !S.inBsm && !S.inCas && !S.inRanch && firstPerson() && !S.tpd && !S.free && !S.rag && !modalKind; fpHand.visible = show;
+  const show = !S.inMine && !S.inBsm && firstPerson() && !S.tpd && !S.free && !S.rag && !modalKind; fpHand.visible = show;
   if (!show) { hand.lastYaw = S.cam.yaw; hand.lastLook = S.cam.look; hand.raise = 0; return; }
   const V = S.vel || { x: 0, y: 0 }, spd = S.air ? 0 : Math.hypot(V.x, V.y), walk = Math.min(1, spd / G.walkSpeed), run = Math.min(1, spd / (G.walkSpeed * G.SPRINT));
   hand.ph += spd * dt * 1.15;
@@ -2898,8 +2891,7 @@ function mineCollides(x, y, z) {
 }
 function mineMove(dt) {
   if (!modalKind && document.activeElement !== chatInput) {
-    let f = 0, r = 0;
-    [f, r] = moveFR();
+    let [f, r] = moveFR();
     if (f || r) {
       const yaw = S.cam.yaw; let vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r; const l = Math.hypot(vx, vz); vx /= l; vz /= l;
       const sp = 5 * (S.keys.shift ? 1.5 : 1) * moveK() * dt;
@@ -2933,7 +2925,7 @@ function enterMineView(on) {
 // =====================================================================
 const BSM_ORIGIN = new THREE.Vector3(4000, 0, -4000); let BW = G.BSM.W, BD = G.BSM.D;   /* the current room's size (rooms differ) */
 const bsmRoot = new THREE.Group(); bsmRoot.position.copy(BSM_ORIGIN); bsmRoot.visible = false; scene.add(bsmRoot);
-const BSM = { ents: new Map(), bolts: [], boltAt: 0, hp: 100, max: 100, x: BW / 2, y: G.BSM.spawn[1], depth: 1, clear: false, lastShot: 0, recoil: 0, hurt: 0, shake: 0, flash: 0, parts: [], tracers: [], gunId: null, banner: null, killed: new Set(), obs: [], mod: null, lay: 0, ads: 0, rec: 0, swX: 0, swY: 0, sx: 0, sy: 0, swap: 0, decals: [], boom: 0 };
+const BSM = { ents: new Map(), drops: new Map(), pu: {}, combo: 0, comboLeft: 0, comboMax: 1, nextIn: 0, chain: true, bolts: [], boltAt: 0, hp: 100, max: 100, x: BW / 2, y: G.BSM.spawn[1], depth: 1, clear: false, lastShot: 0, recoil: 0, hurt: 0, shake: 0, flash: 0, parts: [], tracers: [], gunId: null, banner: null, killed: new Set(), obs: [], mod: null, lay: 0, ads: 0, rec: 0, swX: 0, swY: 0, sx: 0, sy: 0, swap: 0, decals: [], boom: 0 };
 const bsmTheme = (d) => G.bsmZone(d);   /* Basement 2.0: the zone (shared/game.js BSM_ZONES) sets the look */
 const FOG_BSM = new THREE.Fog(0x1a1410, 22, 62);
 const BK = makeBsmKit({ std, glow, box, cyl });   /* public/bsm-models.js */
@@ -2977,9 +2969,18 @@ const BSM_IDS = Object.keys(G.ENEMIES);
       add(box(1.5, 0.75, 0.85), wood, cx, 0.375, cz); add(box(1.56, 0.32, 0.9), wood, cx, 0.92, cz);
       for (const x of [-0.55, 0.55]) add(box(0.1, 1.1, 0.92), band, cx + x, 0.55, cz);
       add(box(0.22, 0.26, 0.06), glow('#fb923c', 3), cx, 0.72, cz - 0.46); }
+    // 🎲 Mystery Crate (left of arrival) and ⚡ Pack-a-Punch pedestal (left of the hatch)
+    const bx = W / 2 - 4.2, bz = D - 0.85, px = W / 2 - 4.2, pz = 2.2;
+    { const mBody = std('#0f172a', { metal: 0.7, rough: 0.35 }), mTrim = glow('#22d3ee', 2.4);
+      add(box(1.5, 0.72, 0.9), mBody, bx, 0.36, bz); add(box(1.58, 0.14, 0.98), mTrim, bx, 0.79, bz);
+      const pBody = std('#1e1b4b', { metal: 0.75, rough: 0.3 }), pTrim = glow('#e879f9', 2.6);
+      add(box(1.3, 0.88, 1.0), pBody, px, 0.44, pz); add(box(1.38, 0.12, 1.08), pTrim, px, 0.94, pz); }
     // the hatch frame (the lid and glow ring are shared: they open / light up)
     add(cyl(1.5, 1.6, 0.1, 32), trimM, W / 2, 0.05, 2.2);
     root.add(st, pipesG); const r = mergeStatic(st, () => false); mergeStatic(pipesG, () => false);
+    const boxOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), glow('#22d3ee', 3)); boxOrb.position.set(bx, 1.35, bz);
+    const papOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), glow('#f0abfc', 3.5)); papOrb.position.set(px, 1.48, pz);
+    root.add(boxOrb, papOrb);
     const cornerG = new THREE.Group(); root.add(cornerG);
     /* 📦 corner dressing (Kenney Blaster Kit crates, Factory Kit boxes, Mini Dungeon barrels); decoration only */
     for (const [x, z] of [[1.2, 1.2], [W - 1.2, 1.2], [1.2, D - 1.2], [W - 1.2, D - 1.2]]) { const sx = x < W / 2 ? 1 : -1, sz = z < D / 2 ? 1 : -1;
@@ -2988,13 +2989,13 @@ const BSM_IDS = Object.keys(G.ENEMIES);
       prop(cornerG, 'bCrateM', x + sx * 2.6, 0, z - sz * 0.2, { ry: (sz > 0 ? 0 : Math.PI) + 0.1, h: 0.46 }); }
     prop(cornerG, 'bTarget', W / 2 - 4.5, 1.7, 0.12, { ry: Math.PI / 2, h: 1.1 }); prop(cornerG, 'bTarget', W / 2 + 4.5, 1.7, 0.12, { ry: Math.PI / 2, h: 1.1 });
     bsmRoot.add(root); console.log(`basement ${W}x${D}: ${r.meshes} meshes merged into ${r.merged}`);
-    return { root, pipesG, cornerG, chest: [cx, cz] };
+    return { root, pipesG, cornerG, chest: [cx, cz], box: [bx, bz], pap: [px, pz], boxOrb, papOrb };
   }
   // switch to the shell for a W x D room (building it the first time), and move the shared pieces into it
   BSM.useRoom = (W, D) => {
     BW = W; BD = D; const key = W + 'x' + D; let sh = BSM.shells.get(key); if (!sh) { sh = bsmBuildShell(W, D); BSM.shells.set(key, sh); }
     for (const o of BSM.shells.values()) o.root.visible = o === sh;
-    BSM.shell = sh; BSM.pipesG = sh.pipesG; BSM.cornerG = sh.cornerG; BSM.chest = sh.chest; BSM.hatch = [W / 2, 2.2]; BSM.spawn = [W / 2, D - 3];
+    BSM.shell = sh; BSM.pipesG = sh.pipesG; BSM.cornerG = sh.cornerG; BSM.chest = sh.chest; BSM.box = sh.box; BSM.pap = sh.pap; BSM.hatch = [W / 2, 2.2]; BSM.spawn = [W / 2, D - 3];
     lid.position.set(W / 2 - 1.2, 0.12, 2.2); ringM.position.set(W / 2, 0.16, 2.2); sign.position.set(W / 2, 2.6, 0.05);
     light1.position.set(W / 2, 3.8, D / 3); light2.position.set(W / 2, 3.8, (D * 2) / 3); light1.distance = light2.distance = Math.max(20, Math.max(W, D) * 0.85);
   };
@@ -3212,7 +3213,7 @@ function buildGun(id) {
   const rb = (w, h, d, mat, x, y, z, rx, ry, rz, par, r) => m(rboxGeo(w, h, d, r), mat, x, y, z, rx, ry, rz, par);
   const tube = (r, l, mat, x, y, z, par, seg = 24) => m(new THREE.CylinderGeometry(r, r, l, seg), mat, x, y, z - l / 2, Math.PI / 2, 0, 0, par);   /* from z back to z - l */
   const ring = (r, t, mat, x, y, z, par) => m(new THREE.TorusGeometry(r, t, 10, 28), mat, x, y, z, 0, 0, 0, par);
-  const slide = new THREE.Group(); fpGun.add(slide); let len = 0.4, my = 0.03;
+  const slide = new THREE.Group(); fpGun.add(slide); let len, my;
   const kb = BLASTERS[id];
   if (kb) {   /* 🔫 Kenney Blaster Kit body (BLASTER_OF), already point down -z, scaled to the gun's length */
     const bb = kb.userData.bb, s = (BLASTER_LEN[id] || 0.5) / (bb.max.z - bb.min.z), o = kb.clone(); o.scale.setScalar(s);
@@ -3272,12 +3273,22 @@ function buildGun(id) {
     const bb = new THREE.Box3().setFromObject(fpGun), shift = -Math.max(0, bb.max.z); fpGun.userData.top = bb.max.y;
     fpGun.position.copy(p0); fpGun.rotation.copy(r0); fpGun.scale.copy(s0); if (par) par.add(fpGun);
     for (const o of fpGun.children) o.position.z += shift; fpGun.userData.shift = shift; len -= shift; }
-  muzzle.position.set(0, my, -len - 0.02); fpGun.add(muzzle); fpGun.userData.len = len; fpGun.userData.slide = slide; fpGun.userData.slideZ = 0;
+  muzzle.position.set(0, my, -len - 0.02); fpGun.add(muzzle); fpGun.userData.slide = slide; fpGun.userData.slideZ = 0;
   flareMat.color.set(id === 'plasma' ? '#a5f3fc' : id === 'smg' ? '#bae6fd' : id === 'rifle' ? '#fed7aa' : G.GUNS[id] && id !== 'pistol' && id !== 'shotgun' ? new THREE.Color(Gn.color).lerp(new THREE.Color('#ffffff'), 0.5) : '#ffffff'); muzzleLight.color.set(id === 'plasma' ? '#22d3ee' : id === 'rifle' ? '#fb923c' : id === 'pistol' || id === 'shotgun' || id === 'smg' ? '#ffc870' : Gn.color);
   fpGun.traverse((o) => { if (o.isMesh) { o.castShadow = false; if (o.renderOrder < 6) o.renderOrder = 5; } });
   BSM.gunId = id; BSM.gunKey = bsmGunKey(); BSM.swap = 1;
 }
-const bsmGunKey = () => { const b = S.me && S.me.bsm; return b ? b.gun + '|' + ((b.gv && b.gv[b.gun]) || '') + '|' + G.gunTier(b, b.gun) : ''; };
+const bsmHaveGun = (b, id) => !!(b && (b.guns[id] !== undefined || (b.loans && b.loans[id])));
+const bsmGunState = (b, id) => (b && b.guns[id] !== undefined ? b.guns[id] : (b && b.loans && b.loans[id]) || { d: 0, r: 0, c: 0 });
+const bsmGunKey = () => { const b = S.me && S.me.bsm; return b ? b.gun + '|' + ((b.gv && b.gv[b.gun]) || '') + '|' + G.gunTier(b, b.gun) + '|' + ((b.pap && b.pap[b.gun]) || 0) : ''; };
+function bsmMakeDrop(k, x, y) {
+  const D = G.BSM_DROPS[k] || G.BSM_DROPS.double, g = new THREE.Group();
+  const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), glow(D.color, 3.5)); orb.position.y = 0.72;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.04, 8, 28), glow(D.color, 3)); ring.rotation.x = Math.PI / 2; ring.position.y = 0.16;
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 2.6, 12, 1, true), new THREE.MeshBasicMaterial({ color: D.color, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); beam.position.y = 1.3;
+  g.add(orb, ring, beam); g.position.set(x, 0, y); bsmRoot.add(g);
+  return { g, orb, ring, k, x, y, blink: 0 };
+}
 function enterBsmView(on) {
   if (on && S.map) toggleMap(false);
   S.inBsm = on; bsmRoot.visible = on; if (on) { worldRoot.visible = false; mineRoot.visible = false; } else if (!S.inMine) worldRoot.visible = true;
@@ -3285,18 +3296,19 @@ function enterBsmView(on) {
   scene.fog = on ? FOG_BSM : S.inMine ? FOG_MINE : FOG_WORLD; sky.visible = !on && !S.inMine; hemi.intensity = on ? 0.5 : S.inMine ? 0.55 : 0.8; sun.intensity = on ? 0.25 : S.inMine ? 0.6 : 2.3;
   $('bsmPanel').classList.toggle('hidden', !on); $('bsmBar').classList.toggle('hidden', !on); $('lb').classList.toggle('hidden', on || S.inMine); $('minimapWrap').classList.toggle('hidden', on || S.inMine);
   fpGun.visible = on; if (on) { fpHand.visible = false; fpPick.visible = false; } lantern.intensity = on ? 3 : S.inMine ? 9 : 0; lantern.visible = on || S.inMine; document.body.classList.toggle('bsm', on); if (!on) { BSM.ads = 0; S.mouse.ads = false; } setAutoFire(false);
-  if (!on) { for (const v of BSM.ents.values()) { bsmRoot.remove(v.g); disposeTree(v.g); } BSM.ents.clear(); BSM.bolts = []; S.bsmHint = null; bsmTelClear(); $('bsmBoss').classList.add('hidden'); }
+  if (!on) { for (const v of BSM.ents.values()) { bsmRoot.remove(v.g); disposeTree(v.g); } BSM.ents.clear(); for (const d of BSM.drops.values()) { bsmRoot.remove(d.g); disposeTree(d.g); } BSM.drops.clear(); BSM.pu = {}; BSM.combo = 0; BSM.comboLeft = 0; BSM.nextIn = 0; BSM.bolts = []; S.bsmHint = null; bsmTelClear(); $('bsmBoss').classList.add('hidden'); }
 }
 function bsmBanner(text, sub, color = '#fde68a') { const b = $('bsmBanner'); b.innerHTML = ''; b.append(el('div', { class: 'bb1', style: `color:${color}` }, text), sub ? el('div', { class: 'bb2' }, sub) : ''); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
 function bsmMsg(m) {
   const now = performance.now();
-  if (m.t === 'bsmFloor') { BSM.depth = m.d; BSM.clear = false; BSM.replay = !!m.replay; BSM.back = m.back || 1; BSM.x = m.x; BSM.y = m.y; BSM.z = 0; BSM.vz = 0; BSM.air = false; BSM.slide = null; S.cam.yaw = 0; S.cam.look = 0; BSM.rec = 0; BSM.slowUntil = 0; BSM.ramp = 0;
+  if (m.t === 'bsmFloor') { BSM.depth = m.d; BSM.clear = false; BSM.nextIn = 0; if (m.chain !== undefined) BSM.chain = !!m.chain; BSM.replay = !!m.replay; BSM.back = m.back || 1; BSM.x = m.x; BSM.y = m.y; BSM.z = 0; BSM.vz = 0; BSM.air = false; BSM.slide = null; S.cam.yaw = 0; S.cam.look = 0; BSM.rec = 0; BSM.slowUntil = 0; BSM.ramp = 0;
     const zi = m.zone ?? G.bsmZoneIdx(m.d), Z = G.BSM_ZONES[zi] || G.BSM_ZONES[0]; bsmTelClear(); if (m.room) BSM.useRoom(m.room.W, m.room.D); bsmApplyTheme(m.d, m.boss, zi); bsmBuildCover(m.room || m.lay, zi); bsmApplyMod(m.mod); BSM.ring.visible = false; BSM.lid.rotation.z = 0; BSM.bolts = []; BSM.pj = []; for (const d of BSM.decals) d.visible = false;
     for (const v of BSM.ents.values()) { v.A.gone = true; bsmRoot.remove(v.g); disposeTree(v.g); } BSM.ents.clear();
+    for (const d of BSM.drops.values()) { bsmRoot.remove(d.g); disposeTree(d.g); } BSM.drops.clear();
     const L = m.room || G.BSM_LAYOUTS[0], hz = [...new Set((L.haz || []).map((h) => h[4]))].map((k) => G.BSM_HAZ[k].name);
     if (m.boss) { const E = G.ENEMIES[m.boss]; bsmBanner(`${E.icon} ${E.name.toUpperCase()}`, `B${m.d}${m.replay ? ' · 🔁 boss replay' : ''} · ${E.boss.title}. Watch the floor for red warnings!`, '#f87171'); sfx('boss'); }
-    else if ((m.d - 1) % 10 === 0) { const news = Object.values(G.ENEMIES).filter((E) => E.z === zi && !E.boss && !E.spawnOnly); bsmBanner(`${Z.icon} ${Z.name.toUpperCase()}`, `Zone ${zi + 1} · B${m.d}-B${m.d + 9} · ${Z.desc} · ${news.map((E) => E.icon + ' ' + E.name).join(' · ')}`, Z.light); sfx('elevator'); }
-    else { const MD = m.mod && G.BSM_MODS[m.mod]; bsmBanner(`B${m.d}`, `${Z.icon} ${Z.name} · ${L.name}${hz.length ? ' · ⚠️ ' + hz.join(', ') : ''}${MD ? ` · ${MD.icon} ${MD.name}: ${MD.desc}` : ''} · step forward or fire to start`, MD ? '#fbbf24' : Z.light); sfx('elevator'); } }
+    else if ((m.d - 1) % 10 === 0) { const news = Object.values(G.ENEMIES).filter((E) => E.z === zi && !E.boss && !E.spawnOnly); bsmBanner(`${Z.icon} ${Z.name.toUpperCase()}`, `Zone ${zi + 1} · B${m.d}-B${m.d + 9} · ${Z.desc} · ${news.map((E) => E.icon + ' ' + E.name).join(' · ')}`, Z.light); sfx(m.auto ? 'round' : 'elevator'); }
+    else { const MD = m.mod && G.BSM_MODS[m.mod]; bsmBanner(m.auto ? `ROUND B${m.d}` : `B${m.d}`, `${Z.icon} ${Z.name} · ${L.name}${hz.length ? ' · ⚠️ ' + hz.join(', ') : ''}${MD ? ` · ${MD.icon} ${MD.name}: ${MD.desc}` : ''}${m.auto ? '' : ' · step forward or fire to start'}`, MD ? '#fbbf24' : Z.light); sfx(m.auto ? 'round' : 'elevator'); } }
   else if (m.t === 'bt') {
     const seen = new Set();
     for (const [id, ki, x, y, hp, max, fa, fl] of m.e) { const k = BSM_IDS[ki]; if (!k) continue; seen.add(id); let v = BSM.ents.get(id);
@@ -3306,6 +3318,16 @@ function bsmMsg(m) {
       if (fl & 128) { if (!v.bubble) { const E = G.ENEMIES[k]; v.bubble = new THREE.Mesh(new THREE.SphereGeometry(E.r + 1, 28, 18), new THREE.MeshBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending })); v.bubble.position.y = (E.h[0] + E.h[1]) / 2; v.g.add(v.bubble); } v.bubble.visible = true; } else if (v.bubble) v.bubble.visible = false; }
     for (const [id, v] of BSM.ents) if (!seen.has(id)) { const E = G.ENEMIES[v.k]; BSM.ents.delete(id); bsmBurst(v.x, 0.6, v.y, E.color, E.boss ? 60 : 18, E.boss ? 6 : 3.5);
       const keep = v.fl & 32 ? 0 : v.A.die(); if (keep > 0) { v.hb.visible = false; if (v.bubble) v.bubble.visible = false; BSM.dying.push({ v, t: keep }); } else { v.A.gone = true; bsmRoot.remove(v.g); disposeTree(v.g); } }
+    if (m.dr) {
+      const dSeen = new Set(); let anyNew = false;
+      for (const [id, ki, x, y, blink] of m.dr) { const k = G.BSM_DROP_IDS[ki]; if (!k) continue; dSeen.add(id); let d = BSM.drops.get(id); if (!d) { d = bsmMakeDrop(k, x, y); BSM.drops.set(id, d); anyNew = true; } d.blink = blink; }
+      for (const [id, d] of BSM.drops) if (!dSeen.has(id)) { BSM.drops.delete(id); bsmRoot.remove(d.g); disposeTree(d.g); }
+      if (anyNew) sfx('puDrop');
+    }
+    BSM.pu = {}; for (const [k, left] of m.pu || []) BSM.pu[k] = left;
+    const prevCb = BSM.combo || 0; BSM.combo = m.cb || 0; BSM.comboLeft = m.ct || 0;
+    if (BSM.combo > prevCb && [5, 10, 20, 35, 50].includes(BSM.combo)) addFloat(camera.position.x, camera.position.y + 0.1, camera.position.z - 1.4, `🔥 ${BSM.combo} STREAK!`, '#fde047');
+    BSM.nextIn = m.nx || 0;
     BSM.bolts = m.b; BSM.boltAt = now; BSM.hp = m.hp; BSM.max = m.mx; BSM.pj = m.pj || [];
     for (const o of BSM.bolts) { let ts = 9; for (const ob of BSM.obs || []) if (ob[4] > 1.1) { const h = G.bsmRayBox(o[0], o[1], o[2] || 0, o[3] || 0, ob); if (h && h[0] < ts) ts = h[0]; } o[6] = ts; }   /* when the bolt reaches cover: stop drawing it there */
     if (S.me && S.me.bsm) { const was = S.me.bsm.scrap; S.me.bsm.scrap = m.sc; S.me.bsm.xp = m.xp; if (modalKind === 'armory' && was !== m.sc && now - (BSM.armAt || 0) > 400) { BSM.armAt = now; liveRefresh(); } }
@@ -3319,13 +3341,20 @@ function bsmMsg(m) {
       if (blocked === 3) { if (dead) { kill = true; bsmBurst(v.x, 0.6, v.y, G.ENEMIES[v.k].color, 20, 4); } continue; }
       if (crit) crt = true; if (blocked) { blk = true; bsmBurst(v.x, 1.2, v.y, '#e2e8f0', 6, 3); }
       if (dead) { kill = true; bsmBurst(v.x, 0.6, v.y, G.ENEMIES[v.k].color, v.el ? 40 : 20, 4); } }
-    if (!m.dot) sfx(blk && !kill ? 'clank' : 'hitmark', { crit: crt }); if (kill) { sfx('kill'); sfx('break'); }
+    if (!m.dot) sfx(blk && !kill ? 'clank' : 'hitmark', { crit: crt }); if (kill) { BSM.shake = Math.min(1, BSM.shake + 0.08); sfx('kill'); sfx('break'); }
     { const ch = $('crosshair'); ch.classList.remove('hitm', 'killm'); void ch.offsetWidth; ch.classList.add(kill ? 'killm' : 'hitm'); }
     if (m.sc > 0) addFloat(camera.position.x, camera.position.y - 0.4, camera.position.z - 1.2, `+🔩 ${fmt(m.sc)}`, '#fbbf24');
   }
+  else if (m.t === 'bsmDrop') {
+    const D = G.BSM_DROPS[m.k];
+    if (D) { bsmBanner(`${D.icon} ${D.name.toUpperCase()}`, D.desc + (m.sc > 0 ? ` · +🔩 ${fmt(m.sc)}` : ''), D.color); bsmBurst(m.x, 0.8, m.y, D.color, 34, 5.5); bsmFxRing(m.x, m.y, 1.8, D.color, 0.5); sfx('puGet', { kind: m.k }); if (m.k === 'nuke') BSM.shake = 1; }
+  }
+  else if (m.t === 'bsmBox') { const Gn = G.gunDef(m.id, S.me && S.me.bsm) || G.GUNS[m.id]; sfx('mystery'); if (Gn) bsmBanner(`🎲 ${Gn.icon} ${Gn.name.toUpperCase()}`, m.kind === 'loan' ? 'Mystery Crate Loaner equipped for this run!' : m.kind === 'pack' ? `Packed to Tier ${m.lv}!` : 'Overdrive active!', '#22d3ee'); }
+  else if (m.t === 'bsmPack') { const Gn = G.gunDef(m.id, S.me && S.me.bsm) || G.GUNS[m.id]; sfx('pack'); if (Gn) bsmBanner(`⚡ PACK-A-PUNCH TIER ${m.lv}`, `${Gn.icon} ${Gn.name} · +${m.lv * 45}% dmg, +${m.lv * 15}% fire rate`, '#f0abfc'); }
+  else if (m.t === 'bsmChain') { BSM.chain = !!m.on; BSM.nextIn = m.nextIn || 0; updateBsmHud(); }
   else if (m.t === 'bsmOuch') { BSM.hurt = m.hz ? Math.max(BSM.hurt, 0.45) : 1; BSM.shake = Math.min(1, BSM.shake + (m.hz ? 0.08 : 0.5)); if (!m.hz || now - (BSM.hzSnd || 0) > 600) { BSM.hzSnd = now; sfx('land'); } }
   else if (m.t === 'bsmDodge') { addFloat(camera.position.x, camera.position.y, camera.position.z - 1.5, '✨ DODGED', '#a5f3fc'); }
-  else if (m.t === 'bsmClear') { BSM.clear = true; BSM.replay = !!m.replay; BSM.back = m.back || BSM.back; BSM.ring.visible = true; bsmTelClear(); bsmBanner(G.bsmBossFloor(m.d) ? 'BOSS DEFEATED' : 'FLOOR CLEAR', m.replay ? `Walk onto the green hatch and press F to go back to B${BSM.back}` : G.bsmBossFloor(m.d) ? `Next: ${G.bsmZone(m.d + 1).icon} ${G.bsmZone(m.d + 1).name}. Walk onto the green hatch and press F.` : 'Walk onto the green hatch and press F to go deeper', '#4ade80'); sfx('win'); }
+  else if (m.t === 'bsmClear') { BSM.clear = true; BSM.replay = !!m.replay; BSM.back = m.back || BSM.back; BSM.nextIn = m.nextIn || 0; BSM.ring.visible = true; bsmTelClear(); bsmBanner(G.bsmBossFloor(m.d) ? 'BOSS DEFEATED' : 'FLOOR CLEAR', m.replay ? `Walk onto the green hatch and press F to go back to B${BSM.back}` : G.bsmBossFloor(m.d) ? `Next: ${G.bsmZone(m.d + 1).icon} ${G.bsmZone(m.d + 1).name}. Walk onto the green hatch and press F.` : m.nextIn ? 'Next round in 4s (or step onto the green hatch + F)' : 'Walk onto the green hatch and press F to go deeper', '#4ade80'); sfx('win'); }
   else if (m.t === 'bsmTel') bsmTelAdd(m);
   else if (m.t === 'bsmPool') bsmPoolAdd(m);
   else if (m.t === 'bsmFx') bsmFxMsg(m);
@@ -3360,9 +3389,10 @@ function bsmNadeFrame(dt) {
     if (n.ttl <= 0) { bsmRoot.remove(n.g); BSM.nades.splice(i, 1); } }
 }
 function bsmFire(now) {
-  const b = S.me && S.me.bsm; if (!b) return; const id = b.gun, D = G.gunDef(id, b); if (!D || b.guns[id] === undefined) return; const g = b.guns[id], L = G.gunLv(g);
+  const b = S.me && S.me.bsm; if (!b) return; const id = b.gun, D = G.gunDef(id, b); if (!D || !bsmHaveGun(b, id)) return; const g = bsmGunState(b, id), L = G.gunLv(g);
+  const papLv = (b.pap && b.pap[id]) || 0, pap = G.bsmPapBonus(papLv), od = BSM.pu && BSM.pu.overdrive > 0 ? 1.5 : 1;
   let spin = 0; if (D.rateMax) { const gap = (now - BSM.lastShot) / 1000; spin = BSM.spinGun === id ? Math.max(0, (BSM.spin || 0) - Math.max(0, gap - 0.35) * 1.4) : 0; }
-  if (now - BSM.lastShot < 1000 / (G.gunRate(id, g, spin) * D.rateK)) return;
+  if (now - BSM.lastShot < 1000 / (G.gunRate(id, g, spin) * D.rateK * pap.rate * od)) return;
   if (D.rateMax) { BSM.spin = Math.min(1, spin + G.gunSpinUp(id, g) * D.spinK * Math.min(0.35, (now - BSM.lastShot) / 1000)); BSM.spinGun = id; }
   const beamy = id === 'flamer' || id === 'voidray' || id === 'frost';
   BSM.lastShot = now; BSM.recoil = GUN_PUNCH[id] || 1; BSM.flash = beamy ? 0.55 : 1; sfx('gun', { kind: id, spin: BSM.spin || 0 }); if (fpGun.userData.drum) fpGun.userData.drumT = (fpGun.userData.drumT || 0) + Math.PI / 3;
@@ -3404,7 +3434,7 @@ function bsmFire(now) {
     if (id === 'frost' && Math.random() < 0.7) { const q = Math.random(); BSM.parts.push({ x: p0.x + (p1.x - p0.x) * q, y: p0.y + (p1.y - p0.y) * q, z: p0.z + (p1.z - p0.z) * q, vx: 0, vy: 0.3, vz: 0, t: 0.3, c: new THREE.Color('#e0f2fe') }); }
     const tr = BSM.tracers.find((x) => !x.visible); if (!tr) continue;
     const mid = p0.clone().add(p1).multiplyScalar(0.5), len = p0.distanceTo(p1);
-    tr.position.copy(mid); tr.lookAt(p1.clone().add(BSM_ORIGIN)); tr.scale.set(beamW, beamW, len); tr.material.color.set(D.color); tr.material.opacity = 0.95; tr.visible = true; tr.userData.t = D.rail ? 0.32 : beamy ? 0.11 : 0.07;
+    tr.position.copy(mid); tr.lookAt(p1.clone().add(BSM_ORIGIN)); tr.scale.set(beamW, beamW, len); tr.material.color.set(papLv ? '#f0abfc' : D.color); tr.material.opacity = 0.95; tr.visible = true; tr.userData.t = D.rail ? 0.32 : beamy ? 0.11 : 0.07;
     if (D.rail || id === 'voidray') { const core = BSM.tracers.find((x) => !x.visible); if (core) { core.position.copy(mid); core.lookAt(p1.clone().add(BSM_ORIGIN)); core.scale.set(beamW * 0.4, beamW * 0.4, len); core.material.color.set('#ffffff'); core.material.opacity = 1; core.visible = true; core.userData.t = D.rail ? 0.22 : 0.1; } }
   }
   if (hitAny) { const ch = $('crosshair'); ch.classList.remove('hitm'); void ch.offsetWidth; ch.classList.add('hitm'); }
@@ -3423,7 +3453,7 @@ const holdFire = () => (S.mouse.down === 0 || S.tpHold) && !modalKind;
 function bsmJump() {
   if (modalKind || document.activeElement === chatInput) return;
   if (!BSM.air) { BSM.vz = G.BSM.jumpV; BSM.air = true; BSM.jumps = 1; if (BSM.slide) { BSM.slide = null; BSM.hop = true; } sfx('jump'); }
-  else if (BSM.jumps < G.bsmJumps(S.me && S.me.bsm)) { BSM.vz = G.BSM.jumpV * 0.85; BSM.jumps++; const V = S.vel || { x: 0, y: 0 }; BSM.spin = 1; sfx('jump'); }
+  else if (BSM.jumps < G.bsmJumps(S.me && S.me.bsm)) { BSM.vz = G.BSM.jumpV * 0.85; BSM.jumps++; BSM.spin = 1; sfx('jump'); }
 }
 function bsmSlide() {
   const now = performance.now(), V = S.vel || { x: 0, y: 0 }, sp = Math.hypot(V.x, V.y);
@@ -3438,8 +3468,8 @@ function updateBsm(dt, now, t) {
   // movement (flat floor, same feel as the world: dodge roll on R)
   const V = S.vel || (S.vel = { x: 0, y: 0 }); let tvx = 0, tvy = 0;
   if (!modalKind && document.activeElement !== chatInput) {
-    let f = 0, r = 0; [f, r] = moveFR();
-    if (f || r) { const yaw = S.cam.yaw; let vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r; const l = Math.hypot(vx, vz); const sp = G.bsmSpeed(b) * (S.keys.shift && !BSM.ads ? 1.3 : 1) * (1 - 0.3 * BSM.ads) * moveK() * bsmSlowF(now); tvx = (vx / l) * sp; tvy = (vz / l) * sp; }
+    let [f, r] = moveFR();
+    if (f || r) { const yaw = S.cam.yaw; let vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r; const l = Math.hypot(vx, vz); const sp = G.bsmSpeed(b) * (BSM.pu && BSM.pu.overdrive > 0 ? 1.25 : 1) * (S.keys.shift && !BSM.ads ? 1.3 : 1) * (1 - 0.3 * BSM.ads) * moveK() * bsmSlowF(now); tvx = (vx / l) * sp; tvy = (vz / l) * sp; }
   }
   if (BSM.slide && now >= BSM.slide.until) BSM.slide = null;
   if (BSM.slide) { const f = (BSM.slide.until - now) / G.BSM.slideMs; V.x = BSM.slide.vx * (0.55 + 0.45 * f); V.y = BSM.slide.vy * (0.55 + 0.45 * f); }
@@ -3476,20 +3506,28 @@ function updateBsm(dt, now, t) {
     if (fpGun.userData.spin) fpGun.userData.spin.rotation.z += dt * (2 + sp * 38);
     if (fpGun.userData.drum) { const d = fpGun.userData.drum, tgt = fpGun.userData.drumT || 0; d.rotation.z += (tgt - d.rotation.z) * Math.min(1, dt * 14); } }
   BSM.recoil = Math.max(0, BSM.recoil - dt * 9); BSM.flash = Math.max(0, BSM.flash - dt * 22);
-  { const len = fpGun.userData.len || 0.4, a = BSM.ads, sw = Math.sin(BSM.walk) * 0.012 * Math.min(1, spd / 4) * (1 - 0.8 * a), kick = BSM.recoil * (b.gun === 'shotgun' || b.gun === 'rifle' ? 1.6 : 1);
+  { const a = BSM.ads, sw = Math.sin(BSM.walk) * 0.012 * Math.min(1, spd / 4) * (1 - 0.8 * a), kick = BSM.recoil * (b.gun === 'shotgun' || b.gun === 'rifle' ? 1.6 : 1);
     BSM.sx += (Math.max(-0.05, Math.min(0.05, -BSM.swX * 0.0005)) - BSM.sx) * Math.min(1, dt * 10); BSM.sy += (Math.max(-0.05, Math.min(0.05, BSM.swY * 0.0005)) - BSM.sy) * Math.min(1, dt * 10); BSM.swX = 0; BSM.swY = 0;
     BSM.swap = Math.max(0, BSM.swap - dt * 4);
     fpGun.position.set((0.13 + sw + BSM.sx * 0.5) * (1 - a), -0.13 + (0.13 - (fpGun.userData.top || 0.08) * fpGun.scale.y - 0.012) * a - Math.abs(sw) * 0.5 + Math.sin(t * 2) * 0.003 * (1 - a) - BSM.sy * 0.3 - BSM.swap * 0.2 - (BSM.slide ? 0.03 : 0) - (BSM.land || 0) * 0.03,
       -0.24 + kick * 0.035 - 0.04 * a);   /* the rear of the gun sits 24 cm in front of your eye */
     fpGun.rotation.set(kick * 0.14 + BSM.sy * 1.5 - BSM.swap * 0.6, 0.02 * (1 - a) + BSM.sx * 1.5, (BSM.slide ? 0.25 : 0) + BSM.sx * -2);
     const sl = fpGun.userData.slide; if (sl) sl.position.z = (fpGun.userData.shift || 0) + Math.min(1, BSM.recoil * 1.4) * (b.gun === 'shotgun' ? 0.06 : 0.035);
-    const gl = fpGun.userData.glow; if (gl) gl.emissiveIntensity = 2.2 + BSM.flash * 6 + Math.sin(t * 4) * 0.4;
+    const gl = fpGun.userData.glow; if (gl) gl.emissiveIntensity = 2.2 + ((b.pap && b.pap[b.gun]) || 0) * 1.4 + BSM.flash * 6 + Math.sin(t * 4) * 0.4;
     if (fpGun.userData.core) fpGun.userData.core.scale.setScalar(1 + BSM.flash * 0.35 + Math.sin(t * 9) * 0.05);
     fpGun.visible = !modalKind; }
   muzzle.visible = BSM.flash > 0.35; muzzle.scale.setScalar(0.45 + BSM.flash * 0.75); muzzleLight.intensity = BSM.flash * 34;
   for (const d of BSM.decals) if (d.visible) { d.userData.t -= dt; d.material.opacity = Math.min(0.85, d.userData.t / 2); if (d.userData.t <= 0) d.visible = false; }
-  { const ch = $('crosshair'), V2 = S.vel || { x: 0, y: 0 }, Gn = G.gunDef(b.gun, b), gap = 5 + (Gn ? G.gunSpread(b.gun, b.guns[b.gun]) * Gn.spreadK : 0) * 260 * (1 - 0.6 * BSM.ads) + BSM.recoil * 9 + Math.min(8, Math.hypot(V2.x, V2.y) * 1.2) + (BSM.air ? 6 : 0);
+  { const ch = $('crosshair'), V2 = S.vel || { x: 0, y: 0 }, Gn = G.gunDef(b.gun, b), gap = 5 + (Gn ? G.gunSpread(b.gun, bsmGunState(b, b.gun)) * Gn.spreadK : 0) * 260 * (1 - 0.6 * BSM.ads) + BSM.recoil * 9 + Math.min(8, Math.hypot(V2.x, V2.y) * 1.2) + (BSM.air ? 6 : 0);
     ch.style.setProperty('--gap', gap.toFixed(1) + 'px'); ch.classList.toggle('ads', BSM.ads > 0.6); }
+  if (BSM.shell) {
+    if (BSM.shell.boxOrb) { BSM.shell.boxOrb.rotation.y = t * 1.8; BSM.shell.boxOrb.position.y = 1.32 + Math.sin(t * 3) * 0.1; }
+    if (BSM.shell.papOrb) { BSM.shell.papOrb.rotation.y = -t * 2.2; BSM.shell.papOrb.position.y = 1.46 + Math.sin(t * 3.5 + 1) * 0.1; }
+  }
+  for (const d of BSM.drops.values()) {
+    d.orb.rotation.y = t * 2.6; d.orb.position.y = 0.72 + Math.sin(t * 4 + d.x) * 0.12;
+    d.ring.rotation.z = t * 3; d.g.visible = !d.blink || Math.sin(t * 18) > -0.2;
+  }
   // enemies (models and their own animation: public/bsm-models.js)
   for (const v of BSM.ents.values()) {
     const ox = v.x, oy = v.y; let air = 0;
@@ -3521,310 +3559,62 @@ function updateBsm(dt, now, t) {
   { let n = 0; for (let i = BSM.parts.length - 1; i >= 0; i--) { const p = BSM.parts[i]; p.t += dt; p.vy -= 12 * dt; p.x += p.vx * dt; p.y = Math.max(0.05, p.y + p.vy * dt); p.z += p.vz * dt; if (p.t > 0.9) BSM.parts.splice(i, 1); }
     for (const p of BSM.parts) { _m.makeRotationY(p.t * 7); _m.setPosition(p.x, p.y, p.z); bPartMesh.setMatrixAt(n, _m); bPartMesh.setColorAt(n, p.c); n++; } flushInst(bPartMesh, n); }
   for (const tr of BSM.tracers) if (tr.visible) { tr.userData.t -= dt; tr.material.opacity = Math.max(0, tr.userData.t / 0.07) * 0.9; if (tr.userData.t <= 0) tr.visible = false; }
-  // hatch
+  // hatch & arcade pedestals (Mystery Crate + Pack-a-Punch)
   if (BSM.clear) { BSM.lid.rotation.z = Math.min(1.9, BSM.lid.rotation.z + dt * 2.5); BSM.ring.material.emissiveIntensity = 3 + Math.sin(t * 5) * 2; }
   const dh = Math.hypot(BSM.x - BSM.hatch[0], BSM.y - BSM.hatch[1]);
   const dc = Math.hypot(BSM.x - BSM.chest[0], BSM.y - BSM.chest[1]), nk = (me.keys && me.keys.bsm) || 0;
-  S.interact = modalKind ? null : BSM.clear && dh < 2.6 ? { d: dh, text: BSM.replay ? `↩️ Back to your saved floor B${BSM.back}` : `⬇️ Go down to B${BSM.depth + 1}`, act: () => send({ t: 'bsmDescend' }) } : dc < 2.2 ? { d: dc, text: `🔩 Open the Scrap Crate chest (${nk} key${nk === 1 ? '' : 's'})`, act: () => openModal('crates') } : null;
+  const db = BSM.box ? Math.hypot(BSM.x - BSM.box[0], BSM.y - BSM.box[1]) : 99;
+  const dp = BSM.pap ? Math.hypot(BSM.x - BSM.pap[0], BSM.y - BSM.pap[1]) : 99;
+  const curGn = G.gunDef(b.gun, b), papLv = (b.pap && b.pap[b.gun]) || 0;
+  S.interact = modalKind ? null : BSM.clear && dh < 2.6 ? { d: dh, text: BSM.replay ? `↩️ Back to your saved floor B${BSM.back}` : `⬇️ Go down to B${BSM.depth + 1}`, act: () => send({ t: 'bsmDescend' }) }
+    : dp < 2.3 ? { d: dp, text: papLv >= G.BSM_PAP_MAX ? `⚡ ${curGn ? curGn.name : 'Gun'} is Pack-a-Punch Tier III` : `⚡ Pack-a-Punch ${curGn ? curGn.name : ''} → Tier ${papLv + 1} (🔩 ${fmt(G.bsmPackCost(BSM.depth, papLv))})`, act: () => send({ t: 'bsmPack' }) }
+    : db < 2.3 ? { d: db, text: `🎲 Roll Mystery Crate (🔩 ${fmt(G.bsmMysteryCost(BSM.depth))})`, act: () => send({ t: 'bsmMystery' }) }
+    : dc < 2.2 ? { d: dc, text: `🔩 Open the Scrap Crate chest (${nk} key${nk === 1 ? '' : 's'})`, act: () => openModal('crates') } : null;
   // hurt vignette + HUD
   BSM.hurt = Math.max(0, BSM.hurt - dt * 2.5); $('bsmHurt').style.opacity = (BSM.hurt * 0.8 + (BSM.hp / BSM.max < 0.3 ? 0.25 + Math.sin(t * 6) * 0.1 : 0)).toFixed(3);
   if (Math.floor(now / 150) !== BSM.hudTick) { BSM.hudTick = Math.floor(now / 150); updateBsmHud(); }
   setText('where', `The Basement · B${BSM.depth}${BSM.replay ? ' 🔁' : ''} (${bsmTheme(BSM.depth).icon} ${bsmTheme(BSM.depth).name} · ${BSM.roomName || ''}${BSM.mod ? ' · ' + G.BSM_MODS[BSM.mod].icon + ' ' + G.BSM_MODS[BSM.mod].name : ''})`);
 }
 function updateBsmHud() {
-  const me = S.me, b = me && me.bsm; if (!b) return; const run = b.run || {}, L = G.combatLevel(b.xp), x0 = G.SKILL_XP[L] || 0, x1 = G.SKILL_XP[L + 1] || x0 + 1;
+  const me = S.me, b = me && me.bsm; if (!b) return; const L = G.combatLevel(b.xp), x0 = G.SKILL_XP[L] || 0, x1 = G.SKILL_XP[L + 1] || x0 + 1;
   setText('bpRank', 'B' + BSM.depth); setText('bpTitle', 'The Basement'); setText('bpCheck', `Checkpoint B${G.bsmCheckpoint(BSM.depth)} · best B${b.best} · tower +${Math.round((G.bsmTowerMult(me) - 1) * 100)}%`);
-  setText('bpDepth', `B${BSM.depth}`); setText('bpLeft', BSM.clear ? 'clear: find the hatch' : `${BSM.ents.size} here`);
+  setText('bpDepth', `B${BSM.depth}`); setText('bpLeft', BSM.clear ? (BSM.nextIn > 0 ? `next in ${Math.ceil(BSM.nextIn / 1000)}s` : 'clear: find the hatch') : `${BSM.ents.size} here`);
   setText('bpHp', `${Math.max(0, BSM.hp)} / ${BSM.max}`); $('bpHpFill').style.width = Math.max(0, (BSM.hp / BSM.max) * 100) + '%';
   $('bbHpFill').style.width = Math.max(0, (BSM.hp / BSM.max) * 100) + '%'; setText('bbHp', `❤️ ${Math.max(0, BSM.hp)}`);
   setText('bpScrap', fmt(b.scrap)); setText('bpLvl', L); $('bpXpFill').style.width = Math.min(100, ((b.xp - x0) / (x1 - x0)) * 100) + '%';
   const nk = (Math.floor(b.best / 5) + 1) * 5; setText('bpNext', `new record B${nk}`); $('bpNextFill').style.width = ((b.best % 5) / 5) * 100 + '%';
   setText('bpRankup', `🎁 Crates (${(me.keys && me.keys.bsm) || 0})`);
-  const own = G.GUN_IDS.filter((id) => b.guns[id] !== undefined), slots = $('bbGuns'), key = own.map((id) => id + (b.gun === id ? '*' : '') + ((b.gv && b.gv[id]) || '') + G.gunTier(b, id)).join(',');
-  if (slots.dataset.k !== key) { slots.dataset.k = key; slots.innerHTML = ''; own.forEach((id) => { const D = G.gunDef(id, b), T = D.tier ? G.GUN_TIERS[D.tier - 1] : null; slots.append(el('div', { class: 'gslot' + (b.gun === id ? ' on' : ''), title: D.name + (T ? ` · ${T.name}` : ''), style: T ? `box-shadow: inset 0 -3px 0 ${T.color}` : '' }, D.icon)); });
-    const locked = G.GUN_IDS.length - own.length; if (locked) slots.append(el('div', { class: 'gslot locked', title: `${locked} more guns in the 🔫 Armory` }, '🔒' + locked));
+  { const cb = $('bpChain'); if (cb) { cb.textContent = BSM.chain ? '🔁 Chain: ON' : '⏸ Chain: OFF'; cb.classList.toggle('primary', !!BSM.chain); } }
+  { const pw = $('bsmPow'); if (pw) { const active = Object.entries(BSM.pu || {}).filter(([, left]) => left > 0);
+      pw.innerHTML = ''; active.forEach(([k, left]) => { const D = G.BSM_DROPS[k]; if (D) pw.append(el('span', { class: 'bsm-pu', style: `border-color:${D.color};color:${D.color}` }, `${D.icon} ${D.name} ${Math.ceil(left / 1000)}s`)); }); }
+    const cm = $('bsmCombo'); if (cm) { const c = BSM.combo || 0, on = c >= 2 && (BSM.comboLeft || 0) > 0; cm.classList.toggle('hidden', !on);
+      if (on) { const mul = G.bsmComboMult(c), lbl = G.bsmComboLabel(c); setText('bcMult', `×${mul}`); setText('bcTxt', `${c} KILL${lbl ? ' · ' + lbl : ' STREAK'}`);
+        $('bcFill').style.width = Math.min(100, (BSM.comboLeft / G.BSM_COMBO.ms) * 100) + '%'; } }
+    const rd = $('bsmRadar'); if (rd) { const show = !BSM.clear && BSM.ents.size > 0 && BSM.ents.size <= 3; rd.classList.toggle('hidden', !show);
+      if (show) { let best = null, bd = Infinity; for (const v of BSM.ents.values()) { const d = Math.hypot(v.x - BSM.x, v.y - BSM.y); if (d < bd) { bd = d; best = v; } }
+        if (best) { const ang = Math.atan2(-(best.x - BSM.x), -(best.y - BSM.y)) - S.cam.yaw, rel = Math.atan2(Math.sin(ang), Math.cos(ang));
+          const dir = Math.abs(rel) < 0.45 ? '⬆️' : Math.abs(rel) > 2.6 ? '⬇️' : rel > 0 ? (rel > 1.2 ? '⬅️' : '↖️') : (rel < -1.2 ? '➡️' : '↗️');
+          setText('bsmRadar', `🎯 ${BSM.ents.size} left · ${G.ENEMIES[best.k].icon} ${Math.round(bd)} m ${dir}`); } } } }
+  const own = G.GUN_IDS.filter((id) => bsmHaveGun(b, id)), slots = $('bbGuns'), key = own.map((id) => id + (b.gun === id ? '*' : '') + ((b.gv && b.gv[id]) || '') + G.gunTier(b, id) + ((b.pap && b.pap[id]) || 0) + (b.guns[id] === undefined ? 'L' : '')).join(',');
+  if (slots.dataset.k !== key) { slots.dataset.k = key; slots.innerHTML = ''; own.forEach((id) => { const D = G.gunDef(id, b), T = D.tier ? G.GUN_TIERS[D.tier - 1] : null, pv = (b.pap && b.pap[id]) || 0, loan = b.guns[id] === undefined;
+      slots.append(el('div', { class: 'gslot' + (b.gun === id ? ' on' : '') + (loan ? ' loan' : '') + (pv ? ' pap' : ''), title: D.name + (loan ? ' (Mystery Loaner)' : '') + (pv ? ` · PaP Tier ${pv}` : '') + (T ? ` · ${T.name}` : ''), style: T ? `box-shadow: inset 0 -3px 0 ${T.color}` : '' }, D.icon, pv ? el('em', {}, '⚡' + 'I'.repeat(pv)) : loan ? el('em', {}, '🎲') : null)); });
+    const locked = G.GUN_IDS.length - own.length; if (locked) slots.append(el('div', { class: 'gslot locked', title: `${locked} more guns in the 🔫 Armory or 🎲 Mystery Crate` }, '🔒' + locked));
     slots.prepend(el('div', { class: 'gkey' }, el('kbd', {}, 'Q'))); slots.append(el('div', { class: 'gkey' }, el('kbd', {}, 'E'))); }   /* Q / E cycle guns */
   bsmBossHud();
 }
 $('bpArmory').onclick = () => openModal('armory');
+$('bpChain').onclick = () => send({ t: 'bsmChain', on: !BSM.chain });
 $('bpLeave').onclick = () => send({ t: 'leaveBsm' });
 $('bpRankup').onclick = () => openModal('crates');
 
-// =====================================================================
-// THE CASINO (walk-in room: slots, Wheel of Fortune, coin flip, roulette, crash, blackjack)
-// =====================================================================
-// ---------- 🎰 The Casino: a walk-in room with slot machines, a Wheel of Fortune and a coin-flip table ----------
-const CAS_ORIGIN = new THREE.Vector3(8000, 0, 8000), CAS_ROOM = { w: 22, d: 18 };
-const casRoot = new THREE.Group(); casRoot.position.copy(CAS_ORIGIN); casRoot.visible = false; scene.add(casRoot);
-const CAS = { x: 0, y: 6.5, built: false, pick: [], slots: [], wheel: null, coin: null, anim: null, pct: +(store.get('ct3_casPct') || 0.01) || 0.01, machine: 0, hudAt: 0, walk: 0 };
-const CAS_SYM_OPTS = { size: 96, scale: 0.55 };
-const WHEEL_COL = { 0: '#1f2937', 0.5: '#64748b', 1.2: '#16a34a', 2: '#2563eb', 3: '#9333ea', 6: '#eab308' };
-const SOIL_MAT = keep(texDetail(new THREE.MeshStandardMaterial({ color: '#8a6440', roughness: 1 }), 'soil', { tri: true }));   /* 🌾 tilled farm soil */
-function buildCasino() {
-  if (CAS.built) return; CAS.built = true; const R = CAS_ROOM, add = (o) => { casRoot.add(o); return o; }, C = G.CASINO;
-  const carpet = canvasTex(256, 256, (g, w) => { g.fillStyle = '#5c0b16'; g.fillRect(0, 0, w, w);
-    g.strokeStyle = '#b8862b'; g.lineWidth = 5; g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w, w / 2); g.lineTo(w / 2, w); g.lineTo(0, w / 2); g.closePath(); g.stroke();
-    g.strokeStyle = '#2b0409'; g.lineWidth = 2; for (const o of [12, -12]) { g.beginPath(); g.moveTo(w / 2, o > 0 ? o : w + o); g.lineTo(w - Math.abs(o), w / 2); g.stroke(); }
-    for (const [x, y, c, rr] of [[w / 2, w / 2, '#d4a537', 26], [w / 2, w / 2, '#0f5c5c', 17], [w / 2, w / 2, '#d4a537', 7], [0, 0, '#0f5c5c', 22], [w, 0, '#0f5c5c', 22], [0, w, '#0f5c5c', 22], [w, w, '#0f5c5c', 22], [0, 0, '#d4a537', 9], [w, 0, '#d4a537', 9], [0, w, '#d4a537', 9], [w, w, '#d4a537', 9]]) { g.fillStyle = c; g.beginPath(); g.arc(x, y, rr, 0, 7); g.fill(); }
-    for (const [x, y] of [[w / 2, 0], [0, w / 2], [w, w / 2], [w / 2, w]]) { g.fillStyle = '#9c1c2b'; g.beginPath(); g.arc(x, y, 12, 0, 7); g.fill(); } });
-  carpet.repeat.set(R.w / 2.5, R.d / 2.5);
-  const floor = add(new THREE.Mesh(box(R.w, 0.2, R.d), texDetail(new THREE.MeshStandardMaterial({ map: carpet, roughness: 0.97 }), 'fabric'))); floor.position.y = -0.1; floor.receiveShadow = true;   /* 🎰 patterned carpet */
-  const wallM = texDetail(new THREE.MeshStandardMaterial({ color: '#3b2216', roughness: 0.55 }), 'wood', { tri: true }), ceilM = new THREE.MeshStandardMaterial({ color: '#16110f', roughness: 0.7 }), gold = glow('#facc15', 1.6);   /* 🪵 dark wood panelling */
-  for (const [x, z, w, d] of [[0, -R.d / 2, R.w, 0.4], [0, R.d / 2, R.w, 0.4], [-R.w / 2, 0, 0.4, R.d], [R.w / 2, 0, 0.4, R.d]]) { const m = add(new THREE.Mesh(box(w, 6.2, d), wallM)); m.position.set(x, 3.1, z); }
-  const ceil = add(new THREE.Mesh(box(R.w, 0.3, R.d), ceilM)); ceil.position.y = 6.35;
-  for (const z of [-R.d / 2 + 0.25, R.d / 2 - 0.25]) { const st = add(new THREE.Mesh(box(R.w - 1, 0.1, 0.06), gold)); st.position.set(0, 4.6, z); }
-  for (const x of [-R.w / 2 + 0.25, R.w / 2 - 0.25]) { const st = add(new THREE.Mesh(box(0.06, 0.1, R.d - 1), gold)); st.position.set(x, 4.6, 0); }
-  { const rug = add(new THREE.Mesh(box(4, 0.04, R.d - 3), texDetail(new THREE.MeshStandardMaterial({ color: '#8a1420', roughness: 0.95 }), 'fabric'))); rug.position.set(0, 0.02, 0.5); }
-  for (const [x, z, col] of [[-6, -3, 0xfbbf24], [6, -3, 0xf472b6], [0, 4, 0xfde68a]]) { const l = add(new THREE.PointLight(col, 34, 26, 1.4)); l.position.set(x, 5.4, z); }
-  const sign = cachedSprite('🎰 CASINO · the house has a small edge, bet what you can lose', { color: '#fde047', size: 46, scale: 0.75 }); sign.position.set(0, 5.4, R.d / 2 - 0.6); casRoot.add(sign);
-  /* 🛋️ real furniture (public/models): a lounge corner, a bar table with stools, plants in the corners */
-  for (const [x, z] of [[-10.1, -8.1], [10.1, -8.1], [-10.1, 8.1], [10.1, 8.1]]) prop(casRoot, 'plant', x, 0, z, { h: 1.3 });
-  prop(casRoot, 'sofa', 7.4, 0, 8.25, { ry: Math.PI }); prop(casRoot, 'armchair', 4.9, 0, 7.3, { ry: Math.PI * 0.75 }); prop(casRoot, 'armchair', 9.9, 0, 6.4, { ry: -Math.PI * 0.6 });
-  prop(casRoot, 'rtable', -7.6, 0, 7.4, { h: 0.95 }); prop(casRoot, 'register', -7.6, 0.95, 7.4, { ry: Math.PI, h: 0.32 }); prop(casRoot, 'rGoldStack', -7.95, 0.95, 7.05, { ry: 0.4, h: 0.3 });   /* the house's gold (KayKit Resource Bits) */
-  for (const [x, z] of [[-6.4, 7.4], [-8.8, 7.4], [-7.6, 6.2]]) prop(casRoot, 'barstool', x, 0, z, { h: 0.95 });
-  /* 🖼️ KayKit Furniture Bits along the back wall (behind the walk limit): a cabinet and a shelf with coin stacks, standing lamps */
-  prop(casRoot, 'fuCabinet', -7.8, 0, -8.35, { h: 1.5 }); prop(casRoot, 'fuShelf', 7.8, 0, -8.5, { h: 0.9 });
-  prop(casRoot, 'kdCoinsM', 7.2, 0.9, -8.5, { ry: 0.5, h: 0.25 }); prop(casRoot, 'kdCoins', 8.4, 0.9, -8.5, { ry: 2, h: 0.36 });
-  for (const x of [-6.0, 6.0]) prop(casRoot, 'fuLamp', x, 0, -8.4, { h: 1.85 });
-  // three slot machines on the back wall
-  for (let k = 0; k < 3; k++) {
-    const x = (k - 1) * 4, z = -R.d / 2 + 1.1, body = add(new THREE.Mesh(box(1.8, 2.5, 1), std(['#b91c1c', '#7c3aed', '#0e7490'][k], { metal: 0.5, rough: 0.35 }))); body.position.set(x, 1.25, z); body.castShadow = true; body.userData.act = 'slots'; body.userData.k = k;
-    const scr = add(new THREE.Mesh(box(1.5, 0.7, 0.06), std('#fefce8', { rough: 0.6 }))); scr.position.set(x, 1.65, z + 0.52); scr.userData.act = 'slots'; scr.userData.k = k;
-    const top = add(new THREE.Mesh(box(1.9, 0.35, 1.05), glow('#facc15', 2.2))); top.position.set(x, 2.68, z);
-    const lever = add(new THREE.Mesh(cyl(0.05, 0.05, 0.9, 8), std('#d4d4d8', { metal: 0.9 }))); lever.position.set(x + 1.05, 1.9, z); const knob = add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), glow('#ef4444', 2))); knob.position.set(x + 1.05, 2.38, z);
-    const reels = [0, 1, 2].map((i) => { const sp = cachedSprite(C.slots.sym[i][0], CAS_SYM_OPTS); sp.position.set(x + (i - 1) * 0.48, 1.65, z + 0.62); casRoot.add(sp); return sp; });
-    const lbl = cachedSprite('🎰 Slots', { color: '#fde68a', size: 40, scale: 0.45 }); lbl.position.set(x, 3.2, z); casRoot.add(lbl);
-    CAS.slots.push({ reels, lever, knob }); CAS.pick.push(body, scr);
-  }
-  // the Wheel of Fortune on the west wall
-  { const segs = C.wheel.segs, N = segs.length, tex = canvasTex(512, 512, (g2, w) => { const r = w / 2, a = (Math.PI * 2) / N; g2.translate(r, r);
-      for (let i = 0; i < N; i++) { g2.beginPath(); g2.moveTo(0, 0); g2.arc(0, 0, r - 4, i * a, (i + 1) * a); g2.closePath(); g2.fillStyle = WHEEL_COL[segs[i]] || '#334155'; g2.fill(); g2.strokeStyle = '#fde68a'; g2.lineWidth = 3; g2.stroke();
-        g2.save(); g2.rotate((i + 0.5) * a); g2.fillStyle = '#fff'; g2.font = 'bold 30px sans-serif'; g2.textAlign = 'right'; g2.textBaseline = 'middle'; g2.fillText(segs[i] ? 'x' + segs[i] : '✖', r - 18, 0); g2.restore(); }
-      g2.beginPath(); g2.arc(0, 0, 36, 0, Math.PI * 2); g2.fillStyle = '#facc15'; g2.fill(); });
-    const wheel = add(new THREE.Mesh(new THREE.CircleGeometry(2.4, 64), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, emissive: 0x222222 }))); wheel.position.set(-R.w / 2 + 0.45, 3, 0); wheel.rotation.y = Math.PI / 2; wheel.userData.act = 'wheel';
-    const rim = add(new THREE.Mesh(new THREE.TorusGeometry(2.45, 0.1, 10, 64), gold)); rim.position.set(-R.w / 2 + 0.45, 3, 0); rim.rotation.y = Math.PI / 2;
-    const ptr = add(new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 3), glow('#ef4444', 2.5))); ptr.position.set(-R.w / 2 + 0.6, 5.55, 0); ptr.rotation.z = Math.PI;
-    const lbl = cachedSprite('🎡 Wheel of Fortune', { color: '#fde68a', size: 40, scale: 0.45 }); lbl.position.set(-R.w / 2 + 1.2, 0.9, -2.2); casRoot.add(lbl);
-    const free = add(new THREE.Mesh(box(1.1, 1, 0.8), std('#1f2937', { metal: 0.6 }))); free.position.set(-R.w / 2 + 1.4, 0.5, 2.6); free.userData.act = 'free';
-    const ft = add(new THREE.Mesh(box(0.95, 0.1, 0.65), glow('#4ade80', 2.5))); ft.position.set(-R.w / 2 + 1.4, 1.05, 2.6); ft.userData.act = 'free';
-    const fl = cachedSprite('🎁 Free daily spin', { color: '#86efac', size: 40, scale: 0.45 }); fl.position.set(-R.w / 2 + 1.4, 1.8, 2.6); casRoot.add(fl);
-    CAS.wheel = wheel; CAS.pick.push(wheel, free, ft); }
-  // the coin-flip table on the east side
-  { const tx = R.w / 2 - 3.2, tz = 0, tbl = add(new THREE.Mesh(cyl(1.4, 1.5, 0.9, 32), std('#14532d', { rough: 0.8 }))); tbl.position.set(tx, 0.45, tz);
-    const edge = add(new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.07, 8, 40), gold)); edge.rotation.x = Math.PI / 2; edge.position.set(tx, 0.92, tz);
-    const face = (txt, bg) => new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g2) => { g2.fillStyle = bg; g2.beginPath(); g2.arc(64, 64, 62, 0, 7); g2.fill(); g2.fillStyle = '#422006'; g2.font = 'bold 70px sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(txt, 64, 68); }), metalness: 0.8, roughness: 0.3 });
-    const coin = add(new THREE.Mesh(cyl(0.45, 0.45, 0.07, 32), [std('#ca8a04', { metal: 0.9, rough: 0.3 }), face('H', '#facc15'), face('T', '#d4d4d8')])); coin.position.set(tx, 1.0, tz); coin.castShadow = true; CAS.coin = coin; CAS.coinBase = [tx, tz];
-    for (const [dz, call, col, txt] of [[-1.9, 'heads', '#facc15', '🟡 Heads'], [1.9, 'tails', '#e5e7eb', '⚪ Tails']]) {
-      const b = add(new THREE.Mesh(box(1, 0.9, 0.8), std('#1f2937', { metal: 0.6 }))); b.position.set(tx, 0.45, tz + dz); b.userData.act = call;
-      const t2 = add(new THREE.Mesh(box(0.85, 0.1, 0.65), glow(col, 2.4))); t2.position.set(tx, 0.95, tz + dz); t2.userData.act = call;
-      const l = cachedSprite(txt, { color: col, size: 40, scale: 0.45 }); l.position.set(tx, 1.7, tz + dz); casRoot.add(l); CAS.pick.push(b, t2); }
-    const l = cachedSprite('🪙 Coin Flip', { color: '#fde68a', size: 40, scale: 0.45 }); l.position.set(tx, 2.4, tz); casRoot.add(l); }
-  CAS.solid = [[CAS.coinBase[0], CAS.coinBase[1], 1.9]];
-  // 🎲 roulette table (centre-left)
-  { const rx = -4.2, rz = 2.2, RO = C.roulette, N = RO.order.length, tbl = add(new THREE.Mesh(box(3.2, 0.9, 3.2), std('#14532d', { rough: 0.8 }))); tbl.position.set(rx, 0.45, rz); tbl.userData.act = 'roulette';
-    const bowl = add(new THREE.Mesh(cyl(1.35, 1.2, 0.18, 48), std('#78350f', { metal: 0.3, rough: 0.5 }))); bowl.position.set(rx, 0.99, rz); bowl.userData.act = 'roulette';
-    const tex = canvasTex(512, 512, (g2, w) => { const r = w / 2, a = (Math.PI * 2) / N; g2.translate(r, r);
-      for (let i = 0; i < N; i++) { const n = RO.order[i]; g2.beginPath(); g2.moveTo(0, 0); g2.arc(0, 0, r - 2, i * a, (i + 1) * a); g2.closePath(); g2.fillStyle = n === 0 ? '#15803d' : RO.red.includes(n) ? '#b91c1c' : '#111827'; g2.fill(); g2.strokeStyle = '#d4af37'; g2.lineWidth = 2; g2.stroke();
-        g2.save(); g2.rotate((i + 0.5) * a); g2.fillStyle = '#fff'; g2.font = 'bold 22px sans-serif'; g2.textAlign = 'right'; g2.textBaseline = 'middle'; g2.fillText(String(n), r - 10, 0); g2.restore(); }
-      g2.beginPath(); g2.arc(0, 0, r * 0.45, 0, Math.PI * 2); g2.fillStyle = '#a16207'; g2.fill(); });
-    const wheelG = new THREE.Group(); wheelG.position.set(rx, 1.1, rz); casRoot.add(wheelG);
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(1.15, 64), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4, metalness: 0.2 })); disc.rotation.x = -Math.PI / 2; disc.userData.act = 'roulette'; wheelG.add(disc);
-    const hub = new THREE.Mesh(cyl(0.12, 0.2, 0.25, 16), std('#d4af37', { metal: 0.9, rough: 0.2 })); hub.position.y = 0.12; wheelG.add(hub);
-    const ballPivot = new THREE.Group(); ballPivot.position.set(rx, 1.16, rz); casRoot.add(ballPivot);
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.06, 14, 10), std('#f8fafc', { metal: 0.3, rough: 0.2 })); ball.position.set(1.05, 0, 0); ballPivot.add(ball);
-    const l = cachedSprite('🎲 Roulette', { color: '#fde68a', size: 40, scale: 0.45 }); l.position.set(rx, 2.6, rz); casRoot.add(l);
-    CAS.rou = { wheelG, ballPivot, ball, x: rx, z: rz }; CAS.pick.push(tbl, bowl, disc); CAS.solid.push([rx, rz, 2.2]); }
-  // 🃏 blackjack table (centre-right)
-  { const bx = 3.6, bz = 2.6, tbl = add(new THREE.Mesh(cyl(1.7, 1.8, 0.9, 40, 1, false, 0, Math.PI), std('#166534', { rough: 0.8 }))); tbl.position.set(bx, 0.45, bz); tbl.rotation.y = Math.PI / 2; tbl.userData.act = 'bj';
-    const felt = add(new THREE.Mesh(box(3.4, 0.9, 0.2), std('#3f2a14', { rough: 0.7 }))); felt.position.set(bx, 0.45, bz); felt.userData.act = 'bj';
-    const l = cachedSprite('🃏 Blackjack', { color: '#fde68a', size: 40, scale: 0.45 }); l.position.set(bx, 2.5, bz - 0.6); casRoot.add(l);
-    CAS.bjt = { x: bx, z: bz, cards: [] }; CAS.pick.push(tbl, felt); CAS.solid.push([bx, bz, 1.9]); }
-  // 📈 crash screen on the front wall (facing into the room)
-  { const cx = 5.5, cz = R.d / 2 - 0.3, cv2 = document.createElement('canvas'); cv2.width = 512; cv2.height = 256; const tex = new THREE.CanvasTexture(cv2); tex.colorSpace = THREE.SRGBColorSpace;
-    const scr = add(new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.2), new THREE.MeshBasicMaterial({ map: tex }))); scr.position.set(cx, 3.2, cz); scr.rotation.y = Math.PI; scr.userData.act = 'crash';
-    const frame = add(new THREE.Mesh(box(4.6, 2.4, 0.1), std('#111827', { metal: 0.6 }))); frame.position.set(cx, 3.2, cz + 0.08);
-    const cons = add(new THREE.Mesh(box(1.4, 1, 0.8), std('#1f2937', { metal: 0.6 }))); cons.position.set(cx, 0.5, cz - 1.6); cons.userData.act = 'crash';
-    const ct = add(new THREE.Mesh(box(1.2, 0.1, 0.65), glow('#f472b6', 2.5))); ct.position.set(cx, 1.05, cz - 1.6); ct.userData.act = 'crash';
-    const l = cachedSprite('📈 Crash (click: start / cash out)', { color: '#f9a8d4', size: 40, scale: 0.5 }); l.position.set(cx, 1.8, cz - 1.6); casRoot.add(l);
-    CAS.crash = { cv: cv2, g: cv2.getContext('2d'), tex, run: null, last: null, drawAt: 0 }; CAS.pick.push(scr, cons, ct); casCrashDraw(); }
-}
-// the crash screen: the multiplier, a climbing line, and the state of your round
-function casCrashDraw() {
-  const K = CAS.crash; if (!K) return; const g2 = K.g, W = 512, H2 = 256, R = K.run; g2.fillStyle = '#0b1020'; g2.fillRect(0, 0, W, H2);
-  g2.strokeStyle = 'rgba(148,163,184,.2)'; g2.lineWidth = 1; for (let i = 1; i < 5; i++) { g2.beginPath(); g2.moveTo(0, (i * H2) / 5); g2.lineTo(W, (i * H2) / 5); g2.stroke(); }
-  let mult = 1, txt = 'Click to start a round', col = '#e2e8f0';
-  if (R) { const tt = (performance.now() - R.t0) / 1000; mult = R.end ? R.end : G.crashMult(tt * 1000);
-    g2.strokeStyle = R.crashed ? '#ef4444' : '#4ade80'; g2.lineWidth = 4; g2.beginPath(); const span = Math.max(8, tt); for (let x = 0; x <= 60; x++) { const t2 = (x / 60) * Math.min(tt, R.tEnd ?? tt), m = G.crashMult(t2 * 1000); const px = (t2 / span) * (W - 40) + 20, py = H2 - 20 - Math.min(1, Math.log(m) / Math.log(Math.max(2, mult * 1.2))) * (H2 - 60); x ? g2.lineTo(px, py) : g2.moveTo(px, py); } g2.stroke();
-    txt = R.crashed ? `CRASHED at x${R.end.toFixed(2)}` : R.out ? `Cashed out at x${R.out.toFixed(2)}!` : `Bet $${fmt(R.bet)} · click to CASH OUT`; col = R.crashed ? '#f87171' : R.out ? '#4ade80' : '#fde68a'; }
-  g2.fillStyle = R && R.crashed ? '#f87171' : '#f8fafc'; g2.font = 'bold 84px sans-serif'; g2.textAlign = 'center'; g2.fillText('x' + mult.toFixed(2), W / 2, 120);
-  g2.fillStyle = col; g2.font = 'bold 26px sans-serif'; g2.fillText(txt, W / 2, 200); K.tex.needsUpdate = true;
-}
-// blackjack cards as sprites on the table: the dealer's row across, yours in front
-function casBjDraw(st) {
-  const T = CAS.bjt; if (!T) return; for (const sp of T.cards) casRoot.remove(sp); T.cards = [];
-  const row = (cards, z, y) => cards.forEach((cd, i) => { const red = /[♥♦]/.test(cd), sp = cachedSprite(cd === '??' ? '🂠' : cd, { color: cd === '??' ? '#1e3a8a' : red ? '#b91c1c' : '#111827', bg: '#f8fafc', size: 64, scale: 0.42 }); sp.position.set(T.x + (i - (cards.length - 1) / 2) * 0.5, y, z); casRoot.add(sp); T.cards.push(sp); });
-  if (st) { row(st.d, T.z - 0.45, 1.25); row(st.p, T.z + 0.55, 1.15); }
-}
-function casBet() { const me = S.me; if (!me) return 0; const mx = G.casinoMaxBet(me.cash); return Math.max(G.CASINO.minBet, Math.min(mx, Math.floor(me.cash * CAS.pct))); }
-function enterCasView(on) {
-  if (on && S.map) toggleMap(false);
-  if (on && (S.inMine || S.inBsm)) send({ t: 'leaveMine' });
-  if (!!S.inCas !== !!on) send({ t: 'view', cas: !!on });   /* ⏱️ Playtime board: Casino time */
-  S.inCas = on; casRoot.visible = on; worldRoot.visible = !on && !S.inMine && !S.inBsm;
-  for (const v of playerViews.values()) v.g.visible = !on;
-  $('casHud').classList.toggle('hidden', !on); $('lb').classList.toggle('hidden', on || S.inMine || S.inBsm); $('minimapWrap').classList.toggle('hidden', on || S.inMine || S.inBsm);
-  if (on) { buildCasino(); CAS.x = 0; CAS.y = 6.5; S.cam.yaw = 0; S.cam.look = -0.05; fpHand.visible = false; fpPick.visible = false; fpGun.visible = false; scene.fog = null; sky.visible = false; hemi.intensity = 0.55; sun.intensity = 0.3; sfx('elevator'); casHudUpdate(true); }
-  else { CAS.anim = null; scene.fog = FOG_WORLD; sky.visible = true; hemi.intensity = 0.8; sun.intensity = 2.3; }
-}
-// ---------- 🌾 the Farm: a fenced field you walk around in (a client-side place like the Casino, far from the world) ----------
-// Hired farmhands work their areas; stations open the Farm menu tabs: 🏡 Barn (Farm), 🚜 Equipment shed (Equipment),
-// 👷 Job board (Workers), 🏪 stand / 🚚 dock (Market). Key 4 (or 🚪 Leave) goes back.
-const RAN_ORIGIN = new THREE.Vector3(-8000, 0, 8000);
-const RAN = { w: 34, d: 26, built: false, x: 0, y: 11, walk: 0, views: new Map(), pick: [], solid: [], hudAt: 0, sig: '' };
-const ranRoot = new THREE.Group(); ranRoot.position.copy(RAN_ORIGIN); ranRoot.visible = false; scene.add(ranRoot);
-const RAN_SPOTS = { shed: [-11, 6.5], jobs: [12.5, 10.5], ups: [0, -14.5] };
-function buildRanch() {
-  if (RAN.built) return; RAN.built = true; const W = RAN.w, D = RAN.d, add = (o, act) => { ranRoot.add(o); if (act) { o.userData.act = act; RAN.pick.push(o); } return o; };
-  const at = (o, x, y, z, ry = 0) => { o.position.set(x, y, z); o.rotation.y = ry; return o; };
-  const label = (txt, x, y, z, col = '#fde68a') => { const sp = cachedSprite(txt, { color: col, size: 44, scale: 0.85 }); sp.position.set(x, y, z); ranRoot.add(sp); return sp; };
-  /* ground: wide meadow, the paddock a touch greener, a dirt path from the gate to the barn */
-  const ground = add(new THREE.Mesh(new THREE.PlaneGeometry(140, 140), texDetail(new THREE.MeshStandardMaterial({ color: '#5a9a45', roughness: 0.95 }), 'grass'))); ground.rotation.x = -Math.PI / 2;
-  const pad = add(new THREE.Mesh(new THREE.PlaneGeometry(W, D), decalOf(std('#6cb552', { rough: 0.95 })))); pad.rotation.x = -Math.PI / 2; pad.position.y = 0.02;
-  const path = add(new THREE.Mesh(new THREE.PlaneGeometry(3, D + 6), decalOf(std('#a47a4c', { rough: 1 })))); path.rotation.x = -Math.PI / 2; path.position.set(0, 0.04, 2);
-  /* fence: posts all round (a gap for the gate at the front), two rails between them */
-  const wood = texDetail(new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: 0.8 }), 'wood', { tri: true }), woodL = texDetail(new THREE.MeshStandardMaterial({ color: '#b07a43', roughness: 0.8 }), 'wood', { tri: true }), posts = [];
-  for (let x = -W / 2; x <= W / 2 + 0.01; x += 2) { posts.push([x, -D / 2]); if (Math.abs(x) > 2) posts.push([x, D / 2]); }
-  for (let z = -D / 2 + 2; z < D / 2 - 0.01; z += 2) { posts.push([-W / 2, z]); posts.push([W / 2, z]); }
-  const pm = new THREE.InstancedMesh(box(0.22, 1.3, 0.22), wood, posts.length); posts.forEach(([x, z], i) => pm.setMatrixAt(i, M4(x, 0.65, z))); ranRoot.add(pm);
-  for (const y of [0.55, 1.05]) {
-    for (const [x0, x1] of [[-W / 2, -2], [2, W / 2]]) add(at(new THREE.Mesh(box(x1 - x0, 0.12, 0.08), woodL), (x0 + x1) / 2, y, D / 2));
-    add(at(new THREE.Mesh(box(W, 0.12, 0.08), woodL), 0, y, -D / 2));
-    for (const x of [-W / 2, W / 2]) add(at(new THREE.Mesh(box(0.08, 0.12, D), woodL), x, y, 0));
-  }
-  /* gate arch with the sign */
-  for (const x of [-2, 2]) add(at(new THREE.Mesh(box(0.35, 3.4, 0.35), wood), x, 1.7, D / 2));
-  add(at(new THREE.Mesh(box(4.8, 0.7, 0.3), woodL), 0, 3.5, D / 2));
-  RAN.sign = label('🌾 Farm', 0, 4.3, D / 2, '#fef3c7');
-  /* 🏡 the barn (Upgrades) */
-  { const bx = 0, bz = -D / 2 - 2.6, red = texDetail(new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.7 }), 'wood', { tri: true }), white = std('#f8fafc', { rough: 0.6 }), roofM = std('#3f3f46', { rough: 0.7 });
-    add(at(new THREE.Mesh(box(9, 4.2, 6), red), bx, 2.1, bz), 'farm');
-    { const tri = new THREE.Shape(); tri.moveTo(-4.5, 0); tri.lineTo(4.5, 0); tri.lineTo(0, 2.6); tri.closePath(); const gg = new THREE.ExtrudeGeometry(tri, { depth: 6, bevelEnabled: false }); gg.translate(0, 0, -3); add(at(new THREE.Mesh(gg, red), bx, 4.2, bz), 'ups'); }
-    for (const s of [-1, 1]) { const r = add(at(new THREE.Mesh(box(5.5, 0.22, 6.6), roofM), bx + s * 2.2, 5.6, bz)); r.rotation.z = -s * Math.atan2(2.6, 4.5); }
-    add(at(new THREE.Mesh(box(3.2, 3, 0.12), std('#7f1d1d', { rough: 0.8 })), bx, 1.5, bz + 3.03), 'farm');
-    for (const [w2, h2, x2, y2, rz] of [[3.4, 0.14, 0, 3.05, 0], [0.14, 3, -1.65, 1.5, 0], [0.14, 3, 1.65, 1.5, 0], [4.3, 0.14, 0, 1.5, 0.75], [4.3, 0.14, 0, 1.5, -0.75]]) { const t = add(at(new THREE.Mesh(box(w2, h2, 0.06), white), bx + x2, y2, bz + 3.1)); t.rotation.z = rz; }
-    add(at(new THREE.Mesh(box(1.2, 1.2, 0.08), std('#fde68a', { emissive: '#f59e0b', ei: 0.6 })), bx, 3.9, bz + 3.05));
-    label('🏡 Barn · storage, farm & upgrades (click)', bx, 6.9, bz + 3); RAN.solid.push([bx, bz, 5.2]);
-    for (const [hx, hz] of [[-5.6, bz + 2.2], [5.4, bz + 2.6], [6.6, bz + 1.4]]) { const hb = add(at(new THREE.Mesh(cyl(0.6, 0.6, 1.1, 14), std('#e5c56b', { rough: 1 })), hx, 0.6, hz)); hb.rotation.x = Math.PI / 2; RAN.solid.push([hx, hz, 0.9]); } }
-  /* 🚜 equipment shed (Equipment): an open lean-to; your best field equipment is parked under it */
-  { const [ix, iz] = RAN_SPOTS.shed, roofM = std('#7f1d1d', { rough: 0.7 });
-    for (const [px, pz] of [[-2.2, -1.4], [2.2, -1.4], [-2.2, 1.4], [2.2, 1.4]]) add(at(new THREE.Mesh(box(0.22, 3, 0.22), wood), ix + px, 1.5, iz + pz));
-    const rf = add(at(new THREE.Mesh(box(5, 0.16, 3.4), roofM), ix, 3.05, iz), 'tools'); rf.rotation.x = 0.12;
-    add(at(new THREE.Mesh(box(4.6, 2.4, 0.1), woodL), ix, 1.4, iz - 1.45), 'tools');
-    const pad = add(new THREE.Mesh(new THREE.PlaneGeometry(4.6, 3.2), decalOf(std('#57534e', { rough: 0.9 })))); pad.rotation.x = -Math.PI / 2; pad.position.set(ix, 0.05, iz);
-    FARM_V.shed = new THREE.Group(); FARM_V.shed.position.set(ix, 0, iz + 0.1); FARM_V.shed.userData.act = 'tools'; ranRoot.add(FARM_V.shed); RAN.pick.push(FARM_V.shed);
-    RAN.shedLbl = label('🚜 Equipment shed (click)', ix, 3.9, iz); RAN.solid.push([ix - 1.1, iz, 1.5], [ix + 1.1, iz, 1.5]); }
-  /* 👷 job board (Workers), by the gate */
-  { const [jx, jz] = RAN_SPOTS.jobs; for (const s of [-1, 1]) add(at(new THREE.Mesh(box(0.18, 2.4, 0.18), wood), jx + s * 1.1, 1.2, jz));
-    add(at(new THREE.Mesh(box(2.6, 1.5, 0.12), woodL), jx, 1.65, jz, Math.PI), 'workers');
-    for (let i = 0; i < 4; i++) add(at(new THREE.Mesh(box(0.5, 0.6, 0.02), std(['#fef3c7', '#bbf7d0', '#bfdbfe', '#fecaca'][i], { rough: 0.9 })), jx - 0.85 + i * 0.57, 1.7 + (i % 2) * 0.12, jz - 0.075, Math.PI), 'jobs');
-    RAN.jobsLbl = label('👷 Job board · farmhands (click)', jx, 2.95, jz); RAN.solid.push([jx, jz, 1.3]);
-  }
-  /* 📦 real props (public/models): barrels and crates by the barn, a camp fire with benches, planters at the gate, bushes and ferns */
-  { const P = (k, x, z, o = {}, r = 0) => { prop(ranRoot, k, x, o.y || 0, z, o); if (r) RAN.solid.push([x, z, r]); };
-    P('crate2', -5.6, -12, { ry: 0.4 }, 0.6); P('crate', -6.7, -12.3, { ry: 2, h: 0.55 }, 0.6); P('bucket', -4.7, -11.5, { ry: 1 });
-    P('crate', 5.6, -12.2, { ry: 0.2 }, 0.7); P('crate', 5.6, -12.2, { y: 0.62, ry: 0.7, h: 0.5 }); P('crate2', 6.8, -11.9, { ry: -0.3 }, 0.6);
-    P('bucket', 11.9, 5.1, { ry: 2 }, 0.35);
-    P('wbarrel', -7.9, -11.8, { ry: 0.5 }, 0.55); P('compost', 8.2, -12.1, { ry: 0.3 }, 0.7); P('ladder', -3.9, -12.9, { ry: 0.15, h: 2.6 });
-    P('wcan', 12.4, 6.0, { ry: 1.2 }); P('spade', 12.6, 4.2, { ry: 2.5 }); P('seedtray', 11.3, 3.4, { ry: 0.4 });
-    P('picnic', -14.5, D / 2 + 12, { ry: 0.6 }, 1.3);
-    P('rLogs', -12.6, -11.9, { ry: 0.1 }, 0.9); P('rPallet', 12.6, -11.9, { ry: -0.2 }, 0.9);   /* KayKit Resource Bits by the barn */
-    P('rPlanks', 3.4, -12.3, { ry: 0.05, h: 0.9 }, 0.8); P('tAxe', -13.7, -11.0, { ry: 0.5 }); P('tSaw', 3.0, -11.3, { ry: 1.2, h: 0.25 });   /* planks, an axe by the logs, a saw (KayKit Resource + RPG Tools) */
-    P('fuChair', -7.8, D / 2 + 8.5, { ry: -Math.PI / 2 }, 0.5); P('rJerry', 13.6, -11.6, { ry: 0.4 });   /* a chair at the camp fire (KayKit Furniture), fuel for the tractors */
-    /* 🌾 hay and pumpkins (Kenney Graveyard Kit) by the barn and the gate, the farm dog, cat and bunnies (Kenney Cube Pets) */
-    P('gHay', -9.6, -11.6, { ry: 0.1 }, 0.8); P('gHayB', -10.9, -11.9, { ry: -0.2 }, 0.8); P('gHay', -10.2, -11.7, { y: 0.88, ry: 1.5 }); P('gHayB', 10.4, -11.8, { ry: 0.3 }, 0.8);
-    P('gPumpkin', 6.2, D / 2 + 1.6, { ry: 0.5 }); P('gPumpkinT', 6.9, D / 2 + 1.9, { ry: 2 }); P('gPumpkin', -6.4, D / 2 + 1.7, { ry: 1.3 });
-    P('pDog', -2.2, -10.6, { ry: 0.6 }); P('pCat', 9.1, -11.2, { y: 0.92, ry: -0.8 }); P('pBunny', -13.8, 4.5, { ry: 2.2 }); P('pBunny', -13.2, 5.4, { ry: 0.9, h: 0.5 });
-    P('firepit', -11, D / 2 + 8.5, {}, 1.3); P('bench', -11, D / 2 + 5.4, { ry: 0 }, 0.9); P('bench', -14.2, D / 2 + 8.5, { ry: Math.PI / 2 }, 0.9);
-    P('planter', -3.6, D / 2 + 1.3, { ry: 0 }); P('planter', 3.6, D / 2 + 1.3, { ry: 0 });
-    P('lantern', -2.6, D / 2 + 0.2, { h: 0.5 }); P('lantern', 2.6, D / 2 + 0.2, { h: 0.5 });
-    for (const [x, z, k, h] of [[-15.6, -11.6, 'shrub', 0.9], [16.3, -12.3, 'shrub', 0.8], [-15.8, 1.5, 'fern', 0.8], [15.8, 1, 'fern', 0.9], [-15.5, 8, 'shrub', 0.7], [15.6, -3, 'fern', 0.7],
-      [-6.5, D / 2 + 1.6, 'fern', 0.8], [6.5, D / 2 + 1.8, 'shrub', 0.8], [-9, D / 2 + 1.4, 'shrub', 0.7], [9.5, D / 2 + 1.5, 'fern', 0.8], [1.5, -12.3, 'fern', 0.6], [16.2, 3, 'shrub', 0.6]])
-      P(k, x, z, { h, ry: G.hash2(x, z, 5) * 6.28 }); }
-  /* a pond, rocks, flowers, trees outside the fence */
-  { const pond = add(new THREE.Mesh(new THREE.CircleGeometry(3.2, 40), decalOf(std('#38bdf8', { rough: 0.15, metal: 0.2, emissive: '#0c4a6e', ei: 0.3 })))); pond.rotation.x = -Math.PI / 2; pond.position.set(24, 0.05, -4); pond.scale.set(1.3, 1, 1);
-    for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2, r = add(at(new THREE.Mesh(new THREE.DodecahedronGeometry(0.35 + G.hash2(i, 7, 1) * 0.25), std('#9ca3af', { rough: 0.9 })), 24 + Math.cos(a) * 4.2, 0.2, -4 + Math.sin(a) * 3.3)); r.rotation.set(i, i * 2, 0); }
-    const fl = []; for (let i = 0; i < 70; i++) { const x = (G.hash2(i, 11, 4) - 0.5) * (W - 3), z = (G.hash2(i, 12, 5) - 0.5) * (D - 3); if (Math.abs(x) < 2.5 || (x < -1 && z < 1.6) || (x > 2.5 && z < -0.5)) continue;   /* not on the path, the fields or the coop yards */ fl.push([x, z, i]); }
-    const fm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.055, 6, 5), std('#ffffff', { rough: 0.6 }), fl.length); fl.forEach(([x, z, i], k) => { fm.setMatrixAt(k, M4(x, 0.08, z)); fm.setColorAt(k, _c.set(['#f472b6', '#facc15', '#f8fafc', '#a78bfa', '#fb923c'][i % 5])); }); ranRoot.add(fm);
-    const trees = []; for (let i = 0; i < 46; i++) { const a = G.hash2(i, 21, 1) * Math.PI * 2, r = 24 + G.hash2(i, 22, 2) * 22; trees.push([Math.cos(a) * r, Math.sin(a) * r * 0.85, G.hash2(i, 23, 3)]); }
-    const tm = new THREE.InstancedMesh(TREE_GEO2, TREE_MAT, trees.length); trees.forEach(([x, z, k], i) => { tm.setMatrixAt(i, M4(x, 0, z, 0, k * 6.28, 0, 1 + k * 0.8)); tm.setColorAt(i, _c.setRGB(0.9 + k * 0.1, 1, 0.9)); }); ranRoot.add(tm); }
-  buildFarmScene();
-  const sunL = add(new THREE.DirectionalLight(0xfff1d6, 1.2)); sunL.position.set(-20, 30, 15); sunL.target.position.set(0, 0, 0); ranRoot.add(sunL.target);
-}
-/* 🧑‍🌾 hired farmhands: low-poly people in overalls and a straw hat (colour from their name), working their job's area */
-const _ranMats = new Map(); const ranMat = (c, o = {}) => { const k = c + JSON.stringify(o); let m = _ranMats.get(k); if (!m) { m = std(c, { rough: 0.55, ...o }); _ranMats.set(k, m); } return m; };
-const HAND_COLS = ['#2563eb', '#16a34a', '#dc2626', '#9333ea', '#ea580c', '#0891b2', '#ca8a04', '#db2777'], SKIN = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac'];
-function farmerMesh(h) {
-  const g = new THREE.Group(), k = [...h.n].reduce((a, ch) => a + ch.charCodeAt(0), 0), over = ranMat(HAND_COLS[k % HAND_COLS.length]), skin = ranMat(SKIN[k % SKIN.length]), shirt = ranMat(['#f8fafc', '#fde68a', '#fecaca', '#bbf7d0'][k % 4]), boot = ranMat('#3f2a1a'), hat = ranMat('#e9c46a', { rough: 0.9 });
-  const part = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
-  for (const sx of [-0.11, 0.11]) { const leg = part(box(0.14, 0.5, 0.16), over, sx, 0.33, 0); leg.userData.leg = sx; part(box(0.15, 0.1, 0.22), boot, sx, 0.05, 0.03).userData.leg = sx; }
-  part(box(0.4, 0.42, 0.24), over, 0, 0.78, 0); part(box(0.42, 0.18, 0.25), shirt, 0, 1.04, 0);
-  for (const sx of [-0.27, 0.27]) { const arm = part(box(0.11, 0.46, 0.13), shirt, sx, 0.86, 0); arm.userData.arm = sx; }
-  part(new THREE.SphereGeometry(0.16, 12, 10), skin, 0, 1.3, 0); part(cyl(0.32, 0.32, 0.03, 18), hat, 0, 1.42, 0); part(cyl(0.15, 0.17, 0.14, 14), hat, 0, 1.5, 0);
-  for (const sx of [-0.06, 0.06]) part(new THREE.SphereGeometry(0.025, 6, 5), ranMat('#1f2937'), sx, 1.33, 0.145);
-  g.traverse((o) => { if (o.isMesh) o.userData.u = h.u; });
-  return g;
-}
-/* keep the farmhands in step with your farm: one walking person per hand, in their job's area (idle ones by the bunkhouse) */
-function syncRanchCritters() {
-  const r = S.me && S.me.ranch, fm = r && r.farm; if (!fm) return; const hands = fm.hands || [];
-  const sig = hands.map((h) => `${h.u}:${h.n}:${h.job || ''}`).join(','); if (sig === RAN.sig) return; RAN.sig = sig;
-  const keep = new Set(hands.map((h) => h.u));
-  for (const [u, v] of RAN.views) if (!keep.has(u)) { ranRoot.remove(v.g); ranRoot.remove(v.lbl); RAN.views.delete(u); }
-  for (const h of hands) {
-    if (RAN.views.has(h.u)) { const v0 = RAN.views.get(h.u); v0.c = h; if (v0.zone !== h.job) { v0.zone = h.job; v0.wait = 0; [v0.tx, v0.tz] = ranSpot(v0.zone); if (v0.lbl) ranRoot.remove(v0.lbl); v0.lbl = handLabel(h); ranRoot.add(v0.lbl); } continue; }
-    const g = farmerMesh(h), [x, z] = ranSpot(h.job); g.position.set(x, 0, z); g.rotation.y = Math.random() * 6.28; ranRoot.add(g);
-    const lbl = handLabel(h); ranRoot.add(lbl);
-    RAN.views.set(h.u, { c: h, g, lbl, zone: h.job, x, z, tx: x, tz: z, wait: Math.random() * 3, ph: Math.random() * 6, pop: 1 });
-  }
-  const working = hands.filter((h) => h.job).length;
-  if (RAN.jobsLbl) { const n = cachedSprite(working ? `👷 Job board · ${working} farmhand${working > 1 ? 's' : ''} at work (click)` : '👷 Job board · hire farmhands (click)', { color: '#fde68a', size: 44, scale: 0.85 }); RAN.jobsLbl.material = n.material; RAN.jobsLbl.scale.copy(n.scale); }
-}
-const handLabel = (h) => { const J = h.job && window.FARM.JOBS[h.job]; return cachedSprite(`${J ? J.icon : '🛌'} ${h.n} · Lv ${h.lv}`, { color: J ? '#fde68a' : '#94a3b8', size: 36, scale: 0.3 }); };
-function ranSpot(zone) { const Z = zone && FARM_Z[zone]; if (Z) return [Z[0] + Math.random() * (Z[2] - Z[0]), Z[1] + Math.random() * (Z[3] - Z[1])];
-  for (let i = 0; i < 20; i++) { const x = (Math.random() - 0.5) * (RAN.w - 4), z = -RAN.d / 2 + 3 + Math.random() * (RAN.d - 6); if ((x < -1 && z < 1.6) || (x > 2.5 && z < -0.5)) continue; if (!RAN.solid.some(([sx, sz, sr]) => Math.hypot(x - sx, z - sz) < sr + 0.8) && Math.abs(x) > 1.8) return [x, z]; } return [6, 0]; }
-function enterRanchView(on) {
-  if (on && !(S.me && S.me.ranchOpen)) return toast('🚧 The Farm is still being built.');
-  if (on && S.map) toggleMap(false);
-  if (on && S.inCas) enterCasView(false);
-  if (on && (S.inMine || S.inBsm)) send({ t: 'leaveMine' });
-  if (on !== !!S.inRanch) send({ t: on ? 'ranchEnter' : 'ranchLeave' });
-  S.inRanch = on; ranRoot.visible = on; worldRoot.visible = !on && !S.inMine && !S.inBsm; if (!on && FARM_V.cab) FARM_V.cab.visible = false;
-  for (const v of playerViews.values()) v.g.visible = !on;
-  ranchHud().classList.toggle('hidden', !on); $('lb').classList.toggle('hidden', on || S.inMine || S.inBsm); $('minimapWrap').classList.toggle('hidden', on || S.inMine || S.inBsm);
-  if (on) { buildRanch(); RAN.x = 0; RAN.y = RAN.d / 2 + 6; S.cam.yaw = 0; S.cam.look = -0.1; fpHand.visible = false; fpPick.visible = false; fpGun.visible = false; RAN.sig = ''; FARM_V.shedK = ''; syncRanchCritters(); sfx('open'); ranchHudUpdate(true);
-    FARM_V.sig = ''; syncFarm(true); const n = cachedSprite(`🌾 ${S.me.name}'s Farm`, { color: '#fef3c7', size: 44, scale: 0.6 }); RAN.sign.material = n.material; RAN.sign.scale.copy(n.scale); }
-}
 // ===================== 🌿 AMBIENT LIFE (public/life.js does the work) =====================
 /* 🚪 portal doors on the ground floor of your tower (public/portals.js): walk up, they open onto a live view of each place */
 const portals = createPortals({ THREE, parent: worldRoot, camera, renderer, G, S, sfx: (n) => sfx(n), textSprite: (t, o) => textSprite(t, o) });
-const PORTAL_OPTS = { towerHere: () => { const c = S.chunks.get(G.ck(...G.chunkOf(S.x, S.y))); return c && c.foot && c.owner ? { home: [c.cx, c.cy], mine: c.owner.id === S.myId, name: c.owner.name } : null; }, lock: (d) => (d.id === 'farm' && !(S.me && S.me.ranchOpen) ? 'still being built' : null), enter: (d) => action(d.act) };
+const PORTAL_OPTS = { towerHere: () => { const c = S.chunks.get(G.ck(...G.chunkOf(S.x, S.y))); return c && c.foot && c.owner ? { home: [c.cx, c.cy], mine: c.owner.id === S.myId, name: c.owner.name } : null; }, enter: (d) => action(d.act) };
 const life = createLife({ THREE, scene, camera, renderer, G, S, CH, chunkAt: (cx, cy) => S.chunks.get(G.ck(cx, cy)), sfx: (n, o) => sfx(n, o) });
-const lifePlace = () => (!S.connected ? null : S.map ? 'map' : S.inBsm ? 'bsm' : S.inPkr ? 'pkr' : S.inFish ? 'fish' : S.inCas ? 'cas' : S.inRanch ? 'ranch' : S.inMine ? 'mine' : 'world');
-// ===================== 🎣 FISHING (public/fish.js does the work) =====================
-let _fishMode = null;
-const fishMode = () => _fishMode || (_fishMode = createFishMode({ S, send, el, fmt, toast, sfx, scene, camera, setFov, moveFR, moveK, footsteps, cachedSprite, disposeTree, $, openModal, renderModal, closeModal, modalOpen: () => !!modalKind, typing: () => document.activeElement === chatInput }));
-function fishApplyLook() { const L = fishMode().look(); scene.fog = new THREE.Fog(L.fog, 35, 120); scene.background = new THREE.Color(L.sky); sky.visible = false; hemi.intensity = L.lava ? 0.55 : 0.95; sun.intensity = L.lava ? 0.7 : 2.2; }
-function enterFishView(on) {
-  if (on && S.map) toggleMap(false);
-  if (on && S.inCas) enterCasView(false);
-  if (on && S.inRanch) enterRanchView(false);
-  S.inFish = on; fishMode().enter(on);
-  worldRoot.visible = !on && !S.inMine && !S.inBsm && !S.inRanch && !S.inCas;
-  for (const v of playerViews.values()) v.g.visible = !on;
-  $('lb').classList.toggle('hidden', on || S.inMine || S.inBsm); $('minimapWrap').classList.toggle('hidden', on || S.inMine || S.inBsm);
-  if (on) { fishApplyLook(); clouds.m.visible = false; fpHand.visible = false; fpPick.visible = false; fpGun.visible = false; lantern.visible = false; sfx('open'); }
-  else { scene.background = null; scene.fog = S.inBsm ? FOG_BSM : S.inMine ? FOG_MINE : FOG_WORLD; sky.visible = !S.inMine && !S.inBsm; hemi.intensity = S.inMine ? 0.55 : 0.8; sun.intensity = S.inMine ? 0.6 : 2.3; }
-}
+/* 🎩 Tower VIPs + ✨ Shiny droppers (public/vip.js, F3/F4) */
+const vips = createVips({ THREE, parent: worldRoot, G, S, std, glow, glowDecal, keep, textSprite, sfx: (n, o) => sfx(n, o), send: (m) => send(m), toast: (t, k) => toast(t, k), burstWorld: (...a) => burstWorld(...a), addFloat: (...a) => addFloat(...a) });
+const lifePlace = () => (!S.connected ? null : S.map ? 'map' : S.inBsm ? 'bsm' : S.inPkr ? 'pkr' : S.inMine ? 'mine' : 'world');
 // ===================== 🏃 PARKOUR (public/parkour.js does the work) =====================
 let _pkMode = null;
 const pkMode = () => _pkMode || (_pkMode = createParkourMode({ S, send, el, fmt, toast, sfx, scene, camera, setFov, moveFR, moveK, footsteps, cachedSprite, disposeTree, $, openModal, renderModal, closeModal,
@@ -3833,11 +3623,9 @@ const pkMode = () => _pkMode || (_pkMode = createParkourMode({ S, send, el, fmt,
 function pkApplyLook() { const L = pkMode().look(); scene.fog = new THREE.Fog(L.fog, 40, 190); scene.background = new THREE.Color(L.sky); sky.visible = false; hemi.intensity = L.dark ? 0.7 : 0.95; sun.intensity = L.dark ? 1.1 : 2.2; }
 function enterPkrView(on) {
   if (on && S.map) toggleMap(false);
-  if (on && S.inCas) enterCasView(false);
-  if (on && S.inRanch) enterRanchView(false);
   if (on && S.free) S.free = null;
   S.inPkr = on; pkMode().enter(on);
-  worldRoot.visible = !on && !S.inMine && !S.inBsm && !S.inRanch && !S.inCas && !S.inFish;
+  worldRoot.visible = !on && !S.inMine && !S.inBsm;
   for (const v of playerViews.values()) v.g.visible = !on;
   $('lb').classList.toggle('hidden', on || S.inMine || S.inBsm); $('minimapWrap').classList.toggle('hidden', on || S.inMine || S.inBsm);
   if (on) { pkApplyLook(); clouds.m.visible = false; fpHand.visible = false; fpPick.visible = false; fpGun.visible = false; lantern.visible = false; sfx('open'); }
@@ -3847,377 +3635,84 @@ function updatePkr(dt, now, t) {
   pkMode().update(dt, now, t); fpHand.visible = false; fpPick.visible = false; fpGun.visible = false;
   { const ch = $('crosshair'), hide = !!modalKind; if (ch.classList.contains('hidden') !== hide) ch.classList.toggle('hidden', hide); }
 }
-function updateFish(dt, now, t) {
-  fishMode().update(dt, now, t); if (myView) myView.g.visible = false;
-  { const ch = $('crosshair'), hide = !!modalKind; if (ch.classList.contains('hidden') !== hide) ch.classList.toggle('hidden', hide); }
-}
-let _ranchHud = null;
-function ranchHud() {
-  if (_ranchHud) return _ranchHud;
-  const go = (k) => () => ranchUI().openTab(k);
-  _ranchHud = el('div', { id: 'ranchHud', class: 'panel hidden' }, el('div', { class: 'lh-t' }, '🌾 YOUR FARM'), el('div', { class: 'lh-e' }, '🪙 ', el('b', { id: 'ranTreats' }, '0')),
-    el('div', { class: 'small', id: 'ranEra', style: 'color:#fde68a' }, ''), el('div', { class: 'small', id: 'ranInfo' }, ''), el('div', { class: 'small muted', style: 'margin-top:4px' }, 'Seed to plant:'), el('div', { id: 'ranSeeds', class: 'ran-seeds' }),
-    el('div', { class: 'lh-btns' }, el('button', { class: 'btn', onclick: go('farm') }, '🌾 Farm'), el('button', { class: 'btn', onclick: go('tools') }, '🚜 Gear'), el('button', { class: 'btn', onclick: go('market') }, '🏪 Market'), el('button', { class: 'btn', onclick: go('workers') }, '👷 Workers'),
-      el('button', { class: 'btn danger', onclick: () => action('ranch') }, '🚪 Leave (4)')),
-    el('details', { class: 'howto small muted' }, el('summary', {}, '❓ How to play'), 'Click a plot to plant, water and harvest (with a 🚜 tractor, just drive over them). Walk over eggs in the pens to pick them up, buy more animals at each pen’s 🪧 sign, and sell what you carry at the 🏪 stand. Load the rest at the dock and haul it to the Capital.'));
-  document.body.append(_ranchHud); return _ranchHud;
-}
-function ranchHudUpdate(force) {
-  const now = performance.now(); if (!force && now - RAN.hudAt < 400) return; RAN.hudAt = now;
-  const r = S.me && S.me.ranch; if (!r) return;
-  const fm = r.farm, F0 = window.FARM; if (!fm || !F0) return;
-  $('ranTreats').textContent = fmt(Math.floor(r.treats)) + ' Farm Coins';
-  const hands = fm.hands || [], working = hands.filter((h) => h.job).length, V = F0.vehicleOf(fm), T = F0.toolOf(fm), era = F0.eraOf(fm), E = F0.ERAS[era];
-  $('ranEra').textContent = `${E.icon} Era ${era}: ${E.name}`; $('ranEra').title = 'Next: ' + E.goal;
-  $('ranInfo').textContent = `🌾 Farm Lv ${fm.lv} (${Math.floor((fm.xp / F0.xpForLevel(fm.lv)) * 100)}%) · 🏚️ barn ${F0.countOf(fm.store)}/${F0.barnCap(fm)} · ${V.icon} carrying ${F0.countOf(fm.cargo)}/${V.cap} · ${T.icon} ${T.n}/click · 👷 ${working}/${hands.length}`;
-  const pick = farmSeed(), key = pick + '|' + fm.lv + '|' + Math.floor(r.treats);
-  if (RAN.seedK !== key) { RAN.seedK = key; const box2 = $('ranSeeds'); box2.innerHTML = '';
-    for (const C of F0.CROPS) { const open = fm.lv >= C.lv; box2.append(el('button', { class: 'btn' + (C.id === pick ? ' primary' : ''), disabled: !open, title: open ? `${C.name}: 🪙 ${C.seed} a seed · ${C.grow}s watered (×2 dry) · ${C.yield} × ${F0.GOODS[C.id].price}` : `Farm level ${C.lv}`,
-      onclick: () => { FARM_V.seed = C.id; RAN.seedK = ''; sfx('click'); ranchHudUpdate(true); } }, open ? `${C.icon} ${C.seed}` : '🔒')); } }
-}
-function ranchClick() {
-  ndc.set(TAPN[0], TAPN[1]); raycaster.setFromCamera(ndc, camera);
-  const targets = [...RAN.pick]; for (const v of RAN.views.values()) targets.push(v.g);
-  const hit = raycaster.intersectObjects(targets, true).find((h) => !h.object.isSprite); if (!hit || hit.distance > 10) return;
-  let o = hit.object; while (o && o.userData.act === undefined && o.userData.u === undefined && o.parent) o = o.parent;
-  if (o.userData.u !== undefined) { const v = RAN.views.get(o.userData.u); if (v) { v.hop = 1; sfx('click'); } return ranchUI().openTab('workers'); }
-  if (o.userData.act) { const a = o.userData.act; sfx('click'); if (a.startsWith('plot:') || a.startsWith('coop:') || a.startsWith('addanimal:') || ['buyplot', 'load', 'stand'].includes(a)) farmAct(a); else ranchUI().openTab(a === 'farm' ? 'farm' : a); }
-}
-function updateRanch(dt, now, t) {
-  const me = S.me; if (!me) return; const V = S.vel || (S.vel = { x: 0, y: 0 }); let tvx = 0, tvy = 0;
-  if (!modalKind && document.activeElement !== chatInput) {
-    let f = 0, r = 0; [f, r] = moveFR();
-    if (f || r) { const yaw = S.cam.yaw, vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r, l = Math.hypot(vx, vz), sp = 5.5 * (S.keys.shift ? 1.4 : 1) * moveK() * (farmCab() ? 1.35 : 1); tvx = (vx / l) * sp; tvy = (vz / l) * sp; }
-  }
-  const acc = Math.min(1, dt * 14); V.x += (tvx - V.x) * acc; V.y += (tvy - V.y) * acc;
-  /* inside the fence, or out through the gate onto the meadow in front */
-  const inGate = Math.abs(RAN.x) < 1.6, nx = RAN.x + V.x * dt, ny = RAN.y + V.y * dt;
-  RAN.x = Math.max(-RAN.w / 2 + 0.6, Math.min(RAN.w / 2 - 0.6, nx));
-  if (ny > RAN.d / 2 - 0.5 && !inGate && RAN.y <= RAN.d / 2 - 0.5) RAN.y = RAN.d / 2 - 0.5; else if (ny < RAN.d / 2 + 0.5 && !inGate && RAN.y >= RAN.d / 2 + 0.5) RAN.y = RAN.d / 2 + 0.5; else RAN.y = Math.max(-RAN.d / 2 + 0.6, Math.min(RAN.d / 2 + 12, ny));
-  if (RAN.y > RAN.d / 2) RAN.x = Math.max(-14, Math.min(14, RAN.x));
-  for (const [ox, oz, orad] of RAN.solid) { const d = Math.hypot(RAN.x - ox, RAN.y - oz); if (d < orad) { const k = d || 1; RAN.x = ox + ((RAN.x - ox) / k) * orad; RAN.y = oz + ((RAN.y - oz) / k) * orad; } }
-  const spd = Math.hypot(V.x, V.y); RAN.walk += spd * dt * 1.6; if (spd > 0.5) footsteps(spd * dt, S.keys.shift);
-  const cab = farmCab(); if (cab) { cab.visible = !modalKind; cab.rotation.z = Math.sin(t * 30) * 0.004 * Math.min(1, spd); }
-  setFov(74); camera.position.set(RAN_ORIGIN.x + RAN.x, (cab ? 2.05 : 1.65) + (cab ? Math.sin(t * 26) * 0.006 : Math.abs(Math.sin(RAN.walk)) * 0.04) * Math.min(1, spd / 4), RAN_ORIGIN.z + RAN.y); camera.rotation.set(S.cam.look, S.cam.yaw, 0, 'YXZ'); if (myView) myView.g.visible = false;
-  { const ch = $('crosshair'), hide = !!modalKind; if (ch.classList.contains('hidden') !== hide) ch.classList.toggle('hidden', hide); }
-  syncRanchCritters(); ranchHudUpdate(); if (now - FARM_V.at > 250) { FARM_V.at = now; syncFarm(); farmWalkOver(now, cab); } farmPickUp(now); animateFarm(dt, t);
-  /* farmhands walk to a spot in their work area, stop and work a moment (a little bend), repeat; they keep clear of you */
-  for (const v of RAN.views.values()) {
-    if (v.wait > 0) v.wait -= dt;
-    else { const dx = v.tx - v.x, dz = v.tz - v.z, d = Math.hypot(dx, dz);
-      if (d < 0.15) { v.wait = 1.5 + Math.random() * 3.5; [v.tx, v.tz] = ranSpot(v.zone); }
-      else { const sp2 = (v.zone === 'driver' ? 1.6 : 1.25) * dt; v.x += (dx / d) * Math.min(d, sp2); v.z += (dz / d) * Math.min(d, sp2); const want = Math.atan2(dx, dz); let dr = want - v.g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); v.g.rotation.y += dr * Math.min(1, dt * 8); } }
-    const pd = Math.hypot(v.x - RAN.x, v.z - RAN.y); if (pd < 1.1) { v.x += ((v.x - RAN.x) / (pd || 1)) * dt * 2; v.z += ((v.z - RAN.y) / (pd || 1)) * dt * 2; }
-    const moving = v.wait <= 0; v.ph += dt * (moving ? 8 : 3);
-    let y = moving ? Math.abs(Math.sin(v.ph)) * 0.03 : 0; if (v.hop) { v.hop = Math.max(0, v.hop - dt * 2.2); y += Math.sin(v.hop * Math.PI) * 0.4; }
-    v.g.position.set(v.x, y, v.z); v.g.rotation.x = !moving && v.zone && v.zone !== 'driver' ? 0.15 + Math.sin(v.ph) * 0.06 : 0;   /* bent over the work */
-    for (const ch of v.g.children) { if (ch.userData.leg) ch.rotation.x = moving ? Math.sin(v.ph + (ch.userData.leg > 0 ? Math.PI : 0)) * 0.5 : 0; if (ch.userData.arm) ch.rotation.x = moving ? Math.sin(v.ph + (ch.userData.arm > 0 ? 0 : Math.PI)) * 0.5 : v.zone && v.zone !== 'driver' ? -0.8 + Math.sin(v.ph * 2) * 0.3 : 0; }
-    v.lbl.position.set(v.x, y + 1.9, v.z); v.lbl.visible = pd < 14;
-  }
-}
-// =====================================================================
-// 🌾 THE FARM inside the Ranch place: plots, crops, coops, the stand, the loading dock (rules: shared/farm.js = window.FARM)
-// =====================================================================
-const FARM_Z = { field: [-15.4, -11.2, -1.6, 1.0], coop: [3, -11.6, 15.8, -0.9], stand: [4.5, 14.5, 9, 18.5], driver: [-9.5, 15, -4.2, 18.8] };   /* x0, z0, x1, z1 (farmhand work zones) */
-const plotPos = (i) => [-14.4 + (i % 6) * 2.4, -10 + Math.floor(i / 6) * 2.4];
-const slotPos = (i) => [[6.4, -8.9], [12.8, -8.9], [5.2, -3.4], [9.4, -3.4], [13.6, -3.4]][i] || [0, 0];   /* the animal areas' centres (FARM.PENS sizes) */
-const FARM_V = { plots: [], slots: [], picked: new Map(), plotGhost: null, at: 0, sig: '', seed: null, standLbl: null, dockLbl: null, dockVeh: null };
-/* merge a little group into one mesh per material, so 30 plots of wheat cost ~60 draw calls, not ~600 */
-function mergeByMat(g) {
-  g.updateMatrixWorld(true); const by = new Map();
-  g.traverse((o) => { if (!o.isMesh) return; const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); geo.applyMatrix4(o.matrixWorld); for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k); if (!geo.attributes.uv) return; (by.get(o.material) || by.set(o.material, []).get(o.material)).push(geo); });
-  const out = new THREE.Group();
-  for (const [mat, list] of by) { const geo = mergeGeometries(list); for (const q of list) q.dispose(); if (!geo) continue; geo.userData.keep = true; const m = new THREE.Mesh(geo, keep(mat)); m.castShadow = true; m.receiveShadow = true; out.add(m); }
-  return out;
-}
-const _cropTpl = new Map();
-function cropMesh(id) {
-  if (_cropTpl.has(id)) return _cropTpl.get(id).clone();
-  const g = new THREE.Group(), C = window.FARM.cropById(id); if (!C) return g;
-  const leaf = ranMat('#4ade80'), leaf2 = ranMat('#16a34a'), col = ranMat(C.color), stem = ranMat('#a16207');
-  const add = (geo, mat, x, y, z, rx = 0, rz = 0, s = [1, 1, 1]) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); m.scale.set(...s); g.add(m); return m; };
-  const grid = []; for (const x of [-0.55, 0, 0.55]) for (const z of [-0.55, 0, 0.55]) grid.push([x + (G.hash2(x * 9, z * 9, 3) - 0.5) * 0.15, z + (G.hash2(z * 9, x * 9, 4) - 0.5) * 0.15]);
-  switch (id) {
-    case 'wheat': for (const [x, z] of grid) for (const k of [-1, 1]) { add(new THREE.CylinderGeometry(0.018, 0.022, 0.75, 4), stem, x + k * 0.08, 0.37, z, k * 0.08, x * 0.15); add(new THREE.CapsuleGeometry(0.045, 0.17, 2, 6), col, x + k * 0.1, 0.82, z, k * 0.08, x * 0.15); } break;
-    case 'carrot': for (const [x, z] of grid) { add(new THREE.ConeGeometry(0.075, 0.22, 7), col, x, 0.06, z, Math.PI); for (const k of [-1, 0, 1]) add(new THREE.ConeGeometry(0.045, 0.38, 5), leaf, x + k * 0.05, 0.3, z, 0, k * 0.35); } break;
-    case 'tomato': for (const [x, z] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) { add(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 4), stem, x, 0.45, z); add(new THREE.SphereGeometry(0.3, 8, 6), leaf2, x, 0.5, z, 0, 0, [1, 1.2, 1]); for (let k = 0; k < 5; k++) add(new THREE.SphereGeometry(0.075, 8, 6), col, x + Math.cos(k * 1.3) * 0.27, 0.35 + (k % 3) * 0.14, z + Math.sin(k * 1.3) * 0.27); } break;
-    case 'corn': for (const [x, z] of grid) { add(new THREE.CylinderGeometry(0.035, 0.05, 1.4, 5), leaf2, x, 0.7, z); add(new THREE.CapsuleGeometry(0.06, 0.2, 2, 6), col, x + 0.07, 0.85, z, 0, -0.35); for (const k of [-1, 1]) add(new THREE.ConeGeometry(0.05, 0.6, 3), leaf, x + k * 0.12, 0.6, z, 0, k * 0.8); } break;
-    case 'pumpkin': for (const [x, z] of [[-0.4, -0.35], [0.42, 0.25], [-0.2, 0.5]]) { add(new THREE.SphereGeometry(0.32, 12, 8), col, x, 0.22, z, 0, 0, [1, 0.72, 1]); add(new THREE.CylinderGeometry(0.03, 0.045, 0.14, 5), ranMat('#65a30d'), x, 0.5, z); }
-      for (const [x, z] of grid) add(new THREE.SphereGeometry(0.16, 6, 4), leaf, x, 0.06, z, 0, 0, [1.2, 0.3, 1.2]); break;
-    case 'strawberry': for (const [x, z] of grid) { add(new THREE.SphereGeometry(0.17, 7, 5), leaf, x, 0.12, z, 0, 0, [1, 0.7, 1]); add(new THREE.ConeGeometry(0.065, 0.14, 7), col, x + 0.1, 0.1, z + 0.07, Math.PI); add(new THREE.ConeGeometry(0.06, 0.13, 7), col, x - 0.09, 0.09, z - 0.05, Math.PI); } break;
-    case 'melon': for (const [x, z] of [[-0.35, -0.3], [0.38, 0.32]]) add(new THREE.SphereGeometry(0.36, 14, 10), ranMat(C.color, { metal: 0.55, rough: 0.3, emissive: '#a16207', ei: 0.35 }), x, 0.3, z, 0, 0, [1.15, 0.88, 1]);
-      for (const [x, z] of grid) add(new THREE.SphereGeometry(0.16, 6, 4), leaf2, x, 0.06, z, 0, 0, [1.2, 0.3, 1.2]); break;
-  }
-  const t = mergeByMat(g); _cropTpl.set(id, t); return t.clone();
-}
-const _animTpl = new Map();
-function animalMesh(id) {
-  if (_animTpl.has(id)) return _animTpl.get(id).clone();
-  const g = new THREE.Group(), A = window.FARM.animalById(id), body = ranMat(A.color), dark = ranMat('#1f2937'), pink = ranMat('#f9a8d4'), orange = ranMat('#f59e0b'), red = ranMat('#dc2626');
-  const add = (geo, mat, x, y, z, s = [1, 1, 1], rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(...s); m.rotation.z = rz; g.add(m); return m; };
-  const S = (r) => new THREE.SphereGeometry(r, 10, 8);
-  if (id === 'chicken' || id === 'duck') { add(S(0.2), body, 0, 0.25, 0, [1.25, 1, 1]); add(S(0.12), body, 0.2, 0.42, 0); add(new THREE.ConeGeometry(0.04, 0.1, 6), orange, 0.33, 0.42, 0, [1, id === 'duck' ? 0.6 : 1, id === 'duck' ? 1.8 : 1], -Math.PI / 2); if (id === 'chicken') add(S(0.05), red, 0.2, 0.55, 0, [1.4, 1, 0.5]); for (const s of [-1, 1]) add(S(0.025), dark, 0.28, 0.46, s * 0.07); for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.015, 0.015, 0.12, 4), orange, 0, 0.06, s * 0.07); }
-  else { const big = id === 'cow' ? 1.35 : 1, sheep = id === 'sheep';
-    add(sheep ? new THREE.IcosahedronGeometry(0.32, 1) : S(0.3), body, 0, 0.5 * big, 0, [1.5 * big, 1 * big, 1 * big]); add(S(0.16 * big), sheep ? dark : body, 0.5 * big, 0.62 * big, 0, [1.2, 1, 1]);
-    for (const [x, z] of [[0.28, 0.16], [0.28, -0.16], [-0.28, 0.16], [-0.28, -0.16]]) add(new THREE.CylinderGeometry(0.045 * big, 0.04 * big, 0.32 * big, 5), sheep ? dark : body, x * big, 0.16 * big, z * big);
-    if (id === 'cow') { add(S(0.09), pink, 0.72 * big, 0.55 * big, 0, [0.8, 0.8, 1.4]); for (const [x, y, z] of [[0, 0.75, 0.25], [-0.2, 0.62, -0.27], [0.15, 0.58, 0.28]]) add(S(0.11), dark, x * big, y * big, z * big, [1.2, 0.8, 0.3]); }
-    if (id === 'goat') for (const s of [-1, 1]) add(new THREE.ConeGeometry(0.03, 0.18, 5), ranMat('#78716c'), 0.5, 0.82, s * 0.07, [1, 1, 1], 0.4);
-    for (const s of [-1, 1]) add(S(0.025), sheep ? ranMat('#ffffff') : dark, 0.62 * big, 0.68 * big, s * 0.08); }
-  const t = mergeByMat(g); _animTpl.set(id, t); return t.clone();
-}
-const penSpot = (i) => { const P = window.FARM.PENS[i] || window.FARM.PENS[0]; for (;;) { const x = -P.w / 2 + 0.4 + Math.random() * (P.w - 0.8), z = -P.d / 2 + 0.4 + Math.random() * (P.d - 0.8); if (!window.FARM.inHouse(i, x, z)) return [x, z]; } };   /* open ground (not the coop house) */
-/* the serials of the goods lying in pen S0 now: what the server last sent plus what was laid since (same clock as the server's coopSettle) */
-function penGoods(S0, now) {
-  const F0 = window.FARM; if (!S0 || !S0.a) return []; const have = (S0.eg || []).slice(), n = F0.coopCount(S0, now);
-  for (let s = S0.ls || 0; have.length < n; s++) have.push(s); return have;
-}
-const GOOD_GEO = {}, GOOD_MAT = {};
-function goodMesh(id) {   /* 🥚 eggs, 🪺 duck eggs, 🥛🍼 milk bottles, 🧶 wool tufts lying in the grass */
-  if (!GOOD_GEO[id]) {
-    if (id === 'egg' || id === 'duck_egg') { const g = new THREE.SphereGeometry(0.075, 12, 9); g.scale(1, 1.3, 1); g.translate(0, 0.098, 0); GOOD_GEO[id] = keep(g); GOOD_MAT[id] = keep(std(id === 'egg' ? '#fef3c7' : '#bae6fd', { rough: 0.45 })); }
-    else if (id === 'wool') { const g = new THREE.IcosahedronGeometry(0.13, 1); g.scale(1.2, 0.8, 1); g.translate(0, 0.1, 0); GOOD_GEO[id] = keep(g); GOOD_MAT[id] = keep(std('#f8fafc', { rough: 1 })); }
-    else { const g = new THREE.CylinderGeometry(0.06, 0.07, 0.22, 10); g.translate(0, 0.11, 0); GOOD_GEO[id] = keep(g); GOOD_MAT[id] = keep(std(id === 'milk' ? '#f8fafc' : '#fef9c3', { rough: 0.3 })); }
-  }
-  const m = new THREE.Mesh(GOOD_GEO[id], GOOD_MAT[id]); m.castShadow = true; return m;
-}
-const COOP_COL = { chicken: '#b91c1c', duck: '#1d4ed8', goat: '#a16207', cow: '#7f1d1d', sheep: '#15803d' };
-function buildFarmScene() {
-  const add = (o, act) => { ranRoot.add(o); if (act) { o.userData.act = act; RAN.pick.push(o); } return o; };
-  const at = (o, x, y, z, ry = 0) => { o.position.set(x, y, z); o.rotation.y = ry; return o; };
-  const D = RAN.d, wood = texDetail(new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: 0.8 }), 'wood', { tri: true });
-  /* field and coop areas: a dirt bed and a gravel yard (decals, 2 cm and 3 cm above the paddock) */
-  const bed = add(new THREE.Mesh(new THREE.PlaneGeometry(15, 13), decalOf(std('#6b4a2b', { rough: 1 })))); bed.rotation.x = -Math.PI / 2; bed.position.set(-8.4, 0.04, -4.8);
-  const yard = add(new THREE.Mesh(new THREE.PlaneGeometry(13.6, 11.4), decalOf(std('#a8a29e', { rough: 1 })))); yard.rotation.x = -Math.PI / 2; yard.position.set(9.7, 0.045, -6.2);
-  RAN.fieldLbl = cachedSprite('🌾 Fields', { color: '#fde68a', size: 44, scale: 0.8 }); RAN.fieldLbl.position.set(-8.4, 3.2, 1.6); ranRoot.add(RAN.fieldLbl);
-  const cl = cachedSprite('🐔 Coops', { color: '#fde68a', size: 44, scale: 0.8 }); cl.position.set(9.7, 3.6, -0.2); ranRoot.add(cl);
-  /* 🏪 roadside stand outside the gate (sell here for half price) */
-  { const sx = 6.8, sz = D / 2 + 4.2;
-    add(at(new THREE.Mesh(box(3, 1, 1.2), wood), sx, 0.5, sz), 'stand');
-    add(at(new THREE.Mesh(box(3.2, 0.08, 1.35), std('#e7c9a0', { rough: 0.7 })), sx, 1.04, sz), 'stand');
-    for (const [x, z] of [[-1.5, -0.55], [1.5, -0.55], [-1.5, 0.55], [1.5, 0.55]]) add(at(new THREE.Mesh(cyl(0.06, 0.06, 2.6, 6), wood), sx + x, 1.3, sz + z));
-    const awn = (() => { const t = TEX.awning.clone(); t.repeat.set(3, 1); t.needsUpdate = true; return new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, side: THREE.DoubleSide }); })();
-    const aw = add(at(new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.6), awn), sx, 2.65, sz + 0.1), 'stand'); aw.rotation.x = -Math.PI / 2 + 0.3;
-    FARM_V.standGoods = new THREE.Group(); FARM_V.standGoods.position.set(sx, 1.08, sz); ranRoot.add(FARM_V.standGoods);
-    FARM_V.standLbl = cachedSprite('🏪 Roadside Stand · 🥚🪺🌾🥕 sell here (60%)', { color: '#fde68a', size: 44, scale: 0.8 }); FARM_V.standLbl.position.set(sx, 3.4, sz); ranRoot.add(FARM_V.standLbl);
-    RAN.solid.push([sx - 0.9, sz, 1.0], [sx + 0.9, sz, 1.0]); }
-  /* 🚚 loading dock: your vehicle parks here; click it to load the barn into it */
-  { const dx = -6.8, dz = D / 2 + 4.2;
-    const pad = add(new THREE.Mesh(new THREE.PlaneGeometry(4.6, 3), decalOf(std('#57534e', { rough: 0.9 })))); pad.rotation.x = -Math.PI / 2; pad.position.set(dx, 0.05, dz);
-    FARM_V.dock = new THREE.Group(); FARM_V.dock.position.set(dx, 0, dz); FARM_V.dock.rotation.y = Math.PI / 2; ranRoot.add(FARM_V.dock); FARM_V.dock.userData.act = 'load'; RAN.pick.push(FARM_V.dock);
-    FARM_V.dockLbl = cachedSprite('🚚 Loading dock · load your cargo (click)', { color: '#fde68a', size: 44, scale: 0.8 }); FARM_V.dockLbl.position.set(dx, 3.2, dz); ranRoot.add(FARM_V.dockLbl);
-    RAN.solid.push([dx, dz, 1.3]);
-    const sign = cachedSprite('🎪 To the Capital market → leave with a load (4)', { color: '#bbf7d0', size: 40, scale: 0.7 }); sign.position.set(0, 2.2, D / 2 + 11); ranRoot.add(sign); }
-}
-/* bring plots / coops / stand / dock in line with the farm state (cheap: rebuilt only when something changes) */
-function syncFarm(force) {
-  const r = S.me && S.me.ranch, fm = r && r.farm, F0 = window.FARM; if (!fm || !F0) return;
-  const now = Date.now();
-  /* plots */
-  for (let i = 0; i < F0.PLOTS_MAX; i++) {
-    const P = fm.plots[i], v = FARM_V.plots[i], [x, z] = plotPos(i);
-    if (!P) { if (v) { ranRoot.remove(v.g); FARM_V.plots[i] = null; } continue; }
-    let w = v; if (!w) {
-      const g = new THREE.Group(); g.position.set(x, 0, z); ranRoot.add(g);
-      const soil = new THREE.Mesh(box(2.05, 0.12, 2.05), SOIL_MAT); soil.position.y = 0.06; soil.receiveShadow = true; g.add(soil);
-      for (let k = 0; k < 3; k++) { const fur = new THREE.Mesh(box(1.8, 0.05, 0.12), std('#5b3f26', { rough: 1 })); fur.position.set(0, 0.137, -0.6 + k * 0.6); g.add(fur); }
-      g.userData.act = 'plot:' + i; RAN.pick.push(g);
-      w = FARM_V.plots[i] = { g, soil, crop: null, cid: null, ring: null, lbl: null };
-    }
-    const prog = F0.progressAt(P, now, r), ready = P.c && prog >= 1;
-    w.soil.material = std(P.w && P.c ? '#4a3220' : '#7c5a3a', { rough: P.w && P.c ? 0.55 : 1 });
-    if (P.c !== w.cid) { if (w.crop) { w.g.remove(w.crop); w.crop = null; } w.cid = P.c; if (P.c) { w.crop = cropMesh(P.c); w.crop.position.y = 0.16; w.g.add(w.crop); } }
-    if (w.crop) { const s = 0.25 + 0.75 * Math.min(1, prog); w.crop.scale.set(0.9 + 0.1 * s, s, 0.9 + 0.1 * s); }
-    if (ready && !w.ring) { w.ring = new THREE.Mesh(new THREE.RingGeometry(1.05, 1.2, 32), glowDecal('#fde047', 1.8)); w.ring.rotation.x = -Math.PI / 2; w.ring.position.y = 0.15; w.g.add(w.ring); }
-    else if (!ready && w.ring) { w.g.remove(w.ring); w.ring = null; }
-    const txt = !P.c ? '➕ plant' : ready ? `✅ ${F0.cropById(P.c).icon} ready` : `${F0.cropById(P.c).icon} ${Math.floor(prog * 100)}%${P.w ? '' : ' 💧?'}`;
-    if (w.lblT !== txt) { w.lblT = txt; if (w.lbl) w.g.remove(w.lbl); w.lbl = cachedSprite(txt, { color: ready ? '#fde047' : !P.c ? '#cbd5e1' : '#bbf7d0', size: 36, scale: 0.32 }); w.lbl.position.y = 1.35; w.g.add(w.lbl); }
-  }
-  /* the next plot for sale: a pegged-out outline with its price */
-  { const n = fm.plots.length, cost = n < F0.PLOTS_MAX ? F0.plotCost(n) : 0, key = n + '|' + cost;
-    if (FARM_V.plotGhostK !== key) { FARM_V.plotGhostK = key; if (FARM_V.plotGhost) { ranRoot.remove(FARM_V.plotGhost); RAN.pick = RAN.pick.filter((o) => o !== FARM_V.plotGhost); FARM_V.plotGhost = null; }
-      if (n < F0.PLOTS_MAX) { const [x, z] = plotPos(n), g = new THREE.Group(); g.position.set(x, 0, z);
-        const fr = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.05, 4, 1), glowDecal('#86efac', 1.2)); fr.rotation.set(-Math.PI / 2, 0, Math.PI / 4); fr.scale.setScalar(1.41); fr.position.y = 0.06; g.add(fr);
-        const lb = cachedSprite(`🛒 New plot · 🪙 ${fmt(cost)}`, { color: '#86efac', size: 36, scale: 0.34 }); lb.position.y = 0.9; g.add(lb);
-        g.userData.act = 'buyplot'; ranRoot.add(g); RAN.pick.push(g); FARM_V.plotGhost = g; } } }
-  /* 🐔 animal areas: one per kind (yard, pond, pen, pasture, field), fenced, with a house, the animals, what they laid lying around, a sign */
-  for (let i = 0; i < F0.ANIMALS.length; i++) {
-    const S0 = fm.slots[i] || {}, A = F0.ANIMALS[i], P = F0.PENS[i], [x, z] = slotPos(i), kNow = F0.animalsIn(S0), open = fm.lv >= A.lv;
-    let w = FARM_V.slots[i];
-    if (!w) { const g = new THREE.Group(); g.position.set(x, 0, z); ranRoot.add(g); g.userData.act = 'coop:' + i; RAN.pick.push(g);
-      /* the fence and the house never change: build them once */
-      const fence = std('#a16207', { rough: 0.9 }), rail = std('#ca8a04', { rough: 0.9 }), hw = P.w / 2, hd = P.d / 2;
-      for (const [sx, sz, len, alongX] of [[0, -hd, P.w, true], [0, hd, P.w, true], [-hw, 0, P.d, false], [hw, 0, P.d, false]]) {
-        const n = Math.max(2, Math.round(len / 1.2)); for (let q = 0; q <= n; q++) { const t = -len / 2 + (q * len) / n, p = new THREE.Mesh(box(0.08, 0.6, 0.08), fence); p.position.set(alongX ? t : sx, 0.3, alongX ? sz : t); g.add(p); }
-        const r = new THREE.Mesh(box(alongX ? len : 0.04, 0.06, alongX ? 0.04 : len), rail); r.position.set(sx, 0.45, sz); g.add(r); }
-      const col = COOP_COL[A.id] || '#b91c1c', walls = new THREE.Mesh(box(1.5, 1.0, 1.2), texDetail(new THREE.MeshStandardMaterial({ color: col, roughness: 0.75 }), 'wood', { tri: true })); walls.position.set(-hw + 0.95, 0.5, -hd + 0.8); walls.castShadow = true; g.add(walls);
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(1.15, 0.6, 4), std('#3f3f46', { rough: 0.7 })); roof.position.set(-hw + 0.95, 1.3, -hd + 0.8); roof.rotation.y = Math.PI / 4; roof.scale.set(1, 1, 0.85); g.add(roof);
-      const door = new THREE.Mesh(box(0.4, 0.55, 0.04), std('#1f2937')); door.position.set(-hw + 1.25, 0.3, -hd + 1.42); g.add(door);
-      w = FARM_V.slots[i] = { g, i, k: 0, pets: [], lbl: null, eggs: new Map(), sign: null };
-    }
-    /* the animals: one walking each (up to 12 small / 6 big ones shown) */
-    { const show = Math.min(kNow, A.id === 'cow' || A.id === 'sheep' || A.id === 'goat' ? 6 : 12);
-      while (w.pets.length > show) { const p = w.pets.pop(); w.g.remove(p.m); }
-      while (w.pets.length < show) { const m = animalMesh(A.id); m.scale.setScalar(A.id === 'chicken' || A.id === 'duck' ? 1 : 0.8); w.g.add(m); const [px, pz] = penSpot(i); w.pets.push({ m, x: px, z: pz, tx: px, tz: pz, wait: Math.random() * 2, ph: Math.random() * 6 }); }
-      w.k = kNow; }
-    /* 🥚 what the animals laid lies in the area until you walk over it (the server lays them on the same clock, so new ones show right away) */
-    { const live = new Set(penGoods(S0, now)); for (const [sr, m] of w.eggs) if (!live.has(sr) || FARM_V.picked.has(i + ':' + sr)) { w.g.remove(m); w.eggs.delete(sr); }
-      if (S0.a) for (const sr of live) if (!w.eggs.has(sr) && !FARM_V.picked.has(i + ':' + sr)) { const m = goodMesh(A.good), [ex, ez] = F0.eggPos(i, sr); m.position.set(ex, 0, ez); m.rotation.y = (sr * 2.39) % 6.28; w.g.add(m); w.eggs.set(sr, m); } }
-    /* 🪧 the sign at the front: one more animal (or what it takes to open the area) */
-    { const full = kNow >= F0.PEN_MAX, cost = F0.animalCost(A, kNow), key = `${kNow}|${open}|${full}`;
-      if (w.signK !== key) { w.signK = key; if (w.sign) { w.g.remove(w.sign); RAN.pick = RAN.pick.filter((o) => o !== w.sign); w.sign = null; }
-        const sg = new THREE.Group(); sg.position.set(P.w / 2 - 0.7, 0, P.d / 2 + 0.35); const post = new THREE.Mesh(box(0.08, 0.9, 0.08), std('#a16207', { rough: 0.9 })); post.position.y = 0.45;
-        const board = new THREE.Mesh(box(0.7, 0.36, 0.05), std(!open || full ? '#475569' : '#fbbf24', { rough: 0.6 })); board.position.y = 0.85; board.castShadow = true; sg.add(post, board);
-        const one = A.name.toLowerCase().replace(/s$/, ''), txt = !open ? `🔒 ${A.icon} ${A.name} · farm level ${A.lv}` : full ? `${A.icon} ${kNow}/${F0.PEN_MAX} · full` : kNow ? `${A.icon} +1 ${one} · 🪙 ${fmt(cost)}` : `${A.icon} Get your first ${one} · 🪙 ${fmt(cost)}`;
-        const lb = cachedSprite(txt, { color: !open || full ? '#94a3b8' : '#fde68a', size: 36, scale: 0.32, bg: 'rgba(0,0,0,.55)' }); lb.position.y = 1.3; sg.add(lb);
-        if (open && !full) { sg.userData.act = 'addanimal:' + i; RAN.pick.push(sg); } w.g.add(sg); w.sign = sg; } }
-    const n = S0.a ? F0.coopCount(S0, now) : 0, cap = S0.a ? F0.penCap(S0) : 0, AREA = ['Chicken yard', 'Duck pond', 'Goat pen', 'Cow pasture', 'Sheep field'][i] || A.name;
-    const txt = S0.a ? `${A.icon} ${AREA} · ${kNow} ${A.name.toLowerCase()} · ${F0.GOODS[A.good].icon} ${n}/${cap}` : `${A.icon} ${AREA}${open ? '' : ' · 🔒'}`;
-    if (w.lblT !== txt) { w.lblT = txt; if (w.lbl) w.g.remove(w.lbl); w.lbl = cachedSprite(txt, { color: S0.a ? (n >= cap ? '#fde047' : '#e2e8f0') : '#94a3b8', size: 36, scale: 0.34 }); w.lbl.position.set(-P.w / 2 + 0.95, 2.1, -P.d / 2 + 0.8); w.g.add(w.lbl); }
-  }
-  /* the stand shows a few of your best goods; the dock shows your vehicle with its load */
-  { const top = F0.STAND_GOODS.filter((id) => fm.store[id] > 0).sort((a, b) => F0.GOODS[b].price - F0.GOODS[a].price).slice(0, 4), key = top.join(',');
-    if (FARM_V.standK !== key) { FARM_V.standK = key; for (const o of [...FARM_V.standGoods.children]) FARM_V.standGoods.remove(o);
-      top.forEach((id, k) => { const sp = cachedSprite(F0.GOODS[id].icon, { size: 64, scale: 0.42 }); sp.position.set(-1.1 + k * 0.73, 0.28, 0); FARM_V.standGoods.add(sp); }); } }
-  if (FARM_V.shed && FARM_V.shedK !== String(fm.tool || 0)) { FARM_V.shedK = String(fm.tool || 0); for (const o of [...FARM_V.shed.children]) FARM_V.shed.remove(o); FARM_V.shed.add(toolMesh(fm.tool || 0));
-    const T = F0.toolOf(fm), n2 = cachedSprite(`🚜 Equipment shed · ${T.icon} ${T.name}, ${T.n} plot${T.n > 1 ? 's' : ''}/click (click)`, { color: '#fde68a', size: 44, scale: 0.85 }); RAN.shedLbl.material = n2.material; RAN.shedLbl.scale.copy(n2.scale); }
-  { const load = F0.countOf(fm.cargo), V = F0.vehicleOf(fm), key = fm.veh + '|' + Math.round((load / V.cap) * 6);
-    if (FARM_V.dockK !== key) { FARM_V.dockK = key; for (const o of [...FARM_V.dock.children]) FARM_V.dock.remove(o); const vm = fm.veh ? vehicleMesh(fm.veh, Math.round((load / V.cap) * 6)) : null;
-      if (vm) FARM_V.dock.add(vm); else { const c = new THREE.Mesh(box(0.6, 0.45, 0.6), std('#b7791f', { rough: 0.85 })); c.position.y = 0.23; FARM_V.dock.add(c); } }
-    const txt = `🚚 ${V.icon} ${V.name} · cargo ${load}/${V.cap} · click to load`; if (FARM_V.dockT !== txt) { FARM_V.dockT = txt; const n2 = cachedSprite(txt, { color: '#fde68a', size: 44, scale: 0.8 }); FARM_V.dockLbl.material = n2.material; FARM_V.dockLbl.scale.copy(n2.scale); } }
-}
-/* 🚜 field equipment models (k = TOOLS index): a hoe + can, a push seeder, then tractors; built facing +Z */
-/* 🚜 Kenney Car Kit tractors for the Small Tractor / Combine (+ its header bar) / Mega Tractor (the shovel tractor, bigger) */
-const TRACTOR_K = {}; Promise.all([loadModel('kenney-cars/tractor.glb'), loadModel('kenney-cars/tractor-shovel.glb')]).then(([a, b]) => { TRACTOR_K.a = a; TRACTOR_K.b = b; FARM_V.shedK = ''; });
-function toolMesh(k) {
-  if (k >= 3 && (k >= 5 ? TRACTOR_K.b : TRACTOR_K.a)) {
-    const src = k >= 5 ? TRACTOR_K.b : TRACTOR_K.a, g = new THREE.Group(), o = src.clone(), bb = src.userData.bb, s = (k >= 5 ? 3.3 : 2.4) / (bb.max.y - bb.min.y);
-    o.scale.setScalar(s); o.position.y = -bb.min.y * s; o.traverse((c) => { if (c.isMesh) c.castShadow = true; }); g.add(o);
-    if (k === 4) { const m = new THREE.Mesh(box(2.8, 0.5, 0.5), std('#facc15', { metal: 0.4, rough: 0.4 })); m.position.set(0, 0.5, bb.max.z * s + 0.35); g.add(m); }
-    return g;
-  }
-  const g = new THREE.Group(), add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; g.add(m); return m; };
-  const tire = std('#18181b', { rough: 0.8 }), hub = std('#facc15', { metal: 0.5, rough: 0.4 }), wood = std('#8b5a2b', { rough: 0.85 }), steel = std('#94a3b8', { metal: 0.8, rough: 0.35 });
-  const wheel = (x, y, z, r, w) => { add(cyl(r, r, w, 18), tire, x, y, z, 0, 0, Math.PI / 2); add(cyl(r * 0.55, r * 0.55, w + 0.02, 12), hub, x, y, z, 0, 0, Math.PI / 2); };
-  if (k <= 1) { add(cyl(0.025, 0.025, 1.4, 6), wood, -0.4, 0.7, 0, 0, 0, 0.15); add(box(0.25, 0.04, 0.12), steel, -0.5, 0.05, 0); const can = std('#16a34a', { metal: 0.4, rough: 0.4 }); add(cyl(0.18, 0.2, 0.32, 14), can, 0.4, 0.16, 0); add(cyl(0.025, 0.04, 0.4, 6), can, 0.62, 0.3, 0, 0, 0, -0.9); }
-  else if (k === 2) { const red = std('#dc2626', { metal: 0.3, rough: 0.5 }); add(box(0.7, 0.35, 0.5), red, 0, 0.45, 0); wheel(-0.4, 0.25, 0, 0.25, 0.08); wheel(0.4, 0.25, 0, 0.25, 0.08); for (const s of [-0.25, 0.25]) add(cyl(0.025, 0.025, 1.2, 6), steel, s, 0.95, -0.45, -0.7); add(box(0.6, 0.12, 0.25), std('#a16207'), 0, 0.7, 0); }
-  else { const big = k >= 5, c = std(k === 4 ? '#dc2626' : big ? '#1d4ed8' : '#15803d', { metal: 0.4, rough: 0.4 }), sc = big ? 1.35 : 1;
-    add(box(0.9 * sc, 0.7 * sc, 1.6 * sc), c, 0, 0.95 * sc, 0.3 * sc); add(box(0.95 * sc, 0.1, 0.9 * sc), c, 0, 2.15 * sc, -0.4 * sc);
-    for (const [x, z] of [[-0.42, -0.75], [0.42, -0.75], [-0.42, -0.05], [0.42, -0.05]]) add(box(0.06, 1.0 * sc, 0.06), std('#1f2937'), x * sc, 1.65 * sc, z * sc);
-    add(cyl(0.06, 0.06, 0.6 * sc, 8), std('#1f2937', { metal: 0.6 }), 0.3 * sc, 1.6 * sc, 0.8 * sc);
-    wheel(-0.62 * sc, 0.7 * sc, -0.45 * sc, 0.7 * sc, 0.38 * sc); wheel(0.62 * sc, 0.7 * sc, -0.45 * sc, 0.7 * sc, 0.38 * sc); wheel(-0.55 * sc, 0.42 * sc, 0.9 * sc, 0.42 * sc, 0.26 * sc); wheel(0.55 * sc, 0.42 * sc, 0.9 * sc, 0.42 * sc, 0.26 * sc);
-    for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.08, 8, 6), glow('#fef9c3', 2), s * 0.3 * sc, 1.1 * sc, 1.12 * sc);
-    if (k === 4) { add(box(2.8, 0.5, 0.5), std('#facc15', { metal: 0.4, rough: 0.4 }), 0, 0.5, 1.6); for (let i = 0; i < 7; i++) add(cyl(0.05, 0.05, 0.45, 6), steel, -1.2 + i * 0.4, 0.5, 1.9, Math.PI / 2); } }
-  return g;
-}
-const farmCab = () => { const fm = S.me && S.me.ranch && S.me.ranch.farm; if (!S.inRanch || !fm || (fm.tool || 0) < 3) { if (FARM_V.cab) FARM_V.cab.visible = false; return null; }
-  if (!FARM_V.cab || FARM_V.cabK !== fm.tool) { if (FARM_V.cab) camera.remove(FARM_V.cab); FARM_V.cabK = fm.tool; const c = new THREE.Group(), col = std(fm.tool === 4 ? '#dc2626' : fm.tool >= 5 ? '#1d4ed8' : '#15803d', { metal: 0.4, rough: 0.4 });
-    const hood = new THREE.Mesh(box(0.8, 0.3, 1.1), col); hood.position.set(0, -1.02, -1.45); c.add(hood);
-    const dash = new THREE.Mesh(box(1.1, 0.12, 0.25), std('#1f2937', { rough: 0.6 })); dash.position.set(0, -0.72, -0.66); c.add(dash);
-    const wheelR = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.022, 8, 24), std('#111827', { rough: 0.5 })); wheelR.position.set(0, -0.6, -0.58); wheelR.rotation.x = -1.0; c.add(wheelR);
-    const pipe = new THREE.Mesh(cyl(0.04, 0.04, 0.5, 8), std('#1f2937', { metal: 0.6 })); pipe.position.set(0.55, -0.72, -1.7); c.add(pipe);
-    c.traverse((o) => { if (o.isMesh) { o.renderOrder = 2; } }); FARM_V.cab = c; camera.add(c); }
-  return FARM_V.cab; };
-/* the farm's moving bits: animals potter about their yards, ripe crops sway */
-function animateFarm(dt, t) {
-  for (const w of FARM_V.slots) if (w) for (const p of w.pets) {
-    if (p.wait > 0) p.wait -= dt; else { const dx = p.tx - p.x, dz = p.tz - p.z, d = Math.hypot(dx, dz); if (d < 0.08) { p.wait = 1 + Math.random() * 3; [p.tx, p.tz] = penSpot(w.i); } else { p.x += (dx / d) * dt * 0.5; p.z += (dz / d) * dt * 0.5; p.m.rotation.y = Math.atan2(-dz, dx); } }
-    p.ph += dt * 6; p.m.position.set(p.x, p.wait > 0 ? 0 : Math.abs(Math.sin(p.ph)) * 0.05, p.z);
-  }
-  for (const w of FARM_V.plots) if (w && w.ring && w.crop) w.crop.rotation.z = Math.sin(t * 2 + w.g.position.x) * 0.04;
-}
-/* what clicking a plot / coop does, decided here and checked again by the server */
-/* 🧺 walking up to a coop picks up what it laid; 🚜 driving the tractor over a plot harvests it when ripe, plants your seed when
-   empty and waters it otherwise (each plot / coop at most once a second) */
-const farmTouched = new Map();
-function farmPickUp(now) {   /* 🧺 every frame: goods within reach of your feet are picked up, as many as your hands hold (the server checks each one) */
-  const fm = S.me && S.me.ranch && S.me.ranch.farm, F0 = window.FARM; if (!fm || modalKind) return;
-  for (const [k, at] of FARM_V.picked) if (now - at > 4000) FARM_V.picked.delete(k);   /* the server never confirmed it: show it again */
-  let pending = 0; for (const k of FARM_V.picked.keys()) { const [i, sr] = k.split(':').map(Number), S0 = fm.slots[i]; if (S0 && (S0.eg || []).includes(sr)) pending++; }
-  let free = F0.vehicleOf(fm).cap - F0.countOf(fm.cargo) - pending;
-  FARM_V.slots.forEach((w, i) => { if (!w || !w.eggs.size) return; const [x, z] = slotPos(i);
-    const P = window.FARM.PENS[i]; if (Math.abs(RAN.x - x) > P.w / 2 + 0.8 || Math.abs(RAN.y - z) > P.d / 2 + 0.8) return;
-    for (const [s, m] of w.eggs) if (Math.hypot(RAN.x - x - m.position.x, RAN.y - z - m.position.z) < 0.6) {
-      if (free <= 0) { if (now - (FARM_V.fullAt || 0) > 2500) { FARM_V.fullAt = now; toast('🧺 Your hands are full! Sell at the 🏪 stand (or load the 🚚 dock) to carry more.', 'err'); sfx('error'); } MODEBAR.flash = now; return; }
-      free--; FARM_V.picked.set(i + ':' + s, now); w.g.remove(m); w.eggs.delete(s); send({ t: 'farmPick', i, s }); sfx('cash'); } });
-}
-function farmWalkOver(now, cab) {
-  const fm = S.me && S.me.ranch && S.me.ranch.farm, F0 = window.FARM; if (!fm || !F0 || modalKind) return;
-  const once = (k) => { if (now - (farmTouched.get(k) || 0) < 1000) return false; farmTouched.set(k, now); return true; };
-  if (!cab) return;
-  fm.plots.forEach((P, i) => { const [x, z] = plotPos(i); if (Math.abs(RAN.x - x) > 1.15 || Math.abs(RAN.y - z) > 1.15 || !once('p' + i)) return;
-    if (!P.c) { const seed = farmSeed(); if (seed) send({ t: 'farmPlant', i, crop: seed, one: true }); }
-    else if (F0.progressAt(P, Date.now(), S.me.ranch) >= 1) send({ t: 'farmHarvest', i, one: true });
-    else if (!P.w) send({ t: 'farmWater', i, one: true }); });
-}
-function farmAct(act) {
-  const r = S.me && S.me.ranch, fm = r && r.farm, F0 = window.FARM; if (!fm) return;
-  if (act === 'buyplot') return send({ t: 'farmBuy', what: 'plot' });
-  if (act === 'load') return send({ t: 'farmLoad' });
-  if (act === 'stand') return send({ t: 'farmStand' });   /* 🏪 walk up and sell what you carry (and the barn) */
-  if (act.startsWith('plot:')) {
-    const i = +act.slice(5), P = fm.plots[i]; if (!P) return;
-    if (!P.c) { const seed = farmSeed(); if (!seed) return toast('Pick a seed in the farm panel (top right).', 'err'); return send({ t: 'farmPlant', i, crop: seed }); }
-    const prog = F0.progressAt(P, Date.now(), r); if (prog >= 1) return send({ t: 'farmHarvest', i });
-    if (!P.w) return send({ t: 'farmWater', i });
-    const left = (1 - prog) * F0.growSecs(P, r); return toast(`${F0.cropById(P.c).icon} ${Math.floor(prog * 100)}% grown · about ${left >= 60 ? Math.ceil(left / 60) + ' min' : Math.ceil(left) + ' s'} left`);
-  }
-  if (act.startsWith('coop:')) { const i = +act.slice(5), S0 = fm.slots[i]; if (!S0) return; if (!S0.a) return send({ t: 'farmBuy', what: 'animal', i }); const A = F0.animalById(S0.a); return toast(`${A.icon} Walk over the ${F0.GOODS[A.good].icon} in the pen to pick them up · the 🪧 sign adds another ${A.name.toLowerCase().replace(/s$/, '')}`); }
-  if (act.startsWith('addanimal:')) return send({ t: 'farmBuy', what: 'animal', i: +act.slice(10) });
-}
-/* the seed you plant with a click: your pick, or the best one you can afford */
-function farmSeed() {
-  const r = S.me && S.me.ranch, fm = r && r.farm, F0 = window.FARM; if (!fm) return null;
-  const ok = (C) => C && fm.lv >= C.lv && (r.treats || 0) >= C.seed;
-  if (FARM_V.seed && ok(F0.cropById(FARM_V.seed))) return FARM_V.seed;
-  const best = F0.CROPS.filter(ok).pop(); return best ? best.id : null;
-}
-// 🚚 vehicles: built facing +X around the player (k = tier 1..5, crates = 0..6 loaded crates)
-const VEH_SEAT = [0, 0, 0, 0.45, 0.55, 0.95];
-function vehicleMesh(k, crates) {
-  const g = new THREE.Group(), add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; g.add(m); return m; };
-  const tire = std('#18181b', { rough: 0.8 }), hub = std('#d4d4d8', { metal: 0.8, rough: 0.3 }), crate = std('#b7791f', { rough: 0.85 }), wood = std('#8b5a2b', { rough: 0.85 });
-  const wheel = (x, y, z, r, w = 0.18) => { add(cyl(r, r, w, 16), tire, x, y, z, Math.PI / 2); add(cyl(r * 0.5, r * 0.5, w + 0.02, 10), hub, x, y, z, Math.PI / 2); };
-  const load = (spots, y0) => { for (let i = 0; i < Math.min(crates, spots.length); i++) { const [x, z, yy] = spots[i]; add(box(0.42, 0.34, 0.42), crate, x, y0 + (yy || 0) + 0.17, z, 0, i * 0.4); } };
-  if (k === 1) { const c = std('#16a34a', { metal: 0.3, rough: 0.5 }); add(box(0.8, 0.3, 0.6), c, 0.85, 0.5, 0); wheel(1.3, 0.2, 0, 0.2, 0.1); for (const s of [-1, 1]) add(cyl(0.025, 0.025, 0.9, 6), wood, 0.55, 0.55, s * 0.28, 0, 0, Math.PI / 2 - 0.25); load([[0.85, 0], [0.75, 0.05, 0.3]], 0.5); }
-  else if (k === 2) { add(box(1.3, 0.12, 1.0), wood, -1.15, 0.6, 0); for (const s of [-1, 1]) add(box(1.3, 0.3, 0.06), wood, -1.15, 0.78, s * 0.5); wheel(-1.15, 0.45, 0.62, 0.45, 0.1); wheel(-1.15, 0.45, -0.62, 0.45, 0.1); for (const s of [-1, 1]) add(cyl(0.025, 0.025, 1.1, 6), wood, -0.3, 0.75, s * 0.3, 0, 0, Math.PI / 2); load([[-1.4, -0.22], [-1.4, 0.22], [-0.95, -0.22], [-0.95, 0.22], [-1.2, 0, 0.34], [-1.15, 0.2, 0.34]], 0.66); }
-  else if (k === 3) { const c = std('#dc2626', { metal: 0.4, rough: 0.4 }); add(box(1.5, 0.35, 0.75), c, 0, 0.55, 0); add(box(0.5, 0.25, 0.6), std('#1f2937'), -0.1, 0.8, 0); add(cyl(0.025, 0.025, 0.8, 6), hub, 0.55, 1.0, 0, Math.PI / 2); for (const [x, z] of [[0.55, 0.5], [0.55, -0.5], [-0.55, 0.5], [-0.55, -0.5]]) wheel(x, 0.3, z, 0.3, 0.22); add(box(0.7, 0.05, 0.8), hub, -0.6, 0.82, 0); load([[-0.6, -0.2], [-0.6, 0.2], [-0.6, 0, 0.34]], 0.84); }
-  else if (k === 4) { const c = std('#2563eb', { metal: 0.45, rough: 0.35 }), glass = std('#bae6fd', { metal: 0.2, rough: 0.1, opacity: 0.55 });
-    add(box(1.2, 0.95, 1.6), c, 0.35, 1.05, 0); add(box(0.9, 0.55, 1.6), c, 1.35, 0.8, 0); add(box(0.04, 0.5, 1.4), glass, 0.96, 1.3, 0); add(box(2.1, 0.12, 1.7), c, -1.3, 0.6, 0); for (const s of [-1, 1]) add(box(2.1, 0.45, 0.07), c, -1.3, 0.85, s * 0.82); add(box(0.07, 0.45, 1.7), c, -2.32, 0.85, 0);
-    for (const [x, z] of [[1.3, 0.78], [1.3, -0.78], [-1.4, 0.78], [-1.4, -0.78]]) wheel(x, 0.4, z, 0.4, 0.26); for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.08, 8, 6), glow('#fef9c3', 2), 1.81, 0.85, s * 0.6);
-    load([[-0.7, -0.4], [-0.7, 0.4], [-1.25, -0.4], [-1.25, 0.4], [-1.8, -0.4], [-1.8, 0.4]], 0.66); }
-  else if (k === 5) { const c = std('#15803d', { metal: 0.4, rough: 0.4 }), y = std('#facc15', { metal: 0.4, rough: 0.4 });
-    add(box(1.7, 0.7, 0.9), c, 0.6, 1.0, 0); wheel(-0.2, 0.7, 0.75, 0.7, 0.4); wheel(-0.2, 0.7, -0.75, 0.7, 0.4); wheel(1.3, 0.42, 0.6, 0.42, 0.25); wheel(1.3, 0.42, -0.6, 0.42, 0.25);
-    for (const [x, z] of [[-0.55, 0.45], [-0.55, -0.45], [0.35, 0.45], [0.35, -0.45]]) add(box(0.06, 1.2, 0.06), std('#1f2937'), x, 1.85, z); add(box(1.05, 0.08, 1.0), c, -0.1, 2.48, 0); add(cyl(0.06, 0.06, 0.6, 8), std('#3f3f46'), 1.0, 1.65, 0.25);
-    add(box(2.6, 0.15, 1.6), y, -2.6, 0.75, 0); for (const s of [-1, 1]) add(box(2.6, 0.4, 0.06), y, -2.6, 1.0, s * 0.78); wheel(-2.6, 0.4, 0.9, 0.4, 0.22); wheel(-2.6, 0.4, -0.9, 0.4, 0.22); add(cyl(0.04, 0.04, 0.9, 6), std('#3f3f46'), -1.0, 0.75, 0, 0, 0, Math.PI / 2);
-    load([[-1.8, -0.4], [-1.8, 0.4], [-2.45, -0.4], [-2.45, 0.4], [-3.1, -0.4], [-3.1, 0.4]], 0.83); }
-  return g;
-}
-/* the world: hauling cargo on the ground puts you in your best vehicle (same rule as the server's haulVeh) */
-function myHaul() {
-  const fm = S.me && S.me.ranch && S.me.ranch.farm, F0 = window.FARM; if (!fm || !F0 || S.inMine || S.inBsm || S.inRanch || S.inCas || S.f || !(fm.veh > 0)) return { k: 0, cg: 0 };
-  const n = F0.countOf(fm.cargo); if (!n) return { k: 0, cg: 0 }; return { k: fm.veh, cg: Math.min(1, n / F0.vehicleOf(fm).cap) };
-}
-const haulMult = () => { const h = myHaul(); return h.k ? window.FARM.VEHICLES[h.k].speed : 1; };
-let _haulChip = null, _haulAt = 0, _mktSign = null, _mktK = '';
-function updateHaulUi(now) {
-  if (now - _haulAt < 500) return; _haulAt = now;
-  const fm = S.me && S.me.ranch && S.me.ranch.farm, F0 = window.FARM; if (!fm || !F0) return;
-  const n = F0.countOf(fm.cargo), show = n > 0 && !S.inRanch && !S.inMine && !S.inBsm && !S.inCas && !S.f;   /* the haul banner is the world's: not inside other modes */
-  if (!_haulChip) { _haulChip = el('div', { id: 'haulChip', class: 'panel hidden' }); document.body.append(_haulChip); }
-  _haulChip.classList.toggle('hidden', !show);
-  if (show) { const V = F0.vehicleOf(fm), worth = Object.entries(fm.cargo).reduce((a, [id, k]) => a + k * F0.GOODS[id].price * F0.demandOf(S.me.farmMkt, id), 0), M = G.hubSites(0, 0).market, d = Math.round(dist(S.x, S.y, M.x, M.y));
-    _haulChip.textContent = `${V.icon} Hauling ${n} goods (≈ 🪙 ${fmt(worth)}) → 🎪 Capital market${d > 8 ? ` · ${d} m` : ' · press F to sell!'}`; }
-  /* the Farmers Market board in the Capital: live, server-wide prices */
-  const mkt = S.me.farmMkt || {}, top = F0.GOOD_IDS.map((id) => [id, F0.demandOf(mkt, id)]).sort((a, b) => b[1] - a[1]), key = top.map(([id, d]) => id + d.toFixed(2)).join();
-  if (key !== _mktK) { _mktK = key; if (_mktSign) scene.remove(_mktSign);
-    const txt = '🎪 FARMERS MARKET · best now: ' + top.slice(0, 3).map(([id, d]) => `${F0.GOODS[id].icon} ×${d.toFixed(2)}`).join('  ') + '  · flooded: ' + top.slice(-2).map(([id, d]) => `${F0.GOODS[id].icon} ×${d.toFixed(2)}`).join(' ');
-    const M = G.hubSites(0, 0).market; _mktSign = cachedSprite(txt, { color: '#fde68a', size: 40, scale: 0.6, bg: 'rgba(10,14,24,.75)' }); _mktSign.position.set(M.x, 6.2, M.y - 3); scene.add(_mktSign); }
-  if (_mktSign) _mktSign.visible = !S.inRanch && !S.inMine && !S.inCas;
-}
 // =====================================================================
 // ⛓️ PRISON 3.0 client (rules: shared/prison.js = window.PRISON): 🎯 Momentum target, 🔮 Mana + ☢️ Nuke (N), 🎟️ Tokens HUD
 // =====================================================================
 const MOMO = { tgt: null, key: '', box: null, glowB: null, hud: null, at: 0, hitAt: 0 };
+// ===== Deepworks • the active companion guides the next precision swing
+function guidePet(t, target) {
+  const d = S.me?.mine?.deep;
+  if (!target || !d) { if (MOMO.pet) MOMO.pet.visible = false; return; }
+  if (!MOMO.pet || MOMO.pet.kind !== d.pet) {
+    if (MOMO.pet) mineRoot.remove(MOMO.pet);
+    const g = MOMO.pet = new THREE.Group(), kind = g.kind = d.pet;
+    const ink = std('#14233d'), gem = glow(window.PRISON.PETS[kind].color, 1.1), face = std('#efede0');
+    function piece(parent, mat, w,h,l,x,y,z,rz=0) {
+      const o = new THREE.Mesh(box(w,h,l), mat); o.position.set(x,y,z); o.rotation.z = rz; parent.add(o);
+    }
+    piece(g, ink, .27,.25,.19, 0,0,0);
+    piece(g, gem, .11,.11,.11, 0,-.13,0, Math.PI/4);
+    g.wings = [];
+    for (const side of [-1,1]) {
+      const wing = new THREE.Group(); wing.position.x = side*.12; g.add(wing); g.wings.push(wing);
+      piece(g, kind === 1 ? gem : ink, .065,kind === 1 ? .17 : .1,.055, side*.09,.14,0,-side*.35);
+      if (kind === 2) piece(g, face,.115,.12,.04, side*.062,.01,.097);
+      piece(g, kind === 2 ? ink : gem,.047,.064,.025, side*.06,.013,.12);
+      piece(wing, kind === 0 ? ink : gem,.21,kind === 1 ? .22 : .11,.055,side*.1,.035,0,side*.45);
+      piece(wing, kind === 2 ? face : gem,.13,.07,.04,side*.22,kind === 1 ? -.07 : .06,0,-side*.48);
+    }
+    mineRoot.add(g);
+  }
+  const pet = MOMO.pet, [x,y,z] = target;
+  pet.visible = true;
+  pet.position.set(x+.5+.24*Math.sin(t*2),y+1.45+.08*Math.sin(t*4),z+.5);
+  pet.rotation.y = Math.atan2(camera.position.x-MINE_ORIGIN.x-pet.position.x,camera.position.z-MINE_ORIGIN.z-pet.position.z);
+  pet.wings[0].rotation.z = .65*Math.sin(t*13); pet.wings[1].rotation.z = -pet.wings[0].rotation.z;
+}
+function deepEvent(M) {
+  const g = M.geode;
+  return g?.left ? '💎 Double Tokens · ' + g.left + 's' : '💎 Server geode · ' + (g?.hits || 0) + ' / ' + window.PRISON.GEODE;
+}
+function deepHud(M) {
+  const d = M.deep, P = window.PRISON; if (!d) return;
+  const n = P.points(d), a = P.ARTS[d.art], max = P.chargeMax(d);
+  setText('deepTitle', 'Deepworks › Lv ' + P.pickLevel(d) + (n ? ' · +' + n + ' pts' : ''));
+  setText('deepCharge', a.name + ' ' + Math.min(max,d.charge) + '/' + max);
+  $('deepFill').style.width = Math.min(100,100*d.charge/max) + '%';
+  setText('deepEvent', deepEvent(M) + ' · ' + P.PETS[d.pet].name);
+}
+function deepPanel(body, M) {
+  const P = window.PRISON, d = M.deep, lv = P.pickLevel(d), points = P.points(d);
+  const act = (action,i) => send({ t:'deepworks', action,i });
+  const section = el('div',{ class:'dw' }, el('div',{ class:'dw-top' },
+    el('small',{}, 'Prison mine  /  Pick level ' + lv + (lv === 15 ? ' · MAX' : ' · ' + d.xp + ' / ' + P.pickNeed(lv+1) + ' XP')),
+    el('h2',{}, 'Deepworks'),
+    el('div',{}, 'Each direct hit earns 1 pick XP and 1 charge. Hit the glowing target for 3 of each. Your build survives Prestige.'),
+    el('div',{ id:'dwEvent' }, deepEvent(M) + ' · Pool charge with other miners for 60s of double Tokens.')));
+  function row(title,items,fn) {
+    section.append(el('h3',{},title),el('div',{class:'dw-grid'},...items.map(fn)));
+  }
+  function card(title,text,label,action,i,chosen,locked,tone = '#83efdf') {
+    return el('button',{ class:chosen ? 'chosen' : locked ? 'locked' : '', style:'--tone:'+tone, disabled:chosen || locked, onclick:()=>act(action,i) },
+      el('b',{},title),el('span',{},text),el('em',{},label));
+  }
+  row('01  /  Charged strike · auto at ' + P.chargeMax(d) + ' charge',P.ARTS,(a,i) =>
+    card(a.icon+'  '+a.name,a.desc,i===d.art?'Equipped':'Equip →','art',i,i===d.art,false));
+  row('02  /  Companions · ' + d.swings + ' direct hits',P.PETS,(p,i) => {
+    const level = P.bond(d.bonds[i]), left = p.unlock-d.swings;
+    return card(p.name+' · '+p.kind,'+'+(4+level)*(d.skills[2]===5?2:1)+'% '+p.stat+' · Bond '+level+
+      (level===10?' MAX':' · '+(20*level*level-d.bonds[i])+' hits to grow'),
+      left>0?'Unlock in '+left+' hits':i===d.pet?'Flying with you':'Bring along →','pet',i,i===d.pet,left>0,p.color);
+  });
+  row('03  /  Pick skills · ' + points + ' points available',P.PATHS,(path,i) => {
+    const n = d.skills[i];
+    return card(path.name+'  '+n+'/5',path.perk+' per point. At 5 · '+path.cap+'.',
+      n===5?'Mastered':points?'Spend 1 point →':'Level up to train','learn',i,false,!points||n===5,'#ffce86');
+  });
+  section.append(el('div',{class:'dw-foot'}, el('button',{class:'btn',disabled:lv===points,onclick:()=>act('reset',0)},'Refund all points · Free'),
+    el('button',{class:'btn',onclick:()=>openModal('enchants')},'Workshop →')));
+  body.append(section);
+}
 function momentumTarget(t) {
   if (!MOMO.box) {
     MOMO.box = new THREE.LineSegments(new THREE.EdgesGeometry(boxRaw(1.06, 1.06, 1.06)), new THREE.LineBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.95, depthTest: false }));
@@ -4225,13 +3720,17 @@ function momentumTarget(t) {
     mineRoot.add(MOMO.box, MOMO.glowB);
   }
   const T = S.me && S.me.mine && S.me.mine.moT, on = !!(S.inMine && !S.inBsm && T && mineBlocks && mineBlocks[mineIdx(T[0], T[1], T[2])]);
+  guidePet(t, on ? T : null);
   MOMO.box.visible = MOMO.glowB.visible = on; if (!on) return;
   const k = 1 + Math.sin(t * 8) * 0.05; for (const o of [MOMO.box, MOMO.glowB]) { o.position.set(T[0] + 0.5, T[1] + 0.5, T[2] + 0.5); o.scale.setScalar(k); }
   MOMO.box.material.color.setHSL(0.14 - Math.min(0.14, (S.me.mine.mo || 0) * 0.004), 1, 0.6);
   if (Math.random() < 0.25) burst(T[0], T[1], T[2], '#fde047', 1);   /* target particles */
 }
 function momentumHud(now) {
-  if (!MOMO.hud) { MOMO.hud = el('div', { id: 'moHud', class: 'hidden' }, el('div', { class: 'mo-row' }, el('span', { class: 'mo-n' }), el('span', { class: 'mo-m' })), el('div', { class: 'mo-mana' }, el('div', { class: 'mo-mbar' }), el('span', { class: 'mo-mt' })), el('div', { class: 'mo-tok' })); document.body.append(MOMO.hud); }
+  if (!MOMO.hud) {
+    MOMO.hud = el('div', { id: 'moHud', class: 'hidden' }, el('div', { class: 'mo-row' }, el('span', { class: 'mo-n' }), el('span', { class: 'mo-m' })), el('div', { class: 'mo-mana' }, el('div', { class: 'mo-mbar' }), el('span', { class: 'mo-mt' })), el('div', { class: 'mo-tok' }));
+    if (TOUCH) document.body.append(MOMO.hud); else $('deepOpen').before(MOMO.hud);
+  }
   if (now - MOMO.at < 120) return; MOMO.at = now;
   const M = S.me && S.me.mine, P0 = window.PRISON, show = !!(S.inMine && !S.inBsm && M && P0); MOMO.hud.classList.toggle('hidden', !show); if (!show) return;
   const mult = P0.momentumMult(M.mo || 0, M, P0.runeBonus(M, 'surge'));
@@ -4266,89 +3765,6 @@ function pollCards(me) {
         el('div', { class: 'poll-bar', style: `width:${(o.n / tot) * 100}%` }), el('span', {}, `${q.mine === i ? '✅ ' : ''}${o.t}`), el('b', {}, `${o.n}`),
         q.closed ? null : el('button', { class: 'btn' + (q.mine === i ? ' primary' : ''), style: 'padding:2px 10px', onclick: () => send({ t: 'pollVote', id: q.id, i }) }, q.mine === i ? 'Voted' : 'Vote')))); });
 }
-function casPlay(game, extra = {}) {
-  if (CAS.anim) return toast('🎰 Wait for this round to finish.');
-  if (game === 'free') return send({ t: 'casino', g: 'free' });
-  const bet = casBet(); if (!S.me || S.me.cash < G.CASINO.minBet || bet < G.CASINO.minBet) return toast(`🎰 You need at least $${G.CASINO.minBet} to bet.`);
-  send({ t: 'casino', g: game, bet, ...extra });
-}
-function casClick() {
-  ndc.set(TAPN[0], TAPN[1]); raycaster.setFromCamera(ndc, camera); const hit = raycaster.intersectObjects(CAS.pick, false)[0]; if (!hit || hit.distance > 9) return;
-  const u = hit.object.userData;
-  if (u.act === 'roulette') return casRoulette();
-  if (u.act === 'crash') return casCrashClick();
-  if (u.act === 'bj') return casBjAct(CAS.bj && !CAS.bj.done ? 'hit' : 'deal');
-  if (u.act === 'slots') { CAS.machine = u.k || 0; casPlay('slots'); } else if (u.act === 'wheel') casPlay('wheel'); else if (u.act === 'free') casPlay('free'); else if (u.act === 'heads' || u.act === 'tails') casPlay('coin', { pick: u.act });
-}
-function casResult(m) {
-  if (!CAS.built) return; const now = performance.now(), C = G.CASINO;
-  if (m.g === 'slots') { const M = CAS.slots[CAS.machine]; CAS.anim = { g: 'slots', m, M, t0: now, len: C.slots.ms }; sfx('reel'); }
-  else if (m.g === 'wheel' || m.g === 'free') {
-    const N = C.wheel.segs.length, a = (Math.PI * 2) / N, seg = m.g === 'free' ? Math.floor(Math.random() * N) : m.seg, w = CAS.wheel, cur = w.rotation.x;
-    const want = Math.PI / 2 + (seg + 0.5) * a, delta = ((((want - cur) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) + Math.PI * 8;
-    CAS.anim = { g: 'wheel', m, t0: now, len: C.wheel.ms, from: cur, to: cur + delta }; sfx('reel');
-  } else if (m.g === 'coin') { CAS.anim = { g: 'coin', m, t0: now, len: C.coin.ms, turns: 6 + (m.flip === 'tails' ? 0.5 : 0) }; sfx('jump'); }
-  else if (m.g === 'roulette') { const RO = C.roulette, N = RO.order.length, a = (Math.PI * 2) / N, i = RO.order.indexOf(m.n), W = CAS.rou, r0 = W.wheelG.rotation.y, r1 = r0 + Math.PI * 2 * 3 + Math.random() * Math.PI * 2;
-    const phi = (i + 0.5) * a, tgt = r1 - phi, b0 = W.ballPivot.rotation.y; let b1 = tgt; while (b1 > b0 - Math.PI * 2 * 5) b1 -= Math.PI * 2;
-    CAS.anim = { g: 'roulette', m, t0: now, len: C.roulette.ms, r0, r1, b0, b1 }; sfx('reel'); }
-  else if (m.g === 'crash') { const K = CAS.crash; if (K && K.run) { K.run.done = true; if (m.out) { K.run.out = m.out; K.run.end = m.out; } else { K.run.crashed = true; K.run.end = m.point; } K.run.tEnd = (performance.now() - K.run.t0) / 1000; casCrashDraw(); casFinish({ m: { ...m, mult: m.out || 0 } }); setTimeout(() => { if (K.run && K.run.done) { K.last = K.run; K.run = null; casCrashDraw(); } }, 2500); } }
-}
-function casRoulette() { if (!CAS.rpick) return toast('🎲 Pick a roulette bet first (on the right: Red, Black, a dozen, a number...).'); casPlay('roulette', { pick: CAS.rpick }); }
-function casCrashClick() { const K = CAS.crash; if (K && K.run && !K.run.done) { send({ t: 'casino', g: 'crashOut' }); return; } if (CAS.anim) return; const bet = casBet(); if (!S.me || bet < G.CASINO.minBet) return toast(`🎰 You need at least $${G.CASINO.minBet} to bet.`); send({ t: 'casino', g: 'crash', bet }); }
-function casBjAct(a) { if (a === 'deal') { const bet = casBet(); if (!S.me || bet < G.CASINO.minBet) return toast(`🎰 You need at least $${G.CASINO.minBet} to bet.`); send({ t: 'casino', g: 'bj', a, bet }); } else send({ t: 'casino', g: 'bj', a }); }
-function casBjState(m) { CAS.bj = m; casBjDraw(m); sfx('click');
-  const el2 = $('casBjTxt'); if (el2) el2.textContent = m.done ? `${m.result.toUpperCase()}: you ${m.pv} vs dealer ${m.dv}${m.win > m.bet ? ` · won $${fmt(m.win)}` : m.win === m.bet ? ' · bet returned' : ` · lost $${fmt(m.bet)}`}` : `You ${m.pv} · dealer shows ${m.dv} · bet $${fmt(m.bet)}`;
-  if (m.done) { const good = m.win > m.bet; toast(`🃏 ${m.result}: ${good ? '+$' + fmt(m.win - m.bet) : m.win === m.bet ? 'push' : '−$' + fmt(m.bet)}`, good ? 'good' : 'info'); sfx(good ? 'cash' : m.win === m.bet ? 'click' : 'error'); }
-  casHudUpdate(true); }
-function casFinish(A) {
-  const m = A.m; let text, good;
-  if (m.g === 'free') { text = `🎁 Free spin: ${m.label}!`; good = true; }
-  else if (m.g === 'roulette') { good = m.win > m.bet; text = `🎲 ${m.n} ${m.n === 0 ? '🟢' : G.CASINO.roulette.red.includes(m.n) ? '🔴' : '⚫'} · ${m.win > 0 ? 'won $' + fmt(m.win) + ' (x' + m.mult + ')' : 'lost $' + fmt(m.bet)}`; }
-  else if (m.g === 'crash') { good = m.win > m.bet; text = m.out ? `📈 Cashed out at x${m.out}: $${fmt(m.win)}` : `📈 Crashed at x${m.point.toFixed(2)}: lost $${fmt(m.bet)}`; }
-  else { good = m.win > m.bet; text = m.win > m.bet ? `🎉 ${m.g === 'slots' ? m.reels.join(' ') + ' · ' : ''}x${m.mult}: you won $${fmt(m.win)} (+$${fmt(m.win - m.bet)})` : m.win > 0 ? `${m.g === 'slots' ? m.reels.join(' ') + ' · ' : ''}x${m.mult}: $${fmt(m.win)} back (−$${fmt(m.bet - m.win)})` : `${m.g === 'slots' ? m.reels.join(' ') + ' · ' : m.g === 'coin' ? (m.flip === 'heads' ? '🟡 Heads · ' : '⚪ Tails · ') : ''}No luck: −$${fmt(m.bet)}`; }
-  toast(text, good ? 'good' : 'info'); sfx(good ? (m.mult >= 30 ? 'win' : 'cash') : 'error'); $('casLast').textContent = text;
-}
-function updateCas(dt, now, t) {
-  const me = S.me; if (!me) return; const V = S.vel || (S.vel = { x: 0, y: 0 }); let tvx = 0, tvy = 0;
-  if (!modalKind && document.activeElement !== chatInput) {
-    let f = 0, r = 0; [f, r] = moveFR();
-    if (f || r) { const yaw = S.cam.yaw, vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r, l = Math.hypot(vx, vz), sp = 5 * (S.keys.shift ? 1.4 : 1) * moveK(); tvx = (vx / l) * sp; tvy = (vz / l) * sp; }
-  }
-  const acc = Math.min(1, dt * 14); V.x += (tvx - V.x) * acc; V.y += (tvy - V.y) * acc;
-  CAS.x = Math.max(-CAS_ROOM.w / 2 + 0.8, Math.min(CAS_ROOM.w / 2 - 0.8, CAS.x + V.x * dt)); CAS.y = Math.max(-CAS_ROOM.d / 2 + 2, Math.min(CAS_ROOM.d / 2 - 0.8, CAS.y + V.y * dt));
-  for (const [ox, oz, orad] of CAS.solid || []) { const d = Math.hypot(CAS.x - ox, CAS.y - oz); if (d < orad) { const k = (d || 1); CAS.x = ox + ((CAS.x - ox) / k) * orad; CAS.y = oz + ((CAS.y - oz) / k) * orad; } }   /* tables are solid */
-  const spd = Math.hypot(V.x, V.y); CAS.walk += spd * dt * 1.6; if (spd > 0.5) footsteps(spd * dt, S.keys.shift);
-  setFov(74); camera.position.set(CAS_ORIGIN.x + CAS.x, 1.65 + Math.abs(Math.sin(CAS.walk)) * 0.04 * Math.min(1, spd / 4), CAS_ORIGIN.z + CAS.y); camera.rotation.set(S.cam.look, S.cam.yaw, 0, 'YXZ'); if (myView) myView.g.visible = false;
-  { const ch = $('crosshair'), hide = !!modalKind; if (ch.classList.contains('hidden') !== hide) ch.classList.toggle('hidden', hide); }
-  // animations: reels flicker and stop one by one, the wheel eases to its segment, the coin flips
-  const A = CAS.anim;
-  if (A) { const f = Math.min(1, (now - A.t0) / A.len);
-    if (A.g === 'slots') { const C = G.CASINO.slots; A.M.reels.forEach((sp, i) => { const stopAt = 0.42 + i * 0.25; let sym; if (f >= stopAt) sym = A.m.reels[i]; else sym = C.sym[Math.floor(now / 70 + i * 2) % C.sym.length][0]; if (sp.userData.sym !== sym) { const n = cachedSprite(sym, CAS_SYM_OPTS); sp.material = n.material; sp.userData.sym = sym; if (f >= stopAt && !sp.userData.stopped) { sp.userData.stopped = true; sfx('click'); } } });
-      A.M.lever.rotation.x = f < 0.15 ? f * 6 : 0; }
-    else if (A.g === 'wheel') { const e = 1 - Math.pow(1 - f, 3); CAS.wheel.rotation.x = A.from + (A.to - A.from) * e; if (Math.floor(e * 40) !== A.tick) { A.tick = Math.floor(e * 40); if (f < 0.95) sfx('click'); } }
-    else if (A.g === 'roulette') { const e = 1 - Math.pow(1 - f, 3), W = CAS.rou; W.wheelG.rotation.y = A.r0 + (A.r1 - A.r0) * e; W.ballPivot.rotation.y = A.b0 + (A.b1 - A.b0) * (1 - Math.pow(1 - f, 2.2)); W.ball.position.x = 1.05 - 0.25 * Math.max(0, (f - 0.6) / 0.4); W.ball.position.y = f > 0.6 ? Math.abs(Math.sin(f * 40)) * 0.05 * (1 - f) : 0; }
-    else if (A.g === 'coin') { const C0 = CAS.coin; C0.position.y = 1.0 + Math.sin(f * Math.PI) * 2.2; C0.rotation.x = f * Math.PI * 2 * A.turns; if (f >= 1) { C0.rotation.x = A.m.flip === 'tails' ? Math.PI : 0; C0.position.y = 1.0; } }
-    if (f >= 1) { CAS.anim = null; for (const M of CAS.slots) for (const sp of M.reels) sp.userData.stopped = false; casFinish(A); } }
-  if (CAS.coin && !A) CAS.coin.rotation.y += dt * 0.6;
-  if (CAS.crash && CAS.crash.run && !CAS.crash.run.done && now - CAS.crash.drawAt > 60) { CAS.crash.drawAt = now; casCrashDraw(); }
-  { const near = (x, z, r) => Math.hypot(CAS.x - x, CAS.y - z) < r, sec = CAS.rou && near(CAS.rou.x, CAS.rou.z, 4.2) ? 'rou' : CAS.bjt && near(CAS.bjt.x, CAS.bjt.z, 3.8) ? 'bj' : CAS.crash && CAS.y > CAS_ROOM.d / 2 - 5 && CAS.x > 2.5 ? 'crash' : '';
-    if (sec !== CAS.sec) { CAS.sec = sec; for (const id of ['casRou', 'casBj', 'casCrash']) $(id).classList.toggle('hidden', id !== { rou: 'casRou', bj: 'casBj', crash: 'casCrash' }[sec]); } }
-  casHudUpdate();
-}
-function casHudUpdate(force) {
-  { const K = CAS.crash, b = $('crashBtn'); if (b) { const live = K && K.run && !K.run.done; b.textContent = live ? `💸 Cash out x${G.crashMult(performance.now() - K.run.t0).toFixed(2)}` : '📈 Start a round'; b.classList.toggle('primary', !!live); } }
-  const now = performance.now(), me = S.me; if (!me || (!force && now - CAS.hudAt < 250)) return; CAS.hudAt = now;
-  $('casCash').textContent = '$' + fmt(me.cash); $('casBet').textContent = '$' + fmt(casBet()); $('casMax').textContent = '$' + fmt(G.casinoMaxBet(me.cash));
-  for (const b of document.querySelectorAll('#casHud .cas-pct')) b.classList.toggle('primary', +b.dataset.p === CAS.pct);
-  const st = me.stats && me.stats.c ? me.stats.c : {}; $('casStats').textContent = `Bets ${fmt(st.casinoBets || 0)} · won $${fmt(st.casinoWon || 0)} · lost $${fmt(st.casinoLost || 0)}`;
-}
-$('casLeave').onclick = () => { enterCasView(false); $('casLeave').blur(); };
-for (const b of document.querySelectorAll('#casRou .rou-pick')) b.onclick = () => { const t2 = b.dataset.t; if (t2 === 'num') { const n = Math.max(0, Math.min(36, $('rouNum').value | 0)); CAS.rpick = { type: 'num', n }; } else CAS.rpick = { type: t2 }; for (const x of document.querySelectorAll('#casRou .rou-pick')) x.classList.toggle('primary', x === b); $('rouSel').textContent = t2 === 'num' ? 'number ' + CAS.rpick.n + ' (x36)' : b.textContent; b.blur(); };
-$('rouSpin').onclick = () => { casRoulette(); $('rouSpin').blur(); };
-for (const [id, a] of [['bjDeal', 'deal'], ['bjHit', 'hit'], ['bjStand', 'stand'], ['bjDouble', 'double']]) $(id).onclick = () => { casBjAct(a); $(id).blur(); };
-$('crashBtn').onclick = () => { casCrashClick(); $('crashBtn').blur(); };
-for (const b of document.querySelectorAll('#casHud .cas-pct')) b.onclick = () => { CAS.pct = +b.dataset.p; store.set('ct3_casPct', String(CAS.pct)); casHudUpdate(true); b.blur(); };
-
 // =====================================================================
 // Network
 // =====================================================================
@@ -4392,9 +3808,8 @@ function auth(kind) {
   if (ws && ws.readyState === 1) send(msg); else { authPending = msg; connect(); }
 }
 /* a real <form>: Enter or LOG IN submits it, so browsers offer to save the login and autofill it next time */
-let authKind = 'login', typedLogin = null;
+let typedLogin = null;
 $('authForm').addEventListener('submit', (e) => { e.preventDefault(); const k = e.submitter && e.submitter.id === 'signupBtn' ? 'signup' : 'login'; typedLogin = { user: $('userInput').value.trim(), pass: $('passInput').value }; auth(k); });
-$('signupBtn').onclick = () => { authKind = 'signup'; };
 /* 🔑 "Forgot your password?": username + recovery code + new password (server: onAuth 'recover') */
 const showRec = (on) => { $('authForm').classList.toggle('hidden', on); $('recForm').classList.toggle('hidden', !on); $('recStatus').textContent = ''; if (on) { $('recUser').value = $('userInput').value.trim(); ($('recUser').value ? $('recCode') : $('recUser')).focus(); } };
 $('forgotBtn').onclick = () => showRec(true); $('recBack').onclick = () => showRec(false);
@@ -4423,15 +3838,13 @@ $('userInput').value = store.get('ct3_user') || '';
 connect(true);
 
 function handle(m) {
-  if (m.t && m.t.startsWith('ranch')) { ranchUI().onMsg(m); return; }   /* 🌾 public/ranch.js */
   if (m.t && m.t.startsWith('pkr')) { pkMode().onMsg(m); return; }   /* 🏃 public/parkour.js */
-  if (m.t === 'ft' || (m.t && m.t.startsWith('fish'))) { fishMode().onMsg(m); if (m.t === 'fishSpot' && S.inFish) fishApplyLook(); return; }   /* 🎣 public/fish.js */
+  if (m.t && m.t.startsWith('purr')) { purrMode().onMsg(m); return; }   /* 🐱 public/purr.js */
   switch (m.t) {
     case 'authErr': reconnecting = false; netNotice(null); if (!m.silent) { $('loginStatus').textContent = m.text; $('recStatus').textContent = m.text; } else sess.del('ct3_token'); $('login').classList.remove('hidden'); break;
     case 'welcome': {
       if (clientVer && m.ver && m.ver !== clientVer) { netNotice('✨ Loading the new version…'); location.reload(); return; }   // reconnected to an updated server
       clientVer = m.ver || clientVer;
-      if (S.inCas) setTimeout(() => send({ t: 'view', cas: true }), 500);   /* reconnected inside the Casino */
       send({ t: 'farView', r: VIEW_NOW.far });   // how far this graphics setting wants to see
       if (reconnecting) { reconnecting = false; serverRestarting = false; netNotice(null); resetWorldView(); toast('Back online!', 'good'); }
       if (m.pkDay) pkUseDay(m.pkDay, false);
@@ -4453,15 +3866,19 @@ function handle(m) {
     case 'passChanged': if (modalKind === 'base') renderModal(); break;
     case 'me': {
       if (m.d) { const b = S.me ? { ...S.me } : {}; for (const k in m) if (k !== 'd' && k !== 'del') b[k] = m[k]; if (m.del) for (const k of m.del) delete b[k]; m = b; }   /* 📉 only the changed fields came (server sendMe) */
-      if (S.inCas && (m.inMine || m.inBsm)) enterCasView(false);
-      if (S.inRanch && (m.inMine || m.inBsm)) enterRanchView(false);
       if (m.mine) { const sz = G.mineSize(m.mine); if (S.mineSzShown && sz > S.mineSzShown) toast(`⛏️ Your mine grew to ${sz} × ${sz} blocks!`, 'good'); S.mineSzShown = sz; if (sz !== MW) resizeMine(sz); if (!S.reMineDone) { S.reMineDone = true; let re = null; try { re = sessionStorage.getItem('ct3_reMine'); sessionStorage.removeItem('ct3_reMine'); } catch {} if (re && !m.inMine) setTimeout(() => send({ t: 'enterMine' }), 800); } }
       if (!S.newsChecked) { S.newsChecked = true; setTimeout(() => { if (!modalKind && S.me && (S.me.level || 1) >= 3 && store.get('ct3_news') !== G.CHANGELOG[0].id) openModal('news'); }, 2500); }   /* 📰 once per update */
       const prev = S.me; S.me = m;
+      if (m.inMine && !m.inBsm && m.mine) deepHud(m.mine);
+      if (modalKind === 'deepworks') {
+        if (!m.inMine || m.inBsm) closeModal();
+        else if (JSON.stringify(prev?.mine?.deep) !== JSON.stringify(m.mine.deep)) renderModal();
+        else if ($('dwEvent')) setText('dwEvent', deepEvent(m.mine) + ' · Pool charge with other miners for 60s of double Tokens.');
+      }
+      if (prev?.freight !== m.freight) updateFreight(m.freight);
       if (!S.pollNudged && m.polls && m.polls.some((q) => !q.closed && q.mine === null) && (m.level || 1) >= 3) { S.pollNudged = true; setTimeout(() => toast('🗳️ There is a player poll open! Vote in 📰 News (or at the 🔮 Infuser in your mine).', 'good'), 6000); }
       if (!prev || prev.inMine !== m.inMine) enterMineView(m.inMine);
       if (!prev || !!prev.inBsm !== !!m.inBsm) enterBsmView(!!m.inBsm);
-      if (!!S.inFish !== !!m.inFish) enterFishView(!!m.inFish);
       if (!!S.inPkr !== !!m.inPkr) enterPkrView(!!m.inPkr);
       updateHUD();
       { const ae = document.activeElement, editing = ae && ['SELECT', 'INPUT'].includes(ae.tagName) && $('modal').contains(ae);
@@ -4510,7 +3927,7 @@ function handle(m) {
     case 'w': {
       const seen = new Set();
       for (const p of m.players) {
-        if (p.id === S.myId) { S.myFlags = p; continue; }
+        if (p.id === S.myId) continue;
         seen.add(p.id); let o = S.players.get(p.id);
         if (!o) { o = { rx: p.x, ry: p.y, rz: p.pz || 0 }; S.players.set(p.id, o); }
         if (Math.hypot(o.rx - p.x, o.ry - p.y) > 20 || (o.f || 0) !== (p.f || 0)) { o.rx = p.x; o.ry = p.y; o.rz = p.pz || 0; o.buf = null; }   /* teleport / elevator: no glide */
@@ -4537,7 +3954,7 @@ function handle(m) {
     case 'districts': S.districts = m.n; break;
     case 'chat': addChat(m); break;
     case 'look': looks.set(m.id, { v: m.v, look: m.look }); break;
-    case 'lineIncome': S.lineIncome = { at: performance.now(), lines: m.lines }; if (modalKind === 'profile' || modalKind === 'lines' || modalKind === 'ranch') renderModal(); break;
+    case 'lineIncome': S.lineIncome = { at: performance.now(), lines: m.lines }; if (modalKind === 'profile' || modalKind === 'lines') renderModal(); break;
     case 'restarting': serverRestarting = true; netNotice('🔄 Updating the game… you\'ll be right back'); break;
     case 'reload': {   // new game files were published: reload (your login is remembered, nothing is lost)
       if (m.ver === clientVer) break;
@@ -4545,11 +3962,16 @@ function handle(m) {
       const iv = setInterval(() => { n--; if (n <= 0) { clearInterval(iv); location.reload(); } else netNotice(`✨ Game updated! Reloading in ${n}…`); }, 1000);
       break;
     }
-    case 'sfx': sfx(m.n || m.name); break;
+    case 'sfx': { const n = m.n || m.name, mt = JUICE.medalToast; sfx(n === 'medal' && mt && !mt.dia && performance.now() - mt.at < 600 ? 'gem' : n); break; }   /* J6/J11: only Diamond medals get the big stinger */
+    case 'runReport': ascCeremony(m.r); break;   /* ⭐ F5/J7: ceremony, then the run report card */
+    case 'ascBeam': if (m.id !== S.myId) ascBeam(m.x, m.y, 0.75); break;   /* someone else ascended: their sky beam */
     case 'zap': raidBeam(m); break;
     case 'feedbackOk': feedbackDraft.text = ''; if (modalKind === 'feedback') closeModal(); break;
-    case 'toast': toast(m.text, m.kind); if (m.kind === 'alarm') { flashAlarm(); sfx('alarm'); } else if (m.kind === 'err') sfx('error'); else if (m.kind === 'good') sfx(/^⭐ Ascended/.test(m.text) ? 'prestige' : /^🛒 Bought/.test(m.text) ? 'buy' : 'notify'); break;
-    case 'event': setEvent(m.event); break;
+    case 'toast': toast(m.text, m.kind); if (m.kind === 'alarm') { flashAlarm(); sfx('alarm'); } else if (m.kind === 'err') sfx('error'); else if (m.kind === 'good') { if (/ medal! /.test(m.text)) JUICE.medalToast = { at: performance.now(), dia: /Diamond medal!/.test(m.text) }; sfx(/^⭐ Ascended/.test(m.text) ? 'prestige' : /^🛒 Bought/.test(m.text) ? 'buy' : /^🏗️ (Floor \d+ is built|Built \d+ floors)/.test(m.text) ? 'none' : 'notify'); } break;   /* J5: a new floor plays its own chord (juiceFloorBuilt) */
+    case 'event': setEvent(m.event); if (modalKind === 'calendar' && !!m.event !== !!(S.cal && S.cal.event)) send({ t: 'calendar' }); break;
+    case 'vipNew': case 'vipGot': case 'shiny': vips.onMsg(m); break;   /* 🎩 ✨ F3/F4 (public/vip.js) */
+    case 'codex': case 'codexEv': codexUI().onMsg(m); break;   /* 📖 Ore Codex (F2) */
+    case 'calendar': S.cal = { ...m, got: performance.now() }; if (modalKind === 'calendar') renderModal(); break;   /* 📅 T6 */
     case 'tp': { const df = (m.f ?? S.f) !== S.f;
       if (m.z === undefined && !df && !m.leftMine && (S.jz || 0) > 0.05 && pkNear()) { S.x = m.x; S.y = m.y; S.air = true; S.jvz = Math.min(0, S.jvz || 0); S.pkOn = -1; S.pkCarry = null; if (S.vel) S.vel.x = S.vel.y = 0; break; }   /* 🧗 a position fix on the Sky Climb keeps your height: you drop onto whatever platform is under you, not straight to the ground */
       if (m.z !== undefined || df || Math.hypot(m.x - S.x, m.y - S.y) > 3) { S.jz = +m.z || 0; S.air = false; S.jvz = 0; S.pkOn = -1; if (S.vel) S.vel.x = S.vel.y = 0; if (m.z !== undefined) { S.pkRun = null; sfx('quest'); } } S.x = m.x; S.y = m.y; S.f = m.f ?? S.f; if (df || Math.hypot(S.cam.tx - S.x, S.cam.ty - S.y) > 8) { S.cam.tx = S.x; S.cam.ty = S.y; } if (S.f > 0) S.towerChunk = G.ck(...G.chunkOf(S.x, S.y)); if (df) sfx('elevator'); if (m.ding) sfx('quest'); break; }
@@ -4557,6 +3979,11 @@ function handle(m) {
     case 'mapInfo': if (m.plot) { plotData = m; if (modalKind === 'plot') drawPlotMap(); break; } mapData = m; if (modalKind === 'base') drawLandMap(); break;
     case 'mineState': { const nb = new Uint8Array(Uint8Array.from(atob(m.blocks), (c) => c.charCodeAt(0))); if (nb.length !== MW * MD * MH) resizeMine(Math.round(Math.sqrt(nb.length / MH))); if (nb.length !== MW * MD * MH) break; mineBlocks = nb; } rebuildMine(); mining.target = null; mining.pending = false; mining.opt = []; mining.inst = -1; break;
     case 'mineHit': {
+      if (m.art !== undefined) {
+        const [x,y,z] = m.broken[0], a = window.PRISON.ARTS[m.art];
+        fxRing(x+.5,y+.8,z+.5,0x58ffee,4,.5); sfx('gem');
+        addFloat(MINE_ORIGIN.x+x+.5,y+2,MINE_ORIGIN.z+z+.5,a.icon+' '+a.name+' · '+m.broken.length+' blocks','#75ffeb');
+      }
       let changed = false;
       for (const [x, y, z] of m.broken) { const i = mineIdx(x, y, z), id = mineBlocks[i]; mining.opt = mining.opt.filter((o) => o.idx !== i); if (id) { burst(x, y, z, G.blockColor(id, S.me ? S.me.mine.rank : 0), 8); mineBlocks[i] = 0; changed = true; } }
       if (changed) { rebuildMine(); mining.inst = -1; }
@@ -4565,7 +3992,7 @@ function handle(m) {
       if (S.me && S.me.mine && m.mo !== undefined) { const M0 = S.me.mine, lost = (M0.mo || 0) >= 5 && !m.mo; M0.mo = m.mo; M0.moT = m.moT; if (m.mana !== undefined) M0.mana = m.mana;
         if (m.mohit) { MOMO.hitAt = performance.now(); if (m.mo % 10 === 0) { addFloat(MINE_ORIGIN.x + m.broken[0][0], m.broken[0][1] + 2, MINE_ORIGIN.z + m.broken[0][2], `🎯 MOMENTUM ${m.mo}!`, '#fde047'); sfx('gem'); } }
         else if (lost) { addFloat(MINE_ORIGIN.x + m.broken[0][0], m.broken[0][1] + 1.6, MINE_ORIGIN.z + m.broken[0][2], '💨 streak lost', '#94a3b8'); } }
-      const [hx0, hy0, hz0] = m.at || m.broken[0] || [0, 0, 0], W0 = (v) => v;   // where it happened (mine space)
+      const [hx0, hy0, hz0] = m.at || m.broken[0] || [0, 0, 0];   // where it happened (mine space)
       if (m.proc === 'quake') { fxRing(MW / 2, hy0 + 0.6, MD / 2, 0xfb923c, 9, 0.8); fxRing(MW / 2, hy0 + 0.6, MD / 2, 0xfde047, 6, 0.6); addFloat(MINE_ORIGIN.x + hx0, hy0 + 2, MINE_ORIGIN.z + hz0, '🌋 QUAKE!', '#fb923c'); sfx('stomp'); mining.kick = Math.max(mining.kick, 0.9); }
       else if (m.proc === 'beam') { fxBeam(0, hy0, hz0, MW - 1, hz0, 0x67e8f9); fxBeam(hx0, hy0, 0, hx0, MD - 1, 0x67e8f9); addFloat(MINE_ORIGIN.x + hx0, hy0 + 2, MINE_ORIGIN.z + hz0, '🔆 ORE BEAM!', '#67e8f9'); sfx('overdrive'); }
       else if (m.proc === 'nuke') { fxFlash(hx0 + 0.5, hy0 + 0.5, hz0 + 0.5, 0xa3e635, 7, 0.9); fxRing(hx0 + 0.5, hy0 + 0.6, hz0 + 0.5, 0xbef264, 12, 1.1); fxRing(hx0 + 0.5, hy0 + 0.6, hz0 + 0.5, 0xfde047, 7, 0.7); addFloat(MINE_ORIGIN.x + hx0, hy0 + 3, MINE_ORIGIN.z + hz0, `☢️ NUKE! ${m.broken.length} blocks`, '#bef264'); sfx('stomp'); sfx('overdrive'); mining.kick = Math.max(mining.kick, 1.2); }
@@ -4592,9 +4019,6 @@ function handle(m) {
     case 'crate': crateResult(m); break;
     case 'crateAll': crateAllResult(m.sum); break;
     case 'guilds': guildData = m; if (modalKind === 'guild') renderModal(); break;
-    case 'casinoRes': casResult(m); break;
-    case 'crashGo': if (CAS.crash) { CAS.crash.run = { bet: m.bet, t0: performance.now() }; casCrashDraw(); sfx('reel'); } break;
-    case 'bjState': casBjState(m); break;
     case 'bt': case 'bsmFloor': case 'bsmShot': case 'bsmOuch': case 'bsmDodge': case 'bsmClear': case 'bsmDown': case 'bsmPos': case 'bsmKey': case 'bsmBoom': case 'bsmElite': case 'bsmGo': case 'mineRush':
     case 'bsmTel': case 'bsmPool': case 'bsmFx': case 'bsmPhase': case 'bsmPull': case 'bsmSlow': case 'bsmTier': bsmMsg(m); break;
     case 'bossAlert': if (m.on) { sfx('boss'); S.bossAlert = true; updateBossBar(); } break;
@@ -4614,7 +4038,7 @@ function handle(m) {
       const bx = S.boss ? bossView.pos.x : S.x, by = S.boss ? bossView.pos.y : S.y; bossView.flash = 0.18;
       addFloat(bx + (Math.random() - 0.5) * 2, 4 + Math.random() * 1.5, by, `${m.k === 'heavy' ? '🔨 ' : m.k === 'air' ? '⬇️ ' : m.k === 'throw' ? '🔩 ' : ''}${m.back ? 'BACKSTAB ' : ''}${m.weak ? '💥 ' : ''}${m.crit ? 'CRIT ' : ''}-${fmt(m.dmg)}`, m.weak ? '#fb923c' : m.crit ? '#fde047' : '#fca5a5');
       S.bCombo = { n: m.combo || 1, at: performance.now() }; break;
-    } sfx('hit', S.boss ? { x: S.boss.x, z: S.boss.y } : {}); bossView.flash = 0.15; break;
+    }
   }
 }
 // ---------- world boss view ----------
@@ -4651,7 +4075,7 @@ const bossThrows = [];
 function dodgeRoll() {
   const now = performance.now();
   if ((S.inMine && !S.inBsm) || !S.connected || S.map || modalKind || S.rag || (S.me && S.me.stunLeft > 0) || now - (S.dodgeAt || 0) < (S.inBsm && S.me ? G.bsmDodgeCd(S.me.bsm) : G.BOSS.dodgeCd)) return;
-  let f = 0, r = 0; [f, r] = moveFR();
+  let [f, r] = moveFR();
   if (!f && !r) f = 1;
   const yaw = S.cam.yaw; let vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r; const l = Math.hypot(vx, vz) || 1;
   const sp = (G.BOSS.dodgeDist * 0.85) / 0.22;
@@ -4718,7 +4142,7 @@ function trailPuff(x, y, def, t, y0 = 0) {
 function tickWorldParticles(dt, t) {
   let n = 0;
   for (let i = wplist.length - 1; i >= 0; i--) { const p = wplist[i]; p.t += dt; if (p.t > p.life) { wplist.splice(i, 1); continue; } p.vy -= p.g * dt; p.x += p.vx * dt; p.y = Math.max(0.05, p.y + p.vy * dt); p.z += p.vz * dt; }
-  for (const p of wplist) { const s = 1 - p.t / p.life; _m.makeRotationY(p.t * 8).scale(_ps.setScalar(s + 0.2)); _m.setPosition(p.x, p.y, p.z); wparts.setMatrixAt(n, _m); wparts.setColorAt(n, p.c); n++; }
+  for (const p of wplist) { const s = 1 - p.t / p.life; _m.makeRotationY(p.t * 8).scale(_ps.setScalar((s + 0.2) * (p.sz || 1))); _m.setPosition(p.x, p.y, p.z); wparts.setMatrixAt(n, _m); wparts.setColorAt(n, p.c); n++; }
   flushInst(wparts, n);
 }
 function setChunk(d) {
@@ -4744,6 +4168,9 @@ function farShellMat(set) {
   m = keep(new THREE.MeshStandardMaterial({ map: FAR_TEX, color: new THREE.Color(es.glass || '#a5d8ff').lerp(new THREE.Color('#ffffff'), 0.4), emissiveMap: FAR_EMIS, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.3, metalness: 0.4 }));
   _farMats.set(set, m); return m;
 }
+/* 💰 value tier 0..6 of a line (R28): higher in the tower = worth more = brighter ore, more/bigger dock coins, a higher ka-ching */
+function lineTier(f, slot) { return Math.min(6, Math.floor(Math.log2(1 + ((f || 0) + (slot || 0) / 10) / 4))); }
+const GILD_SPARK = new THREE.Color('#fffbe6');
 const hashK = (k, seed) => { const x = Math.sin(k * 12.9898 + seed * 78.233) * 43758.5453; return x - Math.floor(x); };
 // Every line drops ore at its rate and the belts carry it at their speed, so where each piece of ore is right now follows
 // from the clock alone: ore k left the hopper at k/rate seconds. Everyone sees the same ore in the same place, and the
@@ -4760,19 +4187,19 @@ function renderLineItems(now, t, dt) {
     const [f0, f1] = cv.visibleFloors(), mine = cv.owner && cv.owner.id === S.myId, od = mine && S.me && S.me.boosts ? G.boostMult(Object.fromEntries(Object.keys(S.me.boosts).map((k) => [k, Infinity])), 'prod') : 1;
     for (const L of cv.vlines) {
       if (L.f < f0 || L.f > f1) { L.lastArr = undefined; continue; }
-      const rate = Math.min(L.rate * od, L.cap), T = L.len / L.speed, shape = ITEM_SHAPE[L.t], pool = itemPools[shape], y0 = L.f * FH + 0.34;
+      const rate = Math.min(L.rate * od, L.cap), T = L.len / L.speed, shape = ITEM_SHAPE[L.t], pool = itemPools[shape], y0 = L.f * FH + 0.34, col = L.col || (L.col = ITEM_COLOR[L.t].clone().multiplyScalar(1 + 0.07 * (L.vt || 0)));
       const kEnd = Math.floor(sec * rate), kStart = Math.max(Math.floor((sec - T) * rate) + 1, kEnd - 40);
       for (let k = kStart; k <= kEnd; k++) {
         const n = counts[shape]; if (n >= pool.instanceMatrix.count) break;
         const d = (sec - k / rate) * L.speed, gild = hashK(k, L.seed) < L.gildP, up = L.upAt.some((i) => d >= i);
         const x = L.x0 + 0.7 + d, h = d < 0.6 ? 0.95 * (1 - d / 0.6) * (1 - d / 0.6) : 0;
         _m.makeRotationY(t * 1.5 + x); if (gild) _m.scale(GILD_SCALE); _m.setPosition(x, y0 + h + (gild ? Math.sin(t * 6 + x) * 0.04 : 0), L.y + 0.5); pool.setMatrixAt(n, _m);
-        pool.setColorAt(n, gild || up ? _gc.copy(ITEM_COLOR[L.t]).lerp(GILD_COLOR, gild ? 0.55 + Math.sin(t * 8 + x) * 0.2 : 0.25) : ITEM_COLOR[L.t]); counts[shape] = n + 1;
+        pool.setColorAt(n, gild || up ? _gc.copy(col).lerp(GILD_COLOR, gild ? 0.55 + Math.sin(t * 8 + x) * 0.2 : 0.25) : col); counts[shape] = n + 1;
         if (gild && wplist.length < 700 && Math.random() < dt * 4) wplist.push({ x: x + (Math.random() - 0.5) * 0.2, y: L.f * FH + 0.5, z: L.y + 0.5 + (Math.random() - 0.5) * 0.2, vx: 0, vy: 0.7, vz: 0, t: 0, life: 0.5, c: GILD_COLOR, g: 0 });
       }
       if (inside && L.f === S.f && !S.inMine) {
         const arr = Math.floor((sec - T) * rate), dockX = L.x0 + G.LINES.LEN - 0.5, ly = L.y + 0.5;
-        if (L.lastArr !== undefined && arr > L.lastArr) { if (mine) dockPop({ x: dockX, y: ly, f: L.f, mine: true }, now); nearDock = hear(nearDock, dockX, ly, { gild: hashK(arr, L.seed) < L.gildP }); }
+        if (L.lastArr !== undefined && arr > L.lastArr) { const gd = hashK(arr, L.seed) < L.gildP; if (mine) dockPop({ x: dockX, y: ly, f: L.f, mine: true, vt: L.vt, gild: gd }, now); nearDock = hear(nearDock, dockX, ly, { gild: gd, vt: L.vt }); }
         if (L.lastK !== undefined && kEnd > L.lastK) nearDrop = hear(nearDrop, L.x0 + 0.7, ly);
         L.lastArr = arr; L.lastK = kEnd;
         { const px = Math.max(L.x0, Math.min(L.x0 + G.LINES.LEN, S.x)); belt = Math.max(belt, audioFx.nearGain(Math.hypot(px - S.x, ly - S.y))); }   // the nearest belt sets the rattle
@@ -4781,13 +4208,14 @@ function renderLineItems(now, t, dt) {
   }
   for (const [k, pool] of Object.entries(itemPools)) flushInst(pool, counts[k]);
   if (nearDrop) sfx('drop', { x: nearDrop.x, z: nearDrop.z, near: true });
-  if (nearDock) sfx(nearDock.gild ? 'dockGild' : 'dock', { x: nearDock.x, z: nearDock.z, near: true });
+  if (nearDock) sfx(nearDock.gild ? 'dockGild' : 'dock', { x: nearDock.x, z: nearDock.z, near: true, tier: nearDock.vt });
   ambState.belt = belt;
 }
 function dockPop(it, now) {
   if (!it.mine || S.inMine) return;
-  const h = (it.f || 0) * G.TOWER.FH + 0.7;
-  for (let i = 0; i < 3; i++) wplist.push({ x: it.x + (Math.random() - 0.5) * 0.3, y: h, z: it.y + (Math.random() - 0.5) * 0.3, vx: (Math.random() - 0.5) * 1.2, vy: 2.2 + Math.random() * 1.5, vz: (Math.random() - 0.5) * 1.2, t: 0, life: 0.7, c: GILD_COLOR, g: 7 });
+  const h = (it.f || 0) * G.TOWER.FH + 0.7, vt = it.vt || 0, sz = 1 + 0.1 * vt;   /* richer lines pop more, bigger, higher coins; gilded ore adds a white sparkle */
+  for (let i = 0; i < 3 + vt; i++) wplist.push({ x: it.x + (Math.random() - 0.5) * 0.3, y: h, z: it.y + (Math.random() - 0.5) * 0.3, vx: (Math.random() - 0.5) * 1.2, vy: 2.2 + 0.25 * vt + Math.random() * 1.5, vz: (Math.random() - 0.5) * 1.2, t: 0, life: 0.7, c: GILD_COLOR, g: 7, sz });
+  if (it.gild) for (let i = 0; i < 6; i++) wplist.push({ x: it.x, y: h + 0.2, z: it.y, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 1.5, vz: (Math.random() - 0.5) * 2, t: 0, life: 0.55, c: GILD_SPARK, g: 1, sz: 0.6 });
   while (wplist.length > 900) wplist.shift();
 }
 function machineAt(x, y, f) { const c = chunkAtTile(x, y); return c && c.machineMap && c.machineMap.get(x + ',' + y + ',' + f); }
@@ -4822,23 +4250,122 @@ function itemSource(x, y, f) {
 function setEvent(e) { S.event = e; S.eventEnd = e ? performance.now() + e.left : 0; $('event').classList.toggle('hidden', !e); }
 
 // =====================================================================
+// Juice (J2-J6, TYCOON-ROADMAP.md): cash roll-up + gold pulse, affordable shimmer, floor-built sweep / lights / beacon, medal gem flight
+// =====================================================================
+/* Everything here is made lazily (nothing runs at load) and costs nothing while no effect is playing. Common events stay quiet (J11). */
+const JUICE = { aff: new Map(), fx: [], cash: {}, pulseAt: -1e9, readyAt: -1e9, geo: null, prev: null };
+/* J2: the HUD cash counter eases (out-quad) from what it shows to the new number and lands exactly on it. Pure (tested in Node). */
+function cashRoll(tw, target, now) {
+  if (tw.to !== target) { const from = tw.v ?? target; tw.from = from; tw.to = target; tw.t0 = now; tw.dur = target < from ? 300 : 900; }
+  const k = Math.min(1, (now - tw.t0) / tw.dur), e = 1 - (1 - k) * (1 - k);
+  tw.v = k >= 1 ? tw.to : tw.from + (tw.to - tw.from) * e; return tw.v;
+}
+/* J2: a one-off gain on top of the income stream (vault, rewards, wins…) bigger than 2 s of income (min $100) pulses the counter gold */
+function cashPulse(d, income, secs) {
+  const extra = d - Math.max(0, income || 0) * Math.min(5, Math.max(0, secs)), now = performance.now();
+  if (!(extra > Math.max(100, 2 * (income || 0))) || now - JUICE.pulseAt < 1500) return;
+  JUICE.pulseAt = now; const host = document.querySelector('#stats .cash'); if (!host) return;
+  host.classList.remove('pulse-gold'); void host.offsetWidth; host.classList.add('pulse-gold');
+}
+/* J4: true once when `key` flips from not affordable to affordable (seen < 2.5 s ago, at most every 3 s per key). Never constant. */
+function juiceAff(key, ok, now, mute) {
+  const o = JUICE.aff.get(key), fire = !!(o && !o.ok && ok && !mute && now - o.at < 2500 && now - o.sh > 3000);
+  if (o) { o.ok = ok; o.at = now; if (fire) o.sh = now; } else JUICE.aff.set(key, { ok, at: now, sh: -1e9 });   /* no allocation per frame */
+  if (JUICE.aff.size > 600) for (const [k, v] of JUICE.aff) if (now - v.at > 10000) JUICE.aff.delete(k);
+  if (fire && now - JUICE.readyAt > 2500) { JUICE.readyAt = now; sfx('ready'); }   /* one soft chime for a whole wave of them */
+  return fire;
+}
+function shimmerEl(e) { e.classList.remove('shimmer'); void e.offsetWidth; e.classList.add('shimmer'); setTimeout(() => e.classList.remove('shimmer'), 900); }
+/* J4: a few slow sparkles (console buttons) */
+const _jv = new THREE.Vector3();
+function juiceSpark(x, y, z, col, n) { const c = new THREE.Color(col); for (let i = 0; i < n && wplist.length < 880; i++) wplist.push({ x: x + (Math.random() - 0.5) * 0.2, y, z: z + (Math.random() - 0.5) * 0.2, vx: (Math.random() - 0.5) * 0.8, vy: 0.8 + Math.random() * 0.9, vz: (Math.random() - 0.5) * 0.8, t: 0, life: 0.6, c, g: 1.5, sz: 0.6 }); }
+/* J4: Lines menu (B): every button that just became clickable shimmers once */
+function juiceLines() {
+  const H = LM.H, now = performance.now(); if (!H) return;
+  for (const e of [H.buy, H.buyAll, H.maxAll, ...LM.rows.flatMap((r) => [r.drop, r.add, r.max])]) if (juiceAff(e, !e.disabled && e.style.visibility !== 'hidden', now)) shimmerEl(e);
+}
+// ---------- 3D effects (world coordinates: x = tile x, z = tile y) ----------
+function juiceGeo() {
+  if (JUICE.geo) return JUICE.geo;
+  const N = G.TOWER.size, o = 0.32, L = N + 2 * o + 0.04;   /* the sweep ring sits 32 cm outside the glass (clear of slab edge and posts) */
+  return (JUICE.geo = { bandX: keep(new THREE.BoxGeometry(L, 0.32, 0.04)), bandZ: keep(new THREE.BoxGeometry(0.04, 0.32, L)), off: N / 2 + o,
+    beam: keep(new THREE.CylinderGeometry(0.55, 0.9, 60, 16, 1, true)), flare: keep(new THREE.IcosahedronGeometry(1.4, 1)) });
+}
+const juiceMat = (col, k = 2.2) => new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(k), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+function juiceAdd(obj, dur, tick) { obj.traverse((m) => { m.castShadow = false; m.frustumCulled = false; }); worldRoot.add(obj); JUICE.fx.push({ obj, t0: performance.now(), dur, tick }); }
+function juiceTick(now) {
+  for (let i = JUICE.fx.length - 1; i >= 0; i--) {
+    const e = JUICE.fx[i], k = (now - e.t0) / e.dur;
+    if (k >= 1 || !e.obj.parent) { e.obj.removeFromParent(); e.obj.traverse((m) => { if (m.material) m.material.dispose(); }); JUICE.fx.splice(i, 1); if (e.end) e.end(); continue; }
+    e.tick(Math.max(0, k), now);
+  }
+}
+const myFoot = () => (S.me && S.me.home ? G.footOf(S.me.home) : null);
+/* J5: a floor was built: a light ring sweeps up its glass, its ceiling lights flicker on, a rising chord; every 10th floor a roof beacon */
+function juiceFloorBuilt(n, ten) {
+  const F = myFoot(); if (!F) return; const FH = G.TOWER.FH, cx = F.x0 + G.TOWER.size / 2, cz = F.y0 + G.TOWER.size / 2, home = S.chunks.get(G.ck(S.me.home[0], S.me.home[1]));
+  sfx(ten ? 'floorTen' : 'floorUp');
+  if (S.inMine || S.inBsm || S.inPkr) return;
+  const inside = home && S.towerChunk === home.k, f = inside ? S.f : n - 1;   /* inside, the floors above are cut away: sweep the floor you're on */
+  const Gq = juiceGeo(), ring = new THREE.Group(), mat = juiceMat('#fff3c4');
+  for (const s of [-1, 1]) { const a = new THREE.Mesh(Gq.bandX, mat), b = new THREE.Mesh(Gq.bandZ, mat); a.position.set(cx, 0, cz + s * Gq.off); b.position.set(cx + s * Gq.off, 0, cz); ring.add(a, b); }
+  juiceAdd(ring, 900, (k) => { ring.position.y = f * FH + 0.3 + (FH - 0.5) * (1 - (1 - k) * (1 - k)); mat.opacity = Math.min(1, k * 6) * (1 - k); });
+  if (!inside) {   /* the new floor's ceiling lights: an additive copy of the light strips 4 cm under its ceiling, flickering on, then fading into the real ones */
+    const lm = new THREE.MeshBasicMaterial({ map: CEIL_GLOW, color: new THREE.Color('#fff1d6').multiplyScalar(2.4), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    const lit = new THREE.Mesh(CEIL_GEO, lm); lit.position.set(cx, f * FH + FH - 0.125 - 0.04, cz);
+    const FLICK = [0, 1, 0, 0, 1, 0, 1, 1, 0, 1];   /* 70 ms steps, then on and fading */
+    juiceAdd(lit, 1900, (k, now) => { const s = Math.floor(k * 1900 / 70); lm.opacity = s < FLICK.length ? FLICK[s] : 1 - (k * 1900 - FLICK.length * 70) / (1900 - FLICK.length * 70); });
+  }
+  if (ten) {   /* 🗼 roof beacon flare: a gold beam and a flash on the roof, seen across the map */
+    const top = n * FH + 0.4, bm = juiceMat('#fde047', 1.8), fm = juiceMat('#fff7c2', 2.6), beam = new THREE.Mesh(Gq.beam, bm), flare = new THREE.Mesh(Gq.flare, fm), g = new THREE.Group();
+    beam.position.set(cx, top + 30, cz); flare.position.set(cx, top + 1, cz); g.add(beam, flare);
+    juiceAdd(g, 3600, (k) => { const a = Math.min(1, k * 8) * (1 - k) * (1 - k); bm.opacity = a * 0.8; fm.opacity = a; beam.scale.set(1 + 0.6 * (1 - k), 1, 1 + 0.6 * (1 - k)); flare.scale.setScalar(0.6 + 1.4 * Math.min(1, k * 5)); });
+    burstWorld(cx, cz, '#fde047', 40, top); burstWorld(cx, cz, '#fffbe6', 20, top + 1);
+  }
+}
+/* J6: a medal was earned on floor f (run floor index): gems fly from you (or the floor's centre) to its three wall slots */
+function juiceMedal(f, tier) {
+  const F = myFoot(), M = G.MEDALS[tier - 1]; if (!F || !M || S.inMine || S.inBsm || S.inPkr) return;
+  const FH = G.TOWER.FH, N = G.TOWER.size, cx = F.x0 + N / 2, cz = F.y0 + N / 2, y = f * FH + FH * 0.5, home = S.chunks.get(G.ck(S.me.home[0], S.me.home[1]));
+  const here = home && S.towerChunk === home.k && S.f === f, from = here ? new THREE.Vector3(S.x, f * FH + 1.5, S.y) : new THREE.Vector3(cx, f * FH + 1.6, cz);
+  const col = new THREE.Color(M.col);
+  [[cx, y, F.y0 - 0.95], [F.x0 - 0.95, y, cz], [F.x0 + N + 0.95, y, cz]].forEach(([x, yy, z], i) => {
+    const to = new THREE.Vector3(x, yy, z), mid = from.clone().lerp(to, 0.5); mid.y += 2.5;
+    const mat = new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(1.8) }), gem = new THREE.Mesh(MEDAL_GEO, mat); gem.position.copy(from); gem.scale.setScalar(0.01);
+    const delay = i * 0.12, dur = 1100 + i * 120;
+    const fx = { obj: gem, t0: performance.now(), dur, end: () => { burstWorld(x, z, M.col, tier >= 5 ? 26 : 12, yy); burstWorld(x, z, '#fffbe6', tier >= 5 ? 14 : 5, yy); },
+      tick: (k) => { const q = Math.max(0, (k * dur / 1000 - delay) / (dur / 1000 - delay)), a = 1 - q;   /* quadratic Bézier from -> mid -> to */
+        gem.position.set(a * a * from.x + 2 * a * q * mid.x + q * q * to.x, a * a * from.y + 2 * a * q * mid.y + q * q * to.y, a * a * from.z + 2 * a * q * mid.z + q * q * to.z);
+        gem.scale.setScalar(q <= 0 ? 0.01 : 0.35 + 0.35 * Math.sin(q * Math.PI) + 0.3 * q); gem.rotation.y = q * 9;
+        if (q > 0 && wplist.length < 800) wplist.push({ x: gem.position.x, y: gem.position.y, z: gem.position.z, vx: 0, vy: 0.2, vz: 0, t: 0, life: 0.45, c: col, g: 0, sz: 0.7 }); } };
+    gem.castShadow = false; gem.frustumCulled = false; worldRoot.add(gem); JUICE.fx.push(fx);
+  });
+}
+/* called from updateHUD on every 'me': spots a new floor (J5) and new medals (J6) by comparing with the last one */
+function juiceMe(me) {
+  const p = JUICE.prev, med = (me.medals || []).slice(); JUICE.prev = { asc: me.asc || 0, floors: me.floors || 1, med };
+  if (!p || p.asc !== (me.asc || 0)) return;
+  if (me.floors > p.floors) { let ten = false; for (let n = p.floors + 1; n <= me.floors; n++) if (n % 10 === 0) ten = true; juiceFloorBuilt(me.floors, ten); }
+  const got = []; for (let f = 0; f < med.length; f++) if ((med[f] | 0) > (p.med[f] | 0)) got.push([f, med[f] | 0]);
+  got.sort((a, b) => b[1] - a[1]).slice(0, 2).forEach(([f, t]) => juiceMedal(f, t));   /* a bulk upgrade can finish many floors: fly the best two */
+}
+
+// =====================================================================
 // HUD
 // =====================================================================
 const etaText = (s) => (s < 60 ? `${Math.ceil(s)}s` : s < 3600 ? `${Math.ceil(s / 60)}m` : s < 86400 ? `${(s / 3600).toFixed(1)}h` : `${(s / 86400).toFixed(1)}d`);
 function updateHUD() {
   const me = S.me; if (!me) return;
-  { const b = $('tbRanch'); if (b) b.classList.toggle('hidden', !me.ranchOpen); }   /* 🐾 hidden until the Ranch opens */
   $('cash').title = '$' + Math.floor(me.cash).toLocaleString();
   { const v = Math.floor(me.vault || 0), chip = $('chipVault'); if (chip) { chip.classList.toggle('hidden', !(v > 0)); if (v > 0) chip.textContent = `💰 $${fmt(v)} waiting in your Core`; } }
   { const prevCash = S.cashPrev; S.cashPrev = me.cash;   // the counter itself rolls in updateCommon
-    if (prevCash !== undefined) { const d = me.cash - prevCash; if (d < -0.5) cashChip(-d, false); else if (d > Math.max(25, prevCash * 0.04)) cashChip(d, true); } } setText('income', '$' + fmt(me.income) + '/s'); setText('net', '$' + fmt(me.net));
+    if (prevCash !== undefined) { const d = me.cash - prevCash; if (d < -0.5) cashChip(-d, false); else if (d > Math.max(25, prevCash * 0.04)) cashChip(d, true); if (d > 0) cashPulse(d, me.income, (performance.now() - (S.cashPrevAt || 0)) / 1000); } S.cashPrevAt = performance.now(); } setText('income', '$' + fmt(me.income) + '/s'); setText('net', '$' + fmt(me.net));
   { const cap = G.maxFloorsFor(me.asc), row = $('nextFloorRow');
     if (row) { if (me.floors < cap) { const c = G.floorPrice(me, me.floors), have = 0, full = true; setText('nextFloor', `$${fmt(c)}${me.cash < c && me.income > 0 ? ' · ' + etaText((c - me.cash) / me.income) : ''}`); row.style.setProperty('--p', `${Math.round(Math.min(1, full ? me.cash / c : have / G.LINES.PER_FLOOR) * 100)}%`); row.classList.toggle('ready', full && me.cash >= c); setText('nextFloorLbl', full ? `🏗️ Floor ${me.floors + 1}` : `🔒 Floor ${me.floors + 1}`); row.title = full ? '' : `Complete floor ${me.floors}: every line needs a ${G.floorReqText(me.floors - 1)}`; } else { setText('nextFloor', 'Ascend!'); row.classList.add('ready'); setText('nextFloorLbl', '⭐ Set complete'); } } }
+  nextGoalHUD(me); juiceMe(me);   /* J5 floor built, J6 medals */
   setText('chipStars', `⭐ ${me.stars || 0}`); $('chipStars').classList.toggle('hidden', !(me.stars > 0) && !Object.keys(me.shop || {}).length);
   setText('chipRank', `⛏️ ${G.RANKS[me.mine.rank]}${me.mine.prestige ? ' P' + me.mine.prestige : ''} · +${Math.round((G.masteryMult(me.mine) - 1) * 100)}% tower`); $('chipRank').title = 'Mine Mastery: every mine rank and prestige boosts what your tower sells';
-  { const fl = (me.ranch && me.ranch.farm && me.ranch.farm.lv) || 1, ch = $('chipFarm'); if (ch) { ch.classList.toggle('hidden', fl < 2); setText(ch, `🌾 Lv ${fl} · +${Math.round((G.farmTowerMult(me) - 1) * 100)}% tower`); } }
   { const r = me.pkr, ch = $('chipPkr'); if (ch) { const on = !!(r && (r.stars || r.end)); ch.classList.toggle('hidden', !on); if (on) setText(ch, `🏃 ⭐ ${r.stars} · +${Math.round((G.pkrTowerMult(me) - 1) * 100)}% tower`); } }
-  { const fx = (me.fish && me.fish.xp) || 0, ch = $('chipFish'); if (ch) { ch.classList.toggle('hidden', !fx); setText(ch, `🎣 Lv ${(me.fish && me.fish.lv) || 1} · +${Math.round((G.fishTowerMult(me) - 1) * 100)}% tower`); } }
   { const bb = me.bsm && me.bsm.best || 0, ch = $('chipBsm'); if (ch) { ch.classList.toggle('hidden', !bb); setText(ch, `🔫 B${bb} · +${Math.round((G.bsmTowerMult(me) - 1) * 100)}% tower`); } }
   $('lvlBadge').textContent = me.level; $('xpFill').style.width = `${Math.min(100, (me.xp / me.xpNext) * 100)}%`; $('xpText').textContent = `Level ${me.level} · ${fmt(me.xp)} / ${fmt(me.xpNext)} XP`;
   const keys = me.keys.common + me.keys.rare + me.keys.legendary;
@@ -4877,11 +4404,77 @@ $('boostChips').addEventListener('click', (e) => { if (e.target.closest('[data-b
 $('mpSell').onclick = () => send({ t: 'mineSell' });
 $('chipVault').onclick = () => { if (S.inMine) send({ t: 'leaveMine' }); else send({ t: 'travel', to: 'home' }); toast('💰 Walk up to the Tower Core in the middle of your ground floor and press F to collect.', 'info'); };
 $('nextFloorRow').onclick = () => openModal('tower');
+/* 🎯 Next goal (R8): the cheapest thing left to buy in your tower (a machine level, an Ore Upgrader, a new line or the next floor)
+   and how long until you can afford it. The pick walks every machine, so it is redone every 2 s; the ETA updates every HUD tick. */
+const NG = { at: 0, g: null };
+function nextGoalPick(me) {
+  const cv = S.chunks.get(G.ck(me.home[0], me.home[1])); if (!cv || !cv.machines) return NG.g;   /* tower not loaded (mine, far away): keep the last pick */
+  const F = G.footOf(me.home), asc = me.asc || 0, lines = new Map(), used = {}; let g = null;
+  const take = (cost, text, floor) => { if (cost > 0 && (!g || cost < g.cost)) g = { cost, text, floor }; };
+  for (const m of cv.machines) {
+    const sl = G.slotAt(F, m.x, m.y); if (!sl) continue; const f = m.f || 0, key = f * 100 + sl.slot, lv = G.levelOf(m);
+    let L = lines.get(key); if (!L) lines.set(key, (L = { f, slot: sl.slot, ups: 0, open: 0 }));
+    if (m.k === 'upgrader') L.ups++; else if (m.k === 'belt' && G.LINES.UPG_AT.includes(sl.at)) L.open++; else if (m.k === 'dropper' && sl.at === 0) used[f] = (used[f] || 0) + 1;
+    if (G.canUpgrade(m.k) && lv < G.maxLevel(m.k)) take(G.upgradeCost(m.k, lv, 0, G.linePos(me.home, m, asc)), `${G.MACHINES[m.k].name} ${G.tierName(m.k, lv + 1)} · F${f + 1}`);
+  }
+  for (const L of lines.values()) if (L.open) take(G.addonCost(G.absF(asc, L.f) + L.slot / 10, L.ups), `Ore Upgrader · F${L.f + 1}`);
+  for (let f = 0; f < (me.floors || 1); f++) if ((used[f] || 0) < G.LINES.PER_FLOOR) take(G.lineCost(G.absF(asc, f), used[f] || 0), `New line · F${f + 1}`);
+  if (me.floors < G.maxFloorsFor(me.asc)) take(G.floorPrice(me, me.floors), 'floor', true);
+  return g;
+}
+// ===== Mountain Express
+function updateFreight(job) {
+  let row = $('freightRow');
+  if (!row && job && !job.local && !job.result) {
+    row = el('div', { id: 'freightRow', class: 'row goal', onclick: () => openModal('goals') });
+    $('nextGoalRow').after(row);
+  }
+  if (row) {
+    if (!job || job.local || job.result) row.remove();
+    else row.replaceChildren(el('span', {}, '🚂 ' + G.ITEMS[job.ore].name), el('b', {}, Math.floor(job.count * 100 / job.target) + '% · ' + freightTime(job.left)));
+  }
+  if (modalKind === 'goals' && $('freightCard')) $('freightCard').replaceWith(freightCard(job));
+}
+function freightTime(sec) {
+  sec = Math.max(0, sec);
+  return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+}
+function freightCard(job) {
+  const card = el('section', { id: 'freightCard', class: 'freight' }, el('strong', {}, '🚂 Mountain Express'));
+  const note = text => el('div', { class: 'small', style: 'margin-top:6px' }, text);
+  if (!job) card.append(note('Build your first production line to unlock freight runs.'));
+  else if (job.local) {
+    const route = r => el('button', { onclick: () => send({ t: 'freight', rush: r.rush, ore: r.ore, target: r.target }) },
+      el('b', {}, r.rush ? '▲ Summit rush' : '◆ Valley local'),
+      el('span', {}, r.target.toLocaleString() + ' ore in ' + freightTime(r.seconds)),
+      el('b', {}, 'Start · +$' + fmt(job.pay * (r.rush ? 2 : 1)) + ' →'));
+    card.append(note('Loading ' + G.ITEMS[job.local.ore].name + ' · Keep all normal sales'),
+      el('div', { class: 'routes' }, route(job.local), route(job.summit)),
+      note('Summit needs about 25% more speed. Upgrade after starting or use Overdrive. Stay online and finish before ascending. One departure every 10 min.'));
+  } else {
+    card.append(note((job.rush ? 'Summit rush' : 'Valley local') + ' · ' + G.ITEMS[job.ore].name + ' · ' + job.count.toLocaleString() + ' / ' + job.target.toLocaleString()),
+      el('progress', { max: job.target, value: job.count, 'aria-label': 'Ore loaded' }),
+      el('b', {}, job.result ? (job.result === 'paid' ? 'Delivered! +$' + fmt(job.pay) : 'Train missed') + ' · Next in ' + freightTime(job.left)
+        : freightTime(job.left) + ' left · +$' + fmt(job.pay) + ' on delivery'),
+      job.result ? null : note('Need ' + ((job.target - job.count) / Math.max(job.left, 1)).toFixed(2) + ' ore/s from here. Stay online to load.'));
+  }
+  return card;
+}
+function nextGoalHUD(me) {
+  const row = $('nextGoalRow'); if (!row) return;
+  const now = performance.now(); if (now - NG.at > 2000) { NG.at = now; NG.g = nextGoalPick(me); }
+  const g = NG.g; row.classList.toggle('hidden', !g || g.floor); if (!g || g.floor) return;   /* the next floor is already on the row above */
+  const ready = me.cash >= g.cost;
+  setText('nextGoalLbl', '🎯 ' + g.text); setText('nextGoal', `$${fmt(g.cost)}${ready ? ' · now!' : me.income > 0 ? ' · ' + etaText((g.cost - me.cash) / me.income) : ''}`);
+  row.style.setProperty('--p', `${Math.round(Math.min(1, Math.max(0, me.cash / g.cost)) * 100)}%`); row.classList.toggle('ready', ready);
+}
+{ const r = $('nextGoalRow'); if (r) r.onclick = () => openModal('tower'); }
 $('mpRankup').onclick = () => { const b = $('mpRankup'), pr = S.me && S.me.mine.rank >= 25;   /* prestige sends you back to rank A: click twice */
   if (!pr) return send({ t: 'rankup' }); if (b.dataset.arm && Date.now() - +b.dataset.arm < 4000) { delete b.dataset.arm; send({ t: 'prestige' }); return; }
   b.dataset.arm = String(Date.now()); b.textContent = '⚠️ Again: back to rank A'; };
 $('mpLeave').onclick = () => send({ t: 'leaveMine' });
 $('mpEnchant').onclick = () => openModal('enchants');
+$('deepOpen').onclick = () => openModal('deepworks');
 $('mpMax').onclick = () => { send({ t: 'rankupMax' }); $('mpMax').blur(); };
 for (const id of ['mpSell', 'mpRankup', 'mpLeave', 'mpEnchant', 'mpMax']) $(id).addEventListener('mouseup', (e) => e.currentTarget.blur());
 
@@ -4894,10 +4487,8 @@ const LB_TABS = {
   builders: { icon: '🏛️', title: 'Builders', by: 'Great Works points',              val: (r) => fmt(r.v),                                       cols: [['Title', (r) => r.r || '—'], ['🏙️', (r) => fmt((r.ws && r.ws.tower) || 0)], ['⛏️', (r) => fmt((r.ws && r.ws.mine) || 0)], ['🔫', (r) => fmt((r.ws && r.ws.bsm) || 0)]] },
   delvers:  { icon: '🔫', title: 'Delvers',  by: 'deepest Basement floor',          val: (r) => 'B' + r.v,                                      cols: [['Combat', (r) => 'Lv ' + (r.cl || 1)], ['Kills', (r) => fmt(r.k || 0)]] },
   runners:  { icon: '🏃', title: 'Runners',  by: 'Parkour stars, then medals and the Endless Spire', val: (r) => '⭐ ' + fmt(r.v || 0), cols: [['🏅 Medals', (r) => fmt(r.md || 0)], ['🗼 Spire', (r) => Math.floor(r.h || 0) + ' m'], ['Tower', (r) => `+${Math.round(((r.x || 1) - 1) * 100)}%`]] },
-  anglers:  { icon: '🎣', title: 'Anglers',  by: 'Angler Mastery (tower bonus)',    val: (r) => `+${fmt(Math.round((r.x - 1) * 100))}%`,     cols: [['Fishing', (r) => 'Lv ' + (r.fl || 1)], ['Fish', (r) => fmt(r.fc || 0)], ['Creatures', (r) => fmt(r.kc || 0)], ['🏆 Tiers', (r) => fmt(r.tt || 0)]] },
   climbers: { icon: '🧗', title: 'Climbers', by: 'Sky Climbs beaten (one course a day)', val: (r) => '🧗 ' + fmt(r.v || 0), cols: [["Today", (r) => (r.td ? '✅' : '—')], ["Today's best", (r) => (r.b ? (r.b / 1000).toFixed(1) + ' s' : '—')]] },
   played:   { icon: '⏱️', title: 'Playtime', by: 'time spent online', val: (r) => playedFor(r.v || 0) },
-  ranchers: { icon: '🌾', title: 'Farmers', by: 'Farm Coins earned (stand + Capital market)', val: (r) => '🪙 ' + fmt(r.v || 0), cols: [['Farm', (r) => 'Lv ' + (r.fl || 1)], ['Plots', (r) => fmt(r.pl || 0)], ['Coops', (r) => fmt(r.co || 0)], ['Ride', (r) => (window.FARM ? window.FARM.VEHICLES[r.vh || 0].icon : '')], ['Hauled', (r) => fmt(r.ha || 0)], ['Gear', (r) => (window.FARM ? window.FARM.TOOLS[r.tl || 0].icon : '')], ['Farmhands', (r) => `${r.w || 0}/${r.cr || 0}`]] },
 };
 const lbList = (lb, k) => (k === 'top' ? lb.top : lb[k]) || [];
 const lbInfo = (n) => (S.lb && S.lb.info && S.lb.info[n]) || null;
@@ -4905,7 +4496,7 @@ const ago = (t) => { if (!t) return '—'; const m = Math.floor((Date.now() - t)
 const playedFor = (s) => (s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' m' : Math.floor(s / 60) + ' m');
 /* every stat we know about a player, for the Tab screen (👥 board columns and the details under a clicked row) */
 const LB_INFO_COLS = [['Level', (I) => 'Lv ' + I[0]], ['🏙️ Floors', (I) => fmt(I[1]) + (I[2] ? ` · 🔱${I[2]}` : '')], ['💵 Cash', (I) => '$' + fmt(I[3])], ['💰 Earned', (I) => '$' + fmt(I[4])],
-  ['⛏️ Mine', (I) => `${I[5]} · Lv ${I[6]}`], ['🔫 Basement', (I) => (I[7] ? 'B' + I[7] : 'none') + ` · ⚔️ Lv ${I[8]}`], ['🌾 Farm', (I) => (I[14] ? 'Lv ' + I[14] : 'none')], ['🎣 Fishing', (I) => (I[16] ? 'Lv ' + I[16] : 'none')], ['🏃 Parkour', (I) => (I[17] ? '⭐ ' + I[17] : 'none')], ['🧗 Climbs', (I) => fmt(I[15] || 0)], ['⏱️ Played', (I) => playedFor(I[9])], ['📍 Seen', (I) => I[10] || ago(I[11])]];
+  ['⛏️ Mine', (I) => `${I[5]} · Lv ${I[6]}`], ['🔫 Basement', (I) => (I[7] ? 'B' + I[7] : 'none') + ` · ⚔️ Lv ${I[8]}`], ['🏃 Parkour', (I) => (I[17] ? '⭐ ' + I[17] : 'none')], ['🧗 Climbs', (I) => fmt(I[15] || 0)], ['⏱️ Played', (I) => playedFor(I[9])], ['📍 Seen', (I) => I[10] || ago(I[11])]];
 let lbOpen = null;   /* the player whose details are open on the Tab screen */
 const lbPos = (i) => (i < 3 ? ['🥇', '🥈', '🥉'][i] : String(i + 1));
 const lbWho = (r) => el('span', { class: 'lbname' }, el('span', { class: 'dot' + (r.on ? ' on' : '') }), el('b', { style: `color:${r.c}` }, r.n), r.tg ? el('span', { class: 'lbtag' }, r.tg) : null);
@@ -4945,7 +4536,7 @@ setInterval(lbWantCheck, 300);
 let ranksTab = null;
 function renderRanks(body) {
   const lb = S.lb; if (!lb || lb.lite) { body.append(el('div', { class: 'small muted' }, 'Loading…')); return; }
-  const cur = ranksTab || lbTab, T = LB_TABS[cur] || LB_TABS.top, list = lbList(lb, cur), myName = S.me && S.me.name;
+  const cur = LB_TABS[ranksTab || lbTab] ? ranksTab || lbTab : 'top', T = LB_TABS[cur] || LB_TABS.top, list = lbList(lb, cur), myName = S.me && S.me.name;
   body.append(el('div', { class: 'lbtabs' }, ...Object.entries(LB_TABS).map(([k, X]) => el('button', { class: 'lbtab' + (cur === k ? ' on' : ''), onclick: () => { ranksTab = k; sfx('click'); renderModal(); } }, `${X.icon} ${X.title}`))),
     el('h2', {}, `${T.icon} Top ${T.title}`), el('div', { class: 'small muted' }, `Ranked by ${T.by} · 🟢 ${lb.online} online · ${lb.total} players`));
   if (!list.length) { body.append(el('div', { class: 'notice' }, 'Nobody on this board yet. Be the first!')); return; }
@@ -4980,18 +4571,18 @@ function addFloat(x, h, y, text, color) { const d = document.createElement('div'
 // Modals
 // =====================================================================
 let modalKind = null, welcomeData = null, configTarget = null, mapData = null;
-const LIVE_MODALS = ['pkr', 'fish', 'raid', 'ranch', 'armory', 'prestige', 'works', 'enchants', 'base', 'travel', 'profile', 'tower', 'config', 'lines', 'medals', 'style', 'enchants'];
+const LIVE_MODALS = ['pkr', 'raid', 'armory', 'prestige', 'works', 'enchants', 'base', 'travel', 'profile', 'tower', 'config', 'lines', 'medals', 'style', 'enchants'];
 const feedbackDraft = { cat: 'idea', text: '' };
 const ODDS_OPEN = new Set();   /* which crate odds lists are open (survives the menu re-rendering) */
 let armoryTab = 'guns', workshopTab = 'ench', profileTab = 'daily', guildForm = { name: '', tag: '' };
 // menu hotkeys (used inside menus too: same key closes, another key switches)
 // ---------- Hotkeys: ONE table drives the keys, the toolbar badges, the Menu key list and the help ----------
 // Menus are letters (mostly their first letter), places are numbers 1-5 (in the Basement Q / E switch guns), Tab = leaderboard, M = map.
-const KEY_MODAL = { i: 'fish', j: 'goals', b: 'lines', v: 'tower', k: 'prestige', c: 'crates', g: 'style', p: 'profile', o: 'guild', l: 'works', tab: 'ranks' };
-const TRAVEL_KEYS = { '1': 'home', '2': 'mine', '3': 'basement', '4': 'ranch', '5': 'capital', '6': 'casino', '7': 'fish', '8': 'pkr' };
+const KEY_MODAL = { j: 'goals', b: 'lines', v: 'tower', k: 'prestige', c: 'crates', g: 'style', p: 'profile', o: 'guild', l: 'works', tab: 'ranks' };
+const TRAVEL_KEYS = { '1': 'home', '2': 'mine', '3': 'basement', '4': 'purr', '5': 'capital', '8': 'pkr' };
 const KEY_GROUPS = [
   ['📋 Menus', [['J', '📜 Goals (objective & daily quests)'], ['B', '🛒 Lines'], ['V', '🏙️ Tower & medals'], ['K', '🌟 Perks (Prestige Shop)'], ['C', '🎁 Crates & boosts'], ['G', '🧍 Style'], ['P', '⭐ Profile & quests'], ['O', '🛡️ Guild'], ['L', '🏛️ Great Works'], ['Tab', '🏆 Leaderboard'], ['M', '🌍 World map'], ['Esc', 'close a menu']]],
-  ['🧭 Go to', [['1 · H', '🏠 Your tower'], ['2', '⛏️ Mine'], ['3', '🔫 Basement'], ['4', '🐾 Ranch'], ['5', '👑 Capital'], ['6', '🎰 Casino']]],
+  ['🧭 Go to', [['1 · H', '🏠 Your tower'], ['2', '⛏️ Mine'], ['3', '🔫 Basement'], ['4', '🐱 Purr Tycoon'], ['5', '👑 Capital'], ['8', '🏃 Parkour']]],
   ['🎮 Play', [['WASD', 'walk'], ['Shift', 'sprint'], ['Space', 'jump (twice: ragdoll)'], ['F', 'use / collect / hit the boss'], ['R', 'dodge-roll · mine: back to the top'], ['U · Shift+U', 'upgrade machine · max'], ['Q / E', 'turn · Basement: switch gun'], ['T', 'auto-fire / mine / tap'], ['C', 'Basement: slide'], ['PgUp · PgDn', 'tower floor up / down'], ['Enter', 'chat (/g = guild)'], ['F5 · wheel', '📷 third person'], ['N', '🎥 free camera'], ['Right mouse', 'free the cursor']]],
 ];
 const keysGrid = () => el('div', { class: 'keys-groups' }, ...KEY_GROUPS.map(([t, rows]) => el('div', { class: 'keys-group' }, el('div', { class: 'keys-gt' }, t), ...rows.map(([k, d]) => el('div', { class: 'kv' }, el('kbd', {}, k), el('span', {}, d))))));
@@ -5041,8 +4632,8 @@ function worksShareSlider(me) {
   estimate(share);
   return el('div', { class: 'card share-card' }, el('div', { class: 't' }, '⚖️ Where your profit goes'), lab, input, est);
 }
-// 🐾 the Critter Ranch menu, made on first use (public/ranch.js)
-let _ranchUI = null; const ranchUI = () => _ranchUI || (_ranchUI = createRanchUI({ S, send, el, fmt, toast, sfx, openModal, renderModal, closeModal }));
+let _purr = null; const purrMode = () => _purr || (_purr = createPurrMode({ S, send, fmt, toast, sfx }));   /* 🐱 Purr Tycoon */
+let _codexUI = null; const codexUI = () => _codexUI || (_codexUI = createCodexUI({ S, send, el, fmt, toast, sfx, renderModal, modalKind: () => modalKind }));   /* 📖 F2 */
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {   // on* handlers, html, and live properties (disabled / checked / value) are set directly
@@ -5055,22 +4646,21 @@ function requestMap() { const [cx, cy] = G.chunkOf(S.x, S.y); send({ t: 'mapInfo
 function drawLandMap() {
   const c = document.querySelector('canvas.landmap'); if (!c || !mapData || !S.me) return;
   const g = c.getContext('2d'), r = mapData.r, N = r * 2 + 1, cell = c.width / N, owners = new Map(mapData.claims.map((q) => [G.ck(q[0], q[1]), q]));
-  const mine = new Set(S.me.claims), canClaim = (x, y) => false && !owners.has(G.ck(x, y)) && !G.isHubChunk(x, y) && G.DIRS.some(([a, b]) => mine.has(G.ck(x + a, y + b))) && districtOpenC(...G.districtOfChunk(x, y));
+  const mine = new Set(S.me.claims);
   g.clearRect(0, 0, c.width, c.height);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const x = mapData.cx - r + i, y = mapData.cy - r + j, k = G.ck(x, y), o = owners.get(k), [dx, dy] = G.districtOfChunk(x, y), open = districtOpenC(dx, dy);
     g.fillStyle = G.isHubChunk(x, y) && open ? '#cbbd9c' : o ? o[2] : open && G.isRoadChunk(x, y) ? '#3b3f48' : open ? '#2f5f2c' : '#1a2230';
     g.globalAlpha = o && !mine.has(k) ? 0.65 : 1; g.fillRect(i * cell + 1, j * cell + 1, cell - 2, cell - 2); g.globalAlpha = 1;
     if (mine.has(k)) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(i * cell + 2, j * cell + 2, cell - 4, cell - 4); }
-    if (canClaim(x, y)) { g.fillStyle = 'rgba(255,210,63,.35)'; g.fillRect(i * cell + 3, j * cell + 3, cell - 6, cell - 6); g.fillStyle = '#ffd23f'; g.font = `${Math.floor(cell * 0.6)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('+', i * cell + cell / 2, j * cell + cell / 2); }
     if (o && o[4]) { g.fillStyle = '#ff4d6d'; g.fillRect(i * cell + cell - 6, j * cell + 2, 4, 4); }
   }
   const [px, py] = G.chunkOf(S.x, S.y); g.fillStyle = '#fff'; g.beginPath(); g.arc((px - mapData.cx + r + 0.5) * cell, (py - mapData.cy + r + 0.5) * cell, cell * 0.2, 0, 7); g.fill();
   c.onclick = (e) => {
     const rect = c.getBoundingClientRect(), i = Math.floor(((e.clientX - rect.left) / rect.width) * N), j = Math.floor(((e.clientY - rect.top) / rect.height) * N);
     const x = mapData.cx - r + i, y = mapData.cy - r + j;
-    if (canClaim(x, y)) { if (S.me.cash < G.claimCost(S.me.claims.length)) return toast(`Claiming costs $${fmt(G.claimCost(S.me.claims.length))}.`, 'err'); send({ t: 'claim', cx: x, cy: y }); setTimeout(requestMap, 300); }
-    else { const o = owners.get(G.ck(x, y)); if (o) toast(`${o[3]}'s land${o[4] ? ' ⚔️ Contested' : ' 🕊️ Safe'}${o[5] ? ' · online' : ''}`); }
+    const o = owners.get(G.ck(x, y));
+    if (o) toast(`${o[3]}'s land${o[4] ? ' ⚔️ Contested' : ' 🕊️ Safe'}${o[5] ? ' · online' : ''}`);
   };
 }
 function districtOpenC(dx, dy) { const i = districtIdx(dx, dy); return i >= 0 && i < S.districts; }
@@ -5161,7 +4751,9 @@ function missingUpgraders() {
   return { cost, first, n };
 }
 function upgradeBtn(label, cost, onclick, primary) {
-  const me = S.me; return el('button', { class: 'btn' + (primary ? ' primary' : ''), disabled: !(cost > 0) || me.cash < cost, onclick }, cost > 0 ? `${label}: $${fmt(cost)}` : label);
+  const me = S.me, b = el('button', { class: 'btn' + (primary ? ' primary' : ''), disabled: !(cost > 0) || me.cash < cost, onclick }, cost > 0 ? `${label}: $${fmt(cost)}` : label);
+  if (juiceAff('ub|' + modalKind + '|' + (configTarget ? [configTarget.x, configTarget.y, configTarget.f | 0].join() : '') + '|' + label.replace(/\d+/g, ''), cost > 0 && me.cash >= cost, performance.now())) b.classList.add('shimmer');   /* J4 */
+  return b;
 }
 function levelPips(k, lv) {
   const pips = el('div', { class: 'pips' });
@@ -5288,7 +4880,7 @@ loadKenney(['machine', 'button-floor-round', 'button-floor-square', 'warning-tra
 function kenPart(g, name, x, y, z, w, h, d, ry = 0) {
   const geos = KBTN.parts[name]; let bb = KBTN.bb?.[name];
   if (!bb) { bb = new THREE.Box3(); for (const q of geos) { q.computeBoundingBox(); bb.union(q.boundingBox); } (KBTN.bb ??= {})[name] = bb; }
-  const sz = bb.getSize(new THREE.Vector3()), turned = Math.abs(Math.sin(ry)) > 0.5, gx = turned ? sz.z : sz.x, gz = turned ? sz.x : sz.z;
+  const sz = bb.getSize(new THREE.Vector3()), turned = Math.abs(Math.sin(ry)) > 0.5;
   const holder = new THREE.Group(); holder.position.set(x, y, z); holder.rotation.y = ry; holder.scale.set((turned ? d : w) / sz.x, h / sz.y, (turned ? w : d) / sz.z);
   for (const q of geos) { const m = new THREE.Mesh(q, KBTN.mat); m.position.y = -bb.min.y; m.castShadow = m.receiveShadow = true; holder.add(m); }
   g.add(holder); return holder;
@@ -5449,7 +5041,7 @@ function updateButtons(dt) {
   if (sig !== BTN.sig || S.f !== BTN.f || bulkUnlocked() !== BTN.bulk || (S.me && S.me.asc) !== BTN.asc || (S.me && S.me.floors) !== BTN.floors || (S.me && S.me.topLines) !== BTN.top || (S.me && S.me.topReady) !== BTN.ready) { BTN.top = S.me && S.me.topLines; BTN.ready = S.me && S.me.topReady; BTN.sig = sig; BTN.f = S.f; BTN.bulk = bulkUnlocked(); BTN.asc = S.me && S.me.asc; BTN.floors = S.me && S.me.floors; if (inside) { rebuildButtons(home, S.f); const r = mergeStatic(btnRoot, (o) => !!o.userData.btn || o.material === GHOST_MAT); BTN.consoles.push(...r.made); } else clearButtons(); }   /* ~150 console meshes -> a few draws */
   btnRoot.visible = !!inside;
   const locked = aimLocked();
-  if (!inside) { HOLD.on = false; $('btnInfo').classList.add('hidden'); $('crosshair').classList.remove('hot'); if (cv.style.cursor) cv.style.cursor = ''; return; }
+  if (!inside) { HOLD.on = false; $('crosshair').classList.remove('hot'); if (cv.style.cursor) cv.style.cursor = ''; return; }
   // locked: what the crosshair points at · free mouse: what the cursor is over (one cursor either way)
   BTN.hover = !firstPerson() || modalKind ? null : locked ? buttonAt(0, 0) : buttonAt((S.mouse.x / innerWidth) * 2 - 1, -(S.mouse.y / innerHeight) * 2 + 1);
   if (BTN.heads.length && performance.now() - BTN.headAt > 1000) {   /* 💵 line headers: refresh each line's $/s (asks the server every few s) */
@@ -5464,19 +5056,16 @@ function updateButtons(dt) {
   const want = BTN.hover && !locked ? 'pointer' : ''; if (cv.style.cursor !== want) cv.style.cursor = want;
   const pulse = Math.sin(performance.now() / 250) * 0.25;
   if (BTN.spins) for (const r of BTN.spins) { r.rotation.z += dt * 1.2; r.position.y += Math.sin(performance.now() / 600) * 0.0008; }
+  const nowB = performance.now();
   for (const b of BTN.list) {
     const ok = b.cost > 0 && me.cash >= b.cost, col = !(b.cost > 0) ? 0xfacc15 : ok ? 0x22c55e : 0xef4444;
     b.cap.material.color.setHex(col); b.cap.material.emissive.setHex(col); b.cap.material.emissiveIntensity = (b === BTN.hover ? 2.2 : 0.8) + (ok ? pulse : 0);
     b.press = Math.max(0, b.press - dt); b.cap.position.y = b.capY - (b.press > 0 ? (KBTN ? 0.03 : 0.05) : 0); b.cap.scale.setScalar(b === BTN.hover ? 1.18 : 1);
+    { const sh = juiceAff(b.jk ??= 'btn' + S.f + ':' + Math.round(b.x * 4) + ',' + Math.round(b.z * 4), ok, nowB, HOLD.on);   /* J4: shimmer once the moment it becomes affordable */
+      if (sh) { b.shimAt = nowB; b.cap.getWorldPosition(_jv); juiceSpark(_jv.x, _jv.y + 0.1, _jv.z, '#bbf7d0', 8); }
+      if (b.shimAt) { const s = (nowB - b.shimAt) / 700; if (s >= 1) b.shimAt = 0; else { const w = Math.sin(s * Math.PI); b.cap.material.emissiveIntensity += 3 * w; b.cap.scale.multiplyScalar(1 + 0.3 * w); } } }
   }
   $('crosshair').classList.toggle('hot', !!BTN.hover);
-  const bi = $('btnInfo'), hb = BTN.hover;
-  if (hb && false) {   /* the hover tooltip is off: price + stat change are written on the desk under each button */
-    const ok = hb.cost > 0 && me.cash >= hb.cost, key = hb.info + ok + hb.cost;
-    if (bi.dataset.k !== key) { bi.dataset.k = key; bi.innerHTML = `<b>${hb.title}</b><br>${hb.info}<div class="${!(hb.cost > 0) || ok ? 'up' : 'down'}">${!(hb.cost > 0) ? '⭐ Maxed' : ok ? `Click to buy · $${fmt(hb.cost)}` : `Need $${fmt(hb.cost)}`}</div>`; }
-    bi.classList.toggle('free', !locked); if (!locked) { bi.style.left = S.mouse.x + 'px'; bi.style.top = S.mouse.y + 22 + 'px'; } else { bi.style.left = ''; bi.style.top = ''; }
-    bi.classList.remove('hidden');
-  } else bi.classList.add('hidden');
 }
 
 // ---------- conveyor lines (replaces the build menu) ----------
@@ -5576,6 +5165,7 @@ function updateLines() {
   { const left = cap - used.size; let all = 0; for (let i = 0; i < left; i++) all += G.lineCost(af, used.size + i);
     lmVis(H.buyAll, left > 1); lmSet(H.buyAll, 'textContent', `🛒 Buy all ${left}: $${fmt(all)}`); lmSet(H.buyAll, 'disabled', left < 2 || cash < next); }   /* buys as many as you can afford */
   lmSet(H.maxAll, 'textContent', floorCheap < Infinity ? '⏫ Max the whole floor' : '⭐ Floor maxed'); lmSet(H.maxAll, 'disabled', !(floorCheap < Infinity) || cash < floorCheap);
+  juiceLines();   /* J4 */
 }
 // Floor Medals: finish floors (every upgrade on them) for Bronze -> Diamond (shared/game.js MEDALS), each +0.5% ore value forever
 function medalRows(me) {
@@ -5791,7 +5381,7 @@ function renderStats(body, me) {
   const sections = [
     ['⏱️ Time', [['Played', H(st.playtime)], ['In towers', H(n('secTower'))], ['Outdoors', H(n('secOutside'))], ['In the mine', H(n('secMine'))], ['Logins', n('logins')], ['Days played', n('daysPlayed')], ['Best login streak', n('bestStreak')], ['Current streak', me.streak || 0], ['Account age', st.created ? etaText((Date.now() - st.created) / 1000) : '-']]],
     ['💰 Economy', [['Earned in total', money(me.net)], ['Cash now', money(me.cash)], ['Spent on upgrades & more', money(n('cashSpent'))], ['Earned while away', money(n('offlineCash'))], ['Vault collections', n('vaultCollects')], ['Collected from the vault', money(n('vaultCash'))], ['Trader deals', n('tradesMade')], ['Star Ore caught', n('starOre')], ['Cash from meteors', money(n('meteorCash'))], ['Income now', money(me.income) + '/s']]],
-    ['🏙️ Tower', [['Floors now', me.floors], ['Floors built (all time)', n('floorsBuilt')], ['Ascensions', me.asc || 0], ['Climb', G.gateText(G.climbOf(me))], ['Lines bought', n('linesBought')], ['Upgrade levels bought', n('upgradesBought')], ['Ore Upgraders added', n('upgradersAdded')], ['Core Overdrives', n('coreOverdrives')], ['Ore shipped', fmt(st.produced)], ['Ore sold', fmt(st.sold)], ['Boosted / gilded ore', fmt(st.boosted)], ['Floor Medals', me.medalN || 0], ['Elevator rides', n('elevatorRides')]]],
+    ['🏙️ Tower', [['Floors now', me.floors], ['Floors built (all time)', n('floorsBuilt')], ['Ascensions', me.asc || 0], ['Climb', G.gateText(G.climbOf(me))], ['Lines bought', n('linesBought')], ['Upgrade levels bought', n('upgradesBought')], ['Ore Upgraders added', n('upgradersAdded')], ['✨ Shinies found', n('shiniesFound')], ['🎩 VIPs welcomed', n('vipsMet')], ['Core Overdrives', n('coreOverdrives')], ['Ore shipped', fmt(st.produced)], ['Ore sold', fmt(st.sold)], ['Boosted / gilded ore', fmt(st.boosted)], ['Floor Medals', me.medalN || 0], ['Elevator rides', n('elevatorRides')]]],
     ['⛏️ Mine', [['Rank', G.RANKS[M.rank] + (M.prestige ? ` · P${M.prestige}` : '')], ['Mining level', G.skillLevel(M.xp || 0)], ['Mine trips', n('mineTrips')], ['Blocks mined', fmt(n('blocksMined'))], ...G.BLOCKS.map((b, i) => (b && n('mined_' + i) ? [`  ${b.name}`, fmt(n('mined_' + i))] : null)).filter(Boolean), ['Lucky Blocks opened', st.lucky || 0], ['Reached the bottom', n('bedrockReached')], ['Shards earned', fmt(n('shardsEarned'))], ['Shards spent', fmt(n('shardsSpent'))], ['Shards now', fmt(M.shards || 0)], ['Rank-ups', n('rankUps')], ['Prestiges', M.prestige || 0], ['Enchant levels bought', n('enchantsBought')], ['Backpack upgrades', n('backpackUpgrades')], ['Backpacks sold', n('backpackSales')], ['Pickaxe', G.PICKAXES[me.pick].name], ['Best combo', n('bestCombo')], ['Quakes', n('proc_quake')], ['Ore Beams', n('proc_beam')], ['Meteors', n('proc_meteor')], ['Shard Pouches', n('pouches')], ['Keysmith keys', n('keysmithKeys')], ['Bombs thrown', n('bombsThrown')], ['Shards from the Ghost Miner', fmt(n('ghostShards'))], ['Mine Contracts', n('mineContracts')], ['Ore Rushes', n('oreRushes')]]],
     ['🎁 Crates & cosmetics', [['Crates opened', st.crates || 0], ...Object.keys(G.CRATES).map((k) => [`  ${G.CRATES[k].name}s`, n('crates_' + k)]), ...Object.keys(G.CRATES).map((k) => [`${G.CRATES[k].icon} keys earned`, n('keys_' + k)]), ['Keys caught in Key Fall', n('keysCaught')], ['Cosmetics unboxed', n('cosUnboxed')], ...G.RARITY_ORDER.map((r) => [`  ${G.COS_RARITY[r].name}`, n('cos_' + r)]), ['Character cosmetics owned', `${cosOwn} / ${G.COS_LIST.filter((x) => G.PLAYER_SLOTS.includes(x.slot)).length}`], ['Tower cosmetics owned', `${tOwn} / ${G.COS_LIST.filter((x) => G.TOWER_SLOTS.includes(x.slot)).length}`], ['Tower cosmetics bought', n('towerCosBought')], ['Outfit changes', n('outfitChanges')], ['Look changes', n('lookChanges')]]],
     ['🌍 World', [['Distance walked', `${(n('distance') / 1000).toFixed(2)} km`], ['Jumps', n('jumps')], ['Ragdolls', n('ragdolls')], ['Fast travels', n('travels')], ['Basement kills', n('bsmKills')], ['Basement floors cleared', n('bsmFloors')], ['Deepest floor', 'B' + n('bsmBest')], ['Knocked out', n('bsmDeaths')], ['Shots fired', n('bsmShots')], ['Scrap earned', fmt(n('bsmScrap'))], ['Furnace Wardens', n('bsmWardens')], ['Bounties done', n('bsmBounties')], ['Boss swings', n('bossSwings')], ['Dodge rolls', n('dodgeRolls')], ['Perfect dodges', n('perfectDodges')], ['Best boss combo', n('bossBestCombo')], ['Weak-point hits', n('bossWeakHits')], ['Boss hits taken', n('bossHitsTaken')], ['Boss damage', fmt(st.bossDmg || 0)], ['Bosses defeated', st.bossKills || 0]]],
@@ -5830,8 +5420,6 @@ function renderModal() {
         card('⚡ Tower Core', 'The reactor on your ground floor stores what you earn offline (F to collect). Its Overdrive lever doubles your tower for 2 minutes.'),
         card('⛏️ Mine (2)', 'Mine blocks for 💠 Shards, rank A → Z, prestige for 🔶 tokens and perks. Your mine starts 12 × 12 and grows as you rank up and prestige. Mine Mastery raises what your tower sells, forever.'),
         card('🔫 Basement (3)', 'A shooter under your tower: 10 zones with their own enemies and a unique boss every 10th floor. Clear floors for 🔩 Scrap to unlock and upgrade 12 guns, rank them up with kills and unlock variants from bosses. Your deepest floor boosts your tower.'),
-        card('🌾 Farm (4)', 'Walk into your own farm: plant and harvest, collect eggs, sell cheap goods at your stand or haul the rest to the Capital market. Buy tractors and trucks, then hire farmhands and drivers to run it for you.'),
-        card('🎰 Casino (6)', 'Slots, the wheel, roulette and Crash. Just for fun: bet cash you can spare.'),
         card('🏃 Parkour (8)', 'Run 40 courses in 5 worlds (3 ⭐ each: finish, beat the star time, find the 3 💎 gems), race the time trials for medals and climb the Endless Spire. Beat levels to learn moves (double jump, wall jump, dash, glide, grapple); spend 🪙 Run Coins on upgrades and parkour-only cosmetics. Stars, medals and your Spire height lift your tower sales.'),
         card('🏡 Your plot', 'Towers stand in blocks of 4 between streets. Move yours any time (free, every 10 minutes): Menu → Account → Move my tower.'),
         card('👑 Capital (5)', 'Great Works (L) the whole server builds for permanent buffs, and the Scrap Titan World Boss every 10–16 minutes (F hits, R dodges).'),
@@ -5842,9 +5430,31 @@ function renderModal() {
   }
   if (K === 'welcome') {
     body.append(el('h2', {}, '👋 Welcome back!'));
-    if (welcomeData.offline) { const s = welcomeData.offline.seconds; body.append(el('p', {}, `Your tower kept working for ${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m and made `, el('b', {}, `$${fmt(welcomeData.offline.amount)}`), '. It is waiting in the 💰 Tower Core in the middle of your ground floor: walk up to it and press F to collect.')); }
+    if (welcomeData.offline) {   /* 👋 While you were away (T4) */
+      const o = welcomeData.offline, s = o.seconds, line = (ic, txt, v) => el('div', { class: 'set-row' }, el('span', { class: 'set-lbl' }, `${ic} ${txt}`), el('b', {}, v));
+      body.append(el('p', {}, `While you were away (${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m) your tower kept working:`),
+        el('div', { class: 'card' }, line('💰', 'Cash made', `$${fmt(o.amount)}`), o.ores > 0 ? line('📦', 'Ore shipped', fmt(o.ores)) : '', o.works > 0 ? line('🏛️', 'Great Works points', fmt(o.works)) : '', o.keys > 0 ? line('🗝️', 'Crate keys earned', String(o.keys)) : ''));
+      if (o.vault > 0 && !welcomeData.collected) body.append(el('div', { class: 'small muted', style: 'margin-top:6px' }, `$${fmt(o.vault)} is waiting in your 💰 Tower Core.`), el('button', { class: 'btn primary', style: 'margin-top:8px', onclick: () => { welcomeData.collected = true; send({ t: 'awayCollect' }); renderModal(); } }, `💰 Collect $${fmt(o.vault)}`));
+      else if (welcomeData.collected) body.append(el('div', { class: 'small', style: 'margin-top:6px' }, '✅ Collected!'));
+    }
     if (welcomeData.daily) body.append(el('p', {}, `🔥 Daily streak, day ${welcomeData.daily.streak}: `, el('b', {}, `+$${fmt(welcomeData.daily.amount)}`)));
-    body.append(el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: closeModal }, "Let's go")));
+    body.append(el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: closeModal }, "Let's go"), el('button', { class: 'btn', onclick: () => openModal('calendar') }, '📅 What\'s coming up')));
+    return;
+  }
+  if (K === 'calendar') {   /* 📅 Event calendar (T6): data from the server's 'calendar' message, counted down here */
+    const C = S.cal, ago = C ? performance.now() - C.got : 1e9;
+    if ((ago > 20000 || (C && ((C.next.at && C.next.at - C.now - ago < 0) || (C.boss.at && C.boss.at - C.now - ago < 0) || (C.event && C.event.left - ago < 0)))) && performance.now() - (S.calAsk || 0) > 3000) { S.calAsk = performance.now(); send({ t: 'calendar' }); }
+    clearTimeout(S.calTick); S.calTick = setTimeout(() => { if (modalKind === 'calendar') renderModal(); }, 1000);
+    body.append(el('h2', {}, '📅 Event calendar'), el('div', { class: 'small muted' }, 'What happens next in the world, so you can be there for it. Times are counted from now.'));
+    if (!C) { body.append(el('p', {}, 'Loading…')); return; }
+    const inT = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    const at = (t) => t - C.now - ago, mins = (a) => `${Math.round(a[0] / 60000)}-${Math.round(a[1] / 60000)} min`;
+    const card = (t, when, desc) => el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, t, el('span', { class: 'small', style: 'margin-left:8px' }, when)), el('div', { class: 'small muted' }, desc));
+    if (C.event) body.append(card(`${C.event.icon} ${C.event.name}`, `🔴 on now, ${inT(C.event.left - ago)} left`, C.event.desc));
+    body.append(card(`🌍 Next world event: ${C.next.icon} ${C.next.name}`, C.next.at ? `in ${inT(at(C.next.at))}` : `${mins(C.gap)} after this one ends`, `${C.next.desc} World events run for ${Math.round(C.len / 1000)} s, every ${mins(C.gap)}, while someone is online.`));
+    body.append(card(`🤖 Scrap Titan attack`, C.boss.on ? `🔴 attacking now, ${inT(C.boss.left - ago)} left` : `in ${inT(at(C.boss.at))}`, `It attacks the Capital Hub every ${mins(C.every)}. Travel there (5) and fight it for cash, XP and a 🤖 Titan Crate key.`));
+    body.append(card('🌅 New day', `in ${inT(at(C.day))}`, 'Daily quests, your daily streak reward and a new Sky Climb course (midnight UTC).'));
+    body.append(card('📦 Weekly server order', 'coming soon', 'A server-wide goal with rewards for everyone who helps. Not in the game yet.'));
     return;
   }
   if (!me) return;
@@ -5853,7 +5463,7 @@ function renderModal() {
     if (prestigeTab === 'prison') prestigeTab = 'mine';
     const b = me.bsm || {}, M = me.mine;
     const TABS = {
-      tower: { label: '🏙️ Tower', cur: '⭐', curName: 'Prestige Stars', have: me.stars || 0, how: `Earn ⭐ by Ascending your tower (next Ascension: ⭐ ${G.ascendStars(me.asc || 0)}).`, list: G.PRESTIGE_SHOP.map((d) => ({ ...d, lv: G.shopLv(me, d.id), text: d.desc(G.shopLv(me, d.id)) })), buy: (d) => send({ t: 'buyPerk', id: d.id }) },
+      tower: { label: '🏙️ Tower', cur: '⭐', curName: 'Prestige Stars', have: me.stars || 0, how: `Earn ⭐ by Ascending your tower (Ascend now: ⭐ ${ascPreview(me).total} incl. run bonus).`, list: G.PRESTIGE_SHOP.map((d) => ({ ...d, lv: G.shopLv(me, d.id), text: d.desc(G.shopLv(me, d.id)) })), buy: (d) => send({ t: 'buyPerk', id: d.id }) },
       mine: { label: '⛏️ Mine', cur: '🔶', curName: 'Prison Tokens', have: M.ptok || 0, how: `Earn 🔶 by prestiging your mine at rank Z (you're at ${G.RANKS[M.rank]}${M.prestige ? ' · P' + M.prestige : ''}).`, list: G.PRISON_SHOP.map((d) => ({ ...d, lv: G.prisonLv(me, d.id), text: d.desc(G.prisonLv(me, d.id)) })), buy: (d) => send({ t: 'buyPrisonPerk', id: d.id }) },
       bsm: { label: '🔫 Basement', cur: '🔥', curName: 'Boss Cores', have: b.cores || 0, how: `Earn 🔥 ${G.BSM_CORES.n} for every new ${G.BSM_CORES.every}-floor record (B5, B10, B15...; your best is B${b.best || 0}).`, list: G.BSM_SHOP.map((d) => ({ ...d, lv: G.bsmLv(b, d.id), text: d.desc(G.bsmLv(b, d.id)) })), buy: (d) => send({ t: 'buyBsmPerk', id: d.id }) },
     };
@@ -5918,9 +5528,8 @@ function renderModal() {
       el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { closeModal(); action(a); } }, btn)));
     grid.append(place('2', '⛏️ Mine', `Your private mine: ${G.RANKS[me.mine.rank]} rank, ${G.mineSize ? G.mineSize(me.mine) + ' × ' + G.mineSize(me.mine) : ''} blocks`, 'mine'),
       place('3', '🔫 Basement', `The shooter under your tower: floor B${(me.bsm && me.bsm.cur) || 1}, best B${(me.bsm && me.bsm.best) || 0}`, 'basement'),
-      place('4', '🌾 Farm', me.ranchOpen ? 'Grow, haul to the Capital, mechanize, then automate' : '🚧 Still being built', 'ranch', me.ranchOpen ? 'Go' : 'Soon'),
-      place('6', '🎰 Casino', 'Slots, the wheel, roulette and Crash', 'casino'),
-      place('8', '🏃 Parkour', `Courses, time trials and the Endless Spire: ⭐ ${(me.pkr && me.pkr.stars) || 0} / 120 stars`, 'pkr'));
+      place('8', '🏃 Parkour', `Courses, time trials and the Endless Spire: ⭐ ${(me.pkr && me.pkr.stars) || 0} / 120 stars`, 'pkr'),
+      place('4', '🐱 Purr Tycoon', 'Pet the cat, adopt units, catch Golden Laser Dots: a cosy clicker panel', 'purr', 'Open'));
     grid.prepend(el('div', { class: 'card' }, el('div', { class: 't' }, '🏠 Home ', el('kbd', {}, '1')), el('div', { class: 'small muted' }, 'Your tower'), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { send({ t: 'travel', to: 'home' }); closeModal(); } }, 'Go'))),
       el('div', { class: 'card' }, el('div', { class: 't' }, `👑 ${G.districtName(0)} `, el('kbd', {}, '5')), el('div', { class: 'small muted' }, 'Great Works, the World Boss and everyone else'), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { send({ t: 'travel', to: 0 }); closeModal(); } }, 'Travel'))));
     body.append(grid);
@@ -6022,12 +5631,10 @@ function renderModal() {
         el('div', { class: 'grid' }, ...L.map((q) => el('div', { class: 'card' + (q.done ? ' done' : '') }, el('div', { class: 't' }, (q.done ? '✅ ' : '📜 ') + G.bountyText(q)), el('div', { class: 'small muted' }, `${fmt(q.prog)} / ${fmt(q.n)}`), el('div', { class: 'bar' }, el('div', { style: `width:${Math.min(100, (q.prog / q.n) * 100)}%` }))))));
     }
     body.append(el('div', { class: 'btnrow', style: 'margin-top:10px' }, S.inBsm ? el('button', { class: 'btn danger', onclick: () => { closeModal(); send({ t: 'leaveBsm' }); } }, '🚪 Leave the Basement') : el('button', { class: 'btn primary', onclick: () => { closeModal(); send({ t: 'enterBsm' }); } }, '🔫 Go down to the Basement (3)')));
-  } else if (K === 'ranch') {
-    ranchUI().renderModal(body, me);   /* public/ranch.js */
-  } else if (K === 'fish') {
-    fishMode().renderModal(body, me);   /* 🎣 public/fish.js */
   } else if (K === 'pkr') {
     pkMode().renderModal(body, me);   /* 🏃 public/parkour.js */
+  } else if (K === 'deepworks') {
+    deepPanel(body, me.mine);
   } else if (K === 'enchants') {
     // 🛠️ Mine Workshop: enchants (core + procs + late), contracts, pickaxes & gear
     if (workshopTab === 'bots' || workshopTab === 'bombs') workshopTab = 'ctr';
@@ -6083,14 +5690,18 @@ function renderModal() {
     }
   } else if (K === 'ranks') {
     renderRanks(body);
+  } else if (K === 'codex') {
+    codexUI().renderModal(body, me, navTabs);   /* 📖 public/codex.js (F2) */
   } else if (K === 'medals') {
-    body.append(navTabs('medals', [['tower', '🏙️ Tower'], ['medals', '🏅 Medals']])); renderMedals(body, me);
+    body.append(navTabs('medals', [['tower', '🏙️ Tower'], ['medals', '🏅 Medals'], ['codex', '📖 Codex']])); renderMedals(body, me);
+  } else if (K === 'runReport') {
+    renderRunReport(body);
   } else if (K === 'style') {
     renderStyle(body, me);
   } else if (K === 'tower') {
     const drops = (S.chunks.get(G.ck(me.home[0], me.home[1]))?.machines || []).filter((m) => m.k === 'dropper');
     const byOre = {}; for (const d of drops) { const o = G.oreOfFloor(G.absF(me.asc, d.f)); byOre[o] = (byOre[o] || 0) + G.TOWER.tiers[G.levelOf(d)].rate; }
-    body.append(navTabs('tower', [['tower', '🏙️ Tower'], ['medals', '🏅 Medals']]), el('h2', {}, `🏙️ Your Tower: ${me.floors} floor${me.floors > 1 ? 's' : ''}`),
+    body.append(navTabs('tower', [['tower', '🏙️ Tower'], ['medals', '🏅 Medals'], ['codex', '📖 Codex']]), el('h2', {}, `🏙️ Your Tower: ${me.floors} floor${me.floors > 1 ? 's' : ''}`),
       el('div', { class: 'small muted', title: `Floors built over all your runs (Ascensions keep it). They count for the Great Works (L). Each floor drops a ${G.ORE_STEP}x richer ore than the one below.` }, `🏗️ ${fmt(G.floorsBuiltOf(me))} built all-time · ${G.ORE_STEP}x richer ore per floor`),
       drops.length ? el('div', { class: 'grid' }, ...Object.keys(byOre).map((o) => el('div', { class: 'card' }, el('div', { class: 't' }, swatch(o), G.ITEMS[o].name), el('div', { class: 'small' }, `${byOre[o].toFixed(2)} ore/s · $${fmt(G.ITEMS[o].price)} base each`)))) : el('div', { class: 'small muted' }, 'No lines yet. Buy one at the 🛒 console on your floor.'),
       el('div', { class: 'small muted', style: 'margin-top:6px' }, `${drops.length} lines · ⭐ ${me.stars || 0} Prestige Stars (perks: K)`));
@@ -6098,6 +5709,7 @@ function renderModal() {
     body.append(el('h3', {}, `🏢 Floor set ${asc + 1} of ${G.TOWER.MAX_ASC + 1}: ${set.name}${asc ? ' ' + '⭐'.repeat(asc) : ''}`),
       el('div', { class: 'bar' }, el('div', { style: `width:${pct}%;background:linear-gradient(90deg,${set.trim || '#38bdf8'},#a78bfa)` })),
       el('div', { class: 'small muted' }, `Floors 1–${cap}: ${inSet} / ${cap} built · sell prices +${Math.round((G.ascSellMult(asc) - 1) * 100)}% from ascensions`));
+    if (asc < G.TOWER.MAX_ASC) body.append(ascPayoutCard(me));   /* ⭐ F1 live payout */
     { const top = G.oreOfFloor(G.absF(asc, me.floors - 1)), nf = me.floors, nx = me.floors < cap ? G.oreOfFloor(G.absF(asc, me.floors)) : null;
       body.append(el('div', { class: 'small' }, `💎 Top floor ore: ${G.ITEMS[top].name} (${fmt(G.orePriceAt(asc, nf - 1))})${nx ? ` · next: ${G.ITEMS[nx].name} at floor ${nf + 1} (${fmt(G.orePriceAt(asc, nf))})` : ''}`)); }
     if (me.floors < cap) {
@@ -6107,12 +5719,17 @@ function renderModal() {
       const nx = G.ERA_SETS[asc + 1];
       const btn = el('button', { class: 'btn primary', onclick: () => { if (btn.dataset.arm) { send({ t: 'ascend' }); closeModal(); } else { btn.dataset.arm = '1'; btn.textContent = '⚠️ Click again: this resets your cash, vault and machines'; } } }, `⭐ Ascend to ${nx.name}`);
       body.append(el('div', { class: 'card', style: `margin-top:10px;border-color:${nx.trim}` }, el('div', { class: 't' }, `⭐ Floor set complete! Ascend to ${nx.name}`),
-        el('div', { class: 'small' }, `Your tower starts again at floor 1 with the next set's richer ores, and the next run is ${G.maxFloorsFor(asc + 1)} floors tall. Cash and lines reset; perks, stars and the mine stay. You earn ⭐ ${G.ascendStars(asc)} Prestige Stars, all ore sells for +${Math.round((G.ascSellMult(asc + 1) - 1) * 100)}% forever, the new floors drop ${nx.name} ores, and a free starter line waits on floor 1.`),
+        el('div', { class: 'small' }, `Your tower starts again at floor 1 with the next set's richer ores, and the next run is ${G.maxFloorsFor(asc + 1)} floors tall. Cash and lines reset; perks, stars and the mine stay. You earn ⭐ ${ascPreview(me).total} Prestige Stars (${ascPreview(me).base} + ${ascPreview(me).bonus} run bonus), all ore sells for +${Math.round((G.ascSellMult(asc + 1) - 1) * 100)}% forever, the new floors drop ${nx.name} ores, and a free starter line waits on floor 1.`),
         el('div', { class: 'btnrow' }, btn)));
     } else body.append(el('div', { class: 'small up' }, '🏙️ Maximum height reached! Your tower is complete.'));
     { const run = medalRows(me), nx = run.filter((r) => r.next).sort((a, b) => b.tier - a.tier || b.pr.frac - a.pr.frac)[0];
       body.append(el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, `🏅 Floor Medals: ${me.medalN || 0} (+${((me.medalN || 0) * G.MEDAL_BONUS * 100).toFixed(1)}% ore value)`),
         el('div', { class: 'small muted' }, nx ? `Closest: floor ${nx.f + 1}, ${medalNeedText(nx)}` : 'Finish floors (buy every upgrade) to earn medals.'),)); }
+    { const rg = G.runGoals(me.asc), d = (me.run && me.run.a === (me.asc || 0) && me.run.d) || {}, lines = (me.counts && me.counts.dropper) || 0, open = rg.filter((g) => !d[g.id]);   /* 🏁 run milestones (T8) */
+      const rows = ['floors', 'lines'].map((k) => open.find((x) => x.kind === k)).filter(Boolean).map((g) => el('div', { class: 'small' }, `${g.icon} ${g.text}: ${fmt(Math.min(g.n, G.runGoalVal(g, me.floors, lines)))} / ${fmt(g.n)} → ${G.CRATES[g.key].icon} ${G.CRATES[g.key].name} key${g.stars ? ` + ⭐ ${g.stars}` : ''}`));
+      body.append(el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, `🏁 Run milestones: ${rg.length - open.length} / ${rg.length}`),
+        el('div', { class: 'small muted' }, 'Each pays a crate key (and ⭐ every 50 floors) once per run. They start over when you Ascend.'),
+        ...(rows.length ? rows : [el('div', { class: 'small up' }, 'Every milestone of this run is done!')]))); }
     body.append(upgradeOverview());
   } else if (K === 'elevator') {
     const tc = configTarget, n = tc ? tc.floors : 1;
@@ -6134,7 +5751,7 @@ function renderModal() {
       const next = G.QUESTS.slice(me.quest + 1, me.quest + 3);
       if (next.length) body.append(el('div', { class: 'small muted' }, 'Up next'), el('ol', { class: 'goal-next small muted', start: me.quest + 2 }, ...next.map((x) => el('li', {}, x.text))));
     } else body.append(el('div', { class: 'goal-now' }, el('div', { class: 'gl' }, 'Objectives'), el('div', { class: 'gt' }, `✅ All ${G.QUESTS.length} objectives done. Keep climbing your tower!`)));
-    body.append(el('h3', {}, '📅 Daily quests'), dailyGrid(me), el('div', { class: 'small muted', style: 'margin-top:8px' }, 'New quests every day (UTC). Daily login streaks pay up to 7x. Achievements and stats are in ⭐ Profile (P).'));
+    body.append(freightCard(me.freight), el('h3', {}, '📅 Daily quests'), dailyGrid(me), el('div', { class: 'small muted', style: 'margin-top:8px' }, 'New quests every day (UTC). Daily login streaks pay up to 7x. Achievements and stats are in ⭐ Profile (P).'));
   } else if (K === 'profile') {
     const pct = Math.min(100, (me.xp / me.xpNext) * 100);
     body.append(el('h2', {}, `⭐ ${store.get('ct3_user') || 'You'}: Level ${me.level}`),
@@ -6190,9 +5807,8 @@ function renderModal() {
     body.append(el('div', { class: 'reel' }, el('div', { class: 'reel-strip' }), el('div', { class: 'reel-mark' })), el('div', { id: 'crateWin', class: 't', style: 'text-align:center;min-height:22px;font-weight:800' }));
     const grid = el('div', { class: 'grid' });
     for (const [k, c] of Object.entries(G.CRATES)) {
-      if (c.closed) continue;
       grid.append(el('div', { class: 'card', style: `border-color:${c.color}` }, el('div', { class: 't' }, `${c.icon} ${c.name}`), el('div', { class: 'small muted', id: 'keys_' + k }, `Keys: ${me.keys[k] || 0}`),
-        el('div', { class: 'small muted' }, k === 'farm' ? 'From farm level-ups and big hauls to the Capital market: Farm Coins, instant harvests, full coops, free animals, farm XP' : k === 'titan' ? 'From the World Boss: big cash, Boost Packs, Stars, Boss Cores, tokens, legendary keys' : k === 'builder' ? 'From Great Works: cash, tower boosts, Works points, sometimes a Star' : k === 'daily' ? 'From your daily quests: a bit of every mode, plus mode keys' : k === 'mythic' ? 'The rarest: epic+ cosmetics, 3 Stars / tokens / Boss Cores, MEGA jackpots' : k === 'bsm' ? 'Basement: Scrap, Combat XP, free gun & perk upgrades, Basement boosts' : k === 'mine' ? "Shards for your next rank, Mining XP, bombs, mine boosts, rare Mother Lode & Prison Token" : k === 'legendary' ? 'Epic, legendary & 🌈 mythic cosmetics, 3x-long boosts, Boost Packs, Jackpots' : k === 'rare' ? 'Rare & epic cosmetics, 2x-long boosts, cash bundles' : 'Cash, boosts, XP, Shards, keys, common cosmetics'),
+        el('div', { class: 'small muted' }, k === 'titan' ? 'From the World Boss: big cash, Boost Packs, Stars, Boss Cores, tokens, legendary keys' : k === 'builder' ? 'From Great Works: cash, tower boosts, Works points, sometimes a Star' : k === 'daily' ? 'From your daily quests: a bit of every mode, plus mode keys' : k === 'mythic' ? 'The rarest: epic+ cosmetics, 3 Stars / tokens / Boss Cores, MEGA jackpots' : k === 'bsm' ? 'Basement: Scrap, Combat XP, free gun & perk upgrades, Basement boosts' : k === 'mine' ? "Shards for your next rank, Mining XP, bombs, mine boosts, rare Mother Lode & Prison Token" : k === 'legendary' ? 'Epic, legendary & 🌈 mythic cosmetics, 3x-long boosts, Boost Packs, Jackpots' : k === 'rare' ? 'Rare & epic cosmetics, 2x-long boosts, cash bundles' : 'Cash, boosts, XP, Shards, keys, common cosmetics'),
         (() => { const d = el('details', { class: 'odds' }); d.open = ODDS_OPEN.has(k); d.ontoggle = () => { if (d.open) ODDS_OPEN.add(k); else ODDS_OPEN.delete(k); }; d.append(el('summary', {}, `📜 All ${G.poolOdds(k).length} rewards & odds`), el('div', { class: 'odds-list' }, ...G.poolOdds(k).sort((a, b2) => b2.pct - a.pct).map((e) => el('div', { class: 'odds-row ' + e.r }, el('span', {}, e.n), el('b', {}, e.pct >= 1 ? e.pct.toFixed(1) + '%' : e.pct.toFixed(2) + '%'))))); return d; })(),
         el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', id: 'open_' + k, disabled: !(me.keys[k] > 0), onclick: () => { if (crateSpin) return; send({ t: 'openCrate', kind: k }); setTimeout(() => { const b = document.getElementById('open_' + k); if (b) b.textContent = `Open (${Math.max(0, (S.me.keys[k] || 0))} left)`; }, 300); } }, `Open (${me.keys[k] || 0})`))));
     }
@@ -6248,7 +5864,7 @@ function renderModal() {
     const g = gfx(), L = LOOK(), mode = SETTINGS.quality, dpr = devicePixelRatio || 1;
     const px = (r) => `${Math.round(innerWidth * dpr * r)}×${Math.round(innerHeight * dpr * r)}`;
     const toCustom = (k, v) => { const c = { ...gfx() }; if (mode !== 'custom') { c.res = +effRes(c).toFixed(2); c.resCap = 4; SETTINGS.gfxBase = qualityLevel; } c[k] = v; SETTINGS.gfx = c; SETTINGS.quality = 'custom'; saveSettings(); applyQuality(qualityLevel); renderModal(); };
-    const usePreset = (id) => { SETTINGS.quality = id; saveSettings(); perf.dyn = 1; perf.ups = 0; applyQuality(id === 'auto' ? 2 : id === 'custom' ? SETTINGS.gfxBase ?? qualityLevel : QUALITY_IDS[id]); renderModal(); };
+    const usePreset = (id) => { SETTINGS.quality = id; saveSettings(); perf.dyn = 1; perf.ups = 0; applyQuality(id === 'auto' ? AUTO_Q : id === 'custom' ? SETTINGS.gfxBase ?? qualityLevel : QUALITY_IDS[id]); renderModal(); };
     const row = (label, ctl, val, tip) => el('div', { class: 'set-row', title: tip || '' }, el('span', { class: 'set-lbl' }, label), ctl, val || el('span'));
     const sel = (label, k, opts, tip) => { const c = el('select', { class: 'txt set-select' }); for (const [v, l] of opts) { const o = el('option', { value: String(v) }, l); if (String(g[k]) === String(v)) o.selected = true; c.append(o); }
       c.onchange = () => toCustom(k, typeof opts[0][0] === 'number' ? +c.value : c.value); return row(label, c, null, tip); };
@@ -6312,7 +5928,7 @@ function renderModal() {
           : 'For laptops: no holding the button down. A click starts / stops shooting and mining, a two-finger click toggles aiming, two-finger scroll looks around. Without it you can still press T for auto-fire and Q / E to turn (Basement: switch guns).'))));
     body.append(el('div', { class: 'set-actions' },
       ...[['feedback', 'feedback', 'Send feedback', ' primary'], ['news', 'news', "What's new", ''], ['help', 'help', 'How to play', ''], ['base', 'account', 'Account, land & logout', '']].map(([m, ic, l, c]) =>   /* tile icons: Tycoon UI Icons pack */
-        el('button', { class: 'btn ic-btn' + c, onclick: () => openModal(m) }, el('img', { class: 'tile-ic', src: `ui/icons/t-${ic}.png`, alt: '', draggable: 'false' }), l))));
+        el('button', { class: 'btn ic-btn' + c, onclick: () => openModal(m) }, el('img', { class: 'tile-ic', src: `ui/icons/t-${ic}.png`, alt: '', draggable: 'false' }), l)), el('button', { class: 'btn ic-btn', onclick: () => openModal('calendar') }, '📅 Event calendar'), el('button', { class: 'btn ic-btn', onclick: () => openModal('codex') }, '📖 Ore Codex')));
   } else if (K === 'raid') {
     const R = me.raid || {}, RD = window.RAID, nD = RD.DOORS[R.door + 1], nG = RD.GUNS[R.gun + 1];
     body.append(el('h2', {}, '⚔️ Raids & base defence'), el('div', { class: 'small muted' }, `While you're online your tower drops a 💰 Cash Crate on its Collector Pad (the gold ring in front of your Tower Core) every ${RD.CRATE_EVERY / 60} min, worth ${RD.CRATE_SECS} s of production. Walk onto the pad to bank them. Other players can sneak in, grab one and run it out your front door. Your banked cash is never at risk, and crates go into your vault when you log off. Raids unlock at level ${RD.RAID_LV}; guildmates are friends.`));
@@ -6369,13 +5985,79 @@ function refreshBaseText() {
 }
 
 // =====================================================================
+// ⭐ Ascension: live payout (F1), run report card (F5), ceremony + sky beam (J7)
+// =====================================================================
+/* the payout if you Ascended now: same G.ascendBonus the server pays with (earned = lifetime - run start, medals = this run's floors) */
+function ascPreview(me) {
+  const earned = Math.max(0, (me.net || 0) - ((me.rs && me.rs.l) || 0)), medals = (me.medals || []).reduce((a, t) => a + Math.min(5, t), 0);
+  return { ...G.ascendBonus(me.asc || 0, earned, medals), earned, medals };
+}
+function ascPayoutCard(me) {
+  const B = ascPreview(me), top = me.floors >= G.maxFloorsFor(me.asc || 0);
+  const next = B.bonus >= B.cap ? `Run bonus maxed (+${B.cap}, half the base)` : `+1 more at $${fmt(B.nextCash)} earned this run (now $${fmt(B.earned)}) or ${B.nextMedals} medals on this run's floors (now ${B.medals})`;
+  return el('div', { class: 'card', style: 'margin-top:8px' }, el('div', { class: 't' }, `⭐ ${top ? 'Ascend now' : `Ascend at floor ${G.maxFloorsFor(me.asc || 0)}`}: +${B.total} ⭐`),
+    el('div', { class: 'small' }, `${B.base} base + ${B.bonus} run bonus (💰 +${B.earn} for cash earned, 🏅 +${B.medal} for medals${B.earn + B.medal > B.cap ? `, capped at +${B.cap}` : ''})`),
+    el('div', { class: 'small muted' }, next));
+}
+const durTxt = (ms) => { if (!(ms >= 0)) return '—'; const t = Math.round(ms / 1000), m = Math.floor(t / 60); return m < 1 ? `${t}s` : m < 60 ? `${m}m ${t % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`; };
+const durDiff = (a, b) => { if (!(a >= 0) || !(b >= 0)) return ''; const d = a - b, x = Math.abs(d), sg = d < 0 ? '−' : '+'; return x < 1000 ? '±0 s' : x < 60000 ? `${sg}${Math.round(x / 1000)} s` : x < 3600000 ? `${sg}${Math.round(x / 60000)} min` : `${sg}${(x / 3600000).toFixed(1)} h`; };
+function renderRunReport(body) {
+  const r = S.runRep; if (!r) { body.append(el('div', { class: 'small muted' }, 'No run report yet: Ascend to get one.')); return; }
+  const card = (t, big, sub) => el('div', { class: 'card' }, el('div', { class: 'small muted' }, t), el('div', { class: 't', style: 'font-size:1.25em' }, big), sub ? el('div', { class: 'small' }, sub) : null);
+  const tot = r.base + r.bonus + r.goalStars;
+  body.append(el('h2', {}, `📜 Run report: Ascension ${r.a + 1}`), el('div', { class: 'small muted' }, `Floor set ${r.a + 1} is done. Here is how the run went.`),
+    el('div', { class: 'grid' },
+      card('⏱️ Run time', durTxt(r.ms), r.pbRun ? el('span', { class: 'up' }, `🏆 PB!${r.bestMs >= 0 ? ' ' + durDiff(r.ms, r.bestMs) : ''}`) : r.lastMs >= 0 && r.ms >= 0 ? `${durDiff(r.ms, r.lastMs)} vs last run` : r.ms < 0 ? 'started before run tracking' : 'first tracked run'),
+      card('💰 Cash earned', '$' + fmt(r.earned), `💰 +${r.earn} ⭐`),
+      card('🏅 Medals this run', fmt(r.medals), `🏅 +${r.medal} ⭐`),
+      card('⭐ Stars this run', `+${tot} ⭐`, `${r.base} base + ${r.bonus} run bonus${r.earn + r.medal > r.bonus ? ` (capped at +${r.cap})` : ''} + ${r.goalStars} from ${r.goals}/${r.goalsAll} run milestones`)),
+    el('h3', {}, '🏗️ Time to floor'),
+    el('div', { class: 'grid' }, ...r.marks.map(([n, v, last, pb, isPb]) => el('div', { class: 'card' }, el('div', { class: 't' }, `Floor ${n}: ${durTxt(v)}`),
+      el('div', { class: 'small' + (isPb ? ' up' : '') }, isPb ? `🏆 PB!${pb >= 0 ? ' ' + durDiff(v, pb) : ''}` : v < 0 ? 'not timed' : pb >= 0 ? `best ${durTxt(pb)}` : ''),
+      last >= 0 && v >= 0 ? el('div', { class: 'small muted' }, `${durDiff(v, last)} vs last run`) : null))),
+    el('div', { class: 'btnrow', style: 'margin-top:10px' }, el('button', { class: 'btn primary', onclick: () => closeModal() }, `🚀 On to floor set ${r.a + 2}`)));
+}
+// J7: flash + stinger + the only screen shake in the tower, a ~3 s camera pull-back to the sky beam, then the report card
+let ASC = null; const ascBeams = [];
+function ascCeremony(r) {
+  S.runRep = r; if (!S.me) { openModal('runReport'); return; }
+  const F = G.footOf(S.me.home); ASC = { t0: performance.now(), cx: (F.x0 + F.x1) / 2, cz: (F.y0 + F.y1) / 2, opened: false };
+  ascBeam(ASC.cx, ASC.cz, 1); sfx('ascend'); setTimeout(() => sfx('prestige'), 1700);   /* the recorded fanfare lands on the riser's chord */
+  const fl = document.createElement('div'); fl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:50;opacity:1;background:radial-gradient(circle at 50% 40%,#fff 0%,#fde68a 45%,rgba(167,139,250,0.85) 100%)';
+  document.body.append(fl); requestAnimationFrame(() => requestAnimationFrame(() => { fl.style.transition = 'opacity 1.4s ease-out'; fl.style.opacity = '0'; })); setTimeout(() => fl.remove(), 1600);
+}
+function ascBeam(x, z, k) {
+  const cv = chunkAtTile(Math.floor(x), Math.floor(z)), y0 = ((cv && cv.floors) || 1) * G.TOWER.FH, H = 420, g = new THREE.Group();
+  for (const [r, c, o] of [[1.1, 0xffffff, 0.9], [3.2, 0xfde68a, 0.45], [6.5, 0xa78bfa, 0.18]]) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.6, H, 20, 1, true), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o * k, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    m.position.y = H / 2; m.userData.o = o * k; g.add(m);
+  }
+  g.position.set(x, y0, z); g.scale.y = 0.01; scene.add(g); ascBeams.push({ g, t0: performance.now(), life: 9000 });
+}
+const _ascQ = new THREE.Quaternion(), _ascV = new THREE.Vector3();
+function ascTick(dt, now) {
+  for (let i = ascBeams.length - 1; i >= 0; i--) {
+    const b = ascBeams[i], t = (now - b.t0) / b.life;
+    if (t >= 1) { scene.remove(b.g); b.g.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); ascBeams.splice(i, 1); continue; }
+    b.g.scale.y = Math.min(1, (now - b.t0) / 700); b.g.rotation.y += dt * 0.6; const fade = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
+    for (const m of b.g.children) m.material.opacity = m.userData.o * fade * (0.85 + 0.15 * Math.sin(now / 90));
+  }
+  if (!ASC) return; const e = (now - ASC.t0) / 1000;
+  if (e > 3 && !ASC.opened) { ASC.opened = true; openModal('runReport'); }
+  if (e > 3.8) { ASC = null; return; }
+  if (S.map || S.inMine || S.inBsm) return;
+  const sm = (x) => x * x * (3 - 2 * x), k = e < 1.5 ? sm(Math.min(1, e / 1.5)) : e < 2.9 ? 1 : 1 - sm(Math.min(1, (e - 2.9) / 0.9));
+  const dx = camera.position.x - ASC.cx, dz = camera.position.z - ASC.cz, d = Math.hypot(dx, dz) || 1, ux = d > 2 ? dx / d : 0.6, uz = d > 2 ? dz / d : 0.8;
+  _ascQ.copy(camera.quaternion); _ascV.copy(camera.position);
+  camera.position.set(ASC.cx + ux * 62, 34 + e * 4, ASC.cz + uz * 62); camera.lookAt(ASC.cx, 30 + e * 10, ASC.cz);
+  camera.position.lerpVectors(_ascV, camera.position, k); camera.quaternion.slerpQuaternions(_ascQ, camera.quaternion.clone(), k);
+  if (e < 0.55) { const a = 0.22 * (1 - e / 0.55); camera.position.x += (Math.random() - 0.5) * a; camera.position.y += (Math.random() - 0.5) * a; }   /* the one screen shake in the tower */
+}
+
+// =====================================================================
 // Input
 // =====================================================================
 function action(a) {
-  if (S.inCas && ['home', 'mine', 'basement', 'capital', 'map', 'ranch'].includes(a)) enterCasView(false);
-  if (S.inRanch && ['home', 'mine', 'basement', 'capital', 'map', 'casino'].includes(a)) enterRanchView(false);
-  if (S.inFish && a === 'casino') send({ t: 'fishLeave' });
-  if (S.inPkr && (a === 'casino' || a === 'ranch')) send({ t: 'pkrLeave' });
   if (a === 'feedback') openModal('feedback');
   else if (a === 'news') openModal('news');
   else if (a === 'build') openModal('lines');
@@ -6383,12 +6065,10 @@ function action(a) {
   else if (a === 'home') send({ t: 'travel', to: 'home' });
   else if (a === 'mine') send(S.inMine ? { t: 'leaveMine' } : { t: 'enterMine' });
   else if (a === 'basement') send(S.inBsm ? { t: 'leaveBsm' } : { t: 'enterBsm' });
-  else if (a === 'fish') { if (S.inCas) enterCasView(false); if (S.inRanch) enterRanchView(false); send(S.inFish ? { t: 'fishLeave' } : { t: 'fishEnter' }); }
-  else if (a === 'pkr') { if (S.inMine || S.inBsm) { toast('Leave the mine or the Basement first.'); return; } if (S.inCas) enterCasView(false); if (S.inRanch) enterRanchView(false); send(S.inPkr ? { t: 'pkrLeave' } : { t: 'pkrEnter' }); }
+  else if (a === 'pkr') { if (S.inMine || S.inBsm) { toast('Leave the mine or the Basement first.'); return; } send(S.inPkr ? { t: 'pkrLeave' } : { t: 'pkrEnter' }); }
+  else if (a === 'purr') purrMode().toggle();   /* 🐱 */
   else if (a === 'guild') { send({ t: 'guildList' }); openModal('guild'); }
   else if (a === 'capital') send({ t: 'travel', to: 0 });
-  else if (a === 'casino') enterCasView(!S.inCas);
-  else if (a === 'ranch') { if (S.me && S.me.ranchOpen) enterRanchView(!S.inRanch); else toast('🚧 The Farm is still being built.'); }
   else if (a === 'map') toggleMap();
   else openModal(a);
   sfx('click');
@@ -6412,8 +6092,8 @@ addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (e.key === 'Enter') { unlockLook(); chatInput.focus(); e.preventDefault(); return; }
   if (e.key === 'Escape') { if (modalKind) closeModal(); else if (S.map) toggleMap(false); return; }
-  if (k === 'n' && !e.repeat && !S.inMine && !S.inBsm && !S.inFish && !S.inPkr && !modalKind && !S.map) { if (S.free) { S.free = null; toast('🎥 Free camera off'); } else { S.free = { x: camera.position.x, y: camera.position.y, z: camera.position.z }; toast('🎥 Free camera: WASD to fly, Space up, Shift down, N to come back.', 'good'); } return; }
-  if (e.key === 'F5') { e.preventDefault(); if (!S.inMine && !S.inBsm && !S.inFish && !modalKind) setThird(S.tpd ? 0 : 6); return; }   /* 📷 third person */
+  if (k === 'n' && !e.repeat && !S.inMine && !S.inBsm && !S.inPkr && !modalKind && !S.map) { if (S.free) { S.free = null; toast('🎥 Free camera off'); } else { S.free = { x: camera.position.x, y: camera.position.y, z: camera.position.z }; toast('🎥 Free camera: WASD to fly, Space up, Shift down, N to come back.', 'good'); } return; }
+  if (e.key === 'F5') { e.preventDefault(); if (!S.inMine && !S.inBsm && !modalKind) setThird(S.tpd ? 0 : 6); return; }   /* 📷 third person */
   if (modalKind) {
     const km = KEY_MODAL[k], ae = document.activeElement, typing = ae && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName);
     if (modalKind === 'lines' && LM.root && !typing && ['arrowleft', 'arrowright', '[', ']', 'pageup', 'pagedown'].includes(k)) { e.preventDefault(); lmGo(LM.f + (['arrowright', ']', 'pageup'].includes(k) ? 1 : -1)); return; }
@@ -6439,7 +6119,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => { S.keys[e.key.toLowerCase()] = false; });
 addEventListener('blur', () => { S.keys = {}; S.mouse.down = -1; S.mouse.ads = false; setAutoFire(false); });
-const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2(), groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
+const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function setRay() { ndc.set((S.mouse.x / innerWidth) * 2 - 1, -(S.mouse.y / innerHeight) * 2 + 1); raycaster.setFromCamera(ndc, camera); }
 const ownsTile = (x, y) => S.me && S.me.claims.includes(G.ck(...G.chunkOf(x, y)));
 const chunkAtTile = (x, y) => S.chunks.get(G.ck(...G.chunkOf(x, y)));
@@ -6449,7 +6129,7 @@ const cv = renderer.domElement;
 const TOUCH = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches);
 if (TOUCH) document.body.classList.add('touch');
 /* 🕹️ the touch stick: direction (f forward, r right) and how far it is pushed (k); moveFR / moveK feed every movement mode */
-const JOY = { on: false, f: 0, r: 0, k: 1 }, TAPN = [0, 0];
+const JOY = { on: false, f: 0, r: 0, k: 1 };
 function moveFR() { if (JOY.on) return [JOY.f, JOY.r]; let f = 0, r = 0; if (S.keys.w || S.keys.arrowup) f += 1; if (S.keys.s || S.keys.arrowdown) f -= 1; if (S.keys.d || S.keys.arrowright) r += 1; if (S.keys.a || S.keys.arrowleft) r -= 1; return [f, r]; }
 function moveK() { return JOY.on ? JOY.k : 1; }
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -6466,10 +6146,7 @@ cv.addEventListener('mousemove', (e) => {
   S.mouse.py = e.clientY;
 });
 cv.addEventListener('mousedown', (e) => {
-  if (S.inCas && !S.map && e.button === 0) { if (document.pointerLockElement !== cv && !TOUCH) { cv.requestPointerLock?.(); return; } casClick(); return; }
-  if (S.inRanch && !S.map && e.button === 0) { if (document.pointerLockElement !== cv && !TOUCH) { cv.requestPointerLock?.(); return; } ranchClick(); return; }
   if (S.inPkr && !S.map && (e.button === 0 || e.button === 2)) { e.preventDefault(); if (document.pointerLockElement !== cv && !TOUCH) { cv.requestPointerLock?.(); return; } pkMode().click(e.button); return; }   /* 🏃 dash, 🪝 grapple */
-  if (S.inFish && !S.map && (e.button === 0 || e.button === 2)) { e.preventDefault(); if (document.pointerLockElement !== cv && !TOUCH) { cv.requestPointerLock?.(); return; } fishMode().click(e.button); return; }   /* 🎣 cast / reel, 🔱 harpoon */
   if (S.map) { if (e.button === 0) S.mouse.down = 0; else S.mouse.rdrag = true; S.mouse.x = e.clientX; S.mouse.y = e.clientY; e.preventDefault(); return; }
   if (e.button === 0 && !S.inMine) {
     const locked = document.pointerLockElement === cv, b = locked ? buttonAt(0, 0) : buttonAt((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
@@ -6492,7 +6169,7 @@ cv.addEventListener('mousedown', (e) => {
 addEventListener('blur', () => { HOLD.on = false; });
 addEventListener('mouseup', (e) => { if (e.button === 0) HOLD.on = false; if (e.button === 2 && !SETTINGS.tpad) S.mouse.ads = false; S.mouse.down = -1; S.mouse.rdrag = false; });
 // ---------- 📱 touch controls: thumb down anywhere on the left = a floating analog stick, drag anywhere else looks,
-// tap presses what you tap (console buttons, casino tables, ranch things), pinch zooms, buttons on the right ----------
+// tap presses what you tap (console buttons), pinch zooms, buttons on the right ----------
 if (TOUCH) {
   const ui = document.createElement('div'); ui.id = 'touchUI'; document.body.append(ui);
   const applySize = () => ui.style.setProperty('--tcs', String(SETTINGS.tcSize || 1)); applySize(); window.__tcSize = applySize;
@@ -6537,9 +6214,8 @@ if (TOUCH) {
   press(bTop, () => { MINE_SPAWN(); toast('Back at the top of your mine.'); });
   const floorGo = (d) => { if (!S.me) return; const nf = Math.max(0, Math.min(S.me.floors - 1, S.f + d)); if (nf !== S.f) send({ t: 'elevator', f: nf }); };
   press(bUp, () => floorGo(1)); press(bDown, () => floorGo(-1));
-  // what a quick tap does: casino tables / ranch things / console buttons under your finger
+  // what a quick tap does: console buttons under your finger
   const tapAt = (x, y) => { if (S.map || modalKind) return; S.mouse.x = x; S.mouse.y = y; const nx = (x / innerWidth) * 2 - 1, ny = -(y / innerHeight) * 2 + 1;
-    if (S.inCas || S.inRanch) { TAPN[0] = nx; TAPN[1] = ny; try { if (S.inCas) casClick(); else ranchClick(); } finally { TAPN[0] = TAPN[1] = 0; } return; }
     if (S.inMine) return;
     const b = buttonAt(nx, ny); if (b && pressButton(b)) buzz(); };
   // 🕹️ floating analog stick: it appears under your thumb; the further you push, the faster you walk; past the ring = sprint
@@ -6573,7 +6249,7 @@ if (TOUCH) {
     if (tc.size < 2) pinch0 = 0; };
   cv.addEventListener('touchend', tEnd); cv.addEventListener('touchcancel', tEnd);
   // show only the buttons that make sense where you are
-  setInterval(() => { const bsm = !!S.inBsm, mine = !!S.inMine && !bsm, act = bsm || mine, world = !S.inMine && !S.inCas && !S.inRanch && !S.map, P0 = window.PRISON, M = S.me && S.me.mine;
+  setInterval(() => { const bsm = !!S.inBsm, mine = !!S.inMine && !bsm, act = bsm || mine, world = !S.inMine && !S.map, P0 = window.PRISON, M = S.me && S.me.mine;
     const hide = !!modalKind || !S.connected; ui.classList.toggle('hidden', hide); if (hide && sid !== null) stickOff();
     const nukeOn = !!(mine && M && P0 && P0.tLv(M, 'nuke') > 0), myTower = !!(world && S.me && S.me.floors > 1 && S.towerChunk && S.towerChunk === G.ck(S.me.home[0], S.me.home[1]));
     bFire.textContent = mine ? '⛏️' : '🔥';
@@ -6626,14 +6302,13 @@ function findInteract() {
   let best = null; const consider = (d, text, act) => { if (!best || d < best.d) best = { d, text, act }; };
   const [dx, dy] = G.districtOfChunk(...G.chunkOf(S.x, S.y)), H = G.hubSites(dx, dy);
   if (districtOpenC(dx, dy) && S.f === 0) {
-    if (H.works) for (const w of G.WORKS) { const site = H.works[w.id], dw = dist(S.x, S.y, site.x, site.y); if (dw < 14) consider(dw - 3, `${w.icon} Help build ${w.name} (+25% here)`, () => { worksFocus = w.id; openModal('works'); }); }
+    if (H.works) for (const w of G.WORKS) { const site = H.works[w.id], dw = dist(S.x, S.y, site.x, site.y); if (dw < 14) consider(dw - 3, `${w.icon} Help build ${w.name} (+25% here)`, () => openModal('works')); }
   }
   { const tc = S.f > 0 ? S.chunks.get(S.towerChunk) : chunkAtTile(Math.floor(S.x), Math.floor(S.y));
     if (tc && tc.foot && G.inFoot(tc.foot, S.x, S.y)) { const de = dist(S.x, S.y, tc.foot.elev.x + 1, tc.foot.elev.y + 1); if (de < 2.4) consider(de - 1, `⇅ Elevator (floor ${S.f + 1} of ${tc.floors})`, () => openModal('elevator', tc)); } }  for (const b of BTN.list) if (b.big && btnRoot.visible) { const d = dist(S.x, S.y, b.x, b.z); if (d < 1.4) consider(d - 0.5, `Press: ${b.title} (${b.cost > 0 ? '$' + fmt(b.cost) : 'maxed'})`, () => pressButton(b)); }
   if (S.f === 0) portals.interact(consider, PORTAL_OPTS);
+  vips.interact(consider);   /* 🎩 Tower VIPs */
   if (S.pkCpBest && S.f === 0 && (S.pkz || 0) < 0.6) { const P0 = G.PARKOUR.start, d = dist(S.x, S.y, P0.x, P0.y); if (d < 5) consider(d - 1, `🚩 Back up to checkpoint ${S.pkCpBest} (${G.PARKOUR.SECS[S.pkCpBest] || 'top'} next; not timed)`, () => send({ t: 'pkCp' })); }
-  { const fm = S.me && S.me.ranch && S.me.ranch.farm, M = G.hubSites(0, 0).market, d = dist(S.x, S.y, M.x, M.y);
-    if (fm && S.f === 0 && d < 9 && window.FARM.countOf(fm.cargo) > 0) consider(d - 2, `🎪 Sell your cargo (${window.FARM.countOf(fm.cargo)} goods) at the Farmers Market`, () => send({ t: 'farmSellTown' })); }
   if (S.boss) { const d = dist(S.x, S.y, bossView.pos.x, bossView.pos.y); if (d < G.BOSS.hitRange + 0.5) consider(0, '⚔️ F smash · jump + F slam · hold Z heavy · X throw scrap · R dodge', () => {}); }
   const c = chunkAtTile(Math.floor(S.x), Math.floor(S.y));
   if (c && c.owner) {
@@ -6676,14 +6351,16 @@ function warmShaders(now) {
 }
 function frame(now) {
   requestAnimationFrame(frame);
+  if (_purr && _purr.isOpen()) { lastT = now; return; }   /* 🐱 the Purr Tycoon panel covers the screen: don't draw the world */
   { const cap = +SETTINGS.fpsCap || 0; if (cap && now - lastDraw < 1000 / cap - 1.5) return; lastDraw = now; }   /* ⚡ FPS cap (Settings): skip frames, saves battery and heat */
   const _t0 = performance.now(), dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; const t = now / 1000; SHADER_TIME.value = t;
-  if (S.connected) { updatePropBatches(); updateHaulUi(now); warmShaders(now); }
+  if (S.connected) { updatePropBatches(); warmShaders(now); }
   if (S.recPending && S.me && !modalKind) { S.recPending = false; openModal('reccode'); }   /* 🔑 show a new recovery code once nothing else is open */
   if (MOMO.hud && (!S.inMine || S.inBsm || !S.connected) && !MOMO.hud.classList.contains('hidden')) MOMO.hud.classList.add('hidden');   /* the Momentum HUD only updates inside the mine: hide it on the way out */
-  if (S.connected) { if (S.inBsm) updateBsm(dt, now, t); else if (S.inPkr) updatePkr(dt, now, t); else if (S.inFish) updateFish(dt, now, t); else if (S.inCas) updateCas(dt, now, t); else if (S.inRanch) updateRanch(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else updateWorld(dt, now, t); updateCommon(dt, now, t); pumpChunkQueue(6); updateFarTerrain(now); treeRebuild(); tickCrate(dt); tickAudio(now); }
-  portals.update(dt, t, S.connected && !S.inMine && !S.inBsm && !S.inCas && !S.inRanch && !S.inFish && !S.inPkr, PORTAL_OPTS);
+  if (S.connected) { if (S.inBsm) updateBsm(dt, now, t); else if (S.inPkr) updatePkr(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else updateWorld(dt, now, t); updateCommon(dt, now, t); pumpChunkQueue(6); updateFarTerrain(now); treeRebuild(); tickCrate(dt); tickAudio(now); }
+  portals.update(dt, t, S.connected && !S.inMine && !S.inBsm && !S.inPkr, PORTAL_OPTS);
   life.update(dt, now, t, lifePlace(), { enabled: SETTINGS.life !== false, quality: qualityLevel, night: S.night || 0 });
+  vips.update(dt, t);   /* 🎩 Tower VIPs + ✨ Shiny bands */
   trackPerf(dt);
   stylePreviewTick(dt, t);
   if (sun.castShadow) { const hz = SHADOW_HZ;   /* ⚡ cached shadows: redraw when the sun box moved, else 20-60 times a SECOND for moving players and machines (per frame cost 120-240 redraws/s on fast screens) */
@@ -6746,7 +6423,7 @@ function dayNight(now) {
 // Basement: Q = previous gun, E = next gun (only guns you own; wraps around)
 function bsmCycleGun(dir) {
   const b = S.me && S.me.bsm; if (!b) return;
-  const own = G.GUN_IDS.filter((id) => b.guns[id] !== undefined); if (own.length < 2) { toast('🔒 Unlock more guns in the 🔫 Armory to switch with Q / E', 'bad'); return; }
+  const own = G.GUN_IDS.filter((id) => bsmHaveGun(b, id)); if (own.length < 2) { toast('🔒 Unlock more guns in the 🔫 Armory or 🎲 Mystery Crate to switch with Q / E', 'bad'); return; }
   const i = own.indexOf(b.gun), id = own[(i + dir + own.length) % own.length]; send({ t: 'bsmGun', id });
 }
 function camKeys(dt) { if (!modalKind && document.activeElement !== chatInput) { if (S.keys.q) S.cam.yaw += dt * 2.2 * SETTINGS.sens; if (S.keys.e) S.cam.yaw -= dt * 2.2 * SETTINGS.sens; } }
@@ -6777,8 +6454,7 @@ function mapPan(dx, dy) {   // drag in screen pixels: the ground follows the mou
 function updateMapView(dt, now) {
   const M = S.map;
   if (!modalKind && document.activeElement !== chatInput) {
-    let f = 0, r = 0;
-    [f, r] = moveFR();
+    let [f, r] = moveFR();
     if (f || r) { const yaw = S.cam.yaw, sp = M.dist * 0.9 * dt * (S.keys.shift ? 2.5 : 1); M.x += (-Math.sin(yaw) * f + Math.cos(yaw) * r) * sp; M.y += (-Math.cos(yaw) * f - Math.sin(yaw) * r) * sp; }
   }
   S.cam.tx = M.x; S.cam.ty = M.y;   // sun, ground and culling follow the map camera
@@ -6826,10 +6502,10 @@ function placeRagCam() {
 }
 function setThird(d) { const was = S.tpd || 0; S.tpd = d > 0 ? Math.max(3, Math.min(14, d)) : 0; if (!was && S.tpd && !store.get('ct3_tp')) { store.set('ct3_tp', '1'); toast('📷 Third person: scroll in (or F5) to go back to first person.', 'good'); } }
 function placeFirstPerson() {
-  const fp = !(S.tpd > 0) && !S.free, veh = VEH_SEAT[myHaul().k] || 0, A = fp && !veh ? CAMFX.amp : 0;
+  const fp = !(S.tpd > 0) && !S.free, A = fp ? CAMFX.amp : 0;
   setFov(72 + Math.round(CAMFX.fov * 20) / 20);
   const ph = stepper.d / stepper.s, bobY = -A * 0.032 * (0.5 + 0.5 * Math.cos(ph * Math.PI * 2)), sway = A * 0.022 * Math.sin(Math.PI * ph) * (stepper.n & 1 ? 1 : -1);   /* lowest when a foot lands */
-  camera.position.set(S.x + Math.cos(S.cam.yaw) * sway, S.camY + (EYE - 0.7) + (S.jz || 0) + CAMFX.land * 0.1 + bobY + veh, S.y - Math.sin(S.cam.yaw) * sway);
+  camera.position.set(S.x + Math.cos(S.cam.yaw) * sway, S.camY + (EYE - 0.7) + (S.jz || 0) + CAMFX.land * 0.1 + bobY, S.y - Math.sin(S.cam.yaw) * sway);
   camera.rotation.set(S.cam.look + CAMFX.land * 0.04, S.cam.yaw, fp ? CAMFX.roll + sway * 0.12 : 0, 'YXZ');
   if (S.free) { camera.position.set(S.free.x, S.free.y, S.free.z); camera.rotation.z = 0; return; }
   if (S.tpd > 0) {   /* 📷 pull back behind your shoulder along where you look (shorter indoors so the walls don't swallow it) */
@@ -6918,16 +6594,15 @@ function updateWorld(dt, now, t) {
   const V = S.vel || (S.vel = { x: 0, y: 0 }); let tvx = 0, tvy = 0, sprint = 1;
   if (S.free) {   /* 🎥 free camera: you stand still, the camera flies (WASD, Space up, Shift down) */
     if (S.inMine || S.inBsm || S.map) S.free = null;
-    else if (!modalKind && document.activeElement !== chatInput) { const yaw = S.cam.yaw, cl = Math.cos(S.cam.look), sp = 14 * dt; let f = 0, r = 0, u = 0;
-      [f, r] = moveFR(); if (S.keys[' ']) u += 1; if (S.keys.shift) u -= 1;
+    else if (!modalKind && document.activeElement !== chatInput) { const yaw = S.cam.yaw, cl = Math.cos(S.cam.look), sp = 14 * dt; let u = 0;
+      let [f, r] = moveFR(); if (S.keys[' ']) u += 1; if (S.keys.shift) u -= 1;
       S.free.x += (-Math.sin(yaw) * cl * f + Math.cos(yaw) * r) * sp; S.free.z += (-Math.cos(yaw) * cl * f - Math.sin(yaw) * r) * sp; S.free.y = Math.max(0.3, Math.min(400, S.free.y + (Math.sin(S.cam.look) * f + u) * sp)); }
   }
   if (!modalKind && document.activeElement !== chatInput && !stunned && !S.map && !S.rag && !S.free) {
-    let f = 0, r = 0;
-    [f, r] = moveFR();
+    let [f, r] = moveFR();
     if (f || r) {
       const yaw = S.cam.yaw; let vx = -Math.sin(yaw) * f + Math.cos(yaw) * r, vz = -Math.cos(yaw) * f - Math.sin(yaw) * r; const l = Math.hypot(vx, vz); vx /= l; vz /= l;
-      sprint = (S.keys.shift ? G.SPRINT : 1) * haulMult() * moveK(); tvx = vx * G.walkSpeed * sprint; tvy = vz * G.walkSpeed * sprint; S.moving = true;
+      sprint = (S.keys.shift ? G.SPRINT : 1) * moveK(); tvx = vx * G.walkSpeed * sprint; tvy = vz * G.walkSpeed * sprint; S.moving = true;
     }
   }
   const climb = pkNear(), pkT = pkTime();
@@ -6971,6 +6646,7 @@ function updateWorld(dt, now, t) {
   if (S.f === 0) { const c0 = chunkAtTile(Math.floor(S.x), Math.floor(S.y)); S.towerChunk = c0 && c0.foot && G.inFoot(c0.foot, S.x, S.y) ? c0.k : null; }
   S.camY = (S.camY ?? 0) + ((S.f * G.TOWER.FH + 0.8) - (S.camY ?? 0)) * damp(8, dt);
   if (S.map) updateMapView(dt, now); else if (S.rag && myView && myView.rag) placeRagCam(); else if (firstPerson()) placeFirstPerson(); else { S.camPk = (S.camPk || 0) + ((S.pkz || 0) - (S.camPk || 0)) * damp(6, dt); camTarget.set(S.cam.tx, S.camY + S.camPk, S.cam.ty); placeCamera(camTarget, S.cam.pitch); }
+  ascTick(dt, now);   /* ⭐ J7 ceremony camera + sky beams */
   { const ch = $('crosshair'), hide = !firstPerson() || !!modalKind; if (ch.classList.contains('hidden') !== hide) ch.classList.toggle('hidden', hide); }
   dayNight(now);
   // world boss
@@ -7035,13 +6711,11 @@ function updateWorld(dt, now, t) {
   { const bc = S.bCombo, left = bc ? G.BOSS.comboWindow - (now - bc.at) : 0, h = $('bossCombo'), show = !!(S.boss && bc && bc.n >= 2 && left > 0 && !S.inMine);
     if (h) { h.classList.toggle('hidden', !show); if (show) { h.querySelector('.cn').textContent = bc.n; h.querySelector('.cm').textContent = '×' + G.bossComboMult(bc.n).toFixed(2); h.querySelector('.cbar').style.width = (left / G.BOSS.comboWindow) * 100 + '%'; } } }
 
-  tickWorldParticles(dt, t);
+  tickWorldParticles(dt, t); juiceTick(now);
   placeSun(S.cam.tx, S.cam.ty);
   ground.position.set(S.cam.tx, -0.05, S.cam.ty);   /* 2.5 cm under the far landscape, 5 cm under chunk ground */
   // players
-  const ff = S.myFlags || {};
-  const _mh = myHaul();
-  if (myView && me) { myView.update(dt, t, S.x, S.y, { vh: _mh.k, cg: _mh.cg, sn: stunned, yOff: S.f * G.TOWER.FH + 0.1 + (S.pkz || 0), ...myStyle(), self: true, jz: Math.max(0, (S.jz || 0) - (S.pkz || 0)), face: Math.atan2(Math.cos(S.cam.yaw), -Math.sin(S.cam.yaw)) }); if (!myView.rag) myView.g.visible = !firstPerson() || S.tpd > 0 || !!S.free; if (myView.label) myView.label.visible = false;   /* 🏷️ you never see your own nametag */ }
+  if (myView && me) { myView.update(dt, t, S.x, S.y, { sn: stunned, yOff: S.f * G.TOWER.FH + 0.1 + (S.pkz || 0), ...myStyle(), self: true, jz: Math.max(0, (S.jz || 0) - (S.pkz || 0)), face: Math.atan2(Math.cos(S.cam.yaw), -Math.sin(S.cam.yaw)) }); if (!myView.rag) myView.g.visible = !firstPerson() || S.tpd > 0 || !!S.free; if (myView.label) myView.label.visible = false;   /* 🏷️ you never see your own nametag */ }
   updateHand(dt, t);
   for (const [id, p] of S.players) {
     const v = playerViews.get(id); if (!v) continue; remoteGlide(p, now, dt);
@@ -7159,21 +6833,16 @@ function cashChip(amount, gain) {
   if (gain && amount > 1000) sfx('cash');
 }
 /* 🎮 each mode's own HUD: its key live counters, big, at the bottom centre. The tower panel (top left) is the world's HUD;
-   the farm, mine, Basement and casino hide it and show theirs. Up on the Sky Climb the world gets one too (hauling cargo has its banner). */
+   the mine and Basement show their own panels. The Sky Climb gets one too. */
 const MODEBAR = { at: 0, k: '', flash: 0 };
 function modeBarPills(now) {
-  const me = S.me, F0 = window.FARM; if (!me) return null; const P = (icon, label, val, pct, cls) => ({ icon, label, val: String(val), pct: pct === undefined || pct === null ? null : Math.max(0, Math.min(1, pct)), cls: cls || '' });
-  const fm = me.ranch && me.ranch.farm;
-  if (S.inRanch && fm && F0) { const V = F0.vehicleOf(fm), c = F0.countOf(fm.cargo), b = F0.countOf(fm.store), bc = F0.barnCap(fm), full = c >= V.cap;
-    return { mode: 'farm', pills: [P(fm.veh ? V.icon : '🧺', full ? 'Hands full!' : fm.veh ? V.name : 'Carrying', `${c} / ${V.cap}`, c / V.cap, 'big' + (full ? ' full' : '') + (now - MODEBAR.flash < 600 ? ' shake' : '')),
-      P('🪙', 'Farm Coins', fmt(me.ranch.treats || 0)), P('🏚️', 'Barn', `${b} / ${bc}`, b / bc, b >= bc ? 'full' : ''), P('🌾', 'Farm level', fm.lv, (fm.xp || 0) / F0.xpForLevel(fm.lv))] }; }
+  const me = S.me; if (!me) return null; const P = (icon, label, val, pct, cls) => ({ icon, label, val: String(val), pct: pct === undefined || pct === null ? null : Math.max(0, Math.min(1, pct)), cls: cls || '' });
   if (S.inBsm && me.bsm) { const b = me.bsm, L = G.combatLevel(b.xp), x0 = G.SKILL_XP[L] || 0, x1 = G.SKILL_XP[L + 1] || x0 + 1;
     return { mode: 'bsm', pills: [P('🕳️', 'Floor · best B' + b.best, 'B' + BSM.depth, null, 'big'), P('👾', BSM.clear ? 'Find the hatch' : 'Enemies', BSM.clear ? 'Clear!' : BSM.ents.size), P('🔩', 'Scrap', fmt(b.scrap || 0)), P('⚔️', 'Combat level', L, (b.xp - x0) / (x1 - x0))] }; }
   if (S.inMine) { const M = me.mine, cap = G.bpCap(M), used = Object.values(M.bp).reduce((a, n) => a + n, 0), lv = G.skillLevel(M.xp || 0), a = G.SKILL_XP[lv], b2 = G.SKILL_XP[Math.min(G.MINING_MAX, lv + 1)], auto = !!G.prisonLv(me, 'autosell');
     return { mode: 'mine', pills: [auto ? P('💠', 'Shards (auto-sell)', fmt(M.shards || 0), null, 'big') : P('🎒', used >= cap ? 'Backpack full · sell!' : 'Backpack', `${used} / ${cap}`, used / cap, 'big' + (used >= cap ? ' full' : '')),
       ...(auto ? [] : [P('💠', 'Shards', fmt(M.shards || 0))]), P('⛏️', 'Mining level', lv, lv >= G.MINING_MAX ? 1 : ((M.xp || 0) - a) / Math.max(1, b2 - a)),
       P('💲', 'Ore value', $('mpMult').textContent), P('📜', 'Contract', $('mpCtr').textContent), P('⚡', 'Ore Rush', $('mpRush').textContent), P('🕳️', 'Mined', $('mpReset').textContent)] }; }
-  if (S.inCas) return { mode: 'cas', pills: [P('💵', 'Cash', '$' + fmt(me.cash), null, 'big'), P('🎲', 'Your bet', '$' + fmt(casBet()))] };
   if (!S.f && pkNear() && ((S.pkz || 0) > 0.6 || S.pkRun)) { const K = G.PARKOUR, cp = S.pkRun ? S.pkRun.cp : S.pkCpBest || 0;
     return { mode: 'climb', pills: [P('⏱️', S.pkRun ? 'Timed run' : 'Not timed (start pad)', S.pkRun ? ((now - S.pkRun.t0) / 1000).toFixed(1) + ' s' : '—', null, 'big'), P('🚩', 'Checkpoint', `${cp} / ${K.CP.length}`, cp / K.CP.length), P('🧗', 'Next', K.SECS[cp] || 'The top!')] }; }
   return null;
@@ -7181,10 +6850,8 @@ function modeBarPills(now) {
 /* 🎛️ each mode's top-right panel is its HUD (the counters above) and its buttons sit in one bar at the bottom centre (#modeActions).
    The buttons are moved there once (same elements, same handlers); on touch screens everything stays in the panel. */
 const MODE_UI = {
-  farm: { panel: () => _ranchHud, after: () => $('ranEra'), move: () => [$('ranSeeds') && $('ranSeeds').previousElementSibling, $('ranSeeds'), _ranchHud && _ranchHud.querySelector('.lh-btns')] },
   mine: { panel: () => $('minePanel'), after: () => $('minePanel').querySelector('.mp-head'), move: () => [...$('minePanel').querySelectorAll('.mp-actions'), $('minePanel').querySelector('.mp-hint')] },
   bsm:  { panel: () => $('bsmPanel'), after: () => $('bsmPanel').querySelector('.mp-head'), move: () => [...$('bsmPanel').querySelectorAll('.mp-actions')] },
-  cas:  { panel: () => $('casHud'), after: () => $('casHud').querySelector('.lh-t'), move: () => [$('casHud').querySelector(':scope > .lh-btns'), ...$('casHud').querySelectorAll(':scope > .cas-sec'), $('casLeave') && $('casLeave').parentElement] },
 };
 function modeActionsFor(mode) {
   if (TOUCH) return null; const U = MODE_UI[mode], panel = U && U.panel(); if (!panel) return null;
@@ -7202,7 +6869,7 @@ function updateModeBar(now) {
     const host = panel || $('hud'), anchor = panel ? U.after() : null;
     if (panel && anchor && anchor.nextElementSibling !== box) anchor.after(box); else if (!panel && box.parentElement !== host) host.append(box);
     box.classList.toggle('in-panel', !!panel); }
-  $('stats').classList.toggle('hidden', !!(S.inRanch || S.inMine || S.inBsm || S.inCas));   /* the tower panel belongs to the world */
+  $('stats').classList.toggle('hidden', !!(S.inMine || S.inBsm));   /* the tower panel belongs to the world */
   const k = o ? JSON.stringify(o) : ''; if (k === MODEBAR.k) return; MODEBAR.k = k;
   box.classList.toggle('hidden', !o); if (!o) return; box.className = 'mb-' + o.mode + (box.parentElement && box.parentElement.id !== 'hud' ? ' in-panel' : '');
   box.innerHTML = ''; for (const p of o.pills) box.append(el('div', { class: 'mb-pill ' + p.cls }, el('i', {}, p.icon), el('div', { class: 'mb-txt' }, el('b', {}, p.val), el('span', {}, p.label), p.pct === null ? null : el('div', { class: 'mb-bar' }, el('div', { style: `width:${Math.round(p.pct * 100)}%` })))));
@@ -7211,10 +6878,8 @@ function updateCommon(dt, now, t) {
   updateModeBar(now);
   tickClouds(dt);
   if (S.me) {   // the cash counter rolls toward the real number instead of jumping
-    const target = S.me.cash; S.cashShown ??= target;
-    S.cashShown += (target - S.cashShown) * Math.min(1, dt * (target < S.cashShown ? 14 : 6));
-    if (Math.abs(target - S.cashShown) < Math.max(0.5, Math.abs(target) * 1e-4)) S.cashShown = target;
-    setText('cash', '$' + fmt(S.cashShown));
+    S.cashShown = cashRoll(JUICE.cash, S.me.cash, now);   /* J2: eased tween, lands exactly on the real number */
+    if (S.cashShown !== JUICE.cash.shown) { JUICE.cash.shown = S.cashShown; setText('cash', '$' + fmt(S.cashShown)); }
   }
   for (let i = S.floats.length - 1; i >= 0; i--) {
     const f = S.floats[i]; f.t += dt; f.h += dt * 1.2; v3.set(f.x, f.h, f.y).project(camera);
@@ -7363,4 +7028,4 @@ function zAudit(root = scene) {
   }
   return out;
 }
-window.__ct = { handP0: HAND_P0, life, portals, bsmGallery, bsmPose, fishMode: () => fishMode(), pkMode: () => pkMode(), S, send, HOLD, BTN, clouds, openModal, closeModal, pkUseDay, music, mining, RAN, MP, fpGun, fpHand, fpPick, FP_PICK, BSM, camera, scene, crack, zAudit, startMyRagdoll, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts
+window.__ct = { handP0: HAND_P0, life, portals, bsmGallery, bsmPose, pkMode: () => pkMode(), purr: () => purrMode(), S, send, HOLD, BTN, clouds, openModal, closeModal, pkUseDay, music, mining, MP, fpGun, fpHand, fpPick, FP_PICK, BSM, camera, scene, crack, zAudit, startMyRagdoll, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts

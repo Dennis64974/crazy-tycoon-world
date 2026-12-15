@@ -1,0 +1,21 @@
+// node scripts/test-freight.js
+const assert = require('node:assert/strict');
+const G = require('../shared/game.js');
+const rates = { iron_ore: 2, coal: 1, sand: 0 };
+assert.equal(G.freightOffer({}, 0, false), null);
+const local = G.freightOffer(rates, 0, false);
+assert.deepEqual(local, { ore: 'coal', target: 135, seconds: 180, rush: false });
+assert.equal(G.freightOffer(rates, 600000, true).ore, 'iron_ore');
+assert.equal(G.freightOffer(rates, 600000, true).target, 300);
+const start = () => ({ ...local, count: 0, asc: 0, end: 180000 });
+const job = start();
+assert.equal(G.freightTick(job, 100000, 100, 0), undefined);
+assert.equal(job.count, 100);
+const resumed = JSON.parse(JSON.stringify(job));
+assert.equal(G.freightTick(resumed, 179999, 40, 0), 'paid');
+assert.equal(resumed.count, 135);
+assert.equal(G.freightTick(resumed, 179999, 40, 0), undefined);
+assert.equal(G.freightTick(job, 180000, 35, 0), 'missed');
+assert.equal(G.freightTick(job, 180001, 50, 0), undefined);
+assert.equal(G.freightTick(start(), 1000, 135, 1), 'missed');
+console.log('Mountain Express tests passed');

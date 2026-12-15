@@ -18,7 +18,7 @@ const finish = (code) => { try { srv.kill(); } catch {} setTimeout(() => { try {
 
 async function bot(name, login) {
   const ws = new WebSocket(`ws://localhost:${PORT}`), b = { ws, me: null, toasts: [], tp: null, zaps: 0 };
-  ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'welcome') b.id = m.id; if (m.t === 'me') b.me = m; else if (m.t === 'toast') b.toasts.push(m); else if (m.t === 'tp') b.tp = m; else if (m.t === 'zap') b.zaps++; });
+  ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'welcome') b.id = m.id; if (m.t === 'me') b.me = { ...b.me, ...m }; else if (m.t === 'toast') b.toasts.push(m); else if (m.t === 'tp') b.tp = m; else if (m.t === 'zap') b.zaps++; });
   await new Promise((r, j) => { ws.on('open', r); ws.on('error', j); });
   b.send = (m) => ws.send(JSON.stringify(m));
   b.act = async (m, ms = 350) => { b.toasts = []; b.send(m); await wait(ms); return b.toasts; };

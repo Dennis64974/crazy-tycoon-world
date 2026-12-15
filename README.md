@@ -1,7 +1,7 @@
 # Crazy Tycoon World
 
 A browser MMO tycoon game: a Node.js server and a three.js client sharing one procedurally generated world. Build factory
-towers, mine ore, farm and fish alongside other players.
+towers, mine ore, and take on raids alongside other players.
 
 ## Running it
 

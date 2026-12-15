@@ -18,7 +18,7 @@ const IDS = Object.keys(G.ENEMIES);
 
 async function bot(name) {
   const ws = new WebSocket(`ws://localhost:${PORT}`), b = { ws, me: null, toasts: [], msgs: [], bt: null, floor: null };
-  ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'me') b.me = m; else if (m.t === 'toast') b.toasts.push(m); else if (m.t === 'bt') b.bt = m; else { if (m.t === 'bsmFloor') b.floor = m; if (m.t && m.t.startsWith('bsm')) b.msgs.push(m); } });
+  ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'me') b.me = m.d ? { ...(b.me || {}), ...m } : m; else if (m.t === 'toast') b.toasts.push(m); else if (m.t === 'bt') b.bt = m; else { if (m.t === 'bsmFloor') b.floor = m; if (m.t && m.t.startsWith('bsm')) b.msgs.push(m); } });
   await new Promise((r, j) => { ws.on('open', r); ws.on('error', j); });
   b.send = (m) => ws.send(JSON.stringify(m));
   b.act = async (m, ms = 300) => { b.toasts = []; b.send(m); await wait(ms); return b.toasts; };

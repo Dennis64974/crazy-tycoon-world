@@ -1,7 +1,7 @@
 {
   "name": "crazy-tycoon-world",
   "version": "0.1.0",
-  "description": "A browser MMO tycoon: shared world, factories, critters, heists and a community monument.",
+  "description": "A browser MMO tycoon: shared world, factories, parkour, heists and a community monument.",
   "main": "server.js",
   "private": true,
   "scripts": {
@@ -9,13 +9,10 @@
     "online": "node scripts/online.js",
     "check": "node scripts/check.js",
     "deploy": "node scripts/deploy.js",
-    "test:ranch": "node scripts/test-ranch.js",
-    "test:ranch-server": "node scripts/test-ranch-server.js",
     "test:raid-server": "node scripts/test-raid-server.js",
     "test:prison-server": "node scripts/test-prison-server.js",
     "test:parkour": "node scripts/test-parkour.js",
     "test:recovery": "node scripts/test-recovery.js",
-    "test:fishing": "node scripts/shot-fishing.js --loop",
     "test:basement": "node scripts/test-basement-server.js"
   },
   "dependencies": {

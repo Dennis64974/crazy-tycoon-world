@@ -3,15 +3,13 @@
 // (at least 3 loops), then crossfades into the next one of that place. Walking into another place crossfades on the spot.
 // The tracks were picked from the pack's metadata (tags, energy, brightness) and re-encoded to ~112 kbps Ogg Vorbis.
 //
-//   const music = createMusic({ ctx: () => audioContext, volume: () => 0..1, mood: () => 'day' | 'night' | 'mine' | 'basement' | 'farm' | 'casino' | 'climb' });
+//   const music = createMusic({ ctx: () => audioContext, volume: () => 0..1, mood: () => 'day' | 'night' | 'mine' | 'basement' | 'climb' });
 //   music.start(); music.duck(secs); music.nowPlaying()
 const TRACKS = {
   day: [['sketchbook-2024-07-03.ogg', 'Sketchbook 2024-07-03'], ['sketchbook-2024-01-24-02.ogg', 'Sketchbook 2024-01-24'], ['patreon-challenge-06.ogg', 'Patreon Challenge 06'], ['three-red-hearts-penguin-town.ogg', 'Penguin Town'], ['piecemeal.ogg', 'Piecemeal'], ['sketchbook-2025-11-12.ogg', 'Sketchbook 2025-11-12']],
   night: [['sketchbook-2024-11-07.ogg', 'Sketchbook 2024-11-07'], ['sketchbook-2024-09-25.ogg', 'Sketchbook 2024-09-25'], ['sketchbook-2024-11-20.ogg', 'Sketchbook 2024-11-20'], ['ludum-dare-32-05.ogg', 'Ludum Dare 32 05']],
   mine: [['ludum-dare-30-05.ogg', 'Ludum Dare 30 05'], ['ludum-dare-28-07.ogg', 'Ludum Dare 28 07'], ['sketchbook-2024-03-20-02.ogg', 'Sketchbook 2024-03-20'], ['ludum-dare-28-03.ogg', 'Ludum Dare 28 03']],
   basement: [['three-red-hearts-penguins-vs-rabbits.ogg', 'Penguins vs Rabbits'], ['three-red-hearts-out-of-time.ogg', 'Out of Time'], ['sketchbook-2024-10-30.ogg', 'Sketchbook 2024-10-30'], ['vgma-challenge-20.ogg', 'VGMA Challenge 20']],
-  farm: [['troubadeck-08-the-fanciest-mud.ogg', 'The Fanciest Mud'], ['troubadeck-36-end-of-the-rainbow.ogg', 'End of the Rainbow'], ['troubadeck-42-round-and-round.ogg', 'Round and Round'], ['troubadeck-02-leapfrogs.ogg', 'Leapfrogs']],
-  casino: [['patreon-challenge-03.ogg', 'Patreon Challenge 03'], ['schmoovin.ogg', 'Schmoovin'], ['patreon-challenge-07.ogg', 'Patreon Challenge 07']],
   climb: [['ludum-dare-30-09.ogg', 'Ludum Dare 30 09'], ['ludum-dare-28-08.ogg', 'Ludum Dare 28 08'], ['sketchbook-2024-12-26.ogg', 'Sketchbook 2024-12-26']],
 };
 const FADE = 2.5, MIN_PLAY = 150, LEVEL = 0.55;   /* crossfade seconds · a track plays at least this long (and 3 loops) · loops are mastered loud */

@@ -37,7 +37,6 @@ const finish = (code) => { try { browser.kill(); } catch {} try { srv.kill(); } 
   await ev(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})); true`);
   const send = (m) => ev(`window.__ct.send(${JSON.stringify(m)}); true`);
   const V = (expr) => ev(`(()=>{const V=window.__ct.pkMode().V; return ${expr};})()`);
-  const key = (k, down) => ev(`window.dispatchEvent(new KeyboardEvent('${down ? 'keydown' : 'keyup'}',{key:${JSON.stringify(k)}})); true`);
 
   // ---- the park ----
   await send({ t: 'pkrEnter' }); await wait(2500);

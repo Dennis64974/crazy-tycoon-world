@@ -18,7 +18,13 @@ const finish = (code) => { try { srv.kill(); } catch {} setTimeout(() => { try {
   await wait(2500);
   const ws = new WebSocket(`ws://localhost:${PORT}`);
   let me = null, toasts = [], hits = [], other = [];
-  ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'me') me = m; else if (m.t === 'toast') toasts.push(m); else if (m.t === 'mineHit') hits.push(m); else other.push(m); });
+  ws.on('message', (d) => {
+    const m = JSON.parse(d);
+    if (m.t === 'me') {
+      me = m.d ? { ...me, ...m } : m;
+      for (const k of m.del || []) delete me[k];
+    } else if (m.t === 'toast') toasts.push(m); else if (m.t === 'mineHit') hits.push(m); else other.push(m);
+  });
   await new Promise((r, j) => { ws.on('open', r); ws.on('error', j); });
   const send = (m) => ws.send(JSON.stringify(m));
   const act = async (m, ms = 350) => { toasts = []; send(m); await wait(ms); return toasts; };

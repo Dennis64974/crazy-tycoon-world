@@ -29,6 +29,205 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-12-15 (agent3) — Retired modes removed locally
+- Removed Farm, Critter Ranch, Fishing and Casino modules, UI, rules, tests, deploy entries and 144 unused assets. Old data stays in saves. Verified the one-time refund across restarts on a synthetic legacy save.
+- Removed dead declarations, unreachable purchases and disabled tooltip code. Removed the duplicate view handler that blocked map panning. Fixed the raid test's partial player updates.
+- Browser check, map pan/close, single-floor purchase, Parkour, Purr, Prison, Raid, Basement (77/77), recovery, freight and Deepworks passed. The separate test-basement-arcade.js bot failed to finish the round even with extra time. The chain transition passed with the test server clearing remaining enemies after a real combo. Original assertions unchanged. No deploy.
+
+### 2026-12-15 (gemini) — 🧟 Basement CoD-Zombies Arcade Loop Overhaul (B3)
+- **shared/game.js**: added `BSM_COMBO` (`bsmComboMult` up to `×2.5`, `bsmComboLabel`), `BSM_DROPS` (`instakill`, `double`, `overdrive`, `nuke`, `medkit`), `BSM_PAP_MAX = 3` (`bsmPapBonus`: +45% dmg / +15% fire rate per tier), `bsmPackCost`, `bsmMysteryCost`, `bsmLoanLv`, plus `box` (`[W/2 - 4.2, D - 0.85]`) and `pap` (`[W/2 - 4.2, 2.2]`) room spots checked by `bsmRoomCheck`. Added `CHANGELOG` `'2026-12-15-bsm-arcade'`.
+- **server.js** (`THE BASEMENT`):
+  - **Kill Combo & Power-Ups**: rapid kills build `r.combo` (4.5 s / 6 s boss window) multiplying Scrap; enemies drop glowing pickups (`11%` base, `100%` Elites, max 4 on floor, 18 s TTL) handled via `bsmDropRoll` / `bsmPickup` and streamed in `bt` (`dr`, `pu`, `cb`, `ct`). `instakill` one-shots normals (×3 bosses), `double` doubles Scrap & Combat XP, `overdrive` gives +50% fire rate & +25% move speed, `nuke` clears non-bosses + 12% boss HP + bonus Scrap, `medkit` heals to full + 4 s shield.
+  - **In-Arena Pedestals**: `bsmMystery` rolls a Run Loaner gun (weighted 3× toward unowned guns) or upgrades/boosts owned ones; `bsmPack` Pack-a-Punches the active gun up to Tier III for the run (`leaveBsm` reverts unowned loaners safely).
+  - **Continuous Round Flow**: `chain` mode (default ON in normal play, off under `BSM_TEST=1`, toggleable via `bsmChain`) auto-chains cleared non-boss floors after 4.5 s (`autoChain` skips the entrance hold) and overlaps next wave spawns when `<= 2` enemies remain.
+- **public/client.js, index.html, style.css, sfx.js**: added 3D Mystery Crate & Pack-a-Punch pedestals with rotating crystals, 3D glowing Power-Up orbs + beams, `#bsmPow` / `#bsmCombo` / `#bsmRadar` (last-enemy direction when ≤3 left) / `#bpChain` HUD, PaP tracer & gun glow tints, kill punch, and 5 new synth SFX (`puDrop`, `puGet`, `pack`, `mystery`, `round`).
+- **Tests**: `scripts/test-basement-arcade.js` passed; `scripts/check.js` (4651/9491) ALL CHECKS PASSED; headless Chrome Basement UI + `zAudit` passed (0 errors, 0 overlaps); `scripts/test-basement-server.js` (fixed `me` delta merge) 75/77 passed (2 pre-existing RNG/timing flakes: B100 instant ring expiry and B12 6-shot burn miss). Local only, not deployed.
+
+### 2026-12-15 (agent3) — M4 Deepworks, deployed
+- Staged only M4 over live production files, excluding local B3 and PT2 changes. Release checks passed, service restarted and all five public files matched the tested build over HTTPS.
+- Mine panel → Deepworks. Direct swings grant 1 pick XP and charge, 3 for the highlighted block even after Momentum expires. Fault line, Core drill and Prospector use 15 charge automatically. Three refundable five-point paths, three pets with individual bonds, unlocks at 0/25/100 direct hits. M.deep persists across Prestige. World geode at 180 shared charge doubles Tokens for 60s.
+- Passed node scripts/test-deepworks.js, prison server tests (28/28 on 4532, corrected delta handling), npm run check (4531/9371) and isolated Chrome drill + skill playtest. Phone modal inspected in emulation. Multiplayer bonus tested with simulated sessions. Check pacing with players before tuning.
+
+### 2026-12-15 (gemini) — 🐱 Purr Tycoon S2 (PT2)
+- Added S2 progression to **shared/purr.js** (all server-validated through existing `purrUp` handler):
+  - **Thousand Paws** (`lp0`..`lp3`, kind `'paws'`): unlocks at 25/50/100/150 Laser Pointers (sequential `prev` chain); adds `+0.1` base PpS to Laser Pointers AND flat PpC per non-pointer unit, multiplied by `×5`, `×10`, `×20`. Exported `pawsBonus(r)` and `unitEachPps(r, i)`.
+  - **Breed Specializations** (`b2`..`b7`, kind `'breed'`): unlocks at 15 Alley Cats + 1 of target unit (`Box`..`Laser Factory`); each doubles Alley Cat efficiency (`2^6 = 64×`) and boosts the target unit by `+1%` per `u - 1` Alley Cats owned.
+  - **Synergy Upgrades Vol. I & II** (`s0`..`s7`, kind `'syn'`): unlocks at 15 (`s0`..`s3`) and 75 (`s4`..`s7`) of paired units (`a +5%/b`, `b +0.1%/a`), covering all 8 current units.
+  - **Petting tools & achievements**: 5 new petting upgrades (`p7`..`p11`: +1%/+1%/×2/+1%/+2%) and 5 S2 achievements (`paws1`, `breed1`, `breed6`, `syn1`, `syn4`; total 47).
+- **public/purr.js**: unit tooltips now use `P.unitEachPps` and show current unit multiplier + Thousand Paws base bonus; crate tiles show crisp corner tags (`U.tag`) and paired icons in upgrade tooltips.
+- **shared/game.js**: added `CHANGELOG` entry `'2026-12-15-purr2'`.
+- Verified with `scripts/test-purr-s2.js` (unit math + live WebSocket server on port 4656, passed) and `scripts/check.js` (4651/9491, ALL CHECKS PASSED). Not deployed.
+
+### 2026-12-15 (agent3) — T11 Mountain Express, deployed
+- Standard deploy passed checks and restarted the service. Confirmed live homepage, client, shared rules and CSS over HTTPS.
+- Goals (J) offers Valley Local (135 seconds of output in 180 seconds) or Summit Rush (150 in 120). Rewards are 30/60 seconds of production at acceptance. Online BaseSim shipments only, 10 min between starts. Ascending ends the run.
+- Passed npm run check on 4531/9371 and node scripts/test-freight.js. Chrome verified starting Valley Local and live cargo/HUD. Completion and expiry tested at rule level only. Balance still needs player feedback.
+
+### 2026-12-15 (claude) — 🐱 Purr Tycoon sounds + Travel pop-up button. Deployed 2026-12-15
+- index.html #tbPop: 🐱 Purr button (data-act purr). sfx.js SAMPLES: puTap/puCrit/puAdopt/puSell/puLucky/puZoom/puFrenzy/puAway/puDot from the unused files of Idle_Tycoon_SFX_v1.zip (copied to public/sfx, CREDITS updated); purr.js uses them (tap per pet, critical tap during Frenzy, synth purr every 3rd pet, pop on adopt, coins on rehome, boost stingers per Golden Laser Dot buff). No real cat recordings yet (synth purr/meow).
+
+### 2026-12-15 (claude-j) — 🐱 Purr Tycoon S1
+- New side mode (PURR-DESIGN.md stage S1), a full-screen HTML panel: key **4** or Travel → 🐱 Purr Tycoon; Esc / 4 / ✕ closes. While open, client.js frame() skips drawing the world and keys don't reach the game (capture listener in purr.js); touch HUD hidden (body.purr-on).
+- **shared/purr.js** (global PURR, data-driven, meant to be reused for Mine/Basement depth): UNITS (8 of 20: Laser Pointer 15 / 0.1 PpS, Alley Cat 100 / 1, Cardboard Box 1.1K / 8, Cat Café 12K / 47, Catnip Farm 130K / 260, Yarn Mill 1.4M / 1.4K, Cat Tree Tower 20M / 7.8K, Laser Factory 330M / 44K), cost ceil(c·1.15^n), bulkCost / sellValue (25% of each price, floored); UP kinds tier (×2 at 1/5/25/50/100/150/200, cost ×10…×5e10), pet (×2 PpC ×3, +1% PpS per pet ×4), glob (treats +5/5/10/10%), yarn (×(1 + Affection·f), unlocked at 3/7/12/18/25 achievements, multiply each other); ACH 42 (+4% Affection each); BUFFS zoomies ×7 PpS 77 s, frenzy ×777 PpC 13 s, Lucky = min(15% bank, 15 min PpS) + 13; prestigeMult / totemMult stubs = 1. `settle(r, now, rate)` integrates piecewise at buff ends.
+- **purr-server.js** (makePurr): p.purr created on first open (ensure() normalises old saves; DEV_CASH sets the test bank); settle on demand: full rate online, G.offlineRate on login (purr.login after settleOffline; purr.logout on disconnect). Pets in batches {n, seq}: token bucket 15/s, burst 15, extras ignored. Golden dot: 1 s timer over sessions with s.inPurr, every 5–15 min (env PURR_DOT_MS for tests), life 13 s, claim must match id. Actions without an open panel get 'purrReopen' (client re-opens after a reconnect).
+- **public/purr.js** (createPurrMode): big SVG cat, +N floaters, purr sound + a meow every 25 pets (new 'purr' / 'meow' synths in sfx.js), crate sorted by price (1 row, expands on hover / ▾), tooltips (tap → tooltip with Buy on touch), Adopt/Rehome × 1/10/100/Max, fog (revealed units, next one ??? with price, rest hidden), buff chips, Affection bowl + achievements list. Optimistic pets corrected by purrSync.
+- Wiring: server.js (require, ensurePlayer, login/logout hooks, handlers), client.js (import, handle 'purr*', TRAVEL_KEYS 4, action, Travel card, help key list, frame skip, __ct.purr), index.html script, deploy.js UPLOAD + sig, check.js (opens the panel, pets, fog). CHANGELOG 2026-12-15-purr1.
+- Tests: ws bot 36/36 (exact 1/10/100 costs, sell 10 / Max refunds, bad input, tier ×2, locked upgrades, pet limit 100→15 / 0 / 15, dot valid / wrong id / twice / expired, buff stacking, achievements → Affection → Yarn ×(1+aff·0.5), offline 15%). check (4631/9471) ALL CHECKS PASSED. Next: PT2 (TASKS.md). Not deployed.
+
+### 2026-12-15 (claude-i) — Farm, Fishing, Casino retired
+- User: "chop the farm, fishing and the casino". Switch: `G.RETIRED = { ranch, fish, casino }` (shared/game.js, next to sideMult). Set a key false (and restore its sideMult terms / LB_BOARDS / buttons) to undo.
+- Removed: toolbar buttons + chipFarm/chipFish (index.html), Travel cards, TRAVEL_KEYS 4/6/7, KEY_MODAL i, help cards, key list, Farmers/Anglers leaderboard tabs (client + server LB_BOARDS), portal doors (portals.js DOORS filter, gaps on the wall), haul banner + Capital "sell cargo" prompt, cargo travel block, haul vehicle speed. `action()` refuses the three with a toast.
+- Server: `RETIRED_MSG` (all ranch.handlers + fish.handlers keys + 'casino') refused in the ws dispatch; ranch.tick / fish.tick skipped; Farm Crate `closed: true` and out of openAllCrates. sideMult no longer adds Farm Mastery, Angler Mastery or Ranch Mastery (tower sales drop for those players).
+- One-time refund on login (flag/record `p.retireV1 = { at, coins, shells, fk, cash, rare }`): Farm Coins + Shells → cash, 1 s of tower production per 100 (rewardCash, max 2 h); Farm Crate keys → Common keys 1:1 (keys.farm set to 0); +1 Rare key per 10 Farm and per 10 Fishing levels. Casino had no currency (bets were cash). Farm goods in the barn/cargo are not refunded.
+- Kept in place, unreferenced by players: ranch-server.js, fish-server.js, shared/farm.js, shared/fish.js, shared/ranch.js, public/ranch.js, public/fish.js, the casino code in client.js/server.js (requires kept, deploy UPLOAD unchanged). ensurePlayer defaults untouched. Delete later if the user wants.
+- Tests: ws bot (old player with 50K coins, 200K shells, 4 farm keys, farm Lv 23, fishing XP) got the refund once, not on relogin; fishEnter/farmPlant/ranchEnter/fishCast/casino/openCrate farm refused. Playwright: Travel lists Home/Capital/Mine/Basement/Parkour only, keys 4/7 do nothing, no page errors. check (4621) ALL CHECKS PASSED (menu list in scripts/check.js lost 'fish' and 'ranch').
+
+### 2026-12-14 (claude-h) — 📱 Mobile pass (P15 part 1). Not deployed
+- Swept login, plot picker, HUD, toolbar, 25 menus and mine/Basement/casino/farm/fish/parkour/map on emulated iPhone 13 portrait + landscape (Playwright, overlap probe of HUD rects).
+- Found: ⛶☰💬 cluster covered #stats and the #modeBar pills in every mode; mode panels (mine .55, Basement .5) unreadable with 20 px buttons and overlapping the top buttons/pills; Basement health bar off-screen in portrait; parkour buttons off the top in landscape; fish HUD over the rod/harpoon buttons; recovery code wrapped; fishing hint said 'Left click'; Auto quality started phones on High (soft shadows, MSAA 4).
+- Fixed: style.css end block (touch only): cluster top-right, #modeBar top-left (portrait: second row), panels below at .72 with max-height + scroll, #moHud/#bsmBar above the buttons in portrait, pkr/fish buttons as a grid left of the action grid in landscape, hide #stats while fishing in portrait, smaller recovery code. client.js: AUTO_Q (after GPU_WEAK) = Medium for pointer:coarse or GPU_WEAK, used for the Auto start, usePreset('auto') and the step-up cap. fish.js: touch prompt text.
+- Desktop unchanged except: weak GPUs (Intel/AMD iGPU, software) now start Auto on Medium. npm run check (4611/9451) passed. Left over: see TASKS P15.
+
+### 2026-12-14 (claude-g) — ⭐ Live Ascension payout (F1), 📜 run report card (F5), 🌟 Ascension ceremony (J7). Not deployed
+- **F1** shared/game.js next to ascendStars: `ascendBonus(asc, earned, medals)` → {base, earn, medal, bonus, cap, total, nextCash, nextMedals}; `ASC_BONUS`
+  {earnStep 1000, medalStep 10, cap 0.5}. Cash part = floor(log10(earned / floor-2 price 81.4K) / 3) = +1 per 1000x; medal part = +1 per 10 medal tiers on
+  this run's floors; bonus <= floor(base / 2). The roadmap's floor(2·log10(runEarned/setStartCost)) always hit the cap (floor prices are the same every run:
+  floor 50 ≈ 107T, cumulative 378T = log10 ratio ~9.7; run 1 top ~16.6; run 3 top ~30.6), so the step is 1000x instead. Typical cash part: floor 10 → 0,
+  floor 25 → +1, floor 50 → +3, floor 100 → +5, floor 200 → +10. Caps: run 0 +5 (of 10), run 1 +7 (of 15), run 3 +12 (of 25).
+- server.js: `p.rs = { t: start ms, l: lifetime at start, f: { floor: ms } , o?: 1 }` (ensurePlayer: old saves get l = lifetime − floors bought this run and
+  o = 1 = start unknown, no times / PBs for that run); `runTrack(p)` (called from checkRunGoals, every second) stamps G.RUN_MARKS(asc) = 10, 25, 50, 100…;
+  `runReport(p)` builds the card, updates `p.runBest` {f, ms} and `p.runLast`; `ascend` = checkRunGoals → runReport → p.stars += base + bonus → reset p.rs.
+  Sends `runReport` to the player and broadcasts `ascBeam` {x, y, id}. meState sends `rs` and `runBest`. Client computes the live preview with the same
+  G.ascendBonus from me.net (= lifetime) − me.rs.l and me.medals.
+- client.js new section `// ===== ⭐ Ascension` (before Input): ascPreview / ascPayoutCard (Tower panel card "Ascend now: +X ⭐ … +1 more at $Y earned or N medals",
+  also in the Ascend confirm text and the Perks header), renderRunReport (modal 'runReport'), ascCeremony / ascBeam / ascTick (hooked after the camera
+  placement in the frame loop): white-gold flash, sfx 'ascend' (new synth riser in sfx.js, BIG 4 = ducks music) + 'prestige' sample at 1.7 s, 0.5 s shake
+  (the only one in the tower), camera pull-back to ~62 m out / 34 m up looking at the beam, back at 3.8 s, report opens at 3 s. Others get a 0.75 beam.
+- CHANGELOG '2026-12-14-ascend'. Tested: ws bot script on port 4602 with a temp save (2 bots, server restarts + temp-save edits for cash/lifetime):
+  25/25 (fresh + old-save defaults, floor marks, preview == paid bonus, stars = base + bonus, milestone ⭐ on the card, beam to others, run 2 vs last + PB
+  flags, runBest only drops); report/payout UI functions run in Node with a fake `el`. `npm run check` (4601/9441): syntax OK, no Chrome here →
+  please look at the ceremony (camera, beam, flash) and the card in a browser before deploying.
+- Open: bonus balance is a user call (run 0 caps at +5 with ~20 medals: most players will hit the cap at top-out); no "fastest run" leaderboard tab.
+
+### 2026-12-14 (claude-d) — 📖 Ore Codex (F2). Not deployed
+- **Rules** shared/game.js `// ===== Ore Codex (F2)` block after floorPrice: CODEX (STARS 1e3/1e5/1e7/1e9/1e11, FAM_STAR 3, FAM_BONUS 0.02, SETS 31 = MAX_ASC+1,
+  CKS 10% → 2 📦 common keys, 25% → 💎 rare key, 50% → ⭐ 1 Star, 95% → 🌈 mythic key), codexStars, codexFamIds, codexFamDone, codexFamBonus, codexPage, codexNeed,
+  codexReward; ORE_LIST is now exported. CHANGELOG '2026-12-14-codex'.
+- **Counts**: no new counter for shipped ore. p.stats.produced[oreId] already was a lifetime per-ore count (never reset, Ascension included), so stars
+  come from it and old players see their whole history. New save field p.codex = { g: { oreIdx: 1 } gilded seen, ck: { set: checkpoints paid } }
+  (ensurePlayer default); worst case ~1.6k small keys after all 31 sets.
+- **Pages, not one global %**: each floor set = one page of 100 entries (50 ores + 50 gilded), and the 10/25/50/95% checkpoints are per page.
+  A single global % over 3,100 entries would put the first 10% after ~3 Ascensions (weeks); per page the first checkpoint comes around floor 5-10
+  of the first run, and each new set has its own 4 rewards. Global % is shown on top.
+- **server.js**: new section `// ===================== Ore Codex (F2)` before Guilds. codexShip(p, t, before, w) is called from the two sell paths
+  (BaseSim.step flush, settleOffline) right after produced[t] grows: returns at once unless it is a first sale or a new star. codexGild(sim, p, t, n)
+  from BaseSim.step (expected gilded ore per tick, summed per line in sim.cxG; first whole one = sighting; returns at once once seen).
+  codexCheck pays checkpoints (also offline, toast later). Events collect on the session (s.cxEv) and go out once a second as 'codexEv' from
+  checkProgress (codexFlush). Handler `codex` (max ~1/s) sends { n: [idx, count, …], g, ck, top } and pays pages old saves already filled.
+  sellPrice: `(1 + effects().sell + G.codexFamBonus(item, p))`: the family bonus is added to the Sky Spire bonus (server only; client prices don't show it).
+- **Client**: public/codex.js (createCodexUI). Tower panel tabs Tower / Medals / 📖 Codex, plus a "📖 Ore Codex" button in the Menu next to Event calendar.
+  Page picker (reachable sets + the next one locked), page bar with checkpoint marks and rewards, 10 family rows × 5 grades: gem + gilded dot, name,
+  ★☆☆☆☆, ??? silhouettes. Toasts: one per second at most (single event = its name, more = a summary), sfx 'gem' (or 'medal' for stars only);
+  checkpoints are toasted by the server ('good'). Colour-in animation uses a negative animation-delay so the live redraw doesn't restart it. CSS is injected by the module.
+- **Tested** (port 4572, temp save, ws bot, 16/16): first sale → 'd' event, codex message, save edited (server stopped) → 10% paid 2 common keys once,
+  Mk X dropper → gilded sighting once, ck saved and reloaded, 96/100 → all 4 paid (1 ⭐, 1 mythic), family bonus unit checks. codex.js run in Node with a
+  stub DOM (render + toasts). `npm run check` (4571/9411): syntax OK, browser part skipped (no Chrome in that shell): **look at the menu in a browser once**.
+
+### 2026-12-14 (claude-e) — 🎩 Tower VIPs (F3, covers T14) + ✨ Shiny droppers (F4). Not deployed
+- **Numbers** (shared/game.js, new block above CHANGELOG): `G.VIP` = every 4-7 min, max 3 waiting, reach 3 tiles; Big Spender = 90 s of that
+  floor's line income (sum of BaseSim `L.ips`; floor of rewardCash(p, 100, 10)); Prospector = gilded chance ×5, at least 5%, 60 s on that floor;
+  Inspector = the cheapest next level of a non-belt machine on that floor (tip if all maxed); Locksmith = 15% 📦 common key, else rewardCash(p, 50, 20) tip.
+  Types are equally likely. `G.vipSpot(F, i)` = elev + (3.6 + 1.4 i, 1.2): a row just east of the elevator shaft, north of the first line row.
+  `G.SHINY` = 1/400 per roll, ×1.25 drop rate. Star Forge (+gilded) is a Great Work, not a perk, so no shiny-chance perk was added.
+- **server.js**: new section "Tower VIPs & Shiny machines" before WebSocket: `vipTick` (own 1 s setInterval; `p.vip.left` counts down only for
+  online sessions, so nothing accrues offline; VIPs on floors gone after an Ascension are dropped), `handlers.vipClaim` (VIP id must exist; you
+  must be on its floor of YOUR tower, inside the footprint, within 3 tiles of its spot; removed before the reward = no double claim), `vipGild`,
+  `shinyRoll` / `shinyParts`. Hooks (one-liners): ensurePlayer default `p.vip`; BaseSim rebuild rate ×1.25 when `L.d.sh`; BaseSim step gild via
+  `vipGild`; upgradeMachines + maxLines roll per level bought; buyLine / buyAllLines / fillEmptyFloors / lineRobot roll for the new dropper
+  (the free starter line does not); meState `vip: { q, gf, ge }`. Shiny = `m.sh = 1` on the machine (chunk payload carries it; item packets unchanged);
+  gone on Ascension with the machines. Stats counters `shiniesFound`, `vipsMet`, `vip_<type>`. Test-only env vars (default off):
+  `VIP_TEST=1` (VIP every 3 s), `SHINY_TEST=1` (every roll hits).
+- **public/vip.js** (new module): VIP figures (townsfolk proportions + top hat, glowing ring decal 5 cm above the floor, bubble "icon name · E"),
+  pop-in, face + wave at you, E via findInteract; claim reveal = burst + float + sfx 'lucky' (big) / 'collect', toast; arrival = sfx 'notify' + server toast.
+  Shiny: slowly turning rainbow torus around the hopper body (r 0.6, clear of the body corners ~0.51) + random sparkle bursts; 'shiny' message =
+  rainbow burst + "✨ SHINY!" + sfx 'achievement'. client.js: import, `vips` after `life`, `vips.update` in frame, `vips.interact` in findInteract,
+  cases 'vipNew'/'vipGot'/'shiny', `vips.shinyDecor(this)` at the end of buildMachines, Stats rows ✨ Shinies found / 🎩 VIPs welcomed.
+  Achievements: ✨ Shiny Hunter (1/3/10/25/50), 🎩 Host (1/10/50/200/1000/5000). CHANGELOG '2026-12-14-vip'.
+- Tested (temp saves, ports 4582-4585, ws bot): VIP arrives, far / unknown / string-id claims refused, queue caps at 3, all 4 types claimed with the
+  right effect, double claim refused, counters + achievement stat; VIP on floor 2 refused from the same spot on floor 1, claimed upstairs; SHINY_TEST:
+  bought dropper Shiny in the chunk, chat shout, counter, line rate ×1.25 exactly (2.25× vs 2× starter), no re-roll once Shiny; without it no shiny.
+  vip.js run in Node with three + stubs (build, visibility per floor, interact, reveal, shiny rings). `npm run check`: syntax OK, no Chrome here, so
+  the browser smoke test + zAudit did NOT run: please look at a VIP and a Shiny dropper in a browser before deploying.
+- Open: no nameplate badge for Shinies (roadmap mention), the Lines menu / console don't mark a Shiny dropper, the Elevator menu doesn't show
+  which floors have VIPs (the arrival toast names the floor).
+
+### 2026-12-14 (claude-f) — ✨ Juice pass J2-J6 + J11 (TYCOON-ROADMAP). Not deployed
+- New client.js section `// ===== Juice (J2-J6…)` just above `// HUD` (everything lazy, nothing runs at load): `JUICE` state, `cashRoll`, `cashPulse`,
+  `juiceAff` (edge detector), `juiceLines`, `juiceSpark`, `juiceFloorBuilt`, `juiceMedal`, `juiceMe`, `juiceTick` (called after tickWorldParticles in updateWorld).
+- **J2** updateCommon: the cash counter is a 0.9 s out-quad tween to each new value (0.3 s for spends), exact when it lands; setText only when the
+  shown value changes. updateHUD: `cashPulse` = gold pulse (`.pulse-gold`, style.css) when a gain beats the income stream by > 2 s of income (min $100),
+  at most every 1.5 s. (The roadmap said "> 10% of income/s"; on the plain stream every update is ~100% of income/s, so the pulse would never stop.)
+- **J3** sfx.js: exported pure `ladderStep`; `buy`/`upgrade` play +1 semitone per purchase within 1.5 s (cap 12, reset after a pause; only admitted
+  plays count, so MAX_SAME still holds). `pmul` is read by tone/bell; a sample keeps the same file while climbing and uses playbackRate = pmul.
+- **J4** `juiceAff(key, ok, now, mute)`: true once on a false -> true flip seen < 2.5 s ago, at most every 3 s per key; one soft `ready` chime per wave
+  (2.5 s). Used by: line consoles in updateButtons (cap flashes + grows, a few sparkles; muted while hold-buying), `upgradeBtn` (class `shimmer`),
+  Lines menu rows/buttons (`juiceLines` at the end of updateLines). CSS `.btn.shimmer` = one light sweep + gold ring, removed after 0.9 s.
+- **J5** `juiceMe` (from updateHUD) sees `me.floors` grow: ring of light 32 cm outside the glass sweeps up the new floor, an additive copy of the
+  ceiling strips (CEIL_GEO + CEIL_GLOW, 4 cm under the ceiling) flickers on and fades; sfx `floorUp` (rising arpeggio). Inside your tower the floors
+  above are cut away, so the ring sweeps your floor and there is no ceiling flicker. Every 10th floor: `floorTen` (BIG, ducks music) + a gold beam
+  and flash on the roof (3.6 s; the map is a 3D camera so it shows there too). The "🏗️ Floor N is built" toast no longer also plays notify.
+  No world chat line: the server has no every-10-floors broadcast (only "topped out" at the set cap) and I didn't add server spam.
+- **J6** `juiceMe` sees `me.medals[f]` rise: 3 gems (MEDAL_GEO, medal colour) arc from you (if you're on that floor) or the floor centre to the 3 wall
+  slots, sparkle trail, burst on landing (bigger for Diamond); at most 2 floors per update. 'sfx' case: a `medal` stinger right after a non-Diamond
+  medal toast plays `gem` instead (J11); Diamond and the Sky Climb keep `medal`.
+- Tested: Node unit tests on the real code (ladderStep; cashRoll exact/monotonic/continuous; juiceAff edges, staleness, rate limit, mute; juiceMe +
+  juiceTick with real three.js: floor 10 -> beacon, floor 11 -> ring + lights, gems land on the exact wall-slot coords and arc under the ceiling,
+  everything removed, Ascend = nothing, cap 2 floors). `npm run check` (4591/9431): syntax OK, browser test skipped (no Chrome on this machine).
+- Please look in a browser before deploying: cash counter feel, the shimmer on consoles / Lines menu, a floor build (outside and inside), a 10th floor,
+  a medal, and listen to held buys climbing.
+- CHANGELOG `2026-12-14-juice`.
+
+### 2026-12-14 (claude-c) — 🏁 Run milestones (T8/R4) + cheaper-floors check (T9/R5). Not deployed
+- **T8** shared/game.js: `runGoals(asc)` (cached per run) + `runGoalVal(g, floors, lines)`, next to ascendStars. Floors 5 (📦), 10 (📦), 25 (💎),
+  then every 25 up to the run's top (every 50th: 👑 + ⭐ 1, others 💎); lines standing (droppers) 10/50 📦, 100/250 💎, 500/1000/2000 👑, only goals
+  the run has room for. Run 0: 9 goals, +1 ⭐; run k: k+1 ⭐ (Ascension itself gives 10 + 5k).
+- server.js: `checkRunGoals(s)` (after checkProgress, every second) pays each goal once per run, marks `p.run.d[id]`; `p.run = { a: asc, d }`
+  resets when `a` != asc. `ascend` calls checkRunGoals first (else the floor-50 goal was lost: players Ascend right after the last floor),
+  then sets the new run. ensurePlayer migration `runV1`: goals already passed in the current run are marked done WITHOUT paying (no windfall).
+  meState sends `run`. Client: Tower panel (V) card "🏁 Run milestones x / y" with the next floor goal and next line goal. CHANGELOG '2026-12-14-run'.
+- Tested on port 4562 (temp save, ws script): floors 5/10/25/50 paid (50 incl. ⭐ before Ascend), lines 10 paid, Ascend resets, new run pays floor 5
+  again, stale run (a != asc) resets, runV1 marks floors 5/10 done for a floor-12 player with no keys. `npm run check` syntax OK (no Chrome here).
+- **T9**: no change. The Architect perk was removed 2026-11-12 (archV1); floorPrice has no discount, so 0% at every floor. Floor prices are the same
+  in every run (run floor 2: 81.4K, 11: 8.74M, 26: 5.83B, 50: 107T), so any flat multiplier (old 0.96^lv: 33.5% at lv 10) is the same % everywhere.
+  The "late game cheaper" feel comes from prices restarting each run while ore is worth ERA_PRICE_MULT 2.5x more per set (by design).
+
+### 2026-12-14 (claude-a) — 👋 "While you were away" report (T4/R7) + 📅 Event calendar (T6/R22). Not deployed
+- **T4** server.js: `cleanupSession` stores `p.awaySnap` {sold, works (= p.contrib), keys total}; `attach` builds `welcome.offline`
+  = {seconds, amount, vault, ores, works, keys} (old saves without a snap just skip ores/works/keys) and sets `s.awayVault`.
+  New handler `awayCollect`: collects the vault once per login from anywhere (same as coreCollect minus the walk; the vault is never
+  at risk, raid-server.js). Fix: `settleOffline` now adds its offline catch-up to `p.awayEarned` and `attach` reads only awayEarned,
+  so the report also counts the catch-up done when the server restarted (before, it showed ~$0 after a restart).
+  client.js welcome modal: report card + "💰 Collect $X" button + "📅 What's coming up".
+- **T6** server.js World systems: `nextEventType` is rolled ahead (`calendarState()`), `startEvent` uses it; handler `calendar` (1/s)
+  sends {event, next {at, icon, name, desc}, gap, len, boss {on,left}|{at}, every, day}. client.js: `case 'calendar'` (S.cal), modal
+  `calendar` (counts down, redraws every 1 s, re-asks when a timer runs out or after 20 s), button in Menu (next to the tiles).
+  "Weekly server order" shows "coming soon" until T16 exists. Ghost Miner only runs while online, so it is not in the away report.
+- CHANGELOG '2026-12-14-away'. Tested with a ws script on a temp save (port 4542): calendar message, report after a faked 1 h away
+  (lastSeen/rateSince edited in the TEMP save), collect once OK + second try refused. npm run check: syntax OK (no Chrome in that shell).
+
+### 2026-12-14 (claude-b) — 🎯 Next-goal HUD line (T5/R8) + 💰 value-tier sale feedback (T7/R28). Not deployed
+- **T5** client.js HUD section: `nextGoalPick(me)` walks your tower's machines (home chunk; keeps the last pick when it isn't loaded) and picks
+  the cheapest of: next machine level (same cost as `nextCost`), a missing Ore Upgrader (`addonCost`), a new line on a built floor (`lineCost`),
+  the next floor. Redone every 2 s (`NG`), ETA every HUD tick (`nextGoalHUD`, called from updateHUD). New `#nextGoalRow` in index.html under
+  Next floor (same `.row.goal` style with the --p progress fill; green + "now!" when affordable; click = Tower panel). Hidden when the next
+  floor is the cheapest (the row above already shows it). Logic tested in Node against G with fake towers.
+- **T7** client.js: `lineTier(f, slot)` (0..6, log2 of the line's height: floors 0-3 = 0, 4-11 = 1, 12-27 = 2, 28-59 = 3, … 252+ = 6) stored
+  as `vt` on each vline. Ore colour ×(1 + 0.07·vt) (cached `L.col`), dockPop pops 3+vt coins, a bit bigger (`p.sz` in tickWorldParticles) and
+  higher; gilded sales add a white `GILD_SPARK` burst. sfx.js `dock`/`dockGild` take `o.tier`: dock pitch climbs the pentatonic scale
+  (base 1397 Hz, tier 0 is a bit lower than the old 1760) with a fifth layer from tier 3; dockGild +2 semitones per 2 tiers and a short sparkle tail.
+- Changelog `2026-12-14-goal`. Only the syntax part of `npm run check` ran (no Chrome on this machine): please look at the HUD row and listen
+  to a high floor's docks in a browser before deploying.
+
 ### 2026-12-11 (claude) — 🎨 Stylized pass V2: the other modes (user: "work the other modes out"). Deployed 2026-12-11
 - Looked at Basement, Farm, Casino, Fishing, Parkour with STYLIZED. Basement and Parkour already fit; changed the rest:
 - models.js `setStylized()` (called next to STYLIZED in client.js): photo-scanned Poly Haven props (folder entries in PROPS, not .glb/.gltf

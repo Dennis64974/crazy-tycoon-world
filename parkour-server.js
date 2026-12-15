@@ -6,7 +6,7 @@
 const PKR = require('./shared/parkour.js');
 
 module.exports = function makeParkour(ctx) {
-  const { G, send, toast, err, meState, sfxTo, bump, pledgePoints, sysChat, goHome, allPlayers, leaveOthers } = ctx;
+  const { G, send, toast, err, meState, sfxTo, bump, pledgePoints, sysChat, goHome, allPlayers } = ctx;
   const K = PKR, now = () => Date.now();
   const ok = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
   const stat = (r, k, n = 1) => { r.st[k] = (r.st[k] || 0) + n; };
@@ -23,7 +23,7 @@ module.exports = function makeParkour(ctx) {
   // ---- in / out ----
   function enter(s) {
     if (s.inPkr) return; if (s.inMine || s.inBsm) return err(s, 'Leave the mine or the Basement first.');
-    leaveOthers(s); const p = s.p; ensure(p); s.inPkr = true; s.pkrRun = null; goHome(s); bump(p, 'pkrVisits'); send(s, meState(s));
+    const p = s.p; ensure(p); s.inPkr = true; s.pkrRun = null; goHome(s); bump(p, 'pkrVisits'); send(s, meState(s));
   }
   function leave(s) { if (!s.inPkr) return; s.inPkr = false; s.pkrRun = null; send(s, { t: 'pkrLeft' }); send(s, meState(s)); }
 

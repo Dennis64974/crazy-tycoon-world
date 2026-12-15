@@ -15,6 +15,7 @@ module.exports = function makePrison(ctx) {
   function ensure(p) {
     const M = p.mine; M.tok ??= 0; M.ixp ??= 0; M.tench ??= {}; M.runes ??= []; M.rs ??= []; M.charms ??= 0; M.mana ??= 0; M.manaAt ??= Date.now();
     while (M.rs.length < P.sockets(M)) M.rs.push(null);
+    M.deep ??= { xp: 0, charge: 0, skills: [0, 0, 0], pet: 0, bonds: [0, 0, 0], art: 0, swings: 0 };
   }
   const rb = (p, id) => P.runeBonus(p.mine, id);
   const manaOf = (p, now = Date.now()) => P.manaNow(p.mine, now, rb(p, 'wellspring'));
@@ -38,25 +39,70 @@ module.exports = function makePrison(ctx) {
   function momentum(s, b, x, y, z, now) {
     const p = s.p, M = p.mine, wait = P.MOMENTUM.wait(P.tLv(M, 'momentum')) * 1000, T = s.moT;
     let hit = false;
-    if (T && T[0] === x && T[1] === y && T[2] === z && now - (s.moAt || 0) <= wait) { s.mo = (s.mo || 0) + 1; hit = true; setMana(p, manaOf(p, now) + P.MANA_PER_HIT, now); bump(p, 'momentumHits'); }
+    const onTarget = !!T && T[0] === x && T[1] === y && T[2] === z;
+    if (onTarget && now - (s.moAt || 0) <= wait) { s.mo = (s.mo || 0) + 1; hit = true; setMana(p, manaOf(p, now) + P.MANA_PER_HIT, now); bump(p, 'momentumHits'); }
     else if (T && !b[geo().MI(T[0], T[1], T[2])] && now - (s.moAt || 0) <= wait) { /* the target was blown up or the mine reset: no penalty */ }
     else s.mo = 0;   /* a miss, or too slow: the streak is gone */
     if ((s.mo || 0) > (p.stats.bestMomentum || 0)) p.stats.bestMomentum = s.mo;
-    return { hit, mult: P.momentumMult(s.mo, M, rb(p, 'surge')) };
+    return { hit, onTarget, mult: P.momentumMult(s.mo, M, rb(p, 'surge')) };
   }
   const speedMult = (s) => P.momentumSpeed(P.momentumMult(s.mo || 0, s.p.mine, rb(s.p, 'surge'))) * (1 + rb(s.p, 'swift'));
-  const dropMult = (p) => 1 + rb(p, 'bounty');
+  const petMult = (d, i) => d.pet === i ? 1 + P.petPct(d) / 100 : 1;
+  const dropMult = (p) => (1 + rb(p, 'bounty')) * petMult(p.mine.deep, 2);
   const shardMult = (p) => 1 + rb(p, 'shardsoul');
   const keyMult = (p) => 1 + rb(p, 'keyfinder');
-  const xpMult = (p) => 1 + rb(p, 'scholar');
+  const xpMult = (p) => (1 + rb(p, 'scholar')) * (1 + .04 * p.mine.deep.skills[2]) * petMult(p.mine.deep, 1);
   /* every broken block drops 🎟️ Tokens */
-  function blockGain(p, B) { const M = p.mine, t = (B.tokens || 0) * P.TOKEN_RATE * (1 + 0.1 * P.tLv(M, 'finder')) * (1 + rb(p, 'tokenizer')); M.tok = (M.tok || 0) + t; if (t > 0) bump(p, 'tokensEarned', t); }
+  function blockGain(p, B, charged) {
+    const M = p.mine, d = M.deep;
+    const t = (B.tokens || 0) * P.TOKEN_RATE * (1 + 0.1 * P.tLv(M, 'finder')) * (1 + rb(p, 'tokenizer'))
+      * petMult(d, 0) * (1 + .03 * d.skills[1]) * (geode.until > Date.now() ? 2 : 1) * (charged && d.skills[1] === 5 ? 2 : 1);
+    M.tok += t; if (t > 0) bump(p, 'tokensEarned', t);
+  }
+
+  // ===== Deepworks. Apply once per accepted swing, never per secondary block.
+  const geode = world.geode ??= { hits: 0, until: 0 };
+  function strike(s, b, broken, hit, now) {
+    const d = s.p.mine.deep, gain = hit ? 3 : 1, level = P.pickLevel(d), bond = P.bond(d.bonds[d.pet]);
+    d.xp += gain; d.charge += gain; d.swings++; d.bonds[d.pet]++;
+    if (level < P.pickLevel(d)) toast(s, '⛏ Pick level ' + (level + 1) + ' • Spend a point in Deepworks!', 'good');
+    if (bond < P.bond(d.bonds[d.pet])) toast(s, P.PETS[d.pet].name + ' reached bond ' + (bond + 1) + '!', 'good');
+    for (const pet of P.PETS) if (pet.unlock === d.swings) toast(s, pet.name + ' joined your crew! Equip in Deepworks.', 'good');
+    if (now >= geode.until && (geode.hits += gain) >= P.GEODE) {
+      geode.hits = 0; geode.until = now + 60000;
+      for (const miner of sessions.values()) if (miner.inMine && !miner.inBsm) toast(miner, '💎 Server geode cracked! Double Tokens for 60 seconds.', 'good');
+    }
+    if (d.charge < P.chargeMax(d)) return;
+    d.charge -= P.chargeMax(d);
+    if (d.skills[0] === 5) setMana(s.p, manaOf(s.p, now) + 10, now);
+    const { MW, MD, MI, H } = geo(), [x,y,z] = broken[0], id = b[MI(x,y,z)];
+    const seen = new Set(broken.map(q => MI(...q)));
+    function add(a, h, c) {
+      if (a < 0 || a >= MW || h < 0 || h >= H || c < 0 || c >= MD) return;
+      const i = MI(a,h,c);
+      if (!b[i] || seen.has(i) || (d.art === 2 && b[i] !== id)) return;
+      seen.add(i); broken.push([a,h,c]);
+    }
+    function cross(h, r) {
+      for (let j = 1; j <= r; j++) { add(x+j,h,z); add(x-j,h,z); add(x,h,z+j); add(x,h,z-j); }
+    }
+    if (d.art === 0) cross(y, 3);
+    else if (d.art === 1) {
+      for (let j = 1; j <= 6; j++) { add(x,y-j,z); if (j % 2 === 0) cross(y-j, 1); }
+    } else {
+      const limit = broken.length + 12;
+      for (let r = 1; r <= 3; r++) for (let a = -r; a <= r; a++) for (let h = -r; h <= r; h++)
+        for (let c = -r; c <= r && broken.length < limit; c++) if (a*a+h*h+c*c <= r*r) add(x+a,y+h,z+c);
+    }
+    return d.art;
+  }
   /* ✳️ Infuser XP: every point of Mining XP also lands in the spendable pool */
   function onXp(p, xp) { if (xp > 0) p.mine.ixp = (p.mine.ixp || 0) + xp; }
   /* the part of `me` the client needs */
   function view(s) {
     const M = s.p.mine, now = Date.now();
-    return { tok: Math.floor(M.tok || 0), ixp: Math.floor(M.ixp || 0), tench: M.tench || {}, runes: M.runes || [], rs: M.rs || [], charms: M.charms || 0,
+    return { deep: M.deep, geode: s.inMine ? { hits: geode.hits, left: Math.max(0, Math.ceil((geode.until-now)/1000)) } : null,
+      tok: Math.floor(M.tok || 0), ixp: Math.floor(M.ixp || 0), tench: M.tench || {}, runes: M.runes || [], rs: M.rs || [], charms: M.charms || 0,
       mana: Math.floor(manaOf(s.p, now)), manaCap: P.manaCap(M, rb(s.p, 'wellspring')), mo: s.mo || 0, moT: s.moT || null };
   }
   function pollsView(p) {
@@ -80,6 +126,17 @@ module.exports = function makePrison(ctx) {
 
   // ---------------- client messages ----------------
   const handlers = {
+    deepworks(s, m) {
+      if (!s.inMine || s.inBsm || !m) return;
+      const d = s.p.mine.deep, i = m.i;
+      if (!Number.isInteger(i) || i < 0 || i >= 3) return;
+      if (m.action === 'pet' && d.swings >= P.PETS[i].unlock) d.pet = i;
+      else if (m.action === 'art') d.art = i;
+      else if (m.action === 'learn' && P.points(d) > 0 && d.skills[i] < 5) d.skills[i]++;
+      else if (m.action === 'reset' && d.skills.some(Boolean)) d.skills.fill(0);
+      else return;
+      sfxTo(s, 'upgrade'); done(s);
+    },
     /* 🎟️ buy a Token enchant level. m = { key } */
     tokenEnchant(s, m) {
       const M = s.p.mine, k = m && m.key; if (typeof k !== 'string' || !Object.prototype.hasOwnProperty.call(P.TOKEN_ENCH, k)) return err(s, 'Unknown enchant.');
@@ -129,5 +186,5 @@ module.exports = function makePrison(ctx) {
   };
   /* test-only cheat (scripts/test-prison-server.js runs the server with PRISON_TEST=1) */
   if (process.env.PRISON_TEST === '1') handlers.prisonDev = (s, m) => { const M = s.p.mine; for (const k of ['tok', 'ixp', 'charms', 'mana']) if (typeof m[k] === 'number') M[k] = m[k]; if (typeof m.mana === 'number') M.manaAt = Date.now(); if (m.rule) world.runeRule = m.rule; if (Array.isArray(m.rs)) M.rs = m.rs; if (Array.isArray(m.runes)) M.runes = m.runes; if (m.closePolls) for (const q of world.polls) q.ends = 0; if (m.tick) { acc = 99; tick(0); } if (m.tench) M.tench = m.tench; done(s); };
-  return { P, ensure, nextTarget, momentum, speedMult, dropMult, shardMult, keyMult, xpMult, blockGain, onXp, view, pollsView, tick, handlers, manaOf, setMana, rb };
+  return { P, ensure, strike, nextTarget, momentum, speedMult, dropMult, shardMult, keyMult, xpMult, blockGain, onXp, view, pollsView, tick, handlers, manaOf, setMana, rb };
 };

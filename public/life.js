@@ -1,8 +1,7 @@
 // 🌿 Ambient life: the things that make places feel lived in. Purely visual, client-only, no server state.
 //   Overworld: townsfolk strolling the sidewalks and the hub plazas (they wave when you walk up), pigeons that peck and
 //   scatter when you run at them, bird flocks overhead, butterflies and drifting pollen by day, fireflies and bats at night.
-//   Other places: dust in the Mine, embers in the Basement, gold sparkles in the Casino, gulls at Fishing, birds and
-//   butterflies on the Farm and in the Parkour Park.
+//   Other places: dust in the Mine, embers in the Basement, sparkles and birds in the Parkour Park.
 // Everything is instanced (a handful of draw calls whatever the count) and scales with the graphics quality.
 // Where the townsfolk and pigeons may walk comes from a "walk map": the area around you rendered once from above into a
 // small depth texture (anything taller than 40 cm blocks), refreshed when you move away or every 30 s.
@@ -33,7 +32,7 @@ export function createLife(ctx) {
     gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 
-  // ================================================================ MOTES (pollen, fireflies, dust, embers, sparkles, spray)
+  // ================================================================ MOTES (pollen, fireflies, dust, embers, sparkles)
   const MOTE_N = 240;
   const MOTES = {
     pollen:  { n: 110, col: [1.0, 0.95, 0.8], br: 0.55, size: 0.07, box: 26, y0: -1.2, y1: 6, wind: [0.45, 0.04, 0.18], wander: 0.25, tw: 0.25 },
@@ -41,7 +40,6 @@ export function createLife(ctx) {
     dust:    { n: 170, col: [1.0, 0.85, 0.6], br: 0.3, size: 0.05, box: 18, y0: -1.4, y1: 4, wind: [0.04, 0.01, 0.02], wander: 0.08, tw: 0.2 },
     ember:   { n: 110, col: [3.0, 1.1, 0.35], br: 0.9, size: 0.075, box: 24, y0: -1.4, y1: 7, wind: [0.1, 0.55, 0.05], wander: 0.35, tw: 0.8, flick: true },
     sparkle: { n: 80, col: [3.0, 2.3, 0.9], br: 0.9, size: 0.1, box: 20, y0: -1, y1: 4.5, wind: [0, 0.06, 0], wander: 0.15, tw: 1, twinkle: true },
-    spray:   { n: 90, col: [0.9, 0.95, 1.0], br: 0.35, size: 0.06, box: 26, y0: -1.4, y1: 5, wind: [0.7, 0.05, 0.25], wander: 0.3, tw: 0.3 },
   };
   const mGeo = new THREE.BufferGeometry(), mPos = new Float32Array(MOTE_N * 3), mCol = new Float32Array(MOTE_N * 3);
   mGeo.setAttribute('position', new THREE.BufferAttribute(mPos, 3).setUsage(THREE.DynamicDrawUsage)); mGeo.setAttribute('color', new THREE.BufferAttribute(mCol, 3).setUsage(THREE.DynamicDrawUsage));
@@ -75,7 +73,7 @@ export function createLife(ctx) {
     mGeo.setDrawRange(0, N); mGeo.attributes.position.needsUpdate = true; mGeo.attributes.color.needsUpdate = true;
   }
 
-  // ================================================================ FLYERS (birds, bats, gulls): circle a wandering flock centre
+  // ================================================================ FLYERS (birds, bats): circle a wandering flock centre
   const FLY_N = 16;
   const flyBody = inst(BG(new THREE.SphereGeometry(0.1, 8, 6)), mat('#ffffff', { rough: 0.9 }), FLY_N);
   const flyWingGeo = BG(new THREE.BoxGeometry(0.42, 0.015, 0.16).translate(0.23, 0, 0));   /* hinge at the body */
@@ -83,7 +81,6 @@ export function createLife(ctx) {
   const flyTail = inst(BG(new THREE.ConeGeometry(0.07, 0.2, 4).rotateX(-Math.PI / 2)), flyBody.material, FLY_N);
   const FLYERS = {
     bird: { n: 12, body: '#2b2d36', wing: '#3a3d48', sc: 1, h0: 22, h1: 38, r0: 10, r1: 26, w0: 0.25, w1: 0.45, flap: 9, glide: 0.45 },
-    gull: { n: 9, body: '#f1f5f9', wing: '#cbd5e1', sc: 1.35, h0: 11, h1: 22, r0: 9, r1: 24, w0: 0.18, w1: 0.32, flap: 5, glide: 0.7 },
     bat:  { n: 10, body: '#111118', wing: '#1c1c26', sc: 0.6, h0: 5, h1: 12, r0: 5, r1: 14, w0: 0.7, w1: 1.3, flap: 17, glide: 0.05, jitter: 1 },
   };
   const fl = Array.from({ length: FLY_N }, () => ({ a: rnd() * TAU, r: 0, h: 0, w: 0, ph: rnd() * TAU, glide: 0, gt: rnd() * 3, dir: rnd() < 0.5 ? -1 : 1, rj: rnd() * TAU }));
@@ -312,12 +309,9 @@ export function createLife(ctx) {
     switch (place) {
       case 'world': if (S.f > 0 || S.towerChunk) return { mote: 'dust' };   /* indoors */
         return night > 0.55 ? { mote: 'firefly', fly: 'bat', peds: 0.45, pigeons: 0, bf: 0 } : { mote: 'pollen', fly: 'bird', peds: 1, pigeons: 1, bf: night > 0.3 ? 0 : 1 };
-      case 'ranch': return night > 0.55 ? { mote: 'firefly', fly: 'bat' } : { mote: 'pollen', fly: 'bird', bf: 1 };
       case 'pkr': return { mote: 'sparkle', fly: 'bird' };
-      case 'fish': return { mote: 'spray', fly: 'gull' };
       case 'mine': return { mote: 'dust' };
       case 'bsm': return { mote: 'ember' };
-      case 'cas': return { mote: 'sparkle' };
       default: return {};
     }
   }

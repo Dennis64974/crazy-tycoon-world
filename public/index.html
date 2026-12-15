@@ -26,8 +26,9 @@
       <div class="row"><span>Income</span><b id="income">$0/s</b></div>
       <div class="row"><span>Earned</span><b id="net">$0</b></div>
       <div class="row goal" id="nextFloorRow" title="Build it at the console on your top floor, or in the Tower panel (V)"><span id="nextFloorLbl">🏗️ Next floor</span><b id="nextFloor">$0</b></div>
+      <div class="row goal hidden" id="nextGoalRow" title="Next goal: the cheapest thing left to buy in your tower and when you can afford it. Click: Tower panel (V)"><span id="nextGoalLbl">🎯 Next</span><b id="nextGoal"></b></div>
       <div class="row small"><span>Location</span><b id="where">-</b></div>
-      <div class="chips"><span id="chipStars" class="chip hidden" title="Prestige Stars: spend them in the Prestige Shop (K)">⭐ 0</span><span id="chipRank" class="chip">⛏️ Rank A</span><span id="chipFarm" class="chip hidden" title="Farm Mastery: every farm level boosts what your tower sells (key 4 for the farm)">🌾 Lv 1</span><span id="chipBsm" class="chip hidden" title="Basement Mastery: your deepest Basement floor boosts what your tower sells (M to go down)">🔫 B0</span><span id="chipFish" class="chip hidden" title="Angler Mastery: your Fishing level and trophy tiers boost what your tower sells (key 7 to fish)">🎣 Lv 1</span><span id="chipPkr" class="chip hidden" title="Parkour: Runner Mastery stars lift your tower sales (key 8)">🏃 ⭐ 0</span><span id="chipKeys" class="chip hidden"></span></div>
+      <div class="chips"><span id="chipStars" class="chip hidden" title="Prestige Stars: spend them in the Prestige Shop (K)">⭐ 0</span><span id="chipRank" class="chip">⛏️ Rank A</span><span id="chipBsm" class="chip hidden" title="Basement Mastery: your deepest Basement floor boosts what your tower sells (M to go down)">🔫 B0</span><span id="chipPkr" class="chip hidden" title="Parkour: Runner Mastery stars lift your tower sales (key 8)">🏃 ⭐ 0</span><span id="chipKeys" class="chip hidden"></span></div>
       <div class="chips" id="boostChips"></div>
       <div class="chips"><span class="chip hidden" id="chipVault" title="Your offline earnings: walk up to the Tower Core and press F">💰</span></div>
     </div>
@@ -54,7 +55,6 @@
     <div id="banner" class="hidden"></div>
     <div id="channel" class="hidden"><div class="lbl">Cracking vault…</div><div class="bar"><div id="channelFill"></div></div></div>
     <div id="crosshair" class="hidden"><span></span><i class="cl l"></i><i class="cl r"></i><i class="cl t"></i><i class="cl b"></i><b class="hx"></b><em>Click to look around</em></div>
-    <div id="btnInfo" class="hidden"></div>
     <div id="mapHint" class="hidden"><b>🌍 World Map</b> · drag to pan · WASD move (Shift faster) · wheel zoom · right-drag or Q/E rotate &amp; tilt · <kbd>M</kbd> / <kbd>Esc</kbd> back</div>
 
     <div id="bsmPanel" class="panel hidden">
@@ -68,11 +68,12 @@
       <div class="bar thin" title="Combat level"><div id="bpXpFill" style="background:linear-gradient(90deg,#38bdf8,#a78bfa)"></div></div>
       <div class="btnrow mp-actions">
         <button class="btn primary" id="bpArmory">🔫 Armory</button>
+        <button class="btn" id="bpChain" title="Auto-start the next floor when cleared">🔁 Chain: ON</button>
         <button class="btn" id="bpRankup">🎁 Crates</button>
         <button class="btn danger" id="bpLeave">🚪 Leave</button>
       </div>
     </div>
-    <div id="bsmBar" class="hidden"><div class="bbhp"><span id="bbHp">❤️ 100</span><div class="bar"><div id="bbHpFill"></div></div></div><div id="bbGuns"></div><div id="bbHeat" class="hidden" title="SMG heat: it locks for a moment when full"><div></div></div></div>
+    <div id="bsmBar" class="hidden"><div id="bsmPow"></div><div id="bsmCombo" class="hidden"><b id="bcMult">×1</b><span id="bcTxt"></span><div class="bar"><div id="bcFill"></div></div></div><div id="bsmRadar" class="hidden"></div><div class="bb-row"><div class="bbhp"><span id="bbHp">❤️ 100</span><div class="bar"><div id="bbHpFill"></div></div></div><div id="bbGuns"></div><div id="bbHeat" class="hidden" title="SMG heat: it locks for a moment when full"><div></div></div></div></div>
     <div id="bsmBanner"></div>
     <div id="bsmBoss" class="hidden"><div class="bbt"><span id="bsmBossName"></span><span id="bsmBossPh"></span></div><div class="bbb"><div id="bsmBossFill"></div></div></div>
     <div id="bsmHurt"></div>
@@ -96,9 +97,9 @@
         <button class="btn" id="mpEnchant">🛠️ Workshop</button>
         <button class="btn danger" id="mpLeave">🚪 Leave</button>
       </div>
-      <div class="small muted mp-hint">Hold click: mine (hit the 🎯 glowing block) · N: ☢️ nuke · F: chest / anvil / infuser · R: top</div>
+      <div class="small muted mp-hint">Hold to mine · Glowing targets give 3× charge · N Nuke · F Interact · R Top</div>
+      <button id="deepOpen" type="button"><span id="deepTitle">Deepworks</span><b id="deepCharge"></b><span class="bar"><span id="deepFill"></span></span><span id="deepEvent"></span></button>
     </div>
-    <div id="casHud" class="hidden panel"><div class="lh-t">🎰 CASINO</div><div class="lh-e">💵 <b id="casCash">$0</b></div><div class="small">Bet <b id="casBet">$0</b> · max <span id="casMax"></span> (25% of your cash)</div><div class="lh-btns"><button class="btn cas-pct" data-p="0">Min</button><button class="btn cas-pct" data-p="0.01">1%</button><button class="btn cas-pct" data-p="0.05">5%</button><button class="btn cas-pct" data-p="0.1">10%</button><button class="btn cas-pct" data-p="0.25">25%</button></div><div id="casRou" class="hidden cas-sec"><div class="small"><b>🎲 Roulette</b> · bet on: <span id="rouSel">nothing yet</span></div><div class="lh-btns"><button class="btn rou-pick" data-t="red">🔴 Red x2</button><button class="btn rou-pick" data-t="black">⚫ Black x2</button><button class="btn rou-pick" data-t="odd">Odd x2</button><button class="btn rou-pick" data-t="even">Even x2</button><button class="btn rou-pick" data-t="low">1-18 x2</button><button class="btn rou-pick" data-t="high">19-36 x2</button><button class="btn rou-pick" data-t="d1">1-12 x3</button><button class="btn rou-pick" data-t="d2">13-24 x3</button><button class="btn rou-pick" data-t="d3">25-36 x3</button><input id="rouNum" type="number" min="0" max="36" value="7" class="txt" style="width:56px"><button class="btn rou-pick" data-t="num">🎯 Number x36</button><button class="btn primary" id="rouSpin">🎲 Spin</button></div></div><div id="casBj" class="hidden cas-sec"><div class="small"><b>🃏 Blackjack</b> · <span id="casBjTxt">Deal to start (blackjack pays 3:2, dealer stands on 17)</span></div><div class="lh-btns"><button class="btn primary" id="bjDeal">Deal</button><button class="btn" id="bjHit">Hit</button><button class="btn" id="bjStand">Stand</button><button class="btn" id="bjDouble">Double</button></div></div><div id="casCrash" class="hidden cas-sec"><div class="small"><b>📈 Crash</b> · the multiplier climbs until it crashes: cash out in time!</div><div class="lh-btns"><button class="btn" id="crashBtn">📈 Start a round</button></div></div><div class="small" id="casLast">Click a slot machine, the wheel or Heads / Tails to play.</div><div class="small muted" id="casStats"></div><div class="lh-btns"><button class="btn danger" id="casLeave">🚪 Leave</button></div><details class="howto small muted"><summary>❓ Payouts</summary>Click a game to play. Slots up to x500 · Wheel x6 · Coin x1.94 · Roulette x36 · Crash · Blackjack 3:2 · free wheel spin daily · 6 leave</details></div>
     <div id="bossMe" class="hidden"><div class="bm-row"><span class="bm-l">❤️ YOU</span><div class="bm-track"><div id="bmHp"></div></div><span id="bmScrap">🔩 0</span></div><div class="bm-charge hidden" id="bmCharge"><div></div></div><div class="bm-ko hidden" id="bmKo">💀 KNOCKED OUT · back in <b>10</b>s</div><div class="bm-keys">F smash · F in the air: slam · hold Z: heavy slam · X: throw scrap · R: dodge · hit it from behind!</div></div>
     <div id="bossCombo" class="hidden"><div class="cl">⚔️ BOSS COMBO <b class="cn">0</b></div><div class="cm">×1.00</div><div class="cbarw"><div class="cbar"></div></div></div>
     <div id="comboHud" class="hidden"><div class="cl">🔥 COMBO <b class="cn">0</b></div><div class="cm">×1.00</div><div class="cbarw"><div class="cbar"></div></div></div>
@@ -111,13 +112,11 @@
       <button data-act="prestige" title="Permanent perks (Prestige Shop)"><i><img src="ui/icons/perks.png" alt="🌟" draggable="false"></i>Perks<kbd>K</kbd></button>
       <span class="tb-sep"></span>
       <div class="tb-travel" id="tbTravelWrap">
-        <button id="tbTravel" class="tb-trig" title="Go somewhere: mine, Basement, farm, casino, fishing, parkour, Great Works, raids (number keys 1-8)"><i class="tb-svg">🧭</i>Travel</button>
+        <button id="tbTravel" class="tb-trig" title="Go somewhere: mine, Basement, parkour, Great Works, raids (number keys 1-8)"><i class="tb-svg">🧭</i>Travel</button>
         <div class="tb-pop" id="tbPop">
           <button data-act="mine" title="Your mine"><i><img src="ui/icons/mine.png" alt="⛏️" draggable="false"></i>Mine<kbd>2</kbd></button>
           <button data-act="basement" title="The Basement shooter"><i><img src="ui/icons/basement.png" alt="🔫" draggable="false"></i>Basement<kbd>3</kbd></button>
-          <button data-act="ranch" id="tbRanch" class="hidden" title="Your farm: crops, animals, critter farmhands. Haul your harvest to the Capital market"><i><img src="ui/icons/farm.png" alt="🌾" draggable="false"></i>Farm<kbd>4</kbd></button>
-          <button data-act="casino" title="The Casino: slots, wheel, coin flip"><i><img src="ui/icons/casino.png" alt="🎰" draggable="false"></i>Casino<kbd>6</kbd></button>
-          <button data-act="fish" title="Fishing: cast, reel in, fight sea creatures, sail to new islands (menu: I)"><i><img src="ui/icons/fish.png" alt="🎣" draggable="false"></i>Fish<kbd>7</kbd></button>
+          <button data-act="purr" title="Purr Tycoon: pet the cat, adopt units, catch Golden Laser Dots"><i class="tb-svg">🐱</i>Purr<kbd>4</kbd></button>
           <button data-act="pkr" title="Parkour: worlds of courses, time trials and the Endless Spire; unlock moves (menu: I)"><i><img src="ui/icons/run.png" alt="🏃" draggable="false"></i>Run<kbd>8</kbd></button>
           <button data-act="works" title="Great Works of the Capital"><i><img src="ui/icons/works.png" alt="🏛️" draggable="false"></i>Works<kbd>L</kbd></button>
           <button data-act="raid" title="Raids: your laser door, blaster and cash crates"><i><img src="ui/icons/raid.png" alt="⚔️" draggable="false"></i>Raid</button>
@@ -183,12 +182,10 @@
   </div>
 
   <script src="/shared/game.js"></script>
-  <script src="/shared/ranch.js"></script>
-  <script src="/shared/farm.js"></script>
   <script src="/shared/raid.js"></script>
   <script src="/shared/prison.js"></script>
-  <script src="/shared/fish.js"></script>
   <script src="/shared/parkour.js"></script>
+  <script src="/shared/purr.js"></script>
   <script type="module" src="icons.js"></script>
   <script type="module" src="client.js"></script>
 </body>

@@ -13,11 +13,6 @@ export const PROPS = {
   crate:     ['wooden_crate_01', 0.62],
   crate2:    ['wooden_crate_02', 0.7],
   tnt:       ['Barrel_01', 1.05],      /* the red explosive barrel */
-  bucket:    ['wooden_bucket_01', 0.42],
-  planter:   ['planter_box_01', 0.75],
-  shrub:     ['shrub_sorrel_01', 0.7],
-  fern:      ['fern_02', 0.8],
-  firepit:   ['stone_fire_pit', 0.55],
   lantern:   ['wooden_lantern_01', 0.55],
   hammer:    ['sledgehammer_01', 0.95],
   /* streets */
@@ -37,21 +32,6 @@ export const PROPS = {
   extinguisher: ['korean_fire_extinguisher_01', 0.6],
   rack:      ['worn_metal_rack', 1.8],
   oiltin:    ['oil_tin', null],
-  /* casino */
-  armchair:  ['ArmChair_01', 0.95],
-  sofa:      ['Sofa_01', 0.9],
-  register:  ['CashRegister_01', null],
-  barstool:  ['bar_chair_round_01', null],
-  plant:     ['potted_plant_04', 1.3],
-  rtable:    ['round_wooden_table_01', null],
-  /* farm */
-  picnic:    ['wooden_picnic_table', null],
-  wbarrel:   ['wine_barrel_01', 1.0],
-  wcan:      ['watering_can_metal_01', 0.35],
-  ladder:    ['wooden_ladder', 2.6],
-  spade:     ['rusted_spade_01', 1.1],
-  seedtray:  ['seeding_tray_01', null],
-  compost:   ['compost_bags', null],
   /* the mine camp */
   mcrate:    ['old_military_crate', null],
   ammo:      ['ammo_box', null],
@@ -103,18 +83,13 @@ export const PROPS = {
   pkArrow:   ['kaykit-platformer/signage_arrow_stand_yellow.gltf', 2],
   pkHoop:    ['kaykit-platformer/hoop_blue.gltf', 4.7],
   pkBarrier: ['kaykit-platformer/barrier_2x1x1_red.gltf', 1],
-  /* ⛏️ KayKit Resource Bits + RPG Tools Bits (CC0, Kay Lousberg): ore and bars in the mine camp, casino gold, farm logs, harbour gear */
+  /* ⛏️ KayKit Resource Bits + RPG Tools Bits (CC0, Kay Lousberg): ore and bars in the mine camp */
   rGoldBars: ['kaykit-resources/Gold_Bars.gltf', 0.3],
-  rGoldStack: ['kaykit-resources/Gold_Bars_Stack_Small.gltf', 0.75],
   rSilverStack: ['kaykit-resources/Silver_Bars_Stack_Small.gltf', 0.75],
   rGoldOre:  ['kaykit-resources/Gold_Nuggets.gltf', 0.4],
   rSilverOre: ['kaykit-resources/Silver_Nuggets.gltf', 0.4],
   rIronOre:  ['kaykit-resources/Iron_Nuggets.gltf', 0.4],
   rCopperOre: ['kaykit-resources/Copper_Nuggets.gltf', 0.4],
-  rLogs:     ['kaykit-resources/Wood_Log_Stack.gltf', 1.2],
-  rPallet:   ['kaykit-resources/Pallet_Wood_Covered_A.gltf', null],
-  tRope:     ['kaykit-tools/rope_bundle_A.gltf', null],
-  tBucket:   ['kaykit-tools/bucket_metal.gltf', 0.5],
   /* ⛏️ Kenney Mini Dungeon: the mine */
   dSupport:  ['kenney-dungeon/wood-support.glb', 3.2],
   dBarrel:   ['kenney-dungeon/barrel.glb', 0.95],
@@ -158,31 +133,15 @@ export const PROPS = {
   hTree:     ['kenney-suburban/tree-large.glb', 4.6],
   hTreeS:    ['kenney-suburban/tree-small.glb', 3.4],
   hPlanter:  ['kenney-suburban/planter.glb', 0.9],
-  /* Kenney Graveyard Kit (farm: hay and pumpkins) + Cube Pets (the farm's dog, cat and bunnies) */
-  gHay:      ['kenney-graveyard/hay-bale.glb', 0.9],
-  gHayB:     ['kenney-graveyard/hay-bale-bundled.glb', 0.92],
-  gPumpkin:  ['kenney-graveyard/pumpkin.glb', 0.45],
-  gPumpkinT: ['kenney-graveyard/pumpkin-tall.glb', 0.52],
-  pDog:      ['kenney-pets/animal-dog.glb', 0.75],
-  pCat:      ['kenney-pets/animal-cat.glb', 0.55],
-  pBunny:    ['kenney-pets/animal-bunny.glb', 0.6],
   /* 🏙️ KayKit City Builder Bits (CC0, Kay Lousberg): street hydrants, traffic lights, Capital benches and bushes */
   ccHydrant: ['kaykit-city/firehydrant.gltf', 0.8],
   ccTraffic: ['kaykit-city/trafficlight_A.gltf', 3.6],
-  ccBench:   ['kaykit-city/bench.gltf', 0.45],   /* a long low bench: 0.45 m tall = 1.8 m long */
   ccBush:    ['kaykit-city/bush.gltf', 1.1],
-  /* 🛋️ KayKit Furniture Bits (CC0, Kay Lousberg): the casino lounge, the farm porch, the harbour hut */
-  fuLamp:    ['kaykit-furniture/lamp_standing.gltf', 1.85],
-  fuShelf:   ['kaykit-furniture/shelf_B_large_decorated.gltf', 0.9],
-  fuCabinet: ['kaykit-furniture/cabinet_medium_decorated.gltf', 1.5],
-  fuChair:   ['kaykit-furniture/chair_A_wood.gltf', 1.0],
-  /* 🏰 more KayKit Dungeon Pack: the mine camp, the prison, the Basement citadel/storeroom, the casino's coins */
+  /* 🏰 more KayKit Dungeon Pack: the mine camp, the prison, the Basement citadel/storeroom */
   kdTorch:   ['kaykit-dungeon/torch_lit.gltf', 1.3],
   kdKeg:     ['kaykit-dungeon/keg_decorated.gltf', 1.4],
   kdBarrels: ['kaykit-dungeon/barrel_small_stack.gltf', 1.3],
-  kdCoins:   ['kaykit-dungeon/coin_stack_large.gltf', 0.5],
   kdCoinsM:  ['kaykit-dungeon/coin_stack_medium.gltf', 0.3],
-  kdTrunk:   ['kaykit-dungeon/trunk_large_A.gltf', 0.8],
   /* 🏃 more KayKit Platformer: Parkour hub arches, railings, signs */
   pkArchY:   ['kaykit-platformer/arch_tall_yellow.gltf', 4.7],
   pkRail:    ['kaykit-platformer/railing_straight_padded_blue.gltf', 1.0],
@@ -190,26 +149,19 @@ export const PROPS = {
   pkSignL:   ['kaykit-platformer/signage_arrows_left_yellow.gltf', 1.3],
   pkSignR:   ['kaykit-platformer/signage_arrows_right_yellow.gltf', 1.3],
   pkPower:   ['kaykit-platformer/power_yellow.gltf', 1.0],
-  pkBall:    ['kaykit-platformer/ball_red.gltf', 1.4],
   pkFlagC:   ['kaykit-platformer/flag_C_blue.gltf', 3.2],
   /* ⛏️ more KayKit Resource Bits + RPG Tools Bits */
   rFuel:     ['kaykit-resources/Fuel_A_Barrels.gltf', 1.0],
   rFuelB:    ['kaykit-resources/Fuel_B_Barrel.gltf', 1.0],
-  rJerry:    ['kaykit-resources/Fuel_A_Jerrycan.gltf', 0.5],
   rParts:    ['kaykit-resources/Parts_Pile_Large.gltf', 0.65],
   rBricks:   ['kaykit-resources/Stone_Bricks_Stack_Large.gltf', 1.1],
   rPlanks:   ['kaykit-resources/Wood_Planks_Stack_Large.gltf', 1.1],
   rCloth:    ['kaykit-resources/Textiles_Stack_Large_Colored.gltf', 0.9],
   rIronStack: ['kaykit-resources/Iron_Bars_Stack_Large.gltf', 1.2],
   rGoldBig:  ['kaykit-resources/Gold_Bars_Stack_Large.gltf', 1.2],
-  tAnvil:    ['kaykit-tools/anvil.gltf', 0.8],
   tGrind:    ['kaykit-tools/grindstone.gltf', 1.2],
   tPick:     ['kaykit-tools/pickaxe.gltf', 1.0],
   tShovel:   ['kaykit-tools/shovel.gltf', 1.2],
-  tLantern:  ['kaykit-tools/lantern.gltf', 0.45],
-  tAxe:      ['kaykit-tools/axe.gltf', 0.8],
-  tSaw:      ['kaykit-tools/saw.gltf', 0.3],
-  tRope2:    ['kaykit-tools/rope_bundle_B.gltf', null],
   /* 🛸 Quaternius Modular SciFi MegaKit props (CC0; colour maps only, shrunk to 512 px): the Basement neon zone, raid supply drops */
   sfCrate:   ['quaternius-scifi/Prop_Crate3.gltf', 0.9],
   sfChest:   ['quaternius-scifi/Prop_Chest.gltf', 0.7],
@@ -271,14 +223,6 @@ export async function loadKenney(names) {
 }
 /* 🔫 Kenney Blaster Kit bodies for the Basement guns: { gunId: letter } -> { gunId: scene } (geometry/materials marked keep,
    the client clones them per equip). The barrel points along -z. A model that fails to load is just missing. */
-/* one Kenney model (path under public/models), geometry/materials marked keep; null if it fails */
-export async function loadModel(path) {
-  try {
-    const g = await loader.loadAsync(`models/${path}`);
-    g.scene.traverse((o) => { if (!o.isMesh) return; o.geometry.userData.keep = true; o.material.userData.keep = true; if (o.material.map) { o.material.map.userData.keep = true; o.material.map.anisotropy = 4; } });
-    g.scene.updateMatrixWorld(true); g.scene.userData.bb = new THREE.Box3().setFromObject(g.scene); return g.scene;
-  } catch (e) { console.warn('model ' + path + ' did not load', e); return null; }
-}
 export async function loadBlasters(map) {
   const out = {};
   await Promise.all(Object.entries(map).map(async ([id, c]) => {
@@ -292,9 +236,9 @@ export async function loadBlasters(map) {
 }
 /* 👁️ distance culling: props further than the range from the camera aren't drawn at all. Small ones (SMALL) vanish at
    SMALL_K x the range. cullProps(camPos, range) runs a few times a second from the client's main loop. */
-const SMALL = new Set(['sWood', 'sStone', 'sFire', 'sBedroll', 'gPumpkin', 'gPumpkinT', 'pBunny', 'pCat', 'hPlanter', 'kCone', 'dStones', 'dPot', 'manhole', 'trashbag', 'oiltin', 'kBoxS', 'jerrycan', 'wetsign', 'pcrate', 'extinguisher', 'bucket', 'lantern', 'hammer', 'wcan', 'spade', 'seedtray', 'ammo', 'register', 'kCog',
-  'ccHydrant', 'kdCoinsM', 'rJerry', 'tLantern', 'tSaw', 'pkHeart']), SMALL_K = 0.55;
-const holders = new Set(), _w = new THREE.Vector3();
+const SMALL = new Set(['sWood', 'sStone', 'sFire', 'sBedroll', 'hPlanter', 'kCone', 'dStones', 'dPot', 'manhole', 'trashbag', 'oiltin', 'kBoxS', 'jerrycan', 'wetsign', 'pcrate', 'extinguisher', 'lantern', 'hammer', 'ammo', 'kCog',
+  'ccHydrant', 'kdCoinsM', 'pkHeart']), SMALL_K = 0.55;
+const holders = new Set();
 export function cullProps(cam, range) {
   for (const h of holders) {
     if (!h.parent) { holders.delete(h); continue; } if (h.userData.noCull) continue;

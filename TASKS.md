@@ -9,60 +9,6 @@ R-numbers point to GAMEPLAY-RESEARCH.txt.
   few perk sets. Only reads shared/game.js. · new file · M
   @gemma4, started 2026-11-12 10:00, area: economy_sim
 
-## 🐾 Critter Ranch (new side mode; read RANCH-DESIGN.md first)
-**2026-11-13 @claude (user: "fix up ranch add it"): RS1-RS6, RC1-RC6, RH2 and RH6 are DONE and the Ranch is OPEN (shared/ranch.js OPEN = true).
-Server tests: 37/37. Still open: RH1 worker badge, RH3 achievements, RH4 crate rewards, RH5 leaderboard tab, RP1-RP3 physical.**
-How to work on these: do ONE task at a time, in order. Each one says the file, the function and how to test it.
-Only edit the file named in the task. Run the test named in the task until it passes, then `npm run check` with your ports.
-Server tests: `TEST_PORT=4522 npm run test:ranch-server` (all) or `node scripts/test-ranch-server.js RS1` (one group).
-PowerShell: `$env:TEST_PORT=4522; node scripts/test-ranch-server.js RS1`.
-In every server handler: follow the 4 rules at the top of ranch-server.js (isOpen, settleNow, validate, done).
-
-Server (file: ranch-server.js, object `handlers`; replace the `return err(s, '🚧 …')` stub)
-- [RS1] `ranchHatch(s, m)`: hatch an egg. Steps: `const p = s.p, r = p.ranch; settleNow(p);` → `const E = R.eggById(m && m.egg)`,
-  refuse if missing → refuse if `!R.eggUnlocked(E.id, G.climbOf(p))` → refuse if `r.crits.length >= R.penCap(r)` → free if
-  `r.free > 0 && E.id === 'meadow'` (then `r.free--`) else refuse if `r.treats < E.cost`, else `r.treats -= E.cost` →
-  `const h = R.rollHatch(E.id, R.hatchLuck(r), Math.random)` → push `{ u: r.nu++, s: h.s, star: 1, lv: 1, xp: 0, tr: h.tr, sh: h.sh, job: null, lk: false }`
-  → `r.idx[R.idxKey(c)] = 1; r.hatched++; bump(p, 'ranchHatch');` → `send(s, { t: 'ranchHatched', c })` → `done(s, false)`.
-  Test: RS1 group. · S
-- [RS2] `ranchAssign(s, m)`: `m.f === null` → take the critter off (`c.job = null; done(s, true)`). Otherwise f and slot must be
-  integers (`Number.isInteger`) and the line must exist: `sims.get(p.id).lines.some((L) => L.f === f && L.slot === slot)`.
-  If another critter works there (`workerOn(p, f, slot)`) it gets `job = null` (swap). A critter that had no job needs a free
-  permit: count of critters with a job < `R.workerCap(r)` (a swap doesn't need one). Then `c.job = { f, slot }; done(s, true)`.
-  Test: RS2 (includes "+5% line income": that proves the tower hook works). · S
-- [RS3] `ranchMerge(s, m)`: `const g = R.mergeGroup(r, m && m.u)`; refuse if null. Keep `g[0]`: `star + 1`, `lv` = best lv of
-  the 3, `xp = 0`; remove the other two from `r.crits`; add `r.idx[R.idxKey(kept)] = 1`; `done(s, false)`. Test: RS3. · S
-- [RS4] `ranchFeed(s, m)`: n must be an integer >= 1 and <= r.treats; refuse a critter at `R.maxLevel(c.star)`;
-  `r.treats -= n; R.addXp(c, n * R.FEED_XP); done(s, false)`. Test: RS4. · S
-- [RS5] `ranchUp(s, m)`: id must be a string AND `Object.prototype.hasOwnProperty.call(R.UPGRADES, id)` (blocks '__proto__');
-  refuse at max level or if `r.treats < R.upCost(id, lv)`; then pay and `r.up[id] = lv + 1`. Test: RS5. · S
-- [RS6] `ranchLock` toggles `c.lk`. `ranchRelease`: refuse locked or working critters; remove it; refund
-  `R.EGGS[R.SPECIES[c.s].eggIndex].cost * 0.25` Treats. Test: RS6. · S
-
-Client (file: public/ranch.js; test: `npm run check` with your ports, then look at it: `RANCH_OPEN=1 PORT=4523 SAVE_FILE=<temp>/t.json DEV_CASH=1e9 node server.js`, open http://localhost:4523, press 4)
-- [RC1] Eggs tab (`renderEggs`): a card per `R.EGGS` entry; see the comment above the function. · S
-- [RC2] Pen tab (`renderPen`): per critter Feed (10 / 100 / max), Merge (enabled when `R.mergeGroup(r, c.u)`), 🔒 Lock, Release
-  (ask twice: first click arms it for 3 s). Rarity colour from `R.RAR[sp.r].color`, trait icon `R.TRAITS[c.tr].icon`. · M
-- [RC3] Jobs tab (`renderJobs`): on open `send({ t: 'lineIncome' })`; the reply `{ t: 'lineIncome', lines: [[f, slot, ips], …] }`
-  is handled in client.js; to receive it add `'lineIncome'` to what onMsg gets (ask in TASKS if unsure). Show each line with
-  its worker and a dropdown of idle critters → `ranchAssign`. · M
-- [RC4] Upgrades tab (`renderUps`). · S
-- [RC5] Index tab (`renderIndex`): grid of species × stars. · S
-- [RC6] Hatch reveal in `onMsg` for 'ranchHatched': a big card with the critter, rarity colour, `ctx.sfx('lucky')`. · S
-
-Hooks (after RS* and RC* are done; small edits in other files: claim them first)
-- [RH1] Worker badge: line consoles and the Lines menu (client.js `renderLines`) show 🐾 + the critter's +% on a line with a worker. · M
-- [RH2] Great Works: in `ranchHatch`, `pledgePoints(p, 500 * (1 + eggIndex), 'ranch')` (pass pledgePoints into makeRanch ctx in server.js). · S
-- [RH3] Achievements (shared/game.js ACH list, cat '🐾 Ranch'): hatches, Index entries, best stars. Stats via `bump`. · S
-- [RH4] Crates: 🍖 Treats and 🥚 free-egg rewards in tower crate pools (shared CRATE_POOLS + server rollCrate cases). · M
-- [RH5] Leaderboard tab 🐾 Ranchers (Index entries) next to Miners (server leaderboard function + client LB_TABS). · M
-- [RH6] Changelog entry + set `OPEN = true` in shared/ranch.js. ONLY when the user says the Ranch is ready. · S
-
-Physical (later, bigger; plan with the user/Claude first)
-- [RP1] Workers visible next to their line in the tower (low-poly critter by `shape`, bobbing). · L
-- [RP2] ✅ DONE 2026-11-13 @claude. Walk-in ranch room like the Casino (`CAS_ORIGIN` pattern): pen with wandering resting critters, incubator console. · L
-- [RP3] One companion critter that follows you in the world (Style menu toggle). · M
-
 ## Open — 🌍 Go public (user 2026-12-07: "take this from a game I play with friends to a website with 500 visitors a day")
 DECIDED (user 2026-12-07): target is up to 500 players AT ONCE. Moderator = the account "dennis".
 Measured 2026-12-07 on the cloud VM: 2 vCPU, 956 MB RAM, 13 players, save 1.7 MB (avg 133 KB per player, mostly `machines`),
@@ -119,26 +65,17 @@ Phase 2 — after launch
 - [P12] Guest play: try without signing up, keep progress when you pick a name. · server.js, client.js · M
 - [P13] Analytics without paid tools: daily signups, day-1/day-7 return, where new players quit (server log -> report script). · server.js, scripts · S-M
 - [P14] Real domain + landing page with screenshots/trailer (domain ~$10/yr: needs the user, see stay-free). · deploy, public · S
-- [P15] Mobile pass with real devices; low-quality default on weak GPUs. · client.js · M
 
 ## Open — measure first (do these before balance changes)
 - [T3] Faucet/sink telemetry (R14): count currency in/out per source each hour into `data/telemetry.jsonl`, plus a
   `npm run deploy -- telemetry` download. · server.js (new section), scripts/deploy.js · M
 
 ## Open — quick wins
-- [T4] "While you were away" report on login (R7). · server.js (login/settle), client.js (Modals) · S
-- [T5] Next-goal HUD line: next useful purchase + ETA (R8). · client.js (HUD), index.html, style.css · S
-- [T6] Event calendar panel: next world event, Titan attack, weekly order (R22). · server.js (World systems), client.js (Modals) · S
-- [T7] Value-tier feedback: pitch/glow/popup size by ore value, gilded sparkle (R28). · client.js, sfx.js · S
-- [T8] Per-run milestones that pay keys/Stars and reset each Ascension (R4; fixes the post-Ascension reward drought). · shared, server, client · S-M
-- [T9] Make the cheaper-floors perk worth the same % early and late (R5). Check numbers with T2. · shared/game.js · S
 
 ## Open — core loop depth
 - [T10] Line modules: 1 socket per line, Speed / Value / Luck (R9). · shared, server (BaseSim), client (consoles, Lines menu) · M
-- [T11] Tower orders/contracts on a timer (R12). · shared, server, client · M
 - [T12] Multiplier categories + soft caps + an income breakdown panel (R2). Needs T2 numbers. · shared, server, client · M
 - [T13] Crate pity counter, visible odds, duplicate → dust; boosts in their own pool (R16). · shared (CRATES), server (rollCrate), client · M
-- [T14] Active tower moments: belt jam / golden dropper, optional (R13). · server, client · S-M
 - [T15] Adjacency / ore-family synergies (R10). · shared, server, client · M
 
 ## Open — social
@@ -149,22 +86,22 @@ Phase 2 — after launch
 
 ## Open — make the code easier for small/local models
 - [T23] Split public/client.js (~4,900 lines, very long lines) into ES modules by section (render helpers, mine, Basement,
-  casino, network, HUD, modals, input). Pure move, no behaviour change; run the check after each module. · public/*.js · L
+  network, HUD, modals, input). Pure move, no behaviour change; run the check after each module. · public/*.js · L
 
 ## Open — feel
 - [T20] Gun feel: hit markers, hit flash, damage numbers, hitstop, casings (R27). · client.js (The Basement), sfx.js · S-M
 - [T21] Audio variety: round-robin variants, beat-quantised sell chimes (R29). · sfx.js, music.js · M
-- [T22] Big-moment ceremonies (R30). · client.js, sfx.js, music.js · S-M
+- [T22] Big-moment ceremonies (R30). Ascension: done (J7, @claude-g 2026-12-14). · client.js, sfx.js, music.js · S-M
 
 ## Needs the user (ask before starting; write the question and the answer here)
-- [U1] Third side mode: DECIDED 2026-11-12 = 🐾 Critter Ranch (RANCH-DESIGN.md, tasks above).
+- [U1] Critter Ranch retired and removed 2026-12-15.
 - [U2] World Boss rework direction (R25): phases, weak points, roles? CLOSED 2026-11-18 (user: mark the feedback as worked on): fighter HP/KO, heavy/air/throw attacks, stagger (2026-11-12).
 - [U3] Basement "pick 1 of 3 boons" roguelike layer (R26)? CLOSED 2026-11-18 (user: mark the feedback as worked on): Basement already has endless floors, 5 guns, modifiers.
 - [U4] Seasons with leaderboard resets (R21)?
 - [U5] Full UI overhaul + feature gating for new players (R24)? CLOSED 2026-11-18 (user: mark the feedback as worked on): per-mode HUDs, leaderboard redesign, settings rebuild, UI polish (2026-11-16).
 - [U6] Combiner/Smelter machines (R11): big change to lines, packets and sim.
-- [U8] BACK BURNER (user, 2026-12-07): portal doors show the REAL places instead of stand-in scenes. Casino/Farm/Fish/Sky Run
-  roots already sit in the main scene at far origins (CAS_ORIGIN, RAN_ORIGIN, FISH_ORIGIN, PK_ORIGIN): render the main scene with
+- [U8] BACK BURNER (user, 2026-12-07): portal doors show the REAL places instead of stand-in scenes. Sky Run
+  already has a root in the main scene at PK_ORIGIN: render the main scene with
   only that root visible from a camera at its spawn. Mine/Basement contents come from the server only on entry, so they keep the
   stand-ins unless the server sends a preview. Other players inside won't show (area of interest). Costs a second real-scene draw
   per open portal. Don't start until the user asks. · public/portals.js, client.js · M
@@ -178,7 +115,37 @@ Phase 2 — after launch
   Simulate each loop as a timed queue (cheap for P16).
 - [U7] Turn the project into a git repo? Three agents editing at once would be much safer with it (diffs, undo).
 
+## Open — 🐱 Purr Tycoon (read PURR-DESIGN.md; S1 is done, build the stages in order; engine: shared/purr.js)
+- [PT3] S3: Nine-Lives Ascension (prestige level = floor(cbrt(earned / 1e12))), Golden Hairballs, Astral Cat Tree, prestigeMult; small
+  permanent tower bonus (G.sideMult). Keep p.purr.e as all-time and add a run total. · L
+- [PT4] S4: Research Lab + Catpocalypse stages, Red Laser Dots, Hairball Gremlins (siphon 5% each, pop = 1.1x), Catnip Spray / Cone of Shame. · L
+- [PT5] S5: Golden Tuna Cans (real-time 24 h), unit levels (+1% each), minigames one by one: Spellbook, Litterbox Pantheon, Catnip Garden, Meow-ket. · L
+- [PT6] S6: seasons via Calendar Scratcher, Fortune Whiskers news ticker, shadow achievements; units 9-20 (UNITS table is sized for 20). · M
+
 ## Done
+- [CLEAN] 2026-12-15 @agent3 removed Farm, Critter Ranch, Fishing, Casino, orphan assets and dead code. Preserved refunds and restored map streaming. See NOTES for Arcade test.
+- [B3] ✅ 2026-12-15 @gemini: 🧟 The Basement CoD-Zombies arcade loop overhaul: kill combo multiplier (`×1..×2.5` Scrap with streak bar & milestones), 5 glowing 3D power-up drops (`Insta-Kill`, `Double Scrap`, `Overdrive`, `Kaboom!` Nuke, `Max Health` shield), in-arena `🎲 Mystery Crate` (run loaner guns or PaP boost) & `⚡ Pack-a-Punch` (Tiers I–III up to +135% dmg / +45% fire rate), continuous `🔁 Chain` round auto-advance + target radar for ≤3 remaining enemies, arcade SFX, CHANGELOG `2026-12-15-bsm-arcade`. Tested: `scripts/test-basement-arcade.js` passed, `scripts/check.js` (4651/9491) ALL CHECKS PASSED, Chrome Basement UI + `zAudit` passed, `scripts/test-basement-server.js` 75/77 (2 pre-existing RNG/B12 timing flakes; fixed `me` delta merge). Not deployed.
+- [M4-live] 2026-12-15 @agent3 — Deepworks deployed in isolation. All five public assets verified.
+- [M4] 2026-12-15 @agent3 — Deepworks mining revamp, charged strikes, pick skills, guiding pets, co-op geode and HUD. Local only.
+- [PT2] ✅ 2026-12-15 @gemini: 🐱 Purr Tycoon S2: Thousand Paws (`lp0`..`lp3`, +0.1/non-pointer ×5/×10/×20 to Laser Pointers & PpC), 6 Breed Specializations (`b2`..`b7`, ×2 Alley Cats & +1% target unit per X Alley Cats), 8 Synergy upgrades Vol I/II (`s0`..`s7` at 15/75 of paired units), 5 petting tools (`p7`..`p11`), 5 S2 achievements, `unitEachPps`/`pawsBonus` in `shared/purr.js`, tooltip multipliers in `public/purr.js`, CHANGELOG `2026-12-15-purr2`. Tested via `scripts/test-purr-s2.js` + `scripts/check.js` (ALL CHECKS PASSED). Not deployed.
+- [T11-live] 2026-12-15 @agent3 — Deployed Mountain Express, verified live assets over HTTPS.
+- [T11] 2026-12-15 @agent3 — Mountain Express timed tower deliveries in Goals (J), two routes, live HUD and automatic payouts.
+- [PT1] ✅ 2026-12-15 @claude-j: 🐱 Purr Tycoon S1 core: shared/purr.js (data-driven engine: 8 units, 72 upgrades tier/pet/glob/yarn, 42 achievements, buffs, settle), purr-server.js (handlers purrOpen/Close/Pet/Buy/Sell/Up/Dot, token bucket 15 pets/s, golden dot timer, offline catch-up at G.offlineRate), public/purr.js (full-screen panel, key 4 / Travel). ws bot 36/36, check passed. Not deployed.
+- [X1] ✅ 2026-12-15 @claude-i: 🪦 Farm, Fishing and Casino retired (G.RETIRED): entry points gone (toolbar, Travel, keys 4/6/7/I, portal doors, chips, help, Farmers/Anglers boards), server refuses their messages (RETIRED_MSG) and skips ranch/fish ticks, Farm/Angler/Ranch Mastery out of sideMult, Farm Crate closed, one-time refund `p.retireV1`. Code + save data kept. See NOTES 2026-12-15.
+- [P15] 🟡 part 1 done 2026-12-14 @claude-h (not deployed): touch HUD layout (style.css end block 'P15 mobile pass'), Auto quality starts touch / weak GPUs on Medium (client.js AUTO_Q), fish touch hint. Left over: (a) landscape phones: mode panels scroll, so casino/farm Leave + bet buttons are below the fold: collapsible panels or a bottom action strip (MODE_UI is desktop-only); (b) map hint text and the Menu → Graphics GPU warning are desktop/Windows wording on touch; no two-finger rotate on the map; (c) tiny gaps: Basement landscape health bar touches ◀ button, mine landscape Momentum line touches the panel; (d) Codex grid 5 columns is cut at 390 px portrait; modal tab bars run under ✕ (scrollable); (e) notch safe-area padding for full-screen modals in landscape; (f) real-device test (iOS Safari/Android Chrome) still needed: only emulated in Chrome.
+- [F1] ✅ 2026-12-14 @claude-g: ⭐ run-scaled bonus Stars: G.ascendBonus (+1 per 1000x the run's first floor price earned this run, +1 per 10 medals on this run's floors, bonus capped at half the base), live "Ascend now: +X ⭐ (+1 more at …)" card in the Tower panel + Ascend confirm + Perks header. Run tracking p.rs (old saves estimated, o=1). See NOTES.
+- [F5] ✅ 2026-12-14 @claude-g: 📜 run report card after Ascension (run time, cash, medals, Stars = base + bonus + run milestones, time to floor 10/25/50/100… vs last run and PB). p.runLast / p.runBest. No leaderboard tab (not small). See NOTES.
+- [J7] ✅ 2026-12-14 @claude-g: 🌟 Ascension ceremony: flash, 'ascend' riser + prestige fanfare (BIG, ducks music), 0.5 s shake, ~3 s camera pull-back to a sky beam, then the report card; everyone gets the beam (ascBeam broadcast). Covers the Ascension part of T22.
+- [F2] ✅ 2026-12-14 @claude-d: 📖 Ore Codex (Tower panel tab + Menu): all 31 sets × 50 ores + gilded, ??? silhouettes, 5 mastery ★ per ore from p.stats.produced (1e3…1e11), family ★3 = +2% (server sellPrice), per-page 10/25/50/95% checkpoints (2 📦 / 💎 / ⭐1 / 🌈) paid once (p.codex.ck). public/codex.js. See NOTES.
+- [J] ✅ 2026-12-14 @claude-f: juice pass J2-J6 + J11: eased cash roll-up + gold pulse on one-off gains, ka-ching pitch ladder (sfx.js ladderStep), affordable shimmer (consoles, Upgrade buttons, Lines menu rows), floor-built ring sweep + ceiling flicker + chord, roof beacon every 10th floor, medal gems fly to the wall slots (Diamond keeps the stinger). See NOTES.
+- [F3] ✅ 2026-12-14 @claude-e (+T14 active tower moments): 🎩 Tower VIPs: every 4-7 min online a VIP waits by the elevator on a floor with lines (up to 3 queue; timer pauses offline). Walk up + E: Big Spender 90 s of floor income, Prospector ×5 gilded (min 5%) 60 s, Inspector free cheapest upgrade, Locksmith 15% common key else tip. public/vip.js. See NOTES.
+- [F4] ✅ 2026-12-14 @claude-e: ✨ Shiny droppers: 1/400 per dropper bought or level bought, +25% rate, rainbow band + sparkles, chat shout, Shinies found (Stats + achievement). See NOTES.
+- [T8] ✅ 2026-12-14 @claude-c: 🏁 run milestones (G.runGoals: floors 5/10/25 then every 25, every 50th = 👑 key + 1 ⭐; lines 10→2000 = keys), paid once per run by server checkRunGoals (p.run, reset on Ascend), card in the Tower panel. Existing players: goals already passed this run are marked done without pay (runV1). See NOTES.
+- [T9] ✅ 2026-12-14 @claude-c: nothing to change: the cheaper-floors perk (Architect) was removed on 2026-11-12 (archV1 refund), floorPrice has no discount. Numbers in NOTES. Bringing a perk back is a user decision.
+- [T4] ✅ 2026-12-14 @claude-a: welcome-back report (cash, ore shipped, Great Works points, keys since last logout) + one-time 💰 Collect button for the vault (`awayCollect`). See NOTES 2026-12-14 (claude-a).
+- [T6] ✅ 2026-12-14 @claude-a: 📅 Event calendar modal (Menu + welcome modal): next world event (kind rolled ahead), Titan attack, new day; weekly order = "coming soon" (T16). See NOTES 2026-12-14 (claude-a).
+- [T5] ✅ 2026-12-14 @claude-b: 🎯 Next goal HUD row under Next floor (cheapest machine level / Ore Upgrader / new line in your tower + ETA; hidden when the next floor is cheapest). See NOTES.
+- [T7] ✅ 2026-12-14 @claude-b: value tiers per line (lineTier 0-6 by height): brighter ore, more/bigger dock coins, higher ka-ching; gilded sales sparkle + tier-pitched dockGild. See NOTES.
 - [V2] Stylized pass for the other modes (claude, 2026-12-11): flattened Poly Haven props, short casino signs, folded how-to text in Farm/Fishing/Casino panels. See NOTES.
 - [V1] Stylized look pass (claude, 2026-12-11): STYLIZED switch (soft textures, gradient sky, softer tower floor, mine ore spots), Travel pop-up toolbar, idle chat fade, folded board, icons.js SVG icon set, smaller nametags. See NOTES.
 - [E11] ✅ 2026-12-10 @claude: pickaxe + gun moved into the viewmodel pass (no wall clipping). See NOTES 2026-12-10.

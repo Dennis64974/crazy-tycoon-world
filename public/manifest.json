@@ -1,7 +1,7 @@
 {
   "name": "Crazy Tycoon World",
   "short_name": "Crazy Tycoon",
-  "description": "A free multiplayer tycoon game: build a tower, dig a mine, run a farm, share one world.",
+  "description": "A free multiplayer tycoon game: build a tower, dig a mine, explore the city, share one world.",
   "start_url": "/",
   "scope": "/",
   "display": "fullscreen",
