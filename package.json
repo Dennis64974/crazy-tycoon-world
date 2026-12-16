@@ -19,7 +19,11 @@
     "test:pads-launch": "node scripts/test-pads-launch.js",
     "test:bsm-augments": "node scripts/test-bsm-augments.js",
     "test:liveops": "node scripts/test-liveops.js",
-    "test:empire": "node scripts/test-empire.js"
+    "test:empire": "node scripts/test-empire.js",
+    "test:raid": "node scripts/test-raid.js",
+    "test:tutorial": "node scripts/test-tutorial.js",
+    "test:guest-mod": "node scripts/test-guest-mod.js",
+    "test:prestige-depth": "node scripts/test-prestige-depth.js"
   },
   "dependencies": {
     "three": "^0.170.0",

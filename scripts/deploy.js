@@ -71,7 +71,7 @@ async function deploy() {
   // running server notices and reloads every open game) or stop → swap → start (server change).
   const out = ssh(`set -e
 D='${cfg.dir}'; ST=/tmp/ct-stage; rm -rf "$ST"; mkdir -p "$ST"; tar -xzf /tmp/ct-deploy.tgz -C "$ST"; rm -f /tmp/ct-deploy.tgz
-sig() { cat "$1/server.js" "$1/prison-server.js" "$1/raid-server.js" "$1/parkour-server.js" "$1/purr-server.js" "$1/pads-server.js" "$1/robots-server.js" "$1/pads-launch-server.js" "$1/bsm-augments-server.js" "$1/liveops-server.js" "$1/empire-server.js" "$1/safety.js" "$1/save-store.js" "$1/shared/game.js" "$1/shared/prison.js" "$1/shared/raid.js" "$1/shared/parkour.js" "$1/shared/purr.js" "$1/shared/pads.js" "$1/shared/robots.js" "$1/shared/bsm-augments.js" "$1/shared/liveops.js" "$1/shared/empire.js" 2>/dev/null | sha1sum; }
+sig() { cat "$1/server.js" "$1/prison-server.js" "$1/raid-server.js" "$1/parkour-server.js" "$1/purr-server.js" "$1/pads-server.js" "$1/robots-server.js" "$1/pads-launch-server.js" "$1/bsm-augments-server.js" "$1/liveops-server.js" "$1/empire-server.js" "$1/safety.js" "$1/save-store.js" "$1/shared/game.js" "$1/shared/prison.js" "$1/shared/raid.js" "$1/shared/parkour.js" "$1/shared/purr.js" "$1/shared/pads.js" "$1/shared/robots.js" "$1/shared/bsm-augments.js" "$1/shared/liveops.js" "$1/shared/empire.js" "$1/shared/challenges.js" 2>/dev/null | sha1sum; }
 lock() { sha1sum < "$1/package-lock.json" 2>/dev/null || true; }
 if [ "$(sig "$D")" != "$(sig "$ST")" ] || ! systemctl is-active --quiet crazy-tycoon; then MODE=server; else MODE=client; fi
 NEEDNPM=no; if [ ! -d "$D/node_modules" ] || [ "$(lock "$D")" != "$(lock "$ST")" ]; then NEEDNPM=yes; MODE=server; fi

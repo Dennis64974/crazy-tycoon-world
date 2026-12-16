@@ -402,7 +402,7 @@ check('Old-save compatibility: missing & corrupted p.robots sanitize cleanly in 
   // 1. Old save with no p.robots field at all
   const oldPlayer = { user: 'veteran', cash: 5000 };
   srv.ensure(oldPlayer);
-  assert.deepStrictEqual(oldPlayer.robots, { slots: 3, inv: [], equipped: [], cards: [], pendingDraft: null, draftsClaimed: 0 });
+  assert.deepStrictEqual(oldPlayer.robots, { slots: 3, inv: [], equipped: [], cards: [], pendingDraft: null, draftsClaimed: 0, abilities: {} });
 
   // 2. Corrupted p.robots (bad slots, unknown robot id, out-of-range tier, duplicate/stale equipped)
   const badPlayer = {
@@ -547,6 +547,213 @@ check('R49 server: roboDraft & roboPickCard enforce floor milestones (3, 6, 9…
   srv.ensure(s.p);
   assert.deepStrictEqual(s.p.robots.cards, cardsBefore);
   assert(srv.multFor(s.p, 'magma') >= 1, 'multFor supports new 10th-cycle themes');
+});
+
+console.log('\n=== 4. B13/T33 Active Robot Cooldown Abilities tests ===');
+
+check('B13 pure math: ABILITIES specs, unlock reqs (equipped count & Rare+/Epic+), abilityStatus & abilityMults', () => {
+  assert.deepStrictEqual(ROBOTS.ABILITY_ORDER, ['overclock', 'appraise', 'bargain']);
+  assert.strictEqual(ROBOTS.ABILITIES.overclock.speedMult, 2.5);
+  assert.strictEqual(ROBOTS.ABILITIES.overclock.durMs, 20000);
+  assert.strictEqual(ROBOTS.ABILITIES.overclock.cdMs, 180000);
+  assert.strictEqual(ROBOTS.ABILITIES.appraise.valueMult, 2.0);
+  assert.strictEqual(ROBOTS.ABILITIES.appraise.durMs, 30000);
+  assert.strictEqual(ROBOTS.ABILITIES.appraise.cdMs, 300000);
+  assert.strictEqual(ROBOTS.ABILITIES.bargain.costMult, 0.75);
+  assert.strictEqual(ROBOTS.ABILITIES.bargain.durMs, 25000);
+  assert.strictEqual(ROBOTS.ABILITIES.bargain.cdMs, 420000);
+
+  // Empty team: all locked
+  const empty = ROBOTS.newRobots();
+  assert.strictEqual(ROBOTS.abilityUnlocked(empty, 'overclock'), false);
+  assert.strictEqual(ROBOTS.abilityUnlocked(empty, 'appraise'), false);
+  assert.strictEqual(ROBOTS.abilityUnlocked(empty, 'bargain'), false);
+
+  // 1 common equipped -> only overclock unlocked
+  const oneCommon = {
+    inv: [{ uid: 'c1', id: 'smelter_bot', tier: 1 }],
+    equipped: ['c1'],
+    abilities: {},
+  };
+  assert.strictEqual(ROBOTS.abilityUnlocked(oneCommon, 'overclock'), true);
+  assert.strictEqual(ROBOTS.abilityUnlocked(oneCommon, 'appraise'), false);
+  assert.strictEqual(ROBOTS.abilityUnlocked(oneCommon, 'bargain'), false);
+
+  // 2 commons equipped -> overclock + appraise unlocked, bargain still locked
+  const twoCommons = {
+    inv: [
+      { uid: 'c1', id: 'smelter_bot', tier: 1 },
+      { uid: 'c2', id: 'prism_drone', tier: 1 },
+    ],
+    equipped: ['c1', 'c2'],
+    abilities: {},
+  };
+  assert.strictEqual(ROBOTS.abilityUnlocked(twoCommons, 'overclock'), true);
+  assert.strictEqual(ROBOTS.abilityUnlocked(twoCommons, 'appraise'), true);
+  assert.strictEqual(ROBOTS.abilityUnlocked(twoCommons, 'bargain'), false);
+
+  // 1 Rare owned (even unequipped) unlocks appraise; 1 Epic owned unlocks bargain
+  const oneRare = { inv: [{ uid: 'r1', id: 'slag_hauler', tier: 1 }], equipped: [], abilities: {} };
+  assert.strictEqual(ROBOTS.abilityUnlocked(oneRare, 'overclock'), false);
+  assert.strictEqual(ROBOTS.abilityUnlocked(oneRare, 'appraise'), true);
+  assert.strictEqual(ROBOTS.abilityUnlocked(oneRare, 'bargain'), false);
+
+  const oneEpic = { inv: [{ uid: 'e1', id: 'glacier_mech', tier: 1 }], equipped: ['e1'], abilities: {} };
+  assert.strictEqual(ROBOTS.abilityUnlocked(oneEpic, 'overclock'), true);
+  assert.strictEqual(ROBOTS.abilityUnlocked(oneEpic, 'appraise'), true);
+  assert.strictEqual(ROBOTS.abilityUnlocked(oneEpic, 'bargain'), true);
+
+  // 3 commons equipped unlocks all 3
+  const threeCommons = {
+    inv: [
+      { uid: 'c1', id: 'smelter_bot', tier: 1 },
+      { uid: 'c2', id: 'prism_drone', tier: 1 },
+      { uid: 'c3', id: 'pixel_unit', tier: 1 },
+    ],
+    equipped: ['c1', 'c2', 'c3'],
+    abilities: {
+      overclock: { endsAt: 20000, cdUntil: 180000, uses: 1 },
+      appraise: { endsAt: 30000, cdUntil: 300000, uses: 1 },
+      bargain: { endsAt: 25000, cdUntil: 420000, uses: 1 },
+    },
+  };
+  const mActive = ROBOTS.abilityMults(threeCommons, 10000);
+  assert.strictEqual(mActive.speedMult, 2.5);
+  assert.strictEqual(mActive.valueMult, 2.0);
+  assert.strictEqual(mActive.costMult, 0.75);
+  assert.deepStrictEqual(mActive.activeIds, ['overclock', 'appraise', 'bargain']);
+
+  const stAt10 = ROBOTS.abilityStatus(threeCommons, 10000);
+  assert.strictEqual(stAt10.overclock.active, true);
+  assert.strictEqual(stAt10.overclock.ready, false);
+  assert.strictEqual(stAt10.overclock.remMs, 10000);
+  assert.strictEqual(stAt10.overclock.cdRemMs, 170000);
+
+  // After 25s: overclock & bargain expired, appraise still active
+  const mAt26 = ROBOTS.abilityMults(threeCommons, 26000);
+  assert.strictEqual(mAt26.speedMult, 1);
+  assert.strictEqual(mAt26.valueMult, 2.0);
+  assert.strictEqual(mAt26.costMult, 1);
+  assert.deepStrictEqual(mAt26.activeIds, ['appraise']);
+
+  // conveyorCostFor applies both card discount and bargain costMult
+  assert.strictEqual(ROBOTS.conveyorCostFor(1000, ['bargain_circuits'], 0.75), 675);
+});
+
+check('B13 server: roboAbility validation, cooldown rejection, multFor boost, bargain discount & expiry', () => {
+  const mock = makeMockCtx({ enabled: true });
+  const srv = makeRobots(mock.ctx);
+  const s = {
+    p: {
+      padProto: PADS.newProto(mock.ctx.now()),
+      robots: {
+        slots: 3,
+        inv: [{ uid: 'c1', id: 'smelter_bot', tier: 1 }],
+        equipped: ['c1'],
+        cards: [],
+        abilities: {},
+      },
+    },
+  };
+  s.p.padProto.cash = 100000;
+
+  // Unknown ability rejected
+  srv.handlers.roboAbility(s, { id: 'nope' });
+  assert(mock.lastErr().toLowerCase().includes('unknown'));
+
+  // Locked abilities rejected (only 1 common equipped)
+  mock.clear();
+  srv.handlers.roboAbility(s, { id: 'appraise' });
+  assert(mock.lastErr().toLowerCase().includes('locked'));
+  mock.clear();
+  srv.handlers.roboAbility(s, { id: 'bargain' });
+  assert(mock.lastErr().toLowerCase().includes('locked'));
+
+  // Activate overclock (x2.5 speed, 20s dur / 180s CD)
+  const baseFoundryMult = srv.multFor(s.p, 'foundry');
+  assert.strictEqual(baseFoundryMult, 1.16);
+  mock.clear();
+  srv.handlers.roboAbility(s, { id: 'overclock' });
+  assert.strictEqual(mock.errs.length, 0);
+  const stOc = mock.lastSent();
+  assert.strictEqual(stOc.t, 'roboState');
+  assert.strictEqual(stOc.action, 'ability');
+  assert.strictEqual(stOc.abilityId, 'overclock');
+  assert.strictEqual(stOc.sfx, 'overdrive');
+  assert.strictEqual(stOc.abilities.overclock.active, true);
+  assert.strictEqual(stOc.abilities.overclock.uses, 1);
+  assert.strictEqual(mock.toasts.length, 1);
+
+  // multFor boosted x2.5 during active window
+  const expectedOcMult = Math.round(1.16 * 2.5 * 10000) / 10000;
+  assert.strictEqual(srv.multFor(s.p, 'foundry'), expectedOcMult);
+  assert.strictEqual(stOc.mults.foundry, expectedOcMult);
+
+  // Re-activating while active is rejected
+  mock.clear();
+  srv.handlers.roboAbility(s, { id: 'overclock' });
+  assert(mock.lastErr().toLowerCase().includes('already active'));
+
+  // Equip 2 more robots (total 3) to unlock appraise + bargain; activate appraise while overclock is still running
+  s.p.robots.inv.push(
+    { uid: 'c2', id: 'prism_drone', tier: 1 },
+    { uid: 'c3', id: 'pixel_unit', tier: 1 }
+  );
+  s.p.robots.equipped.push('c2', 'c3');
+  mock.advance(5000); // t + 5s (overclock still has 15s left)
+  mock.clear();
+  srv.handlers.roboAbility(s, { id: 'appraise' });
+  assert.strictEqual(mock.errs.length, 0);
+  // Both overclock (x2.5) and appraise (x2.0) stack -> x5.0
+  assert.strictEqual(srv.multFor(s.p, 'foundry'), Math.round(1.16 * 2.5 * 2.0 * 10000) / 10000);
+
+  // Advance 16s (total 21s since overclock cast): overclock expired, appraise still active
+  mock.advance(16000);
+  assert.strictEqual(srv.multFor(s.p, 'foundry'), Math.round(1.16 * 2.0 * 10000) / 10000);
+
+  // Overclock still on cooldown (159s left) -> rejected
+  mock.clear();
+  srv.handlers.roboAbility(s, { id: 'overclock' });
+  assert(mock.lastErr().toLowerCase().includes('cooldown'));
+
+  // Activate bargain (-25% cost for 25s) and verify slot unlock, conveyor, and abilityMults(p)
+  mock.clear();
+  srv.handlers.roboAbility(s, { id: 'bargain' });
+  assert.strictEqual(mock.errs.length, 0);
+  assert.strictEqual(srv.abilityMults(s.p).costMult, 0.75);
+  const stBarg = mock.lastSent();
+  // Slot 4 base cost is 500 -> discounted 25% to 375
+  assert.strictEqual(stBarg.nextSlotCost, 375);
+
+  // Unlock slot #4 uses discounted cost (375)
+  const cashBeforeSlot = s.p.padProto.cash;
+  mock.clear();
+  srv.handlers.roboUnlockSlot(s);
+  assert.strictEqual(mock.errs.length, 0);
+  assert.strictEqual(s.p.robots.slots, 4);
+  assert.strictEqual(s.p.padProto.cash, cashBeforeSlot - 375);
+
+  // roboBuy uses discounted cost (-25%)
+  const offer = srv.getConveyor()[0];
+  const expectedRoboCost = Math.round(offer.cost * 0.75);
+  const cashBeforeBuy = s.p.padProto.cash;
+  mock.clear();
+  srv.handlers.roboBuy(s, { cid: offer.cid });
+  assert.strictEqual(mock.errs.length, 0);
+  assert.strictEqual(s.p.padProto.cash, cashBeforeBuy - expectedRoboCost);
+
+  // Advance 26s: appraise (30s total from +5s = +35s, we are at +21+26 = +47s) and bargain (+21+25 = +46s) both expired
+  mock.advance(26000);
+  assert.strictEqual(srv.abilityMults(s.p).costMult, 1);
+  assert.strictEqual(srv.abilityMults(s.p).activeIds.length, 0);
+  assert.strictEqual(srv.multFor(s.p, 'foundry'), ROBOTS.teamMult(s.p.robots, 'foundry'));
+
+  // Advance past overclock 180s CD -> overclock can be activated again (uses === 2)
+  mock.advance(140000);
+  mock.clear();
+  srv.handlers.roboAbility(s, { id: 'overclock' });
+  assert.strictEqual(mock.errs.length, 0);
+  assert.strictEqual(mock.lastSent().abilities.overclock.uses, 2);
 });
 
 console.log(`\nRobot team tests: ${passed} passed, ${failed} failed`);

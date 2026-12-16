@@ -134,8 +134,12 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
       owned.add(avail[0].id);
     }
     assert.strictEqual(owned.size, 24);
+    // Setpiece alone doubles output (before 100% mastered); adding setpiece as the final pad triggers setpiece (x2) + 100% mastered (x2) = x4
     const withoutSetpiece = [...owned].filter((id) => id !== 'casting_bay');
-    assert(Math.abs(PADS.income(owned) - PADS.income(withoutSetpiece) * 2) <= 0.02);
+    assert(Math.abs(PADS.income(owned) - PADS.income(withoutSetpiece) * 4) <= 0.05);
+    const noDecorNoSp = withoutSetpiece.filter((id) => id !== 'control_desk');
+    const noDecorWithSp = [...noDecorNoSp, 'casting_bay'];
+    assert(Math.abs(PADS.income(noDecorWithSp) - PADS.income(noDecorNoSp) * 2) <= 0.05);
   });
 
   check('All 10 themes exist in THEME_ORDER with 20-24 valid acyclic pads and setpiece doubling output', () => {
@@ -168,12 +172,12 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
         owned.add(avail[0].id);
       }
       assert.strictEqual(owned.size, theme.pads.length, `${tid} could not buy all pads`);
-      // Set piece doubles floor output
+      // Set piece doubles floor output (and completing the final pad also awards 100% Mastered x2 -> x4 total)
       const spId = PADS.setpieceId(tid);
       const withoutSp = [...owned].filter((id) => id !== spId);
       const fullInc = PADS.income(owned, tid);
       const preInc = PADS.income(withoutSp, tid);
-      assert(fullInc > 0 && Math.abs(fullInc - preInc * 2) <= 0.05, `${tid} setpiece did not double output (${preInc} -> ${fullInc})`);
+      assert(fullInc > 0 && Math.abs(fullInc - preInc * 4) <= 0.1, `${tid} setpiece + mastered did not quadruple output (${preInc} -> ${fullInc})`);
     }
   });
 
@@ -282,6 +286,63 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     assert.strictEqual(PADS.nextAutoBuildTarget(simPr), null);
     simPr.cash = 120;
     assert.deepStrictEqual(PADS.nextAutoBuildTarget(simPr), { floor: 0, id: 'dropper2', cost: 120 });
+  });
+
+  check('B2 pure math: floorBreakpoints (x1.5 line, x1.35 decor, x2.0 mastered) keeps starter pads at x1.0', () => {
+    const starter = ['dropper1', 'belt1', 'collector'];
+    const bp0 = PADS.floorBreakpoints(starter, 'foundry');
+    assert.strictEqual(bp0.lineDone, false);
+    assert.strictEqual(bp0.decorDone, false);
+    assert.strictEqual(bp0.mastered, false);
+    assert.strictEqual(bp0.mult, 1);
+
+    const prodIds = PADS.THEMES.foundry.pads.filter((p) => p.kind !== 'decor' && p.kind !== 'setpiece').map((p) => p.id);
+    const bpLine = PADS.floorBreakpoints(prodIds, 'foundry');
+    assert.strictEqual(bpLine.lineDone, true);
+    assert.strictEqual(bpLine.decorDone, false);
+    assert.strictEqual(bpLine.mastered, false);
+    assert.strictEqual(bpLine.mult, 1.5);
+
+    const decorIds = PADS.THEMES.foundry.pads.filter((p) => p.kind === 'decor').map((p) => p.id);
+    const bpBoth = PADS.floorBreakpoints([...prodIds, ...decorIds], 'foundry');
+    assert.strictEqual(bpBoth.lineDone, true);
+    assert.strictEqual(bpBoth.decorDone, true);
+    assert.strictEqual(bpBoth.mastered, false);
+    assert.strictEqual(bpBoth.mult, 2.025);
+
+    const allIds = PADS.THEMES.foundry.pads.map((p) => p.id);
+    const bpAll = PADS.floorBreakpoints(allIds, 'foundry');
+    assert.strictEqual(bpAll.mastered, true);
+    assert.strictEqual(bpAll.mult, 4.05);
+  });
+
+  check('B19 pure math: MUTATIONS stacking, theme affinity, mutationEV > 1, and cap <= 25', () => {
+    assert.strictEqual(PADS.MUTATIONS.length, 3);
+    assert.strictEqual(PADS.MUTATION_CAP, 25);
+    const evFoundry = PADS.mutationEV('foundry');
+    const evIce = PADS.mutationEV('ice');
+    assert(evFoundry > 1.05 && evFoundry < 2, `unexpected foundry EV: ${evFoundry}`);
+    assert(evIce > 1.05 && evIce < 2, `unexpected ice EV: ${evIce}`);
+
+    // Guaranteed all-3 roll (rng returns 0)
+    const all3 = PADS.rollOreMutations('foundry', () => 0);
+    assert.strictEqual(all3.mutated, true);
+    assert.deepStrictEqual(all3.ids, ['frozen', 'molten', 'prismatic']);
+    // 1.8 * 2.2 * 4.0 = 15.84 <= 25
+    assert.strictEqual(all3.mult, 15.84);
+    assert(all3.mult <= PADS.MUTATION_CAP);
+
+    // Guaranteed no-mutation roll (rng returns 0.99)
+    const none = PADS.rollOreMutations('foundry', () => 0.99);
+    assert.strictEqual(none.mutated, false);
+    assert.strictEqual(none.mult, 1);
+
+    // incomeBreakdown exposes breakpoints & mutationEV cleanly while keeping base income = $10/s
+    const bd = PADS.incomeBreakdown(['dropper1', 'belt1', 'collector'], 'foundry', 0, 1);
+    assert.strictEqual(bd.perSec, 10);
+    assert.strictEqual(bd.breakpoints.mult, 1);
+    assert.strictEqual(bd.mutationEV, evFoundry);
+    assert(bd.expectedPerSec > bd.perSec);
   });
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-pads-test-'));
@@ -807,6 +868,37 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
         assert.strictEqual(psSkip.floorSummaries[1].complete, true, 'Floor 2 auto-completed');
         assert.strictEqual(psSkip.floorSummaries[1].ownedCount, PADS.THEMES.crystal.pads.length);
         assert(psSkip.totalIncome > 1000, `auto-completed floors must immediately generate income, got ${psSkip.totalIncome}`);
+      });
+
+      await checkAsync('B18/B19/B21 live: padBuyBulk, padRareOre trophy tracking & padPinTrophy', async () => {
+        // Wait briefly for auto-completed Floors 1-2 (> $1000/s) to settle cash for Floor 3's scaled opening pads
+        await wait(450);
+        bot.send({ t: 'padBuyBulk', floor: 2, maxCount: 3 });
+        const psBulk = await bot.next((m) => m.t === 'padState' && Array.isArray(m.bulkBought));
+        assert.strictEqual(psBulk.bulkBought.length, 3, `expected 3 opening pads bulk-bought, got ${psBulk.bulkBought.length}`);
+        assert.deepStrictEqual(psBulk.bulkBought.map((b) => b.id), ['cab_a1', 'token_track', 'prize_counter']);
+        assert(psBulk.breakpoints && psBulk.breakpoints.mult === 1);
+
+        // Log a rare mutated ore (frozen + molten) -> sets trophy & increments mutStats
+        bot.send({ t: 'padRareOre', mutations: ['frozen', 'molten'] });
+        const psRare1 = await bot.next((m) => m.t === 'padState' && m.rareOreLogged);
+        assert.strictEqual(psRare1.newTrophy, true);
+        assert(psRare1.trophy && psRare1.trophy.mult === 3.96, `expected 3.96x trophy, got ${psRare1.trophy && psRare1.trophy.mult}`);
+        assert.strictEqual(psRare1.mutStats.frozen, 1);
+        assert.strictEqual(psRare1.mutStats.molten, 1);
+        assert.strictEqual(psRare1.mutStats.combos, 1);
+
+        // Pin the trophy -> subsequent higher-mult ore should NOT overwrite pinned trophy
+        bot.send({ t: 'padPinTrophy' });
+        const psPin = await bot.next((m) => m.t === 'padState' && m.trophyUpdated);
+        assert.strictEqual(psPin.trophy.pinned, true);
+
+        bot.send({ t: 'padRareOre', mutations: ['frozen', 'molten', 'prismatic'] });
+        const psRare2 = await bot.next((m) => m.t === 'padState' && m.rareOreLogged);
+        assert.strictEqual(psRare2.newTrophy, false, 'pinned trophy must not be overwritten');
+        assert.strictEqual(psRare2.trophy.mult, 3.96);
+        assert.strictEqual(psRare2.mutStats.prismatic, 1);
+        assert.strictEqual(psRare2.mutStats.bestMult, 15.84);
       });
 
       bot.close();

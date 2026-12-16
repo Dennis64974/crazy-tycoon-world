@@ -29,6 +29,10 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-12-16 (claude) — Fix: Purr pets lowering the total (stale server rules under `npm run online`)
+- Cause: scripts/online.js only restarted the game server when server.js or shared/game.js changed. Edits to shared/purr.js / purr-server.js (and every other *-server.js or shared/*.js) only made clients reload, so the browser ran the NEW Purr rules while the server kept the OLD ones: the client's optimistic pet added more than the server paid, and every purrSync pulled the total down. A clean server + client of the same version match exactly (bot test).
+- Fix: SERVER_FILES in scripts/online.js now = server.js, safety.js, save-store.js, every *-server.js and every shared/*.js (deploy.js already restarts on all of these). Rule for agents: after editing any of those, the server must restart.
+
 - 2026-12-15 @agent3 added [tycoon findings](TYCOON-MECHANICS.md) and [offline atlas](TYCOON-ATLAS.html). Checked all type filters and ran `node scripts/research-pads.cjs --paths`. All six normalized fastest openings match by pad order. Test carried cash on floor two before rebalancing. No runtime or save changes.
 
 ### 2026-12-15 (antigravity) — 🚀⚡ Phase 4 (Existing-Tower Conversion & Restart Card) + Phase 5 (Prestige +50 Floors & Auto-Build Cascade) behind `PADS_PROTO=1` (local only)

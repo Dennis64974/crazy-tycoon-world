@@ -608,20 +608,29 @@
   const runGoalVal = (g, floors, lines) => (g.kind === 'floors' ? floors : lines) || 0;
   // ⭐ Tower perks (Perks menu, K → Tower), bought with Prestige Stars from Ascending. Levels live in p.shop.
   const holdBuyGap = (l) => +(1.0 * Math.pow(0.7, l || 0)).toFixed(3);   /* 1 s (slower than clicking) → 0.058 s at Lv 8 (~17 buys/s, faster than anyone clicks) */   /* seconds between buys while you hold click on a tower button (Quick Fingers perk) */
+  const PRESTIGE_BRANCHES = {
+    velocity:   { id: 'velocity',   name: 'Velocity',   icon: '⚡', color: '#38bdf8' },
+    wealth:     { id: 'wealth',     name: 'Wealth',     icon: '💰', color: '#facc15' },
+    automation: { id: 'automation', name: 'Automation', icon: '🤖', color: '#4ade80' },
+  };
   const PRESTIGE_SHOP = [
-    { id: 'linesMenu', icon: '📋', name: 'Lines Menu',     max: 1,  cost: () => 15,                    desc: () => 'Open the Lines menu from anywhere (B): buy, upgrade and max every line remotely.' },
-    { id: 'station',   icon: '🔧', name: 'Upgrade Station', max: 1,  cost: () => 2,                     desc: () => 'Unlocks the Upgrade Station on the north wall of every floor: upgrade a whole floor (or every dropper / upgrader / export) in one press.' },
-    { id: 'ore',       icon: '💰', name: 'Golden Ore',     max: 30, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `Permanent +10% ore sell value across all floors per level (now +${l * 10}%)` },
-    { id: 'drill',     icon: '⚙️', name: 'Turbo Droppers', max: 20, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `All Droppers drop ore +5% faster per level (now +${l * 5}%)` },
-    { id: 'gild',      icon: '✨', name: 'Gilded Touch',   max: 10, cost: (l) => 2 + Math.floor(l / 2), desc: (l) => `+10% gilded-ore chance per level — gilded ore sells for 2.5× (now +${l * 10}%)` },
-    { id: 'night',     icon: '🌙', name: 'Night Shift',    max: 8,  cost: (l) => 1 + Math.floor(l / 2), desc: (l) => `Your tower earns ${15 + l * 10}% while you're offline (+10% per level)` },
-    { id: 'core',      icon: '⚡', name: 'Core Tuning',    max: 5,  cost: (l) => 2 + l,                desc: (l) => `Tower Core Overdrive (×2 output) lasts +30 s and recharges 1 min faster per level (now +${l * 30} s, -${l} min)` },
-    { id: 'mk',        icon: '🏭', name: 'Head Start',     max: 5,  cost: (l) => 2 + 2 * l,            desc: (l) => `New lines start at ${TOWER.tiers[Math.min(l, TOWER.tiers.length - 1)].name} (+1 Mk per level, skipping early upgrades)` },
-    { id: 'belts',     icon: '➡️', name: 'Greased Belts',  max: 3,  cost: (l) => 3 + 3 * l,            desc: (l) => `New lines start with ${BELT_TIERS[Math.min(l, BELT_TIERS.length - 1)].name}s (higher belt speed cap right away)` },
-    { id: 'study',     icon: '📚', name: 'Fast Learner',   max: 10, cost: (l) => 1 + Math.floor(l / 2), desc: (l) => `+10% player XP from every mode per level — faster level-ups & keys (now +${l * 10}%)` },
-    { id: 'keys',      icon: '🗝️', name: 'Key Collector',  max: 10, cost: (l) => 1 + Math.floor(l / 2), desc: (l) => `${l * 8}% chance per level-up for a bonus 📦 crate key (+8% per level)` },
-    { id: 'holdBuy',   icon: '👆', name: 'Quick Fingers',  max: 8,  cost: (l) => 1 + l,                desc: (l) => `Hold click on a tower button to keep buying: ${(1 / holdBuyGap(l)).toFixed(1)} buys/s${l < 8 ? ` (next level: ${(1 / holdBuyGap(l + 1)).toFixed(1)}/s)` : ''}` },
-    { id: 'robot',     icon: '🤖', name: 'Line Robot',     max: 1,  cost: () => 25,                    desc: () => 'Buys the next line on your highest floor by itself whenever you can afford it.' },
+    { id: 'linesMenu',       branch: 'automation', tier: 3, icon: '📋', name: 'Lines Menu',      max: 1,  cost: () => 15,                    desc: () => 'Open the Lines menu from anywhere (B): buy, upgrade and max every line remotely.' },
+    { id: 'station',         branch: 'automation', tier: 1, icon: '🔧', name: 'Upgrade Station', max: 1,  cost: () => 2,                     desc: () => 'Unlocks the Upgrade Station on the north wall of every floor: upgrade a whole floor (or every dropper / upgrader / export) in one press.' },
+    { id: 'ore',             branch: 'wealth',     tier: 1, icon: '💰', name: 'Golden Ore',      max: 30, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `Permanent +10% ore sell value across all floors per level (now +${l * 10}%)` },
+    { id: 'drill',           branch: 'velocity',   tier: 1, icon: '⚙️', name: 'Turbo Droppers',  max: 20, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `All Droppers drop ore +5% faster per level (now +${l * 5}%)` },
+    { id: 'gild',            branch: 'wealth',     tier: 2, icon: '✨', name: 'Gilded Touch',    max: 10, cost: (l) => 2 + Math.floor(l / 2), desc: (l) => `+10% gilded-ore chance per level — gilded ore sells for 2.5× (now +${l * 10}%)` },
+    { id: 'night',           branch: 'automation', tier: 2, icon: '🌙', name: 'Night Shift',     max: 8,  cost: (l) => 1 + Math.floor(l / 2), desc: (l) => `Your tower earns ${15 + l * 10}% while you're offline (+10% per level)` },
+    { id: 'core',            branch: 'velocity',   tier: 2, icon: '⚡', name: 'Core Tuning',     max: 5,  cost: (l) => 2 + l,                desc: (l) => `Tower Core Overdrive (×2 output) lasts +30 s and recharges 1 min faster per level (now +${l * 30} s, -${l} min)` },
+    { id: 'mk',              branch: 'velocity',   tier: 2, icon: '🏭', name: 'Head Start',      max: 5,  cost: (l) => 2 + 2 * l,            desc: (l) => `New lines start at ${TOWER.tiers[Math.min(l, TOWER.tiers.length - 1)].name} (+1 Mk per level, skipping early upgrades)` },
+    { id: 'belts',           branch: 'velocity',   tier: 3, icon: '➡️', name: 'Greased Belts',   max: 3,  cost: (l) => 3 + 3 * l,            desc: (l) => `New lines start with ${BELT_TIERS[Math.min(l, BELT_TIERS.length - 1)].name}s (higher belt speed cap right away)` },
+    { id: 'study',           branch: 'wealth',     tier: 1, icon: '📚', name: 'Fast Learner',    max: 10, cost: (l) => 1 + Math.floor(l / 2), desc: (l) => `+10% player XP from every mode per level — faster level-ups & keys (now +${l * 10}%)` },
+    { id: 'keys',            branch: 'wealth',     tier: 3, icon: '🗝️', name: 'Key Collector',   max: 10, cost: (l) => 1 + Math.floor(l / 2), desc: (l) => `${l * 8}% chance per level-up for a bonus 📦 crate key (+8% per level)` },
+    { id: 'holdBuy',         branch: 'automation', tier: 1, icon: '👆', name: 'Quick Fingers',   max: 8,  cost: (l) => 1 + l,                desc: (l) => `Hold click on a tower button to keep buying: ${(1 / holdBuyGap(l)).toFixed(1)} buys/s${l < 8 ? ` (next level: ${(1 / holdBuyGap(l + 1)).toFixed(1)}/s)` : ''}` },
+    { id: 'robot',           branch: 'automation', tier: 3, icon: '🤖', name: 'Line Robot',      max: 1,  cost: () => 25,                    desc: () => 'Buys the next line on your highest floor by itself whenever you can afford it.' },
+    // Tier-4 Capstones (B9)
+    { id: 'overdrive_chain', branch: 'velocity',   tier: 4, icon: '⚡', name: 'Overdrive Chain', max: 1,  cost: () => 18,                    desc: () => 'Capstone: All active Robot & Tower Core ability cooldowns recharge 25% faster.' },
+    { id: 'midas_ledger',    branch: 'wealth',     tier: 4, icon: '👑', name: 'Midas Ledger',    max: 1,  cost: () => 20,                    desc: () => 'Capstone: Earn +15% more Prestige Stars on every Ascension & Prestige.' },
+    { id: 'keeper_vault',    branch: 'automation', tier: 4, icon: '🏛️', name: 'Keeper Vault',    max: 2,  cost: (l) => (l === 0 ? 12 : 24),  desc: (l) => `Capstone: Preserves ${l || 1} chosen floor${(l || 1) > 1 ? 's' : ''} across Prestige (up to 2 Keeper Slots).` },
   ];
   const OLD_TOWER_PERKS = { sell: (l) => 1 + l, headStart: (l) => 2 + 2 * l, greased: (l) => 3 + 3 * l, architect: (l) => 1 + l, nightShift: (l) => 1 + l, lineRobot: () => 8 };   // refunded once (perksV2)
   const shopLv = (p, id) => (p && p.shop && p.shop[id]) || 0;
@@ -2798,7 +2807,7 @@
     canUpgrade, maxLevel, tierName, tierStat, upgradeCost, levelOf, upgradesSpent, countOf,
     sideMult, pkrTowerMult, purrTowerMult, VALUE_CAPS, softCap, valueMult, valueCats,
     PRISON_SHOP, OLD_TOWER_PERKS, BSM_SHOP, BSM_CORES, bsmLv, prisonLv, pmShards, pmDrops, pmSpeed, enchMax, COMBO, comboMult, MINE_CONTRACTS, contractTarget, RUSH, pickCost, MINE, BLOCKS, RANKS, rankCost, prestigeCost, rankQuota, rankReady, MINE_PACE, prestigeTier, MINING_MAX, MINE_XP_RATE, SKILL_XP, skillLevel, mineSellMult, mineMastery, masteryMult, mineComposition, ENCHANTS, BACKPACK, bpCap, mineSize, mineExpandCost, breakTime,
-    WEEK_TIERS, WEEK_JOBS, weekId, weekEnd, weeklyOrder, SOCIAL, freightOffer, freightTick, freightProject, freightForecast, QUESTS, walkSpeed, SPRINT, CORE, STAR_FLOOR_EVERY, ascendStars, ascendBonus, RUN_MARKS, runGoals, runGoalVal, PRESTIGE_SHOP, shopLv, offlineRate, floorPrice,
+    WEEK_TIERS, WEEK_JOBS, weekId, weekEnd, weeklyOrder, SOCIAL, freightOffer, freightTick, freightProject, freightForecast, QUESTS, walkSpeed, SPRINT, CORE, STAR_FLOOR_EVERY, ascendStars, ascendBonus, RUN_MARKS, runGoals, runGoalVal, PRESTIGE_BRANCHES, PRESTIGE_SHOP, shopLv, offlineRate, floorPrice,
     MEDALS, MEDAL_BONUS, lineProgress, floorProgress, medalOfProgress, medalCount, mineTheme, blockColor, sc, xpForLevel, FLOOR_XP, levelReward, PICKAXES, BOOSTS, boostText, boostMult, pickBoost, CRATE_POOLS, rollPool, poolOdds, CRATES, LEVEL_UNLOCKS, ACH_TRACKS, achReward, ACH_TIERS, achPoints, DAILY_POOL, sumProduced, GUILD, BOSS, bossHitDamage, DAY_MS,
     fmt, bossComboMult,
     SHINY, VIP, VIP_IDS, vipSpot,

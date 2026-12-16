@@ -33,6 +33,7 @@
       <div class="chips"><span id="chipStars" class="chip hidden" title="Prestige Stars: spend them in the Prestige Shop (K)">⭐ 0</span><span id="chipRank" class="chip">⛏️ Rank A</span><span id="chipBsm" class="chip hidden" title="Basement Mastery: your deepest Basement floor boosts what your tower sells (M to go down)">🔫 B0</span><span id="chipPkr" class="chip hidden" title="Parkour: Runner Mastery stars lift your tower sales (key 8)">🏃 ⭐ 0</span><span id="chipKeys" class="chip hidden"></span></div>
       <div class="chips" id="boostChips"></div>
       <div class="chips"><span class="chip hidden" id="chipVault" title="Your offline earnings: walk up to the Tower Core and press F">💰</span></div>
+      <button id="guestClaimBtn" class="btn gold hidden" style="padding:3px 10px;font-size:12px;margin-top:8px;width:100%">💾 Save Progress</button>
     </div>
     <div id="modeBar" class="hidden"></div>
     <div id="bossBar" class="hidden"><div class="bb-name">🤖 SCRAP TITAN <span id="bossInfo" class="small"></span></div><div class="bb-track"><div id="bossFill"></div></div><button class="btn primary hidden" id="bossGo">🗺️ Travel to fight</button></div>
@@ -81,7 +82,7 @@
         <button class="btn danger" id="bpLeave">🚪 Leave</button>
       </div>
     </div>
-    <div id="bsmBar" class="hidden"><div id="bsmPow"></div><div id="bsmCombo" class="hidden"><b id="bcMult">×1</b><span id="bcTxt"></span><div class="bar"><div id="bcFill"></div></div></div><div id="bsmRadar" class="hidden"></div><div class="bb-row"><div class="bbhp"><span id="bbHp">❤️ 100</span><div class="bar"><div id="bbHpFill"></div></div></div><div id="bbGuns"></div><div id="bbHeat" class="hidden" title="SMG heat: it locks for a moment when full"><div></div></div></div></div>
+    <div id="bsmBar" class="hidden"><div id="bsmPow"></div><div id="bsmCombo" class="hidden"><b id="bcMult">×1</b><span id="bcTxt"></span><div class="bar"><div id="bcFill"></div></div></div><div id="bsmRadar" class="hidden"></div><div class="bb-row"><div class="bbhp"><span id="bbHp">❤️ 100</span><div class="bar"><div id="bbHpFill"></div></div></div><div id="bbGuns"></div><div id="bbHeat" class="hidden" title="SMG heat: it locks for a moment when full"><div></div></div><div class="bb-tact"><button id="bbStrike" class="bb-btn" type="button" title="Orbital Tactical Strike (X): 25 kills to charge"><span>🛰️ <b id="bbStrikeTxt">0%</b></span><kbd>X</kbd><div class="bar"><div id="bbStrikeFill"></div></div></button><button id="bbTurret" class="bb-btn hidden" type="button" title="Toggle Deployable Auto-Turret">🤖 <b id="bbTurretTxt">OFF</b></button><div id="bbAugs"></div></div></div></div>
     <div id="bsmBanner"></div>
     <div id="bsmBoss" class="hidden"><div class="bbt"><span id="bsmBossName"></span><span id="bsmBossPh"></span></div><div class="bbb"><div id="bsmBossFill"></div></div></div>
     <div id="bsmHurt"></div>
@@ -138,6 +139,7 @@
       <span class="tb-sep"></span>
       <button data-act="ranks" title="Leaderboards"><i><img src="ui/icons/ranks.png" alt="🏆" draggable="false"></i>Ranks<kbd>Tab</kbd></button>
       <button data-act="map" title="World map"><i><img src="ui/icons/map.png" alt="🌍" draggable="false"></i>Map<kbd>M</kbd></button>
+      <button id="modToolbarBtn" data-act="mod" class="hidden" title="Moderation panel (Shift+M)"><i class="tb-svg">🛡️</i>Mod</button>
       <button data-act="menu" title="Settings, keys, help, feedback"><i><img src="ui/icons/menu.png" alt="⚙️" draggable="false"></i>Menu</button>
     </div>
 
@@ -157,6 +159,7 @@
       <form class="auth" id="authForm" method="post" action="/" autocomplete="on">
         <input id="userInput" name="username" maxlength="16" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" required>
         <input id="passInput" name="password" type="password" maxlength="64" placeholder="Password (6+ characters)" autocomplete="current-password" required>
+        <button type="button" id="guestBtn" class="guest-cta">▶ PLAY NOW (NO ACCOUNT)</button>
         <div class="auth-btns">
           <button id="loginBtn" type="submit">LOG IN</button>
           <button id="signupBtn" type="submit" class="alt">CREATE ACCOUNT</button>
@@ -200,6 +203,7 @@
   <script src="/shared/bsm-augments.js"></script>
   <script src="/shared/liveops.js"></script>
   <script src="/shared/empire.js"></script>
+  <script src="/shared/challenges.js"></script>
   <script type="module" src="icons.js"></script>
   <script type="module" src="client.js"></script>
 </body>

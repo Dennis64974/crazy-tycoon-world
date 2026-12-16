@@ -66,10 +66,11 @@
     };
   }
 
-  function conveyorCostFor(baseCost, cards) {
+  function conveyorCostFor(baseCost, cards, costMult) {
     const base = Math.max(0, Number(baseCost) || 0);
     const disc = cardTotals(cards).costDiscount;
-    return Math.max(1, Math.round(base * (1 - disc)));
+    const cm = (typeof costMult === 'number' && Number.isFinite(costMult) && costMult > 0) ? costMult : 1;
+    return Math.max(1, Math.round(base * (1 - disc) * cm));
   }
 
   function rollDraftChoices(rng) {
@@ -364,8 +365,141 @@
     };
   }
 
+  // B13/T33 Active Robot Cooldown Abilities (triggered from HUD dock #padsAbilityBar / hotkeys Z, X, V).
+  const ABILITY_ORDER = ['overclock', 'appraise', 'bargain'];
+  const ABILITIES = {
+    overclock: {
+      id: 'overclock',
+      name: 'Overclock',
+      icon: '⚡',
+      hotkey: 'Z',
+      color: '#38bdf8',
+      desc: '×2.5 speed for 20s',
+      reqText: 'Equip ≥1 robot',
+      durMs: 20000,
+      cdMs: 180000,
+      speedMult: 2.5,
+      valueMult: 1,
+      costMult: 1,
+    },
+    appraise: {
+      id: 'appraise',
+      name: 'Appraise',
+      icon: '💎',
+      hotkey: 'X',
+      color: '#facc15',
+      desc: '×2.0 value for 30s',
+      reqText: 'Equip ≥2 robots or own ≥1 Rare+',
+      durMs: 30000,
+      cdMs: 300000,
+      speedMult: 1,
+      valueMult: 2.0,
+      costMult: 1,
+    },
+    bargain: {
+      id: 'bargain',
+      name: 'Bargain',
+      icon: '🏷️',
+      hotkey: 'V',
+      color: '#4ade80',
+      desc: '−25% pad, slot & conveyor costs for 25s',
+      reqText: 'Equip ≥3 robots or own ≥1 Epic+',
+      durMs: 25000,
+      cdMs: 420000,
+      speedMult: 1,
+      valueMult: 1,
+      costMult: 0.75,
+    },
+  };
+
+  function abilityById(id) {
+    return (typeof id === 'string' && Object.prototype.hasOwnProperty.call(ABILITIES, id)) ? ABILITIES[id] : null;
+  }
+
+  function abilityUnlocked(r, id) {
+    if (!r || !abilityById(id)) return false;
+    const eq = resolveTeamInstances(r);
+    const eqCount = eq.length;
+    if (id === 'overclock') return eqCount >= 1;
+    let maxRarity = -1;
+    const pool = Array.isArray(r.inv) ? r.inv : eq;
+    for (let i = 0; i < pool.length; i++) {
+      const def = pool[i] && robotById(pool[i].id);
+      if (!def) continue;
+      const rank = RARITY_ORDER.indexOf(def.rarity);
+      if (rank > maxRarity) maxRarity = rank;
+    }
+    if (id === 'appraise') return eqCount >= 2 || maxRarity >= 1; // Rare+ (rank >= 1)
+    if (id === 'bargain') return eqCount >= 3 || maxRarity >= 2;  // Epic+ (rank >= 2)
+    return false;
+  }
+
+  function abilityStatus(r, now) {
+    const tNow = (typeof now === 'number' && Number.isFinite(now)) ? now : Date.now();
+    const abMap = (r && r.abilities && typeof r.abilities === 'object') ? r.abilities : {};
+    const out = {};
+    for (let i = 0; i < ABILITY_ORDER.length; i++) {
+      const id = ABILITY_ORDER[i];
+      const def = ABILITIES[id];
+      const st = (abMap[id] && typeof abMap[id] === 'object') ? abMap[id] : {};
+      const endsAt = Number.isFinite(Number(st.endsAt)) ? Number(st.endsAt) : 0;
+      const cdUntil = Number.isFinite(Number(st.cdUntil)) ? Number(st.cdUntil) : 0;
+      const uses = Number.isInteger(Number(st.uses)) && Number(st.uses) >= 0 ? Number(st.uses) : 0;
+      const unlocked = abilityUnlocked(r, id);
+      const active = endsAt > tNow;
+      const remMs = Math.max(0, endsAt - tNow);
+      const cdRemMs = Math.max(0, cdUntil - tNow);
+      out[id] = {
+        id: def.id,
+        name: def.name,
+        icon: def.icon,
+        hotkey: def.hotkey,
+        color: def.color,
+        desc: def.desc,
+        reqText: def.reqText,
+        durMs: def.durMs,
+        cdMs: def.cdMs,
+        unlocked,
+        active,
+        ready: unlocked && !active && cdRemMs <= 0,
+        endsAt,
+        cdUntil,
+        remMs,
+        cdRemMs,
+        uses,
+      };
+    }
+    return out;
+  }
+
+  function abilityMults(r, now) {
+    const tNow = (typeof now === 'number' && Number.isFinite(now)) ? now : Date.now();
+    const abMap = (r && r.abilities && typeof r.abilities === 'object') ? r.abilities : {};
+    let speedMult = 1;
+    let valueMult = 1;
+    let costMult = 1;
+    const activeIds = [];
+    for (let i = 0; i < ABILITY_ORDER.length; i++) {
+      const id = ABILITY_ORDER[i];
+      const st = abMap[id];
+      if (st && Number(st.endsAt) > tNow) {
+        const def = ABILITIES[id];
+        speedMult *= def.speedMult;
+        valueMult *= def.valueMult;
+        costMult *= def.costMult;
+        activeIds.push(id);
+      }
+    }
+    return {
+      speedMult: Math.round(speedMult * 10000) / 10000,
+      valueMult: Math.round(valueMult * 10000) / 10000,
+      costMult: Math.round(costMult * 10000) / 10000,
+      activeIds,
+    };
+  }
+
   function newRobots() {
-    return { slots: MIN_SLOTS, inv: [], equipped: [], cards: [], pendingDraft: null, draftsClaimed: 0 };
+    return { slots: MIN_SLOTS, inv: [], equipped: [], cards: [], pendingDraft: null, draftsClaimed: 0, abilities: {} };
   }
 
   const ROBOTS = {
@@ -373,9 +507,11 @@
     CONVEYOR_SIZE, CONVEYOR_TTL_MS,
     DRAFT_EVERY_FLOORS, DRAFT_CHOICES,
     PERK_CARDS, PERK_BY_ID,
+    ABILITY_ORDER, ABILITIES,
     SLOT_COSTS, THEME_IDS,
     RARITY_ORDER, RARITIES, CATALOG, BY_ID, BY_RARITY,
     robotById, perkById, cardTotals, conveyorCostFor, rollDraftChoices,
+    abilityById, abilityUnlocked, abilityStatus, abilityMults,
     nextSlotCost, powerOf, teamMult, equipBest, findMergeable,
     rollRarity, rollConveyor, newRobots,
   };

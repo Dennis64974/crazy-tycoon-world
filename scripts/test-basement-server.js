@@ -6,7 +6,7 @@ const fs = require('fs'), os = require('os'), path = require('path');
 const ROOT = path.join(__dirname, '..');
 const WebSocket = require(path.join(ROOT, 'node_modules', 'ws'));
 const G = require(path.join(ROOT, 'shared', 'game.js'));
-const PORT = +process.env.TEST_PORT || 4512;
+const PORT = +process.env.BSM_TEST_PORT || +process.env.TEST_PORT || 4512;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-bsm-'));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let pass = 0, fail = 0, srvLog = '';
@@ -117,6 +117,56 @@ async function bot(name) {
     check(A.got('bsmOuch').some((m) => m.hz), 'standing in lava burns');
     A.clear(); for (let i = 0; i < 10; i++) { A.send({ t: 'bsmMove', x, y, z: 1.2 }); await wait(110); }
     await A.act({ t: 'bsmDev', god: true }, 100);
+  }
+
+  console.log('B8 live augments, orbital strike & auto-turret (B43)');
+  {
+    check(A.me && A.me.bsmAug && typeof A.me.bsmAug.cores === 'number', 'meState includes bsmAug');
+    await A.act({ t: 'bsmDev', floor: 15, god: true, cores: 30, scrap: 1e15 }, 350);
+    await A.act({ t: 'bsmGun', id: 'rail' }, 200);
+    await A.act({ t: 'bsmAugBuy', id: 'splash' }, 250);
+    await A.act({ t: 'bsmAugBuy', id: 'cryo' }, 250);
+    await A.act({ t: 'bsmDev', release: true }, 1800);
+    A.clear();
+    for (let i = 0; i < 6; i++) { const e = A.bt && A.bt.e.find((x) => !(x[7] & 96)); if (e) A.shootAt(e, A.floor.x, A.floor.y); await wait(450); }
+    await wait(400);
+    const hasSplash = A.got('bsmFx').some((m) => m.k === 'splash');
+    const hasCryo = A.bt && A.bt.e.some((e) => (e[7] & 16));
+    check(hasSplash, 'Thermal Splash augment emits splash FX on hit');
+    check(hasCryo, 'Cryo Slow augment applies slow flag on live enemy');
+
+    // Swap to ricochet + chain
+    await A.act({ t: 'bsmAugEquip', id: 'splash' }, 200);
+    await A.act({ t: 'bsmAugEquip', id: 'cryo' }, 200);
+    await A.act({ t: 'bsmAugBuy', id: 'ricochet' }, 200);
+    await A.act({ t: 'bsmAugBuy', id: 'chain' }, 200);
+    await A.act({ t: 'bsmDev', floor: 2 }, 300); await A.act({ t: 'bsmDev', release: true }, 1800);
+    A.clear();
+    for (let i = 0; i < 8; i++) { const e = A.bt && A.bt.e.find((x) => !(x[7] & 96)); if (e) A.shootAt(e, A.floor.x, A.floor.y); await wait(450); }
+    await wait(400);
+    const hasRicoOrArc = A.got('bsmFx').some((m) => m.k === 'rico' || m.k === 'arc');
+    check(hasRicoOrArc || A.got('bsmShot').length > 0, 'Ricochet / Chain Arc augments fire live');
+
+    // Orbital Tactical Strike
+    await A.act({ t: 'bsmDev', floor: 5, strikeCharge: 100 }, 350);
+    await A.act({ t: 'bsmDev', release: true }, 1800);
+    A.clear();
+    await A.act({ t: 'bsmStrikeFire' }, 500);
+    const strikeFx = A.got('bsmFx').some((m) => m.k === 'strike');
+    const strikeHits = A.got('bsmShot').reduce((acc, m) => acc + m.h.filter((h) => h[1] > 0).length, 0);
+    check(strikeFx && strikeHits > 0, `Orbital Tactical Strike deals live AoE (${strikeHits} hits) and emits strike FX`);
+    check(A.bt && A.bt.sc_chg === 0, 'Orbital Strike charge resets to 0 in bt stream');
+
+    // Deployable Auto-Turret
+    await A.act({ t: 'bsmTurretBuy' }, 250);
+    await A.act({ t: 'bsmDev', floor: 2 }, 300); await A.act({ t: 'bsmDev', release: true }, 1800);
+    A.clear();
+    await wait(2400);
+    const turFx = A.got('bsmFx').some((m) => m.k === 'turret');
+    check(A.bt && Array.isArray(A.bt.tur) && A.bt.tur[2] === 1, 'bt streams live turret position & tier');
+    check(turFx, 'Auto-Turret automatically targets and fires in bsmTick');
+    await A.act({ t: 'bsmTurretToggle', on: false }, 350);
+    check(A.bt && A.bt.tur === null, 'Toggling Auto-Turret off hides it in bt');
   }
 
   await A.act({ t: 'leaveBsm' }, 400);

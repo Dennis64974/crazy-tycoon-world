@@ -78,6 +78,25 @@ module.exports = function makeRobots(ctx) {
 
     const rawClaimed = Number(r.draftsClaimed);
     r.draftsClaimed = (Number.isInteger(rawClaimed) && rawClaimed >= r.cards.length) ? rawClaimed : r.cards.length;
+
+    // B13/T33 Active Robot Cooldown Abilities (survive prestige)
+    const cleanAb = {};
+    if (r.abilities && typeof r.abilities === 'object') {
+      for (let i = 0; i < ROBOTS.ABILITY_ORDER.length; i++) {
+        const id = ROBOTS.ABILITY_ORDER[i];
+        const st = r.abilities[id];
+        if (!st || typeof st !== 'object') continue;
+        const endsAt = Number(st.endsAt);
+        const cdUntil = Number(st.cdUntil);
+        const uses = Number(st.uses);
+        cleanAb[id] = {
+          endsAt: Number.isFinite(endsAt) && endsAt > 0 ? endsAt : 0,
+          cdUntil: Number.isFinite(cdUntil) && cdUntil > 0 ? cdUntil : 0,
+          uses: Number.isInteger(uses) && uses >= 0 ? uses : 0,
+        };
+      }
+    }
+    r.abilities = cleanAb;
   }
 
   function earnedDraftCount(p) {
@@ -140,11 +159,20 @@ module.exports = function makeRobots(ctx) {
     }, intervalMs).unref?.();
   }
 
-  // ---- Multiplier hook for pads-server.js ----
+  // ---- Multiplier & ability hooks for pads-server.js ----
+  function abilityMults(p, tNow) {
+    if (!enabled || !p || !p.robots) {
+      return { speedMult: 1, valueMult: 1, costMult: 1, activeIds: [] };
+    }
+    return ROBOTS.abilityMults(p.robots, typeof tNow === 'number' ? tNow : now());
+  }
+
   function multFor(p, themeId) {
     if (!enabled || !p) return 1;
     if (!p.robots) return 1;
-    return ROBOTS.teamMult(p.robots, themeId);
+    const base = ROBOTS.teamMult(p.robots, themeId);
+    const ab = ROBOTS.abilityMults(p.robots, now());
+    return Math.round(base * ab.speedMult * ab.valueMult * 10000) / 10000;
   }
 
   function allMults(p) {
@@ -161,18 +189,22 @@ module.exports = function makeRobots(ctx) {
     ensure(p);
     const pr = ensureCashWallet(p);
     const r = p.robots;
+    const tNow = now();
+    const abMults = ROBOTS.abilityMults(r, tNow);
     const offers = getConveyor().map((o) => ({
       ...o,
       baseCost: o.cost,
-      cost: ROBOTS.conveyorCostFor(o.cost, r.cards),
+      cost: ROBOTS.conveyorCostFor(o.cost, r.cards, abMults.costMult),
     }));
+    const rawSlotCost = ROBOTS.nextSlotCost(r.slots);
+    const nextSlotCost = rawSlotCost === null ? null : Math.max(1, Math.round(rawSlotCost * abMults.costMult));
     const claimed = Math.max(r.draftsClaimed || 0, r.cards.length);
     return {
       t: 'roboState',
       enabled,
       slots: r.slots,
       maxSlots: ROBOTS.MAX_SLOTS,
-      nextSlotCost: ROBOTS.nextSlotCost(r.slots),
+      nextSlotCost,
       inv: r.inv.map((it) => ({ ...it })),
       equipped: r.equipped.slice(),
       cards: r.cards.slice(),
@@ -180,11 +212,13 @@ module.exports = function makeRobots(ctx) {
       pendingDraft: r.pendingDraft ? r.pendingDraft.slice() : null,
       draftsAvailable: draftsAvailable(p),
       nextDraftFloor: (claimed + 1) * ROBOTS.DRAFT_EVERY_FLOORS,
+      abilities: ROBOTS.abilityStatus(r, tNow),
+      abilityMults: abMults,
       conveyor: offers,
       mergeable: ROBOTS.findMergeable(r.inv),
       mults: allMults(p),
       cash: Math.floor(pr.cash * 100) / 100,
-      tNow: now(),
+      tNow,
       ...extra,
     };
   }
@@ -244,7 +278,8 @@ module.exports = function makeRobots(ctx) {
       const idx = conveyor.findIndex((o) => o.cid === cid);
       if (idx < 0) return err(s, 'That robot is no longer on the conveyor.');
       const offer = conveyor[idx];
-      const finalCost = ROBOTS.conveyorCostFor(offer.cost, s.p.robots.cards);
+      const abMults = ROBOTS.abilityMults(s.p.robots, now());
+      const finalCost = ROBOTS.conveyorCostFor(offer.cost, s.p.robots.cards, abMults.costMult);
 
       if (pr.cash + 1e-6 < finalCost) {
         return err(s, `Need $${finalCost} (you have $${Math.floor(pr.cash)}).`);
@@ -322,7 +357,9 @@ module.exports = function makeRobots(ctx) {
       ensure(s.p);
       const r = s.p.robots;
       if (r.slots >= ROBOTS.MAX_SLOTS) return err(s, `All ${ROBOTS.MAX_SLOTS} robot slots are already unlocked.`);
-      const cost = ROBOTS.nextSlotCost(r.slots);
+      const rawCost = ROBOTS.nextSlotCost(r.slots);
+      const abMults = ROBOTS.abilityMults(r, now());
+      const cost = Math.max(1, Math.round(rawCost * abMults.costMult));
       const pr = ensureCashWallet(s.p);
       if (pr.cash + 1e-6 < cost) {
         return err(s, `Need $${cost} to unlock slot #${r.slots + 1} (you have $${Math.floor(pr.cash)}).`);
@@ -376,7 +413,40 @@ module.exports = function makeRobots(ctx) {
       if (toast) toast(s, `${card.icon} Team Perk Unlocked: ${card.name} (${card.desc})!`, 'good');
       send(s, statePayload(s, { action: 'pickCard', pickedCard: cardId }));
     },
+
+    // B13/T33: Activate a Robot Cooldown Ability (overclock / appraise / bargain)
+    roboAbility(s, m) {
+      if (!enabled) return err(s, 'Robot team is disabled on this server.');
+      ensure(s.p);
+      const id = m && typeof m.id === 'string' ? m.id : '';
+      const def = ROBOTS.abilityById(id);
+      if (!def) return err(s, 'Unknown robot ability.');
+      const r = s.p.robots;
+      if (!ROBOTS.abilityUnlocked(r, id)) {
+        return err(s, `${def.name} is locked (${def.reqText}).`);
+      }
+      const tNow = now();
+      const cur = r.abilities[id] || { endsAt: 0, cdUntil: 0, uses: 0 };
+      if (cur.endsAt > tNow) {
+        return err(s, `${def.name} is already active (${Math.ceil((cur.endsAt - tNow) / 1000)}s left).`);
+      }
+      if (cur.cdUntil > tNow) {
+        return err(s, `${def.name} is on cooldown (${Math.ceil((cur.cdUntil - tNow) / 1000)}s left).`);
+      }
+
+      // Settle elapsed income at previous multiplier before activating the boost.
+      ensureCashWallet(s.p);
+
+      r.abilities[id] = {
+        endsAt: tNow + def.durMs,
+        cdUntil: tNow + def.cdMs,
+        uses: (cur.uses || 0) + 1,
+      };
+
+      if (toast) toast(s, `${def.icon} ${def.name} activated! (${def.desc})`, 'good');
+      send(s, statePayload(s, { action: 'ability', abilityId: id, sfx: 'overdrive' }));
+    },
   };
 
-  return { enabled, ensure, multFor, getConveyor, refreshConveyor, handlers };
+  return { enabled, ensure, multFor, abilityMults, getConveyor, refreshConveyor, handlers };
 };

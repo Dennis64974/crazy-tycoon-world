@@ -13,8 +13,25 @@
 //   fx.play('cash'); fx.play('stomp', { x, z }); fx.step('metal'); fx.listener(x, z, yaw); fx.tick({ where, night, busy });
 /* J3 ka-ching ladder: +1 semitone per purchase within `win` s of the last one, back to the root after a pause, capped at `cap` (1 octave). Pure. */
 export function ladderStep(lad, t, win = 1.5, cap = 12) { lad.n = t - lad.t < win ? Math.min(cap, lad.n + 1) : 0; lad.t = t; return lad.n; }
+
+/* 10-Theme procedural Web Audio ambient beds (<=4 oscillators + 1 filtered noise node per active bed, zero extra .ogg downloads).
+   Wake-up curve scales with floor completion (0..1): 0-15% sub-drone -> 15-50% rhythmic LFO -> 50-95% harmonics + stereo accents -> 100% shimmer. */
+export const THEME_BEDS = {
+  foundry:   { sub: { f: 55,    type: 'sawtooth', g: 0.44 }, harm: { f: 110.2, type: 'triangle', g: 0.30 }, shimmer: { f: 220,   type: 'sine',     g: 0.16 }, lfo: { f: 1.2,  type: 'sine',     depth: 260 }, noise: { pink: true,  ft: 'lowpass',  f: 420,  q: 1.4, g: 0.34 }, lpBase: 320, lpOpen: 1400, vol: 0.055, accent: 'anvil' },
+  crystal:   { sub: { f: 220,   type: 'sine',     g: 0.34 }, harm: { f: 330,   type: 'sine',     g: 0.28 }, shimmer: { f: 440,   type: 'triangle', g: 0.22 }, lfo: { f: 0.45, type: 'sine',     depth: 320 }, noise: { pink: true,  ft: 'bandpass', f: 2400, q: 3.0, g: 0.14 }, lpBase: 380, lpOpen: 2200, vol: 0.048, accent: 'chime' },
+  arcade:    { sub: { f: 65.4,  type: 'square',   g: 0.26 }, harm: { f: 130.8, type: 'sawtooth', g: 0.22 }, shimmer: { f: 261.6, type: 'square',   g: 0.14 }, lfo: { f: 4.0,  type: 'square',   depth: 380 }, noise: { pink: false, ft: 'bandpass', f: 1800, q: 2.5, g: 0.12 }, lpBase: 320, lpOpen: 1600, vol: 0.045, accent: 'arp' },
+  garden:    { sub: { f: 130.8, type: 'sine',     g: 0.24 }, harm: { f: 196.0, type: 'sine',     g: 0.20 }, shimmer: { f: 392.0, type: 'sine',     g: 0.14 }, lfo: { f: 0.25, type: 'sine',     depth: 280 }, noise: { pink: true,  ft: 'bandpass', f: 650,  q: 0.8, g: 0.46 }, lpBase: 360, lpOpen: 1500, vol: 0.050, accent: 'garden' },
+  ice:       { sub: { f: 110,   type: 'sine',     g: 0.25 }, harm: { f: 164.8, type: 'triangle', g: 0.18 }, shimmer: { f: 440,   type: 'sine',     g: 0.16 }, lfo: { f: 0.35, type: 'sine',     depth: 420 }, noise: { pink: true,  ft: 'highpass', f: 2800, q: 1.5, g: 0.36 }, lpBase: 500, lpOpen: 4200, vol: 0.048, accent: 'crackle' },
+  quantum:   { sub: { f: 73.4,  type: 'sine',     g: 0.40 }, harm: { f: 74.6,  type: 'sine',     g: 0.38 }, shimmer: { f: 293.6, type: 'sine',     g: 0.18 }, lfo: { f: 1.6,  type: 'sine',     depth: 340 }, noise: { pink: true,  ft: 'bandpass', f: 1400, q: 3.5, g: 0.16 }, lpBase: 320, lpOpen: 1800, vol: 0.052, accent: 'ion' },
+  magma:     { sub: { f: 41.2,  type: 'sawtooth', g: 0.50 }, harm: { f: 82.4,  type: 'triangle', g: 0.30 }, shimmer: { f: 164.8, type: 'sine',     g: 0.15 }, lfo: { f: 0.6,  type: 'sine',     depth: 220 }, noise: { pink: true,  ft: 'lowpass',  f: 260,  q: 1.8, g: 0.44 }, lpBase: 280, lpOpen: 1200, vol: 0.060, accent: 'bubble' },
+  biolume:   { sub: { f: 138.6, type: 'sine',     g: 0.36 }, harm: { f: 207.7, type: 'triangle', g: 0.28 }, shimmer: { f: 415.3, type: 'sine',     g: 0.18 }, lfo: { f: 0.5,  type: 'sine',     depth: 300 }, noise: { pink: true,  ft: 'bandpass', f: 900,  q: 1.6, g: 0.18 }, lpBase: 340, lpOpen: 1600, vol: 0.050, accent: 'marimba' },
+  clockwork: { sub: { f: 98.0,  type: 'sawtooth', g: 0.35 }, harm: { f: 196.0, type: 'sawtooth', g: 0.26 }, shimmer: { f: 392.0, type: 'triangle', g: 0.16 }, lfo: { f: 2.0,  type: 'square',   depth: 360 }, noise: { pink: false, ft: 'bandpass', f: 2200, q: 4.0, g: 0.14 }, lpBase: 320, lpOpen: 1400, vol: 0.050, accent: 'ticktock' },
+  cyber:     { sub: { f: 61.7,  type: 'sawtooth', g: 0.38 }, harm: { f: 123.5, type: 'square',   g: 0.22 }, shimmer: { f: 246.9, type: 'sine',     g: 0.16 }, lfo: { f: 4.0,  type: 'triangle', depth: 350 }, noise: { pink: false, ft: 'bandpass', f: 3200, q: 2.2, g: 0.16 }, lpBase: 320, lpOpen: 1700, vol: 0.050, accent: 'telemetry' },
+};
+
 export function createSfx({ ctx, volume, ambience, onBig, grid }) {
   let a = null, bus, uiIn, worldIn, sendRoom, sendCave, noiseBuf, pinkBuf, amb = null, nextAmbEvent = 0, nextGust = 0;
+  let themeBed = null, nextThemeAccent = 0;
   const L = { x: 0, z: 0, yaw: 0 }, last = {};
   let vmul = 1;   /* frequent sounds vary more (feedback: effects too repetitive) */
   const R = (x, amt = 0.06) => x * (1 + (Math.random() * 2 - 1) * amt * vmul);
@@ -334,7 +351,134 @@ export function createSfx({ ctx, volume, ambience, onBig, grid }) {
     const cf = a.createBiquadFilter(); cf.type = 'lowpass'; cf.frequency.value = 160; loop(pinkBuf).connect(cf).connect(amb.cave); amb.cave.connect(out);
   }
   const set = (p, v, tau = 0.8) => p.setTargetAtTime(v, a.currentTime, tau);
-  function tick(E) {   // E: { where: 'outdoor'|'tower'|'mine', night: 0..1, busy: 0..1, belt: 0..1 (how close the nearest running belts are) }
+
+  // ---------- 10-theme procedural tower ambient beds ----------
+  function stopThemeBed(bed, fadeSec = 0.35) {
+    if (!bed || bed.stopped) return;
+    bed.stopped = true;
+    try {
+      const t = a ? a.currentTime : 0;
+      const g = bed.master.gain;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(Math.max(0.0001, g.value), t);
+      g.linearRampToValueAtTime(0.0001, t + fadeSec);
+      const stopAt = t + fadeSec + 0.05;
+      for (const n of bed.nodes) { try { n.stop(stopAt); } catch {} }
+      setTimeout(() => { try { bed.master.disconnect(); } catch {} }, Math.ceil((fadeSec + 0.12) * 1000));
+    } catch {}
+  }
+
+  function switchThemeBed(themeId) {
+    if (!a || a.state !== 'running' || !amb) return;
+    const id = (typeof themeId === 'string' && Object.prototype.hasOwnProperty.call(THEME_BEDS, themeId)) ? themeId : null;
+    if (themeBed && themeBed.id === id) return;
+    if (themeBed) { stopThemeBed(themeBed, 0.35); themeBed = null; }
+    if (!id) return;
+    try {
+      const rec = THEME_BEDS[id], t = a.currentTime;
+      const master = a.createGain();
+      master.gain.setValueAtTime(0.0001, t);
+      master.connect(amb.out);
+
+      const lp = a.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(rec.lpBase, t);
+      lp.Q.value = 0.9;
+      lp.connect(master);
+
+      // 4 oscillators max: sub (0%+), harm (50%+), shimmer (100%), lfo (15%+)
+      const mkOsc = (cfg, startGain) => {
+        const osc = a.createOscillator(), g = a.createGain();
+        osc.type = cfg.type;
+        osc.frequency.setValueAtTime(cfg.f, t);
+        g.gain.setValueAtTime(startGain, t);
+        osc.connect(g).connect(lp);
+        osc.start(t);
+        return { osc, g };
+      };
+      const sub = mkOsc(rec.sub, rec.sub.g);
+      const harm = mkOsc(rec.harm, 0.0001);
+      const shimmer = mkOsc(rec.shimmer, 0.0001);
+
+      const lfo = a.createOscillator(), lfoGain = a.createGain();
+      lfo.type = rec.lfo.type;
+      lfo.frequency.setValueAtTime(rec.lfo.f, t);
+      lfoGain.gain.setValueAtTime(0, t);
+      lfo.connect(lfoGain).connect(lp.frequency);
+      lfo.start(t);
+
+      // 1 filtered noise node per active bed
+      const noiseSrc = a.createBufferSource();
+      noiseSrc.buffer = rec.noise.pink ? pinkBuf : noiseBuf;
+      noiseSrc.loop = true;
+      const nf = a.createBiquadFilter();
+      nf.type = rec.noise.ft;
+      nf.frequency.setValueAtTime(rec.noise.f, t);
+      nf.Q.value = rec.noise.q;
+      const noiseGain = a.createGain();
+      noiseGain.gain.setValueAtTime(rec.noise.g * 0.35, t);
+      noiseSrc.connect(nf).connect(noiseGain).connect(master);
+      noiseSrc.start(t);
+
+      themeBed = {
+        id, rec, master, lp,
+        harmGain: harm.g, shimmerGain: shimmer.g, lfoGain, noiseGain,
+        nodes: [sub.osc, harm.osc, shimmer.osc, lfo, noiseSrc],
+        stopped: false,
+      };
+      nextThemeAccent = t + 2.5 + Math.random() * 3.0;
+    } catch {
+      themeBed = null;
+    }
+  }
+
+  function playThemeAccent(kind, base, completion) {
+    if (!a || a.state !== 'running' || !worldIn || base <= 0) return;
+    try {
+      let t = a.currentTime + 0.03;
+      if (grid) { const g = grid(); if (g && g.step > 0.04) t = g.t0 + Math.ceil((t - g.t0) / g.step) * g.step + 0.002; }
+      const p = a.createStereoPanner();
+      p.pan.value = Math.random() * 1.5 - 0.75;
+      p.connect(worldIn);
+      const k = base * (0.45 + 0.55 * Math.min(1, Math.max(0, (completion - 0.5) / 0.5)));
+      if (kind === 'anvil') {
+        bell({ t, out: p, f: R(620, 0.08), ratio: 2.76, index: 2.6, dec: 0.28, vol: 0.022 * k });
+        burst({ t, out: p, d: 0.03, vol: 0.035 * k, f: 2800, q: 3 });
+      } else if (kind === 'chime') {
+        const s = PENTA[Math.floor(Math.random() * 6)];
+        bell({ t, out: p, f: N(880, s), ratio: 3.01, index: 1.0, dec: 0.55, vol: 0.018 * k });
+        bell({ t: t + 0.11, out: p, f: N(1320, s), ratio: 3.01, index: 0.8, dec: 0.65, vol: 0.014 * k });
+      } else if (kind === 'arp') {
+        const notes = [0, 4, 7, 12];
+        for (let i = 0; i < 4; i++) tone({ t: t + i * 0.085, out: p, f: N(261.6, notes[i]), type: 'square', dec: 0.075, vol: 0.012 * k, lp: 1800 });
+      } else if (kind === 'garden') {
+        if (Math.random() < 0.5) {
+          const f0 = 2400 + Math.random() * 1400;
+          for (let i = 0; i < 2; i++) tone({ t: t + i * 0.1, out: p, f: f0, to: f0 * 1.28, glide: 0.06, dec: 0.07, vol: 0.014 * k });
+        } else {
+          tone({ t, out: p, f: 1100 + Math.random() * 500, to: 2100, glide: 0.04, dec: 0.07, vol: 0.022 * k });
+        }
+      } else if (kind === 'crackle') {
+        for (let i = 0; i < 3; i++) burst({ t: t + i * 0.045, out: p, d: 0.014, vol: 0.03 * k, ft: 'highpass', f: 4200 + Math.random() * 2000 });
+        bell({ t: t + 0.05, out: p, f: 2093 + Math.random() * 400, ratio: 3.2, index: 0.7, dec: 0.3, vol: 0.012 * k });
+      } else if (kind === 'ion') {
+        const f0 = 900 + Math.random() * 900;
+        tone({ t, out: p, f: f0, to: f0 * (Math.random() < 0.5 ? 0.55 : 1.65), glide: 0.18, type: 'sine', dec: 0.25, vol: 0.018 * k });
+      } else if (kind === 'bubble') {
+        for (let i = 0; i < 2; i++) tone({ t: t + i * 0.13, out: p, f: 160 + Math.random() * 110, to: 520 + Math.random() * 180, glide: 0.07, type: 'sine', dec: 0.08, vol: 0.028 * k });
+      } else if (kind === 'marimba') {
+        const s = PENTA[Math.floor(Math.random() * 7)];
+        bell({ t, out: p, f: N(277.2, s), ratio: 4.0, index: 0.55, dec: 0.24, vol: 0.024 * k });
+      } else if (kind === 'ticktock') {
+        burst({ t, out: p, d: 0.012, vol: 0.04 * k, f: 2600, q: 4 });
+        burst({ t: t + 0.25, out: p, d: 0.012, vol: 0.032 * k, f: 1950, q: 4 });
+      } else if (kind === 'telemetry') {
+        for (let i = 0; i < 3; i++) tone({ t: t + i * 0.065, out: p, f: 1200 + (i % 2 ? 520 : 0) + Math.random() * 120, type: 'triangle', dec: 0.045, vol: 0.014 * k, lp: 3400 });
+      }
+    } catch {}
+  }
+
+  function tick(E) {   // E: { where: 'outdoor'|'tower'|'mine', night: 0..1, busy: 0..1, belt: 0..1, themeId?: string, completion?: 0..1 }
     if (!a || a.state !== 'running') return;
     const base = volume() * ambience(), now = a.currentTime, out = E.where === 'outdoor', tow = E.where === 'tower', mine = E.where === 'mine';
     if (!amb) { if (base <= 0) return; startAmb(); }
@@ -342,13 +486,39 @@ export function createSfx({ ctx, volume, ambience, onBig, grid }) {
     set(amb.wind.gain, Math.max(0.0001, base * (out ? 0.05 + 0.03 * E.night : tow ? 0.012 : 0)));
     for (const [k, node] of [['machineSrc', amb.machine], ['moneySrc', amb.moneyIn]]) if (!amb[k]) { const b = BUF[k === 'machineSrc' ? LOOPS[0] : LOOPS[1]]; if (b) { const src = a.createBufferSource(); src.buffer = b; src.loop = true; src.connect(node); src.start(); amb[k] = src; } }
     const loops = !!amb.machineSrc;   /* with the recorded machine loop the synth hum becomes a quiet low bed under it */
-    set(amb.hum.gain, Math.max(0.0001, base * (tow ? (0.025 + 0.035 * E.busy) * (loops ? 0.35 : 1) : 0)));
+    const hasTheme = tow && typeof E.themeId === 'string' && Object.prototype.hasOwnProperty.call(THEME_BEDS, E.themeId);
+    set(amb.hum.gain, Math.max(0.0001, base * (tow ? (0.025 + 0.035 * E.busy) * (loops ? 0.35 : 1) * (hasTheme ? 0.45 : 1) : 0)));
     set(amb.machine.gain, Math.max(0.0001, base * (tow ? 0.08 + 0.32 * E.busy : 0)), 1.2);
     if (amb.machineSrc) set(amb.machineSrc.playbackRate, 0.92 + 0.16 * E.busy, 2);   /* a busier floor runs a little faster */
     set(amb.money.gain, Math.max(0.0001, base * (tow ? 0.1 * E.busy : 0)), 1.5);
     set(amb.rattle.gain, Math.max(0.0001, base * (tow ? 0.03 * (E.belt || 0) : 0)), 0.25);
     set(amb.cave.gain, Math.max(0.0001, base * (mine ? 0.07 : 0)));
     if (now > nextGust) { nextGust = now + 1 + Math.random() * 2.5; set(amb.windF.frequency, (tow ? 250 : 320) + Math.random() * (tow ? 150 : 700), 1.2); }
+
+    // 10-theme procedural tower bed with 0.35s crossfade & completion-driven wake-up curve
+    if (hasTheme && base > 0) {
+      switchThemeBed(E.themeId);
+      if (themeBed && !themeBed.stopped) {
+        const rec = themeBed.rec;
+        const c = Math.max(0, Math.min(1, Number.isFinite(E.completion) ? E.completion : 0));
+        const tLfo = Math.max(0, Math.min(1, (c - 0.15) / 0.35));      // 15-50%: rhythmic LFO + filter open
+        const tHarm = Math.max(0, Math.min(1, (c - 0.50) / 0.45));     // 50-95%: harmonic layer
+        const shimmerOn = c >= 0.995 ? 1 : 0;                          // 100%: setpiece +1 oct shimmer
+        set(themeBed.master.gain, Math.max(0.0001, base * rec.vol * (0.6 + 0.4 * c)), 0.12);
+        set(themeBed.lp.frequency, rec.lpBase + (rec.lpOpen - rec.lpBase) * tLfo, 0.35);
+        set(themeBed.lfoGain.gain, rec.lfo.depth * tLfo, 0.35);
+        set(themeBed.harmGain.gain, Math.max(0.0001, rec.harm.g * tHarm), 0.35);
+        set(themeBed.shimmerGain.gain, Math.max(0.0001, rec.shimmer.g * shimmerOn), 0.45);
+        set(themeBed.noiseGain.gain, Math.max(0.0001, rec.noise.g * (0.35 + 0.65 * c)), 0.35);
+        if (c >= 0.50 && now >= nextThemeAccent) {
+          nextThemeAccent = now + 2.5 + Math.random() * 3.0;
+          playThemeAccent(rec.accent, base, c);
+        }
+      }
+    } else if (themeBed) {
+      switchThemeBed(null);
+    }
+
     if (base <= 0 || now < nextAmbEvent) return;
     const k = base, ev = { t: now + 0.02, out: worldIn };
     if (out && E.night < 0.5) {   // a bird: 2-4 quick chirps somewhere to the side
@@ -363,5 +533,5 @@ export function createSfx({ ctx, volume, ambience, onBig, grid }) {
       nextAmbEvent = now + 3 + Math.random() * 6; if (E.busy > 0) bell({ t: ev.t, out: worldIn, f: 300 + Math.random() * 200, ratio: 2.7, index: 2, dec: 0.15, vol: 0.02 * k * E.busy });
     }
   }
-  return { play, step, tick, nearGain, listener(x, z, yaw) { L.x = x; L.z = z; L.yaw = yaw; } };
+  return { play, step, tick, switchThemeBed, nearGain, listener(x, z, yaw) { L.x = x; L.z = z; L.yaw = yaw; } };
 }

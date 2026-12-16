@@ -43,6 +43,17 @@
   const KO_WINDOW = 8000;
   const DOOR_DOWN_MS = 20000;         /* a broken door stays open this long, then comes back at full hp */
   const DOOR_REGEN_MS = 12000;        /* no hits for this long: the door heals to full */
+  const DOOR_HIT_CAP = 0.20;          /* max fraction of door max HP removed per shot (min 5 shots) */
+  const VICTIM_SHIELD_MS = 10 * 60 * 1000;   /* 10 min post-raid shield after 1 stolen crate or door break */
+  const PEACE_CD_MS = 24 * 60 * 60 * 1000;   /* 24 h cooldown to toggle Peaceful Mode */
+  const CARRY_SLOW = 0.75;            /* movement speed multiplier while carrying a stolen crate */
+  const CARRY_MAX_MS = 15000;         /* max ms a raider can hold a crate inside a tower before it slips away */
+  const ESCAPE_MS = 8000;             /* interruptible escape countdown after exiting the door */
+  const INSURANCE_PCT = 0.75;         /* instant vault refund to victim when a crate is stolen */
+  const BOUNTY_PCT = 0.25;            /* reclaimable bounty fraction (after 15 m or on zapping raider) */
+  const BOUNTY_WAIT_MS = 15 * 60 * 1000;
+  const PAYOUT_CAP_SECS = 90;         /* anti-alt-feeding cap: max 90 s of raider's own production */
+  const PAYOUT_CAP_MIN = 250;
   const DROP_EVERY = [240, 420];      /* s between Capital supply drops */
   const DROP_LIFE = 120;              /* s a drop waits before it vanishes */
   const DROP_LAND = 3;                /* s it takes to fall */
@@ -51,8 +62,10 @@
   const costOf = (T, lv, prod) => (lv <= 0 || lv >= T.length ? Infinity : Math.max(T[lv].min, Math.round((prod || 0) * T[lv].secs)));
   const doorCost = (lv, prod) => costOf(DOORS, lv, prod), gunCost = (lv, prod) => costOf(GUNS, lv, prod);
   const crateValue = (prod) => Math.max(CRATE_MIN, (prod || 0) * CRATE_SECS);
-  const newRaid = () => ({ door: 0, gun: 0, crates: [], steals: 0, stolen: 0, lost: 0, kos: 0, drops: 0 });
+  const newRaid = () => ({ door: 0, gun: 0, crates: [], steals: 0, stolen: 0, lost: 0, kos: 0, drops: 0, shieldUntil: 0, peaceful: false, peaceChangedAt: 0, bounty: null });
   /* is (x, y) inside tower footprint F's front doorway (the strip the laser covers)? */
   return { RAID_LV, CRATE_EVERY, CRATE_SECS, CRATE_MIN, CRATE_MAX, PAD_R, PAD_DY, padOf, DOORS, GUNS, ZAP_CD, ZAP_RANGE, STUN_MS, KO_HITS, KO_WINDOW,
-    DOOR_DOWN_MS, DOOR_REGEN_MS, DROP_EVERY, DROP_LIFE, DROP_LAND, DROP_SECS, DROP_KEY, doorCost, gunCost, crateValue, newRaid };
+    DOOR_DOWN_MS, DOOR_REGEN_MS, DOOR_HIT_CAP, VICTIM_SHIELD_MS, PEACE_CD_MS, CARRY_SLOW, CARRY_MAX_MS, ESCAPE_MS,
+    INSURANCE_PCT, BOUNTY_PCT, BOUNTY_WAIT_MS, PAYOUT_CAP_SECS, PAYOUT_CAP_MIN,
+    DROP_EVERY, DROP_LIFE, DROP_LAND, DROP_SECS, DROP_KEY, doorCost, gunCost, crateValue, newRaid };
 });

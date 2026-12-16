@@ -29,6 +29,8 @@ export function createPads(ctx) {
 
   // In-world Lobby Robot Conveyor Kiosk position (south-west corner, clear of pads & walking paths)
   const KIOSK_POS = [-5.6, 9.2];
+  // B21 Part 2: Physical Lobby Trophy Case pedestal (Floor 1 south-west showcase)
+  const TROPHY_POS = [-9.2, 8.0];
 
   // Clean Blender-render studio PBR material helpers
   const satin = (col) => std(col, 0.34, 0.58);
@@ -44,6 +46,14 @@ export function createPads(ctx) {
     maxFloors: PADS.PRESTIGE_FLOORS || 50,
     prestige: 0,
     prestigeMult: 1,
+    prestigeUnlocks: PADS.prestigeUnlocks ? PADS.prestigeUnlocks(0) : null,
+    archetype: null,
+    challenge: { active: null, completed: [], startedAt: 0, bestFloors: {} },
+    challengeBonuses: null,
+    challengeCatalog: [],
+    selectedChallengeId: '',
+    blueprints: [],
+    bpImportText: '',
     canPrestige: false,
     autoBuild: false,
     autoBuildOn: false,
@@ -61,6 +71,9 @@ export function createPads(ctx) {
     floorIncome: 0,   // current floor income
     owned: new Set(),
     complete: false,
+    breakpoints: null,
+    mutStats: { frozen: 0, molten: 0, prismatic: 0, combos: 0, bestMult: 1, totalMutated: 0 },
+    trophy: null,
     x: R.spawn[0],
     z: R.spawn[1],
     vy: 0,
@@ -88,6 +101,7 @@ export function createPads(ctx) {
     nearPad: null,
     nearElev: false,
     nearKiosk: false,
+    nearTrophy: false,
     elevGlowMeshes: [],
     furnaceLight: null,
     hallLights: [],
@@ -101,6 +115,17 @@ export function createPads(ctx) {
     kioskSignMat: null,
     robotSquad: [],     // physical 3D hovering robot team around the active floor
     robotSquadKey: '',
+    // B21 Part 2: Lobby Trophy Case 3D refs
+    trophyGroup: null,
+    trophyOreMesh: null,
+    trophyPlaqueMat: null,
+    trophyLight: null,
+    trophyBeam: null,
+    trophyRing: null,
+    trophyKey: '',
+    trophyReplayT: 0,
+    lastRareReportAt: 0,
+    hotkeysBound: false,
     hud: null,
     cssAdded: false,
   };
@@ -168,14 +193,57 @@ export function createPads(ctx) {
       #padsRobots .rb-upg-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
       #padsRobots .rb-stat-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:10px}
       #padsRobots .rb-stat{background:rgba(30,41,59,.75);border:1px solid rgba(148,163,184,.22);border-radius:10px;padding:7px 9px;font-size:12px}
+      .bp-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+      .bp-pip{padding:4px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(15,23,42,.85);border:1px solid rgba(148,163,184,.3);color:#94a3b8}
+      .bp-pip.on{background:rgba(20,83,45,.65);border-color:#4ade80;color:#86efac}
+      .bp-pip.gold.on{background:rgba(113,63,18,.75);border-color:#facc15;color:#fef08a}
+      #padsRobots .pd-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px;margin-top:6px}
+      #padsRobots .pd-opt{background:rgba(15,23,42,.88);border:1.5px solid rgba(148,163,184,.3);border-radius:10px;padding:7px 8px;text-align:left;color:#f8fafc;cursor:pointer;display:flex;flex-direction:column;gap:3px;font:600 11px/1.25 Inter,system-ui,sans-serif}
+      #padsRobots .pd-opt:hover{border-color:rgba(148,163,184,.65)}
+      #padsRobots .pd-opt.on{border-color:#4ade80;background:rgba(20,83,45,.5)}
+      #padsRobots .pd-opt.done{border-color:#facc15}
+      #padsRobots .pd-opt:disabled{opacity:.48;cursor:default}
+      #padsRobots .pd-row{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:6px 8px;border-radius:8px;background:rgba(15,23,42,.8);border:1px solid rgba(148,163,184,.22);margin-top:5px}
+      #padsRobots .pd-inp{flex:1;min-width:140px;min-height:34px;padding:4px 8px;border-radius:8px;border:1px solid rgba(148,163,184,.35);background:rgba(15,23,42,.92);color:#f8fafc;font:600 12px Inter,system-ui,sans-serif}
+      .pf-bp{display:inline-flex;gap:3px;margin-left:6px;font-size:11px;opacity:.9}
+      .pf-bp span{opacity:.25}
+      .pf-bp span.on{opacity:1}
       @media (max-width:640px){.ph-btn{padding:0 10px;font-size:12px}#padsTip{bottom:172px}}
     `;
     document.head.appendChild(s);
   }
 
+  function ensureHotkeys() {
+    if (st.hotkeysBound) return;
+    st.hotkeysBound = true;
+    window.addEventListener('keydown', (e) => {
+      if (!(st.inPads || st.embedded)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (ctx.typing && ctx.typing()) return;
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const k = (e.key || '').toLowerCase();
+      if (k === 'b' && (!ctx.modalOpen || !ctx.modalOpen())) {
+        e.preventDefault();
+        send({ t: 'padBuyBulk', floor: st.floor });
+      } else if (k === 'e' && st.nearTrophy && (!ctx.modalOpen || !ctx.modalOpen())) {
+        e.preventDefault();
+        triggerTrophyReplay();
+      } else if ((k === 'z' || k === 'x' || k === 'v') && (!ctx.modalOpen || !ctx.modalOpen()) && !st.roboOpen) {
+        const abMap = { z: 'overclock', x: 'appraise', v: 'bargain' };
+        const abId = abMap[k];
+        if (st.robots && st.robots.abilities && st.robots.abilities[abId] && st.robots.abilities[abId].unlocked) {
+          e.preventDefault();
+          send({ t: 'roboAbility', id: abId });
+        }
+      }
+    });
+  }
+
   function ensureHud() {
     if (st.hud) return;
     ensureCss();
+    ensureHotkeys();
     const actBtn = el('button', { class: 'ph-btn buy', onclick: () => onTapAction() }, 'Buy');
     const tip = el('div', { id: 'padsTip', class: 'hidden' }, actBtn);
     const picker = el('div', { id: 'padsFloors', class: 'hidden' });
@@ -223,8 +291,19 @@ export function createPads(ctx) {
     }, st.canPrestige ? '🏛️ Tower & Prestige ★' : '🏛️ Tower & Prestige');
     boxEl.append(el('div', { class: 'rb-tabs' }, tabRobo, tabTower));
 
+    // B18: Crisp Bulk Buy bar available from either tab
+    const availNow = PADS.availablePads(st.owned, st.themeId);
+    const affCount = availNow.filter((p) => st.cash + 1e-6 >= PADS.padCost(p, st.floor)).length;
+    const bulkBtn = el('button', {
+      class: 'ph-btn buy',
+      style: 'width:100%;margin-bottom:10px;min-height:40px',
+      disabled: affCount === 0,
+      onclick: () => send({ t: 'padBuyBulk', floor: st.floor }),
+    }, affCount > 0 ? `⚡ Buy All Affordable (${affCount} ready) [B]` : '⚡ Buy All Affordable (B)');
+    boxEl.append(bulkBtn);
+
     if (st.kioskTab === 'tower') {
-      // ---- TAB 2: Tower Upgrades, Prestige (+50 Floors), Auto-Build & Starting-Floor Skip (R51) ----
+      // ---- TAB 2: Tower Upgrades, Breakpoints (B2), Trophy Case (B21), Prestige (+50 Floors), Auto-Build & Skip ----
       const statBar = el('div', { class: 'rb-stat-bar' },
         el('div', { class: 'rb-stat' }, el('div', { class: 'rb-meta' }, 'Floors Unlocked'), el('b', {}, `${st.unlockedFloors} / ${st.maxFloors}`)),
         el('div', { class: 'rb-stat' }, el('div', { class: 'rb-meta' }, 'Prestige Bonus'), el('b', { style: 'color:#fde047' }, `P${st.prestige} · ×${st.prestigeMult}`)),
@@ -233,17 +312,71 @@ export function createPads(ctx) {
       );
       boxEl.append(statBar);
 
-      // 1. Prestige (+50 Floors)
+      // B2: Current Floor Upgrade Breakpoints card
+      const bp = st.breakpoints || PADS.floorBreakpoints(st.owned, st.themeId);
+      boxEl.append(el('div', { class: 'rb-upg-card', style: 'border-color:rgba(74,222,128,.4)' },
+        el('div', { class: 'rb-upg-row' },
+          el('div', { class: 'rb-name', style: 'font-size:13px;color:#86efac' }, `🎯 Floor ${st.floor + 1} Breakpoints (×${bp.mult})`),
+          el('span', { class: 'rb-meta' }, bp.nextHint)
+        ),
+        el('div', { class: 'bp-row' },
+          el('span', { class: 'bp-pip' + (bp.lineDone ? ' on' : '') }, `${bp.lineDone ? '✓' : '○'} ⚙️ Full Line ×1.5 (${bp.lineCount}/${bp.lineTotal})`),
+          el('span', { class: 'bp-pip' + (bp.decorDone ? ' on' : '') }, `${bp.decorDone ? '✓' : '○'} 🎨 All Decor ×1.35 (${bp.decorCount}/${bp.decorTotal})`),
+          el('span', { class: 'bp-pip gold' + (bp.mastered ? ' on' : '') }, `${bp.mastered ? '★' : '○'} 👑 Mastered ×2.0 (${bp.ownedCount}/${bp.totalCount})`)
+        )
+      ));
+
+      // B21 Part 2: Lobby Trophy Case card
+      const tr = st.trophy;
+      const trIcons = tr && Array.isArray(tr.mutations)
+        ? tr.mutations.map((id) => (PADS.MUTATION_BY_ID[id] ? PADS.MUTATION_BY_ID[id].icon : '')).join('')
+        : '';
+      const trTh = tr && PADS.THEMES[tr.themeId] ? PADS.THEMES[tr.themeId].name : '';
+      const trReplayBtn = el('button', {
+        class: 'ph-btn elev',
+        style: 'min-height:36px;font-size:12px',
+        disabled: !tr,
+        onclick: () => triggerTrophyReplay(),
+      }, '🏆 Replay');
+      const trPinBtn = el('button', {
+        class: 'ph-btn',
+        style: 'min-height:36px;font-size:12px',
+        disabled: !tr,
+        onclick: () => send({ t: 'padPinTrophy' }),
+      }, tr && tr.pinned ? '📌 Pinned' : '📌 Pin');
+      boxEl.append(el('div', { class: 'rb-upg-card', style: 'border-color:rgba(250,204,21,.45)' },
+        el('div', { class: 'rb-upg-row' },
+          el('div', {},
+            el('div', { class: 'rb-name', style: 'font-size:13px;color:#fde047' }, '🏆 Lobby Trophy Case'),
+            el('div', { class: 'rb-meta' }, tr
+              ? `${trIcons} ×${tr.mult} · $${fmt(Math.round(tr.value))} · Floor ${tr.floor + 1} (${trTh})${tr.pinned ? ' · Pinned' : ''}`
+              : 'Ship a mutated ore (❄️🔥🌈) to display your personal best in the Floor 1 Lobby!')
+          ),
+          el('div', { style: 'display:flex;gap:6px' }, trPinBtn, trReplayBtn)
+        )
+      ));
+
+      // 1. Prestige (+50 Floors) + Optional Challenge Run launch
       const nextPMult = PADS.prestigeMult(st.prestige + 1);
       const nextMaxF = st.maxFloors + PADS.PRESTIGE_FLOORS;
       const skipNote = st.skipFloors > 0
         ? `Starts next run at Floor ${1 + st.skipFloors} (Floors 1–${st.skipFloors} auto-completed!).`
         : 'Keeps Robots, Perk Cards, Auto-Build & Starting-Floor Skip.';
+      const chList = (Array.isArray(st.challengeCatalog) && st.challengeCatalog.length)
+        ? st.challengeCatalog
+        : ((window.CHALLENGES && window.CHALLENGES.LIST) || []);
+      const armedCh = st.selectedChallengeId ? chList.find((c) => c.id === st.selectedChallengeId) : null;
       const pBtn = el('button', {
         class: 'ph-btn elev',
         disabled: !st.canPrestige,
-        onclick: () => send({ t: 'padPrestige' }),
-      }, st.canPrestige ? `🌟 Prestige Now (→ ×${nextPMult})` : `Complete ${PADS.PRESTIGE_MIN_FLOORS} Floors to Prestige`);
+        onclick: () => {
+          const payload = { t: 'padPrestige' };
+          if (st.selectedChallengeId) payload.challengeId = st.selectedChallengeId;
+          send(payload);
+        },
+      }, st.canPrestige
+        ? (armedCh ? `🌟 Prestige · ${armedCh.icon} ${armedCh.name}` : `🌟 Prestige Now (→ ×${nextPMult})`)
+        : `Complete ${PADS.PRESTIGE_MIN_FLOORS} Floors to Prestige`);
       boxEl.append(el('div', { class: 'rb-upg-card', style: 'border-color:rgba(250,204,21,.45)' },
         el('div', { class: 'rb-upg-row' },
           el('div', {},
@@ -253,6 +386,167 @@ export function createPads(ctx) {
           pBtn
         )
       ));
+
+      // B6: Prestige Unlocks (P1, P2, P3, P5, P8)
+      const unlocks = st.prestigeUnlocks || (PADS.prestigeUnlocks ? PADS.prestigeUnlocks(st.prestige) : {});
+      const milestones = [
+        { p: 1, on: !!unlocks.archetypes, label: 'P1 · Archetypes, Challenges, +1 Bot Slot' },
+        { p: 2, on: !!unlocks.blueprints, label: 'P2 · Floor Blueprints & Keeper #1' },
+        { p: 3, on: !!unlocks.robotAbilities, label: 'P3 · Robot Abilities & Auto-Merge' },
+        { p: 5, on: !!unlocks.extraHotTheme, label: 'P5 · 3rd Hot Theme, Keeper #2, T2 Challenges' },
+        { p: 8, on: !!unlocks.skyline, label: 'P8 · Skyline Ascension & Skip Cap 15' },
+      ];
+      boxEl.append(el('div', { class: 'rb-upg-card', style: 'border-color:rgba(250,204,21,.3)' },
+        el('div', { class: 'rb-name', style: 'font-size:13px;color:#fde047' }, '🏅 Prestige Unlocks'),
+        el('div', { class: 'bp-row' },
+          ...milestones.map((ms) => el('span', { class: 'bp-pip' + (ms.on ? ' gold on' : '') }, `${ms.on ? '✓' : '🔒'} ${ms.label}`))
+        )
+      ));
+
+      // B17/T35: Run Archetype Selector (P1+)
+      const archList = PADS.ARCHETYPES ? Object.values(PADS.ARCHETYPES) : [];
+      if (archList.length) {
+        const archUnlocked = !!unlocks.archetypes;
+        const curArch = st.archetype || null;
+        boxEl.append(el('div', { class: 'rb-upg-card', style: 'border-color:rgba(56,189,248,.4)' },
+          el('div', { class: 'rb-upg-row' },
+            el('div', { class: 'rb-name', style: 'font-size:13px;color:#7dd3fc' }, '🏛️ Run Specialization Archetype'),
+            el('span', { class: 'rb-meta' }, archUnlocked ? (curArch && PADS.ARCHETYPES[curArch] ? `Active: ${PADS.ARCHETYPES[curArch].icon} ${PADS.ARCHETYPES[curArch].name}` : 'Pick 1 specialization') : '🔒 Unlocks at Prestige 1')
+          ),
+          el('div', { class: 'pd-grid' },
+            ...archList.map((a) => el('button', {
+              class: 'pd-opt' + (curArch === a.id ? ' on' : ''),
+              disabled: !archUnlocked,
+              onclick: () => send({ t: 'padSetArchetype', id: curArch === a.id ? null : a.id }),
+            },
+              el('b', { style: `color:${a.color}` }, `${a.icon} ${a.name}${curArch === a.id ? ' ✓' : ''}`),
+              el('span', { class: 'rb-meta' }, a.desc)
+            ))
+          )
+        ));
+      }
+
+      // B7/T36: Opt-In Prestige Challenge Runs (P1+)
+      if (chList.length) {
+        const chUnlocked = !!unlocks.challenges;
+        const ch = st.challenge || { active: null, completed: [] };
+        const completedSet = new Set(Array.isArray(ch.completed) ? ch.completed : []);
+        const activeDef = ch.active ? chList.find((c) => c.id === ch.active) : null;
+        const chNodes = [];
+        if (activeDef) {
+          chNodes.push(el('div', { class: 'pd-row', style: 'border-color:#f59e0b;background:rgba(120,53,15,.35)' },
+            el('div', {},
+              el('b', { style: 'color:#fde047' }, `🔥 Active: ${activeDef.icon} ${activeDef.name} (Floor ${st.unlockedFloors}/${activeDef.goalFloor})`),
+              el('div', { class: 'rb-meta' }, `${activeDef.mutator} · Reward: ${activeDef.rewardText}`)
+            ),
+            el('button', {
+              class: 'ph-btn',
+              style: 'min-height:32px;font-size:11px;border-color:#f87171;color:#fca5a5',
+              onclick: () => send({ t: 'padAbandonChallenge' }),
+            }, '🏳️ Abandon')
+          ));
+        }
+        chNodes.push(el('div', { class: 'pd-grid' },
+          ...chList.map((c) => {
+            const done = completedSet.has(c.id);
+            const selected = st.selectedChallengeId === c.id;
+            return el('button', {
+              class: 'pd-opt' + (selected ? ' on' : '') + (done ? ' done' : ''),
+              disabled: !chUnlocked,
+              onclick: () => {
+                st.selectedChallengeId = selected ? '' : c.id;
+                renderRobots();
+              },
+            },
+              el('b', {}, `${c.icon} ${c.name} (F${c.goalFloor})${done ? ' ★' : ''}${selected ? ' ✓' : ''}`),
+              el('span', { class: 'rb-meta' }, c.mutator),
+              el('span', { style: 'font-size:10px;color:#86efac' }, `Reward: ${c.rewardText}`)
+            );
+          })
+        ));
+        boxEl.append(el('div', { class: 'rb-upg-card', style: 'border-color:rgba(249,115,22,.4)' },
+          el('div', { class: 'rb-upg-row' },
+            el('div', { class: 'rb-name', style: 'font-size:13px;color:#fdba74' }, `⚔️ Prestige Challenge Runs (${completedSet.size}/${chList.length})`),
+            el('span', { class: 'rb-meta' }, chUnlocked ? (armedCh ? `Armed for next Prestige: ${armedCh.name}` : 'Select one to arm for next Prestige') : '🔒 Unlocks at Prestige 1')
+          ),
+          ...chNodes
+        ));
+      }
+
+      // B8/T27: Floor Blueprints (P2+)
+      const bpUnlocked = !!unlocks.blueprints;
+      const bps = Array.isArray(st.blueprints) ? st.blueprints : [];
+      const bpImportInput = el('input', {
+        class: 'pd-inp',
+        type: 'text',
+        placeholder: 'Paste CTBP1:... share code',
+        value: st.bpImportText || '',
+        disabled: !bpUnlocked,
+        oninput: (e) => { st.bpImportText = e.target.value; },
+      });
+      const bpCardChildren = [
+        el('div', { class: 'rb-upg-row' },
+          el('div', { class: 'rb-name', style: 'font-size:13px;color:#a5f3fc' }, `📐 Floor Blueprints (${bps.length}/${PADS.BLUEPRINT_MAX || 12})`),
+          el('span', { class: 'rb-meta' }, bpUnlocked ? 'Save build order, apply in 1 click, or share CTBP1 codes' : '🔒 Unlocks at Prestige 2')
+        ),
+        el('div', { class: 'rb-upg-row' },
+          el('button', {
+            class: 'ph-btn buy',
+            style: 'min-height:34px;font-size:12px',
+            disabled: !bpUnlocked || st.owned.size === 0,
+            onclick: () => send({ t: 'padBpSave', floor: st.floor }),
+          }, `💾 Save Floor ${st.floor + 1}`),
+          bpImportInput,
+          el('button', {
+            class: 'ph-btn robo',
+            style: 'min-height:34px;font-size:12px',
+            disabled: !bpUnlocked,
+            onclick: () => {
+              const code = (st.bpImportText || '').trim();
+              if (!code) return toast('Paste a CTBP1:... code first.', 'info');
+              send({ t: 'padBpImport', code });
+              st.bpImportText = '';
+            },
+          }, '📥 Import')
+        ),
+      ];
+      for (const b of bps) {
+        const bTh = PADS.THEMES[b.theme];
+        const sameTheme = b.theme === st.themeId;
+        bpCardChildren.push(el('div', { class: 'pd-row' },
+          el('div', {},
+            el('b', {}, `${bTh ? bTh.icon : '📐'} ${b.name}`),
+            el('div', { class: 'rb-meta' }, `${bTh ? bTh.name : b.theme} · ${b.order.length} pads`)
+          ),
+          el('div', { style: 'display:flex;gap:5px' },
+            el('button', {
+              class: 'ph-btn buy',
+              style: 'min-height:30px;padding:0 8px;font-size:11px',
+              disabled: !bpUnlocked || !sameTheme,
+              title: sameTheme ? 'Apply to current floor' : `Switch to a ${bTh ? bTh.name : b.theme} floor`,
+              onclick: () => send({ t: 'padBpApply', id: b.id, floor: st.floor }),
+            }, '▶ Apply'),
+            el('button', {
+              class: 'ph-btn',
+              style: 'min-height:30px;padding:0 8px;font-size:11px',
+              onclick: () => {
+                const code = b.code || (PADS.encodeBlueprint ? PADS.encodeBlueprint(b) : '');
+                if (code && navigator.clipboard && navigator.clipboard.writeText) {
+                  navigator.clipboard.writeText(code).then(() => toast('📋 Blueprint code copied!', 'good')).catch(() => toast(code, 'info'));
+                } else if (code) {
+                  toast(code, 'info');
+                }
+              },
+            }, '📋 Copy'),
+            el('button', {
+              class: 'ph-btn',
+              style: 'min-height:30px;padding:0 8px;font-size:11px;color:#fca5a5',
+              onclick: () => send({ t: 'padBpDelete', id: b.id }),
+            }, '✕')
+          )
+        ));
+      }
+      boxEl.append(el('div', { class: 'rb-upg-card', style: 'border-color:rgba(34,211,238,.4)' }, ...bpCardChildren));
 
       // 2. Auto-Build
       const canAuto = st.cash + 1e-6 >= PADS.AUTOBUILD_COST;
@@ -463,6 +757,12 @@ export function createPads(ctx) {
       const isCur = f.floor === st.floor;
       const tierTag = f.tier > 1 ? ` · T${f.tier}` : '';
       const star = f.complete ? ' ★' : '';
+      const bp = f.breakpoints || null;
+      const bpPips = bp ? el('span', { class: 'pf-bp', title: bp.nextHint },
+        el('span', { class: bp.lineDone ? 'on' : '' }, '⚙️'),
+        el('span', { class: bp.decorDone ? 'on' : '' }, '🎨'),
+        el('span', { class: bp.mastered ? 'on' : '' }, '👑')
+      ) : null;
       const row = el('button', {
         class: 'pf-row' + (isCur ? ' active' : ''),
         onclick: () => {
@@ -473,6 +773,7 @@ export function createPads(ctx) {
       },
         el('div', {},
           `${f.icon} Floor ${f.floor + 1} · ${f.name}${tierTag}${star}`,
+          bpPips,
           el('span', { class: 'pf-sub' }, `${f.ownedCount}/${f.padCount} pads · +$${fmt(f.income)}/s`)
         ),
         el('span', { style: 'font-weight:800;color:' + (isCur ? '#4ade80' : '#fbbf24') }, isCur ? 'HERE' : 'RIDE →')
@@ -483,6 +784,10 @@ export function createPads(ctx) {
   }
 
   function onTapAction() {
+    if (st.nearTrophy) {
+      triggerTrophyReplay();
+      return;
+    }
     if (st.nearKiosk) {
       toggleRobots(true);
       return;
@@ -632,6 +937,18 @@ export function createPads(ctx) {
       st.kioskSignMat.dispose();
       st.kioskSignMat = null;
     }
+    if (st.trophyPlaqueMat) {
+      if (st.trophyPlaqueMat.map) st.trophyPlaqueMat.map.dispose();
+      st.trophyPlaqueMat.dispose();
+      st.trophyPlaqueMat = null;
+    }
+    st.trophyGroup = null;
+    st.trophyOreMesh = null;
+    st.trophyLight = null;
+    st.trophyBeam = null;
+    st.trophyRing = null;
+    st.trophyKey = '';
+    st.trophyReplayT = 0;
 
     st.builtMeshes.clear();
     st.padMeshes.clear();
@@ -744,6 +1061,154 @@ export function createPads(ctx) {
       const o = offers[i];
       const rar = o && RMOD && RMOD.RARITIES[o.rarity];
       if (rar) st.kioskCapsules[i].coreMat.color.set(rar.color);
+    }
+  }
+
+  // ---- B21 Part 2: Physical Lobby Trophy Case Pedestal (Floor 1 at [-9.2, 8.0]) ----
+  function makeTrophyPlaqueTex(trophy) {
+    const c = document.createElement('canvas');
+    c.width = 384; c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#0f172a';
+    g.strokeStyle = trophy ? '#facc15' : '#475569';
+    g.lineWidth = 6;
+    roundRect(g, 6, 6, 372, 116, 16);
+    g.fill(); g.stroke();
+    g.textAlign = 'center';
+    g.fillStyle = '#fde047';
+    g.font = '800 24px Inter, system-ui, sans-serif';
+    g.fillText('🏆 LOBBY TROPHY CASE', 192, 42);
+    if (trophy) {
+      const icons = (trophy.mutations || []).map((id) => (PADS.MUTATION_BY_ID[id] ? PADS.MUTATION_BY_ID[id].icon : '')).join('');
+      g.fillStyle = '#f8fafc';
+      g.font = '800 28px Inter, system-ui, sans-serif';
+      g.fillText(`${icons} ×${trophy.mult} · $${fmt(Math.round(trophy.value))}`, 192, 82);
+      g.fillStyle = '#94a3b8';
+      g.font = '600 17px Inter, system-ui, sans-serif';
+      const thName = (PADS.THEMES[trophy.themeId] && PADS.THEMES[trophy.themeId].name) || trophy.themeId;
+      g.fillText(`Floor ${(trophy.floor || 0) + 1} · ${thName} · [E] Replay`, 192, 110);
+    } else {
+      g.fillStyle = '#94a3b8';
+      g.font = '600 20px Inter, system-ui, sans-serif';
+      g.fillText('Ship a Mutated Ore (❄️🔥🌈)', 192, 84);
+      g.font = '600 16px Inter, system-ui, sans-serif';
+      g.fillText('Personal best displayed here!', 192, 110);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  function buildTrophyCase() {
+    const tg = new THREE.Group();
+    tg.position.set(TROPHY_POS[0], 0, TROPHY_POS[1]);
+
+    // Stepped obsidian plinth + brushed gold collar + crimson velvet cushion
+    const foot = box(1.56, 0.14, 1.56, satin('#0f172a')); foot.position.y = 0.07;
+    const ped = box(1.24, 0.92, 1.24, satin('#1e293b')); ped.position.y = 0.60;
+    const collar = box(1.32, 0.08, 1.32, brushed('#f59e0b')); collar.position.y = 1.10;
+    const velvet = box(1.06, 0.10, 1.06, matte('#7f1d1d')); velvet.position.y = 1.19;
+
+    // Sleek translucent glass display case + corner gold mullions + top cap
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: '#e0f2fe', transparent: true, opacity: 0.20, roughness: 0.08, metalness: 0.25, depthWrite: false,
+    });
+    const glass = box(1.12, 1.18, 1.12, glassMat); glass.position.y = 1.83;
+    const topCap = box(1.26, 0.10, 1.26, brushed('#f59e0b')); topCap.position.y = 2.46;
+    for (const cx of [-0.56, 0.56]) {
+      for (const cz of [-0.56, 0.56]) {
+        const post = box(0.06, 1.22, 0.06, brushed('#fbbf24'));
+        post.position.set(cx, 1.82, cz);
+        tg.add(post);
+      }
+    }
+
+    // Glowing plaque facing the room (-Z)
+    const pTex = makeTrophyPlaqueTex(st.trophy);
+    const plaqueMat = new THREE.MeshBasicMaterial({ map: pTex });
+    st.trophyPlaqueMat = plaqueMat;
+    const plaque = new THREE.Mesh(new THREE.PlaneGeometry(1.14, 0.38), plaqueMat);
+    plaque.rotation.y = Math.PI;
+    plaque.position.set(0, 0.64, -0.64);
+
+    // Proximity floor ring + showcase spotlight + Replay Shipment golden beam
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.12, 28), glowDecal('#facc15', 0.55));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.028;
+
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: '#fde047', transparent: true, opacity: 0.0, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const beam = cyl(0.28, 0.85, 3.6, beamMat, 20, true);
+    beam.position.y = 2.2;
+    beam.visible = false;
+
+    const tLight = new THREE.PointLight('#fde047', 1.4, 7.5);
+    tLight.position.set(0, 2.35, -0.2);
+
+    tg.add(foot, ped, collar, velvet, glass, topCap, plaque, ring, beam, tLight);
+    roomGroup.add(tg);
+    st.trophyGroup = tg;
+    st.trophyLight = tLight;
+    st.trophyBeam = beam;
+    st.trophyRing = ring;
+    st.trophyKey = '';
+    syncTrophyCase();
+  }
+
+  function syncTrophyCase() {
+    if (!st.trophyGroup) return;
+    const tr = st.trophy;
+    const key = tr ? `${tr.themeId}|${(tr.mutations || []).join(',')}|${tr.mult}|${Math.round(tr.value)}|${tr.floor}` : 'empty';
+    if (key === st.trophyKey) return;
+    st.trophyKey = key;
+
+    if (st.trophyOreMesh) {
+      st.trophyGroup.remove(st.trophyOreMesh);
+      st.trophyOreMesh = null;
+    }
+    if (tr) {
+      const th = PADS.THEMES[tr.themeId] || PADS.THEMES.foundry;
+      const pal = th.palette || PADS.THEMES.foundry.palette;
+      const geo = ORE_GEOS[pal.oreShape] || ORE_GEOS.rock;
+      const muts = tr.mutations || [];
+      let col = '#facc15';
+      if (muts.includes('prismatic')) col = '#e879f9';
+      else if (muts.includes('molten')) col = '#f97316';
+      else if (muts.includes('frozen')) col = '#38bdf8';
+      const mesh = new THREE.Mesh(geo, accentGlow(col, 1.75));
+      mesh.scale.setScalar(1.65);
+      mesh.position.set(0, 1.72, 0);
+      st.trophyGroup.add(mesh);
+      st.trophyOreMesh = mesh;
+    } else {
+      const phMat = new THREE.MeshBasicMaterial({ color: '#64748b', wireframe: true, transparent: true, opacity: 0.45 });
+      const ph = new THREE.Mesh(ORE_GEOS.crystal, phMat);
+      ph.scale.setScalar(1.2);
+      ph.position.set(0, 1.65, 0);
+      st.trophyGroup.add(ph);
+      st.trophyOreMesh = ph;
+    }
+
+    if (st.trophyPlaqueMat) {
+      if (st.trophyPlaqueMat.map) st.trophyPlaqueMat.map.dispose();
+      st.trophyPlaqueMat.map = makeTrophyPlaqueTex(tr);
+      st.trophyPlaqueMat.needsUpdate = true;
+    }
+  }
+
+  function triggerTrophyReplay() {
+    if (!st.trophy) {
+      toast('🏆 Ship a mutated ore (❄️🔥🌈) first to unlock the Lobby Trophy Showcase!', 'info');
+      return;
+    }
+    st.trophyReplayT = 2.5;
+    sfx('medal');
+    setTimeout(() => sfx('gem'), 140);
+    const icons = (st.trophy.mutations || []).map((id) => (PADS.MUTATION_BY_ID[id] ? PADS.MUTATION_BY_ID[id].icon : '')).join('');
+    toast(`🏆 Replay Shipment: ${icons} ×${st.trophy.mult} ($${fmt(Math.round(st.trophy.value))})!`, 'good');
+    if (addFloat && st.floor === 0) {
+      addFloat(root.position.x + TROPHY_POS[0], root.position.y + 3.0, root.position.z + TROPHY_POS[1], `🏆 ${icons} ×${st.trophy.mult}!`, '#fde047');
     }
   }
 
@@ -935,6 +1400,9 @@ export function createPads(ctx) {
 
     // In-world 3D Robot Conveyor Kiosk (south-west corner)
     buildRobotKiosk();
+
+    // B21 Part 2: Physical Lobby Trophy Case in Floor 1 ([-9.2, 8.0])
+    if (st.floor === 0) buildTrophyCase();
 
     // Balanced 3-point studio lighting (key + soft bounce fill + subtle back rim)
     const keyL = new THREE.PointLight(pal.lightBase, 1.55, 28); keyL.position.set(-4.5, 5.6, 2.8);
@@ -1646,6 +2114,7 @@ export function createPads(ctx) {
     for (const [k, g] of st.coldOutlines) g.visible = !st.owned.has(k);
     syncRobotSquad();
     syncKioskCapsules();
+    syncTrophyCase();
 
     updateHud();
     renderFloorPicker();
@@ -1663,7 +2132,16 @@ export function createPads(ctx) {
     }
 
     // Touch / proximity action button
-    if (st.nearKiosk) {
+    if (st.nearTrophy) {
+      const tr = st.trophy;
+      const icons = tr && Array.isArray(tr.mutations)
+        ? tr.mutations.map((id) => (PADS.MUTATION_BY_ID[id] ? PADS.MUTATION_BY_ID[id].icon : '')).join('')
+        : '';
+      st.hud.actBtn.textContent = tr ? `🏆 Replay Trophy ${icons} ×${tr.mult} (E)` : '🏆 Lobby Trophy Case (E)';
+      st.hud.actBtn.className = 'ph-btn elev';
+      st.hud.actBtn.disabled = false;
+      st.hud.tip.classList.remove('hidden');
+    } else if (st.nearKiosk) {
       const rb = st.robots;
       const draftTag = rb && ((rb.pendingDraft && rb.pendingDraft.length) || rb.draftsAvailable > 0) ? ' · 🎴 Perk Draft!' : '';
       const eqTxt = rb ? ` (${rb.equipped.length}/${rb.slots})` : '';
@@ -1737,13 +2215,25 @@ export function createPads(ctx) {
     return entry;
   }
 
-  function tickOres(dt) {
+  const mutOreMats = {
+    frozen: glow('#38bdf8', 1.85),
+    molten: glow('#f97316', 1.95),
+    prismatic: glow('#e879f9', 2.1),
+  };
+
+  function tickOres(dt, t) {
     const th = activeTheme();
     const bd = PADS.incomeBreakdown(st.owned, st.themeId, st.floor, activeExtraMult());
     if (!bd.belt || bd.rate <= 0) {
       while (st.ores.length) { oreGroup.remove(st.ores.pop().mesh); }
       return;
     }
+    // Prismatic shimmer hue cycle
+    if (mutOreMats.prismatic && mutOreMats.prismatic.color && typeof t === 'number') {
+      mutOreMats.prismatic.color.setHSL((t * 0.55) % 1, 0.92, 0.64);
+      if (mutOreMats.prismatic.emissive) mutOreMats.prismatic.emissive.setHSL((t * 0.55) % 1, 0.92, 0.58);
+    }
+
     const dropperXs = [];
     let hasTurbo = false, hasProc = false, hasUpgrader = false;
     for (const pad of th.pads) {
@@ -1761,31 +2251,54 @@ export function createPads(ctx) {
       st.oreSpawnAcc -= 1;
       const sx = dropperXs[Math.floor(Math.random() * dropperXs.length)];
       if (st.ores.some((o) => Math.abs(o.x - sx) < 0.7)) continue;
-      const mesh = new THREE.Mesh(mats.geo, mats.raw);
+      const mut = PADS.rollOreMutations ? PADS.rollOreMutations(st.themeId) : null;
+      let initMat = mats.raw;
+      if (mut && mut.mutated) {
+        initMat = mut.ids.includes('prismatic') ? mutOreMats.prismatic
+          : mut.ids.includes('molten') ? mutOreMats.molten : mutOreMats.frozen;
+      }
+      const mesh = new THREE.Mesh(mats.geo, initMat);
+      if (mut && mut.mutated) mesh.scale.setScalar(mut.ids.length >= 2 ? 1.32 : 1.18);
       mesh.position.set(sx, 0.78 + (st.ores.length % 5) * 0.005, (Math.random() - 0.5) * 0.35);
       oreGroup.add(mesh);
-      st.ores.push({ mesh, x: sx, stage1: false, stage2: false });
+      st.ores.push({ mesh, x: sx, stage1: false, stage2: false, mut });
     }
     const speed = (hasTurbo ? 3.8 : 2.5) * (1 + (bd.speedBonus || 0));
     for (let i = st.ores.length - 1; i >= 0; i--) {
       const o = st.ores[i];
       o.x += speed * dt;
       o.mesh.position.x = o.x;
+      if (o.mut && o.mut.mutated) o.mesh.rotation.y += dt * 3.2;
       if (hasProc && !o.stage1 && o.x >= 0.2) {
         o.stage1 = true;
         if (st.themeId === 'foundry') o.mesh.geometry = STAGE1_GEO;
-        o.mesh.material = mats.stage1;
+        if (!(o.mut && o.mut.mutated)) o.mesh.material = mats.stage1;
       }
       if (hasUpgrader && !o.stage2 && o.x >= 2.6) {
         o.stage2 = true;
-        o.mesh.material = mats.stage2;
+        if (!(o.mut && o.mut.mutated)) o.mesh.material = mats.stage2;
       }
       if (o.x >= 7.1) {
         oreGroup.remove(o.mesh);
         st.ores.splice(i, 1);
         if (bd.collect) {
           for (const smp of st.stamps) smp.kick = 1;
-          if (addFloat && Math.random() < 0.55) {
+          if (o.mut && o.mut.mutated) {
+            const saleVal = Math.round(bd.oreValue * o.mut.mult);
+            if (addFloat) {
+              addFloat(
+                root.position.x + 7.6, root.position.y + 2.9, root.position.z,
+                `${o.mut.label} ×${o.mut.mult}! +$${fmt(saleVal)}`,
+                o.mut.ids.length >= 2 ? '#fde047' : o.mut.color
+              );
+            }
+            const pNow = performance.now();
+            const isComboOrBest = o.mut.ids.length >= 2 || !st.trophy || saleVal > (st.trophy.value || 0);
+            if (isComboOrBest || pNow - st.lastRareReportAt > 1500) {
+              st.lastRareReportAt = pNow;
+              send({ t: 'padRareOre', mutations: o.mut.ids });
+            }
+          } else if (addFloat && Math.random() < 0.55) {
             addFloat(root.position.x + 7.6, root.position.y + 2.6, root.position.z, `+$${fmt(Math.round(bd.oreValue))}`, '#4ade80');
           }
         }
@@ -1809,6 +2322,7 @@ export function createPads(ctx) {
       st.nearPad = null;
       st.nearElev = false;
       st.nearKiosk = false;
+      st.nearTrophy = false;
       st.floorPickerOpen = false;
       st.roboOpen = false;
       renderRobots();
@@ -1823,6 +2337,34 @@ export function createPads(ctx) {
         st.blockedPads.add(pad.id);
       }
     }
+  }
+
+  function notifyBreakpointHit(hit) {
+    if (!hit) return;
+    sfx('medal');
+    if (hit === 'mastered') toast('👑 FLOOR 100% MASTERED! ×2.0 Mastered Breakpoint Active!', 'good');
+    else if (hit === 'line') toast('⚙️ Floor Breakpoint: Full Production Line! ×1.5 Floor Value!', 'good');
+    else if (hit === 'decor') toast('🎨 Floor Breakpoint: All Decor Built! ×1.35 Floor Value!', 'good');
+  }
+
+  function syncMutAndTrophy(m) {
+    if (m.breakpoints) st.breakpoints = m.breakpoints;
+    if (m.mutStats) {
+      st.mutStats = m.mutStats;
+      S.padMutStats = m.mutStats;
+    }
+    if (m.trophy !== undefined) {
+      st.trophy = m.trophy;
+      S.padTrophy = m.trophy;
+      syncTrophyCase();
+    }
+    if (m.prestigeUnlocks) st.prestigeUnlocks = m.prestigeUnlocks;
+    if (m.archetype !== undefined) st.archetype = m.archetype;
+    if (m.challenge) st.challenge = m.challenge;
+    if (m.challengeBonuses) st.challengeBonuses = m.challengeBonuses;
+    if (Array.isArray(m.challengeCatalog)) st.challengeCatalog = m.challengeCatalog;
+    if (Array.isArray(m.blueprints)) st.blueprints = m.blueprints;
+    if (m.prestiged) st.selectedChallengeId = '';
   }
 
   function onMsg(m) {
@@ -1854,6 +2396,22 @@ export function createPads(ctx) {
       st.floorIncome = Number(m.floorIncome != null ? m.floorIncome : st.income) || 0;
       st.owned = new Set(Array.isArray(m.owned) ? m.owned : []);
       st.complete = !!m.complete;
+      syncMutAndTrophy(m);
+
+      if (Array.isArray(m.bulkBought) && m.bulkBought.length > 0) {
+        const hitSp = m.bulkBought.some((b) => b.isSetpiece);
+        sfx(hitSp ? 'achievement' : 'buy');
+        toast(`⚡ Bulk bought ${m.bulkBought.length} pad${m.bulkBought.length > 1 ? 's' : ''}!`, 'good');
+        if (m.breakpointHit) notifyBreakpointHit(m.breakpointHit);
+        if (m.unlockedNext) send({ t: 'roboState' });
+      } else if (Array.isArray(m.bulkBought) && m.bulkBought.length === 0) {
+        toast('Need more cash to buy the next pad on this floor.', 'info');
+      }
+      if (m.newTrophy && st.trophy) {
+        const icons = (st.trophy.mutations || []).map((id) => (PADS.MUTATION_BY_ID[id] ? PADS.MUTATION_BY_ID[id].icon : '')).join('');
+        toast(`🏆 New Lobby Trophy! ${icons} ×${st.trophy.mult} ($${fmt(Math.round(st.trophy.value))})`, 'good');
+        sfx('medal');
+      }
 
       if (m.justEntered || m.reset || m.floorChanged || m.prestiged) {
         st.x = typeof m.x === 'number' ? m.x : R.spawn[0];
@@ -1915,9 +2473,12 @@ export function createPads(ctx) {
       st.floorIncome = Number(m.floorIncome != null ? m.floorIncome : st.income) || 0;
       st.owned = new Set(Array.isArray(m.owned) ? m.owned : []);
       st.complete = !!m.complete;
+      syncMutAndTrophy(m);
       st.buyInFlight.delete(m.id);
       const onActiveFloor = m.builtFloor == null || m.builtFloor === st.floor;
       syncScene(onActiveFloor ? m.id : null);
+
+      if (m.breakpointHit) notifyBreakpointHit(m.breakpointHit);
 
       const pad = onActiveFloor ? PADS.padById(m.id, st.themeId) : null;
       if (pad && addFloat) {
@@ -2110,6 +2671,37 @@ export function createPads(ctx) {
         r.beamMat.opacity = pulse;
       }
     }
+
+    // B21 Part 2: Lobby Trophy Case rotation + 2.5s golden Replay Shipment showcase
+    if (st.trophyOreMesh) {
+      if (st.trophyReplayT > 0) {
+        st.trophyReplayT = Math.max(0, st.trophyReplayT - dt);
+        const u = 1 - st.trophyReplayT / 2.5;
+        const lift = Math.sin(u * Math.PI) * 0.65;
+        st.trophyOreMesh.position.y = 1.72 + lift;
+        st.trophyOreMesh.rotation.y += dt * 7.5;
+        st.trophyOreMesh.rotation.x = Math.sin(u * Math.PI * 3) * 0.35;
+        const sc = 1.65 * (1 + Math.sin(u * Math.PI) * 0.35);
+        st.trophyOreMesh.scale.setScalar(sc);
+        if (st.trophyBeam) {
+          st.trophyBeam.visible = true;
+          st.trophyBeam.material.opacity = Math.sin(u * Math.PI) * 0.42;
+          st.trophyBeam.rotation.y += dt * 3.0;
+        }
+        if (st.trophyLight) st.trophyLight.intensity = 1.4 + Math.sin(u * Math.PI) * 4.2;
+      } else {
+        st.trophyOreMesh.position.y = 1.72 + Math.sin(t * 2.2) * 0.08;
+        st.trophyOreMesh.rotation.y += dt * 1.1;
+        st.trophyOreMesh.rotation.x = 0;
+        st.trophyOreMesh.scale.setScalar(st.trophy ? 1.65 : 1.2);
+        if (st.trophyBeam) st.trophyBeam.visible = false;
+        if (st.trophyLight) st.trophyLight.intensity = 1.4 + Math.sin(t * 3.0) * 0.2;
+      }
+      if (st.trophy && st.trophy.mutations && st.trophy.mutations.includes('prismatic') && st.trophyOreMesh.material && st.trophyOreMesh.material.color) {
+        st.trophyOreMesh.material.color.setHSL((t * 0.45) % 1, 0.9, 0.62);
+        if (st.trophyOreMesh.material.emissive) st.trophyOreMesh.material.emissive.setHSL((t * 0.45) % 1, 0.9, 0.55);
+      }
+    }
   }
 
   function tickSync(dt, now) {
@@ -2154,8 +2746,9 @@ export function createPads(ctx) {
     tickPadsProximity(t);
     st.nearElev = Math.hypot(st.x - R.elevator[0], st.z - (R.elevator[1] - 0.8)) < 2.4;
     st.nearKiosk = Math.hypot(st.x - KIOSK_POS[0], st.z - (KIOSK_POS[1] - 0.85)) < 2.6;
+    st.nearTrophy = st.floor === 0 && Math.hypot(st.x - TROPHY_POS[0], st.z - TROPHY_POS[1]) < 2.5;
     tickAnims(dt, t);
-    tickOres(dt);
+    tickOres(dt, t);
     updateHud();
   }
 
@@ -2169,6 +2762,7 @@ export function createPads(ctx) {
         st.nearPad = null;
         st.nearElev = false;
         st.nearKiosk = false;
+        st.nearTrophy = false;
         st.floorPickerOpen = false;
         st.roboOpen = false;
         renderRobots();
@@ -2201,8 +2795,9 @@ export function createPads(ctx) {
     // Real tower elevator is at north-west corner (foot.elev.x + 1, foot.elev.y + 1) -> local (-10, -10)
     st.nearElev = Math.hypot(st.x - (-10), st.z - (-10)) < 2.8;
     st.nearKiosk = Math.hypot(st.x - KIOSK_POS[0], st.z - (KIOSK_POS[1] - 0.85)) < 2.6;
+    st.nearTrophy = st.floor === 0 && Math.hypot(st.x - TROPHY_POS[0], st.z - TROPHY_POS[1]) < 2.5;
     tickAnims(dt, t);
-    tickOres(dt);
+    tickOres(dt, t);
     updateHud();
   }
 
@@ -2212,15 +2807,21 @@ export function createPads(ctx) {
     update,
     updateInTower,
     isOpen: () => st.inPads || st.embedded,
-    state: () => ({
-      inPads: st.inPads, floor: st.floor, unlockedFloors: st.unlockedFloors, maxFloors: st.maxFloors,
-      prestige: st.prestige, prestigeMult: st.prestigeMult, canPrestige: st.canPrestige,
-      autoBuild: st.autoBuild, autoBuildOn: st.autoBuildOn, theme: st.themeId,
-      cash: st.cash, earned: st.earned, income: st.income, floorIncome: st.floorIncome,
-      owned: [...st.owned], complete: st.complete, x: st.x, z: st.z,
-      blocked: [...st.blockedPads], nearPad: st.nearPad ? st.nearPad.id : null,
-      mountedFloor: st.mountedFloor,
-    }),
+    state: () => {
+      const th = activeTheme();
+      const completion = th && th.pads.length ? Math.min(1, st.owned.size / th.pads.length) : 0;
+      return {
+        inPads: st.inPads, floor: st.floor, unlockedFloors: st.unlockedFloors, maxFloors: st.maxFloors,
+        prestige: st.prestige, prestigeMult: st.prestigeMult, canPrestige: st.canPrestige,
+        autoBuild: st.autoBuild, autoBuildOn: st.autoBuildOn, theme: st.themeId, themeId: st.themeId,
+        completion, breakpoints: st.breakpoints || PADS.floorBreakpoints(st.owned, st.themeId),
+        mutStats: st.mutStats, trophy: st.trophy,
+        cash: st.cash, earned: st.earned, income: st.income, floorIncome: st.floorIncome,
+        owned: [...st.owned], complete: st.complete, x: st.x, z: st.z,
+        blocked: [...st.blockedPads], nearPad: st.nearPad ? st.nearPad.id : null,
+        mountedFloor: st.mountedFloor,
+      };
+    },
     setPos: (x, z) => { st.x = x; st.z = z; send({ t: 'padMove', x, z }); },
     gotoFloor: (floor) => send({ t: 'padGotoFloor', floor }),
   };

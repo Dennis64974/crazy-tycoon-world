@@ -13,6 +13,7 @@ const makePurr = require('./purr-server.js');   // 🐱 Purr Tycoon (rules: shar
 const makePads = require('./pads-server.js');   // 🏭 Tower Pad Prototype (PADS_PROTO=1; rules: shared/pads.js, design: TOWER-LOOP-DESIGN.md)
 const makeRobots = require('./robots-server.js');   // 🤖 Tower-Wide Robot Team & Lobby Conveyor (PADS_PROTO=1; rules: shared/robots.js)
 const makePadsLaunch = require('./pads-launch-server.js');   // 🚀 Tower Pad Launch: conversion & one-time Restart card (PADS_PROTO=1)
+const BSM_AUG = require('./shared/bsm-augments.js');   // 🔫 Basement Augments, Tactical Strike & Auto-Turret data (R52/R53)
 const makeBsmAugments = require('./bsm-augments-server.js');   // 🔫 Basement Augments, Tactical Strike & Auto-Turret (R52/R53)
 const makeLiveOps = require('./liveops-server.js');   // 🔥 Hot Ores, Mini-Emergencies, Streak Protection, Check-In Clocks & R50
 const makeEmpire = require('./empire-server.js');   // 🧪 R&D Tech Tree, Robot Expeditions, Co-Op Contracts & Achievement Polish
@@ -287,6 +288,11 @@ function newPlayer(name) {
   maybeExpandFrontier();
   return p;
 }
+// Keeper slot capacity: derived from keeper_vault perk + prestige tier (B9)
+function keeperMaxSlots(p) {
+  const prestige = Math.max((p && p.padProto && p.padProto.prestige) || 0, (p && p.asc) || 0);
+  return Math.min(2, (G.shopLv(p, 'keeper_vault') || 0) + (prestige >= 5 ? 2 : prestige >= 2 ? 1 : 0));
+}
 // Fill in fields added in later updates (keeps old saves working)
 function ensurePlayer(p) {
   if (!p.fbV1 && p.stats) { p.fbV1 = true; const c = (p.stats.c ||= {}); let est = Math.max(0, (p.floors || 1) - 1); for (let a = 0; a < (p.asc || 0); a++) est += G.maxFloorsFor(a) - 1; if (!(c.floorsBuilt >= est)) c.floorsBuilt = est; }   /* 🏗️ total floors built: every run's floors (Ascensions keep it) */
@@ -480,6 +486,16 @@ function ensurePlayer(p) {
     p.tcos.own = p.tcos.own.filter((id) => G.COS[id]);
   }
   grantMilestoneCos(p);
+  if (!p.tut || typeof p.tut !== 'object') {
+    p.tut = (p.playtime || 0) > 300 ? { step: 6, done: true, skipped: true } : { step: 0, done: false, skipped: false };
+  } else {
+    if (typeof p.tut.step !== 'number' || !Number.isFinite(p.tut.step)) p.tut.step = 0;
+    p.tut.done = !!p.tut.done;
+    p.tut.skipped = !!p.tut.skipped;
+  }
+  if (!p.keeper || typeof p.keeper !== 'object') p.keeper = { slots: 0, saved: [] };
+  if (!Array.isArray(p.keeper.saved)) p.keeper.saved = [];
+  p.keeper.slots = keeperMaxSlots(p);
   for (const m of p.machines) if (m.t !== undefined) { if (m.k === 'dropper' && !m.lv) m.lv = m.t; delete m.t; }   // droppers used to keep their tier in t
 }
 // A tiny working line so a new tower makes money immediately: dropper → conveyors → export dock.
@@ -636,10 +652,10 @@ const robots = makeRobots({ G, send, err, toast });   /* 🤖 PADS_PROTO=1 */
 const bsmAug = makeBsmAugments({ send, err, toast });   /* 🔫 R52/R53 */
 const liveOps = makeLiveOps({ send, err, toast });   /* 🔥 B14/B15/B34/B35/R50 */
 const empire = makeEmpire({ send, err, toast });   /* 🧪 B11/B16/B29/B32 */
-const pads = makePads({ G, send, err, toast, meState: (...a) => meState(...a), leavePkr: (s) => pkr.leave(s), getRobotMult: (p, themeId) => robots.multFor(p, themeId) * liveOps.activeMult(p, themeId) * empire.polishMult(p), onFloorsChanged: (s) => { pushPlayerChunks(s.p); send(s, meState(s)); }, gotoRealFloor: (s, f) => { const F = G.footOf(s.p.home); s.f = f; send(s, { t: 'tp', x: F.spawn.x, y: F.spawn.y, f }); send(s, meState(s)); } });   /* 🏭 PADS_PROTO=1 */
+const pads = makePads({ G, send, err, toast, meState: (...a) => meState(...a), leavePkr: (s) => pkr.leave(s), getRobotMult: (p, themeId) => robots.multFor(p, themeId) * liveOps.activeMult(p, themeId) * empire.polishMult(p), getCostMult: (p) => robots.abilityMults(p).costMult, onFloorsChanged: (s) => { pushPlayerChunks(s.p); send(s, meState(s)); }, gotoRealFloor: (s, f) => { const F = G.footOf(s.p.home); s.f = f; send(s, { t: 'tp', x: F.spawn.x, y: F.spawn.y, f }); send(s, meState(s)); } });   /* 🏭 PADS_PROTO=1 */
 const padsLaunch = makePadsLaunch({ send, err, toast, meState: (...a) => meState(...a), backupDir: path.join(path.dirname(SAVE_FILE), 'backups'), getOldIncome: (p) => prodRate(p), getRobotMult: (p, themeId) => robots.multFor(p, themeId), onReset: (s) => { const sim = sims.get(s.p.id); if (sim) sim.rebuild(); pushPlayerChunks(s.p); } });   /* 🚀 PADS_PROTO=1 */
 const raid = makeRaid({ setPos: (s, x, y) => setPos(s, x, y), G, send, toast, err, meState, sfxTo, bump, sessions, db, gain: (p, a, s) => gain(p, a, s, 'raid'), prodRate, giveKey, sysChat: (t) => sysChat(t), ownerOfTile,
-  goHome: (s) => { const { x, y } = homeSpawn(s.p); tpTo(s, x, y, 0); }, nearby: (s) => (s.chunk ? nearbySessions(s).filter((o) => !o.inMine) : [s]) });
+  goHome: (s) => { const { x, y } = homeSpawn(s.p); tpTo(s, x, y, 0); }, defendHome: (s) => { const { x, y } = homeSpawn(s.p); tpTo(s, x, y, 0); }, nearby: (s) => (s.chunk ? nearbySessions(s).filter((o) => !o.inMine) : [s]) });
 const prison = makePrison({ G, send, toast, err, meState, sfxTo, bump, sessions, world: W, sysChat: (t, k) => sysChat(t, k), geo: () => ({ MW: MW_, MD: MD_, MI, exposed, H: G.MINE.H }) });
 class BaseSim {
   constructor(p) { this.p = p; this.frac = {}; this.rebuild(); }
@@ -798,14 +814,15 @@ function medalStr(p) { return runMedals(p).map((t) => Math.min(5, t)).join(''); 
 function meState(s) {
   const p = s.p, now = Date.now(), M = p.mine;
   return {
-    t: 'me', name: p.name, cash: p.cash, income: incomeRate(s), prod: prodRate(p), prodOre: Object.entries(p.rates.exp || {}).reduce((a, [k, r]) => a + r * G.workPoints(k), 0), net: netWorth(p), stars: p.stars, shop: p.shop, workToday: p.workDay && p.workDay.d === today() ? Math.floor(p.workDay.pts) : 0, vault: Math.floor(p.vault || 0), coreIn: Math.max(0, (p.coreReady || 0) - now), pledge: p.pledge || pledgeDefault(),
+    t: 'me', name: p.name, isGuest: !!p.isGuest, isMod: safety.isMod(p), mustRename: p.mustRename || null, tut: p.tut, keeper: { slots: keeperMaxSlots(p), saved: (p.keeper && p.keeper.saved) || [] },
+    cash: p.cash, income: incomeRate(s), prod: prodRate(p), prodOre: Object.entries(p.rates.exp || {}).reduce((a, [k, r]) => a + r * G.workPoints(k), 0), net: netWorth(p), stars: p.stars, shop: p.shop, workToday: p.workDay && p.workDay.d === today() ? Math.floor(p.workDay.pts) : 0, vault: Math.floor(p.vault || 0), coreIn: Math.max(0, (p.coreReady || 0) - now), pledge: p.pledge || pledgeDefault(),
     contrib: Math.round(p.contrib || 0), workVote: (W.workVote && W.workVote.votes[p.id]) || null, contribRank: p.contribRank ?? -1, workShare: p.workShare ?? G.WORK_SHARE_DEFAULT, myWorks: Object.fromEntries(G.WORK_IDS.map((id) => [id, Math.round(W.workBy[id][p.id] || 0)])),
     freight: freightView(p, now), social: socialMe(p, socialNow()),
     claims: p.claims, home: p.home, quest: p.quest, medals: runMedals(p), medalN: p.medalN || 0, towerStar: towerStarSummary(p),
     stunLeft: Math.max(0, s.stunUntil - now), raid: raid.meOf(s),
     counts: Object.fromEntries(G.MACHINE_ORDER.map((k) => [k, G.countOf(p.machines, k)])),
     topLines: G.topFloorLines(p),
-    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm, inBsm: !!s.inBsm, bsm: bsmView(s), inPkr: !!s.inPkr, pkr: pkr.view(s), inPads: !!s.inPads, padsProto: pads.enabled, padLaunchPrompt: padsLaunch.needsPrompt(p) ? { erased: padsLaunch.RESET_ERASED_LIST, kept: padsLaunch.RESET_KEPT_LIST } : null, purrPl: (p.purr && p.purr.pl) || 0, floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0, run: p.run, rs: p.rs, vip: p.vip ? { q: p.vip.q, gf: p.vip.gf, ge: p.vip.ge } : null,
+    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm, inBsm: !!s.inBsm, bsm: bsmView(s), bsmAug: bsmAug.ensure(p), inPkr: !!s.inPkr, pkr: pkr.view(s), inPads: !!s.inPads, padsProto: pads.enabled, padLaunchPrompt: padsLaunch.needsPrompt(p) ? { erased: padsLaunch.RESET_ERASED_LIST, kept: padsLaunch.RESET_KEPT_LIST } : null, purrPl: (p.purr && p.purr.pl) || 0, floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0, run: p.run, rs: p.rs, vip: p.vip ? { q: p.vip.q, gf: p.vip.gf, ge: p.vip.ge } : null,
     level: p.level, xp: p.xp, xpNext: G.xpForLevel(p.level), pick: p.pick, keys: p.keys, cos: p.cos, tcos: p.tcos, ach: p.ach, daily: p.daily,
     dust: p.dust || 0, pity: p.pity || {},
     boostInv: p.boostInv,
@@ -1048,6 +1065,24 @@ async function onAuth(ws, m) {
     } else if (m.t === 'resume') {
       if (typeof m.token === 'string' && tokens.has(m.token)) { p = db.players[tokens.get(m.token)]; token = m.token; }
       else return ws.send(JSON.stringify({ t: 'authErr', text: '', silent: true }));
+    } else if (m.t === 'guest') {
+      const why = safety.guestBlocked(ws); if (why) return ws.send(JSON.stringify({ t: 'authErr', text: why }));
+      let guestName = '', lname = '';
+      for (let i = 0; i < 40; i++) {
+        const num = i < 25 ? (1000 + crypto.randomInt(9000)) : (10000 + crypto.randomInt(90000));
+        const cand = `Guest-${num}`, lc = cand.toLowerCase();
+        if (!db.accounts[lc]) { guestName = cand; lname = lc; break; }
+      }
+      if (!guestName) return ws.send(JSON.stringify({ t: 'authErr', text: 'Could not start a guest session. Please try again.' }));
+      p = newPlayer(guestName);
+      p.isGuest = true;
+      p.guestCreated = Date.now();
+      p.plotPicked = true;
+      db.accounts[lname] = { id: p.id, guest: true };
+      saveStore.playerNow(p);
+      safety.guestDone(ws);
+      safety.event('guest_start', { id: p.id });
+      token = issueToken(p);
     } else {
       const user = typeof m.user === 'string' ? m.user.trim() : '', pass = typeof m.pass === 'string' ? m.pass : '';
       if (!/^[A-Za-z0-9_]{3,16}$/.test(user)) return ws.send(JSON.stringify({ t: 'authErr', text: 'Username: 3–16 letters, numbers or _' }));
@@ -1063,7 +1098,7 @@ async function onAuth(ws, m) {
         saveStore.playerNow(p);   /* a new account is on disk right away */
         safety.signupDone(ws); safety.event('signup', { id: p.id });
       } else {
-        if (!acct) return ws.send(JSON.stringify({ t: 'authErr', text: 'Wrong username or password.' }));
+        if (!acct || acct.guest || !acct.salt || !acct.hash) return ws.send(JSON.stringify({ t: 'authErr', text: 'Wrong username or password.' }));
         const hash = await scryptAsync(pass, acct.salt);
         if (!crypto.timingSafeEqual(hash, Buffer.from(acct.hash, 'hex'))) return safety.authFail(ws, lname), ws.send(JSON.stringify({ t: 'authErr', text: 'Wrong username or password.' }));
         p = db.players[acct.id];
@@ -1103,6 +1138,7 @@ function attach(ws, p, token) {
   s.awayVault = !!offline;
   const sp = homeSpawn(p);
   send(s, { t: 'welcome', ver: CLIENT_VER, id: p.id, token, name: p.name, color: p.color, x: sp.x, y: sp.y, districts: W.districts, chat: chatLog.slice(-30), event: eventState(),
+    isGuest: !!p.isGuest, isMod: safety.isMod(p), mustRename: p.mustRename || null,
     recAt: (acctOf(p) || {}).rAt || 0, offline, daily, isNew: !p.machines.length && p.lifetime === 0, bossOn: !!boss, pickPlot: !p.plotPicked, pkDay: G.PARKOUR.day });
   setPos(s, sp.x, sp.y);
   if (p.movedNotice) { delete p.movedNotice; setTimeout(() => toast(s, '🏛️ The Capital grew into a huge plaza, so your tower moved to a new plot (everything came with it). Press H to go home.', 'good'), 2500); }
@@ -1527,7 +1563,7 @@ function wallBlocked(s, ax, ay, bx, by) {
   const p = ownerOfTile(Math.floor(bx), Math.floor(by)) || ownerOfTile(Math.floor(ax), Math.floor(ay));
   return (!!p && G.wallBlocks(G.footOf(p.home), 0, ax, ay, bx, by)) || raid.blocks(s, ax, ay, bx, by);   /* 🚪 laser doors */
 }
-function tpTo(s, x, y, f = 0, extra) { s.f = f; if (!f) s.towerId = null; send(s, { t: 'tp', x, y, f, ...extra }); setPos(s, x, y); }
+function tpTo(s, x, y, f = 0, extra) { if (typeof raid !== 'undefined' && raid.dropCarry) raid.dropCarry(s, 'tp'); s.f = f; if (!f) s.towerId = null; send(s, { t: 'tp', x, y, f, ...extra }); setPos(s, x, y); }
 // Upgrades and new lines are bought at the in-world consoles: you must stand in your tower on that floor,
 // unless you own the 📋 Lines Menu perk (Prestige Shop).
 const REMOTE_ERR = 'Use the console on that floor of your tower (or unlock the 📋 Lines Menu in the Prestige Shop).';
@@ -1623,6 +1659,7 @@ function bsmStartFloor(s, d, replay = false, autoChain = false) {
   r.serial = (r.serial || 0) + 1; Object.assign(r, { z: 0, depth: d, ents: [], bolts: [], nades: [], pj: [], tels: [], rings: [], sweeps: [], pools: [], emit: [], later: [], spawnQ: [], drops: [], nextAt: 0,
     waves: plan.waves, waveAt: autoChain ? Date.now() + 900 : Date.now() + 45000, hold: !autoChain, clear: false, hitFloor: false,
     x: R.spawn[0], y: R.spawn[1], room: R, W: R.W, D: R.D, spawn: R.spawn, hatch: R.hatch, lay: R.lay ?? -1, obs: R.obs, haz: R.haz || [], spawnCells: far.length > 20 ? far : R.cells, hazAt: 0, mod: plan.mod || null, elite: !!plan.elite, zone: plan.zone || 0, boss: plan.boss || null, replay: !!replay, pullUntil: 0, pullStr: 0, ramp: null });
+  { const [tx, ty] = G.bsmPush(bsmClampX(r, R.spawn[0] + 1.5), bsmClampY(r, R.spawn[1]), 0.45, R.obs, 0.2); r.turret = { x: tx, y: ty, nextAt: 0 }; }
   send(s, { t: 'bsmFloor', d, boss: plan.boss || null, room: { W: R.W, D: R.D, obs: R.obs, haz: R.haz, name: R.name, pap: R.pap }, mod: r.mod, x: r.x, y: r.y, zone: r.zone, replay: r.replay, back: b.cur || 1, auto: !!autoChain, chain: !!r.chain }); send(s, meState(s));
 }
 function bsmRelease(s) { const r = s.bsm; if (!r || !r.hold) return; r.hold = false; r.waveAt = Math.min(r.waveAt || Infinity, Date.now() + 1200); send(s, { t: 'bsmGo' }); }   /* the floor starts */
@@ -1726,11 +1763,11 @@ function bsmBossTick(s, e, E, now) {
 // ---- damage you deal (every gun, blast and blade goes through bsmDeal; bsmFinish sends the hits and sets off chain reactions)
 function bsmCtx(s, D, id, now, base) {
   const L = G.gunLv(bsmGunLv(s, id));
-  return { hits: [], gained: 0, booms: [], implodes: [], D, gid: id, now, base, burnK: D && D.burn ? D.burn * (1 + (id === 'flamer' ? 0.06 * L.c : 0)) : 0,
+  return { hits: [], gained: 0, booms: [], implodes: [], chains: [], aug: BSM_AUG.activeAugEffects(bsmAug.ensure(s.p)), D, gid: id, now, base, burnK: D && D.burn ? D.burn * (1 + (id === 'flamer' ? 0.06 * L.c : 0)) : 0,
     shatter: D && D.shatter ? D.shatter + (id === 'frost' ? 0.04 * L.c : 0) : 0, rampMax: D && D.ramp ? D.ramp.max + (id === 'voidray' ? 0.04 * L.c : 0) : 1 };
 }
 function bsmAddBurn(e, total, gid, now) { const left = e.burn && e.burn.until > now ? e.burn.dps * ((e.burn.until - now) / 1000) : 0; e.burn = { dps: (left + total) / 3, until: now + 3000, gid }; }
-function bsmDeal(s, ctx, e, dmg, c, sx, sy, primary) {
+function bsmDeal(s, ctx, e, dmg, c, sx, sy, primary, noProc = false) {
   if (e.hp <= 0) return; const r = s.bsm, b = s.p.bsm, E = G.ENEMIES[e.k], D = ctx.D, now = ctx.now; let blk = 0;
   if (e.inv || e.under || e.faded) { ctx.hits.push([e.id, 0, 0, 0, 2]); return; }   /* shielded boss, underground, faded ghost: immune */
   dmg *= 1 + 0.05 * G.bestTier(b.kills[e.k]);
@@ -1741,13 +1778,26 @@ function bsmDeal(s, ctx, e, dmg, c, sx, sy, primary) {
   e.hp -= dmg;
   if (!blk && ctx.burnK) bsmAddBurn(e, dmg * ctx.burnK, ctx.gid, now);
   if (!blk && D && D.slow) { e.slowK = Math.max(e.slowUntil > now ? e.slowK || 0 : 0, D.slow.k * (E.boss ? 0.5 : 1)); e.slowUntil = now + D.slow.ms; }
-  const dead = e.hp <= 0; if (dead) { ctx.gained += bsmKill(s, e, ctx.gid); if (E.bomb) { e.byPlayer = true; ctx.booms.push(e); } if (D && D.implode) ctx.implodes.push(e); }
+  if (!blk && !noProc && ctx.aug && ctx.aug.slowPct > 0) { e.slowK = Math.max(e.slowUntil > now ? e.slowK || 0 : 0, ctx.aug.slowPct * (E.boss ? 0.5 : 1)); e.slowUntil = Math.max(e.slowUntil || 0, now + ctx.aug.slowMs); }
+  const dead = e.hp <= 0; if (dead) { ctx.gained += bsmKill(s, e, ctx.gid); if (E.bomb) { e.byPlayer = true; ctx.booms.push(e); } if (D && D.implode) ctx.implodes.push(e); if (!noProc && ctx.aug && ctx.aug.chainTargets > 0) ctx.chains.push({ e, dmg }); }
   ctx.hits.push([e.id, Math.round(dmg), c ? 1 : 0, dead ? 1 : 0, blk]);
 }
 function bsmFinish(s, ctx, now) {
   const r = s.bsm, ser = r.serial;
   for (let k = 0; k < ctx.implodes.length && k < 12; k++) { const v = ctx.implodes[k]; send(s, { t: 'bsmFx', k: 'implode', x: r2(v.x), y: r2(v.y), r: 2.6 });
-    for (const o of r.ents) if (o.hp > 0 && o !== v && Math.hypot(o.x - v.x, o.y - v.y) < 2.6) bsmDeal(s, ctx, o, Math.min(v.max * ctx.D.implode, ctx.base * 8), false); }
+    for (const o of r.ents) if (o.hp > 0 && o !== v && Math.hypot(o.x - v.x, o.y - v.y) < 2.6) bsmDeal(s, ctx, o, Math.min(v.max * ctx.D.implode, ctx.base * 8), false, undefined, undefined, false, true); }
+  if (ctx.chains && ctx.chains.length && ctx.aug && ctx.aug.chainTargets > 0) {
+    for (let k = 0; k < ctx.chains.length && k < 12; k++) {
+      const { e: v, dmg: cdmg } = ctx.chains[k];
+      const near = r.ents.filter((o) => o.hp > 0 && o !== v && !o.under && !o.faded && Math.hypot(o.x - v.x, o.y - v.y) <= ctx.aug.chainRange)
+        .sort((a, b2) => Math.hypot(a.x - v.x, a.y - v.y) - Math.hypot(b2.x - v.x, b2.y - v.y))
+        .slice(0, ctx.aug.chainTargets);
+      for (const o of near) {
+        send(s, { t: 'bsmFx', k: 'arc', x: r2(v.x), y: r2(v.y), x2: r2(o.x), y2: r2(o.y) });
+        bsmDeal(s, ctx, o, Math.max(1, cdmg * ctx.aug.chainDmg), false, v.x, v.y, false, true);
+      }
+    }
+  }
   for (const e of ctx.booms) { bsmBoom(s, e, now, ctx.hits); if (r.serial !== ser) return; }
   r.ents = r.ents.filter((e) => e.hp > 0);
   if (ctx.hits.length) send(s, { t: 'bsmShot', h: ctx.hits, sc: Math.round(ctx.gained), rp: ctx.rampN });
@@ -1951,6 +2001,31 @@ function bsmTick(now) {
         if (dps > 0) { bsmHurt(s, dps * 0.25, now, true); if (r.serial !== ser) continue; } }
     }
     if (now - (r.lastHit || 0) > B.regenDelay && r.hp < r.max) r.hp = Math.min(r.max, r.hp + (0.6 * (b.perks.regen || 0) + 0.5) * bm(s.p, 'regen') * dt);
+    const augSt = bsmAug.ensure(s.p);
+    if (augSt.turretTier > 0 && augSt.turretOn) {
+      if (!r.turret) { const [tx, ty] = G.bsmPush(bsmClampX(r, r.x + 1.5), bsmClampY(r, r.y), 0.45, r.obs, 0.2); r.turret = { x: tx, y: ty, nextAt: 0 }; }
+      else if (Math.hypot(r.turret.x - r.x, r.turret.y - r.y) > 14) { const [tx, ty] = G.bsmPush(bsmClampX(r, r.x + 1.5), bsmClampY(r, r.y), 0.45, r.obs, 0.2); r.turret.x = tx; r.turret.y = ty; }
+      const tInfo = BSM_AUG.turretTierInfo(augSt.turretTier);
+      if (tInfo && !r.hold && r.ents.length && now >= (r.turret.nextAt || 0)) {
+        let best = null, bd = tInfo.range;
+        for (const e of r.ents) {
+          if (e.hp <= 0 || e.under || e.faded || e.inv) continue;
+          const dd = Math.hypot(e.x - r.turret.x, e.y - r.turret.y);
+          if (dd <= bd && !G.bsmBlocked(r.turret.x, r.turret.y, e.x, e.y, r.obs, 1.1)) { bd = dd; best = e; }
+        }
+        if (best) {
+          r.turret.nextAt = now + Math.round(1000 / tInfo.fireRate);
+          const gid = b.gun, D = G.gunDef(gid, b), g = bsmGunLv(s, gid), pap = G.bsmPapBonus((r.pap && r.pap[gid]) || 0);
+          const gunDmg = D ? G.gunDmg(gid, g) * D.dmgK * pap.dmg * G.bsmDmgBonus(b) * bm(s.p, 'dmg') : 10;
+          const tdmg = Math.max(1, gunDmg * tInfo.dmgMult);
+          const tctx = bsmCtx(s, null, gid, now, tdmg);
+          bsmDeal(s, tctx, best, tdmg, false, r.turret.x, r.turret.y, false, true);
+          send(s, { t: 'bsmFx', k: 'turret', x: r2(r.turret.x), y: r2(r.turret.y), x2: r2(best.x), y2: r2(best.y), tier: augSt.turretTier });
+          bsmFinish(s, tctx, now);
+          if (r.serial !== ser) continue;
+        }
+      }
+    }
     if (!r.clear && !r.ents.length && !r.waves.length && !r.spawnQ.length) {
       r.clear = true; if (!r.replay) b.cur = r.depth + 1; bump(s.p, 'bsmFloors'); { const md = G.bsmLv(b, 'medic'); if (md && r.hp > 0) r.hp = Math.min(r.max, r.hp + r.max * 0.1 * md); }   /* Field Medic perk */
       r.tels = []; r.rings = []; r.sweeps = []; r.emit = []; r.later = []; r.bolts = []; r.pools = [];   /* the fight is over: nothing left can hurt you */
@@ -1973,7 +2048,9 @@ function bsmTick(now) {
       dr: (r.drops || []).map((d) => [d.id, G.BSM_DROP_IDS.indexOf(d.k), r2(d.x), r2(d.y), d.until - now < 4000 ? 1 : 0]),
       pu: Object.entries(r.pu || {}).filter(([, u]) => u > now).map(([k, u]) => [k, u - now]),
       cb: r.comboUntil > now ? r.combo : 0, ct: r.comboUntil > now ? r.comboUntil - now : 0, nx: r.clear && r.chain && r.nextAt ? Math.max(0, r.nextAt - now) : 0,
-      hp: Math.ceil(r.hp), mx: r.max, sc: Math.floor(b.scrap), xp: Math.floor(b.xp) }));
+      hp: Math.ceil(r.hp), mx: r.max, sc: Math.floor(b.scrap), xp: Math.floor(b.xp),
+      tur: (augSt.turretTier > 0 && augSt.turretOn && r.turret) ? [r2(r.turret.x), r2(r.turret.y), augSt.turretTier] : null,
+      sc_chg: augSt.strikeCharge }));
   }
 }
 function bsmDropRoll(s, e, now) {
@@ -2021,13 +2098,13 @@ function bsmKill(s, e, gid, fromNuke = false) {
   if (!E.boss && Math.random() < 0.004 * (1 + 0.25 * G.bsmLv(b, 'magnet'))) { giveKey(p, 'bsm'); send(s, { t: 'bsmKey' }); }
   b.scrap += scrap; b.earned += scrap; b.xp += E.xp * (1 + r.depth * 0.06) * bm(p, 'cxp') * doubleM;
   bump(p, 'bsmKills'); bump(p, 'bsmScrap', scrap); bountyProg(s, 'kill', e.k); bountyProg(s, 'scrap', null, scrap);
-  if (!fromNuke) bsmDropRoll(s, e, now);
+  if (!fromNuke) { bsmDropRoll(s, e, now); bsmAug.onKill(s); }
   if (E.split) for (let i = 0; i < E.split.n; i++) r.spawnQ.push([E.split.k, e.x + (Math.random() - 0.5) * 1.2, e.y + (Math.random() - 0.5) * 1.2, null]);
   // 🏅 gun kill tiers
   const g = G.GUNS[gid] && b.guns[gid] !== undefined ? gid : b.gun; b.gk[g] = (b.gk[g] || 0) + 1;
   { const t = G.gunTier(b, g); if (t > ((b.gt && b.gt[g]) || 0)) { (b.gt ||= {})[g] = t; const T = G.GUN_TIERS[t - 1]; bump(p, 'bsmGunTiers');
     toast(s, `${T.icon} ${G.GUNS[g].name} reached ${T.name} (${G.fmt(T.n)} kills)! ${G.tierPerks(t).join(', ')}${t >= G.GUN_TIERS.length ? ` and its Mastery: ${G.GUN_MASTERY[g].desc}` : ''}`, 'good'); send(s, { t: 'bsmTier', id: g, tier: t }); } }
-  if (E.boss) { bump(p, 'bsmWardens'); bountyProg(s, 'warden'); const core = r.depth > (b.coreAt || 0); if (core) b.coreAt = r.depth;   /* Boss Cores now come from the floor record (every 5th floor), see bsmClear */
+  if (E.boss) { bump(p, 'bsmWardens'); bountyProg(s, 'warden'); bsmAug.onBossKill(s, r.depth); const core = r.depth > (b.coreAt || 0); if (core) b.coreAt = r.depth;   /* Boss Cores now come from the floor record (every 5th floor), see bsmClear */
     const day = today(); if (!b.bkd || b.bkd.d !== day) b.bkd = { d: day, f: [] }; const key = core || !b.bkd.f.includes(r.depth); if (key) { giveKey(p, 'bsm'); if (!b.bkd.f.includes(r.depth)) b.bkd.f.push(r.depth); }
     toast(s, `${E.icon} ${E.name} down on B${r.depth}!${key ? ' +1 🔩 Scrap Crate key' : ' (boss key already claimed today)'}`, 'good');
     const wp = core && G.WONDER_PARTS.find((w) => w.d === r.depth);
@@ -2042,6 +2119,7 @@ const bsmHandlers = {
     const max = G.bsmMaxHp(b); s.bsm = { nid: 0, nades: [], pj: [], tels: [], rings: [], sweeps: [], pools: [], emit: [], later: [], spawnQ: [], drops: [], pap: {}, pu: {}, combo: 0, comboUntil: 0, chain: !process.env.BSM_TEST, nextAt: 0, hp: max, max, last: Date.now(), lastShot: 0, lastMove: Date.now(), lastHit: 0 };
     bump(s.p, 'bsmVisits'); const rp = s.bsmReplay; s.bsmReplay = 0;
     if (rp && G.bsmBossFloor(rp) && rp <= b.best) bsmStartFloor(s, rp, true); else bsmStartFloor(s, Math.max(1, Math.min(b.cur || 1, G.bsmMaxFloor(b))));
+    send(s, bsmAug.statePayload(s));
   },
   leaveBsm(s) {
     if (!s.inBsm) return; const b = s.p.bsm; if (b && b.guns[b.gun] === undefined) b.gun = 'pistol';
@@ -2065,7 +2143,9 @@ const bsmHandlers = {
     if (now - r.lastShot < (1000 / (G.gunRate(id, g, spin) * D.rateK * pap.rate * od)) * G.BSM.shotLeeway) return;
     if (D.rateMax) { r.spin = Math.min(1, spin + G.gunSpinUp(id, g) * D.spinK * Math.min(0.35, (now - r.lastShot) / 1000)); r.spinGun = id; }
     r.lastShot = now; bump(p, 'bsmShots');
-    const base = G.gunDmg(id, g) * D.dmgK * pap.dmg * G.bsmDmgBonus(b) * bm(p, 'dmg'), crit = Math.min(1, G.bsmCrit(g, id) + 0.015 * G.bsmLv(b, 'eye') + D.critAdd), critX = G.bsmCritMult(b);
+    const augState = bsmAug.ensure(p), aug = BSM_AUG.activeAugEffects(augState);
+    const activeMult = (augState.turretTier > 0 && augState.turretOn) ? BSM_AUG.TURRET.activeBonusMult : 1;
+    const base = G.gunDmg(id, g) * D.dmgK * pap.dmg * G.bsmDmgBonus(b) * bm(p, 'dmg') * activeMult, crit = Math.min(1, G.bsmCrit(g, id) + 0.015 * G.bsmLv(b, 'eye') + D.critAdd), critX = G.bsmCritMult(b);
     // where you shot from: your own position (it runs a moment ahead of ours), if it's close to what we know
     const cx = +m.x, cy = +m.y, near = isFinite(cx) && isFinite(cy) && Math.hypot(cx - r.x, cy - r.y) < 1.6, ox = near ? cx : r.x, oy = near ? cy : r.y, eye = G.BSM_EYE + (r.z || 0);
     // the exact pellet directions you fired (must sit inside the gun's spread), or random ones
@@ -2089,16 +2169,44 @@ const bsmHandlers = {
     }
     const ctx = bsmCtx(s, D, id, now, base), targets = r.ents.filter((e) => e.hp > 0 && !e.under && !e.faded);
     const chainN = D.chain ? D.chain.n + D.chainAdd + (id === 'plasma' ? Math.floor(L.c / 4) : 0) : 0;
+    const maxPierce = (D.pierce || 1) + (aug.pierce || 0);
     for (const [a, pt] of dirs) {
       const ray = G.bsmRay(ox, oy, +a, +pt, targets, D.range, eye, D.rail ? null : r.obs, r.W, r.D);
-      ray.hits.slice(0, D.pierce).forEach(([t, e], k) => {
-        const c = Math.random() < crit; bsmDeal(s, ctx, e, base * (c ? critX : 1) * (D.rail ? 1 + 0.3 * k : 1) * G.gunRangeMult(D, t), c, D.rail ? undefined : ox, D.rail ? undefined : oy, k === 0);
-        if (D.splash) { const ix = ox + ray.dx * t, iy = oy + ray.dy * t; for (const o of r.ents) if (o !== e && o.hp > 0 && Math.hypot(o.x - ix, o.y - iy) < D.splash) bsmDeal(s, ctx, o, base * (D.splashK || 0.5), false); }
+      let hits = ray.hits;
+      if (aug.homingRadius > 0 && !hits.length) {
+        let bestE = null, bestPerp = aug.homingRadius, bestProj = 0;
+        const maxT = Math.min(ray.end, D.range);
+        for (const e of targets) {
+          if (e.hp <= 0) continue;
+          const rx = e.x - ox, ry = e.y - oy, proj = rx * ray.dx + ry * ray.dy;
+          if (proj <= 0 || proj > maxT) continue;
+          const perp = Math.hypot(rx - ray.dx * proj, ry - ray.dy * proj) - G.ENEMIES[e.k].r;
+          if (perp <= bestPerp && (D.rail || !G.bsmBlocked(ox, oy, e.x, e.y, r.obs, 1.1))) { bestPerp = perp; bestE = e; bestProj = proj; }
+        }
+        if (bestE) hits = [[bestProj, bestE]];
+      }
+      hits.slice(0, maxPierce).forEach(([t, e], k) => {
+        const c = Math.random() < crit, hitDmg = base * (c ? critX : 1) * (D.rail ? 1 + 0.3 * k : 1) * G.gunRangeMult(D, t);
+        bsmDeal(s, ctx, e, hitDmg, c, D.rail ? undefined : ox, D.rail ? undefined : oy, k === 0);
+        if (D.splash) { const ix = ox + ray.dx * t, iy = oy + ray.dy * t; for (const o of r.ents) if (o !== e && o.hp > 0 && Math.hypot(o.x - ix, o.y - iy) < D.splash) bsmDeal(s, ctx, o, base * (D.splashK || 0.5), false, undefined, undefined, false, true); }
+        if (aug.splashPct > 0) {
+          send(s, { t: 'bsmFx', k: 'splash', x: r2(e.x), y: r2(e.y), r: aug.splashRadius });
+          for (const o of r.ents) if (o !== e && o.hp > 0 && !o.under && !o.faded && Math.hypot(o.x - e.x, o.y - e.y) <= aug.splashRadius + G.ENEMIES[o.k].r) bsmDeal(s, ctx, o, hitDmg * aug.splashPct, false, e.x, e.y, false, true);
+        }
+        if (aug.ricochet > 0) {
+          const rNear = targets.filter((o) => o !== e && o.hp > 0 && Math.hypot(o.x - e.x, o.y - e.y) <= aug.ricochetRange)
+            .sort((u, v2) => Math.hypot(u.x - e.x, u.y - e.y) - Math.hypot(v2.x - e.x, v2.y - e.y))
+            .slice(0, aug.ricochet);
+          for (const o of rNear) {
+            send(s, { t: 'bsmFx', k: 'rico', x: r2(e.x), y: r2(e.y), x2: r2(o.x), y2: r2(o.y) });
+            bsmDeal(s, ctx, o, hitDmg * aug.ricochetDmg, false, e.x, e.y, false, true);
+          }
+        }
         if (chainN) {   /* 🌩️ lightning jumps to the closest enemy it hasn't hit yet, weaker each time */
           const done = new Set([e]); let from = e, dmg = base;
           for (let j = 0; j < chainN; j++) {
             let nx = null, nd = D.chain.r; for (const o of targets) { if (o.hp <= 0 || done.has(o)) continue; const dd = Math.hypot(o.x - from.x, o.y - from.y); if (dd < nd) { nd = dd; nx = o; } }
-            if (!nx) break; done.add(nx); dmg *= D.chain.fall; const cc = Math.random() < crit; bsmDeal(s, ctx, nx, dmg * (cc ? critX : 1), cc, from.x, from.y); from = nx;
+            if (!nx) break; done.add(nx); dmg *= D.chain.fall; const cc = Math.random() < crit; bsmDeal(s, ctx, nx, dmg * (cc ? critX : 1), cc, from.x, from.y, false, true); from = nx;
           }
         }
       });
@@ -2179,6 +2287,8 @@ const bsmHandlers = {
     if (s.bsm && m.release) bsmRelease(s);
     if (s.bsm && isFinite(+m.bossHp)) for (const e of s.bsm.ents) if (G.ENEMIES[e.k].boss) e.hp = e.max * +m.bossHp;
     if (s.bsm && m.kill) for (const e of s.bsm.ents) if (!G.ENEMIES[e.k].boss || m.kill === 'all') e.hp = 0;
+    if (isFinite(+m.cores)) { bsmAug.ensure(s.p).cores = Math.max(0, +m.cores | 0); send(s, bsmAug.statePayload(s)); }
+    if (isFinite(+m.strikeCharge)) { const a = bsmAug.ensure(s.p); a.strikeCharge = Math.max(0, Math.min(100, +m.strikeCharge)); a.strikeKills = Math.floor((a.strikeCharge / 100) * BSM_AUG.STRIKE.killsToCharge); a.strikeLastAt = 0; send(s, bsmAug.statePayload(s)); }
     send(s, meState(s));
   },
 };
@@ -2241,6 +2351,24 @@ const handlers = {
   ...robots.handlers,
   ...padsLaunch.handlers,
   ...bsmAug.handlers,
+  bsmStrikeFire(s, m) {
+    const r = s.bsm;
+    if (!s.inBsm || !r) return err(s, 'Enter the Basement to call an Orbital Tactical Strike.');
+    if (r.hold) bsmRelease(s);
+    const strike = bsmAug.handlers.bsmStrikeFire(s, m);
+    if (!strike) return;
+    const now = Date.now(), ser = r.serial, tx = r.W / 2, ty = r.D / 2;
+    send(s, { t: 'bsmFx', k: 'strike', x: r2(tx), y: r2(ty), r: 14 });
+    const ctx = bsmCtx(s, null, s.p.bsm.gun, now, 0);
+    for (const e of r.ents) {
+      if (e.hp <= 0 || e.inv || e.under) continue;
+      const E = G.ENEMIES[e.k];
+      const dmg = Math.max(1, e.max * (E.boss ? strike.bossDmgPct : strike.normalDmgPct));
+      bsmDeal(s, ctx, e, dmg, true, tx, ty, false, true);
+      if (r.serial !== ser) return;
+    }
+    bsmFinish(s, ctx, now);
+  },
   ...liveOps.handlers,
   ...empire.handlers,
   ...raid.handlers,
@@ -2642,7 +2770,9 @@ const handlers = {
     send(s, { t: 'guilds', list, members: mine ? mine.members.map((id) => ({ n: db.players[id]?.name, lv: db.players[id]?.level, on: sessions.has(id), net: netWorth(db.players[id] || { cash: 0 }) })) : [] });
   },
   guildCreate(s, m) {
-    const p = s.p; if (p.guild) return err(s, 'Leave your current guild first.');
+    const p = s.p;
+    if (p.isGuest) return err(s, 'Save your account first to create a guild.');
+    if (p.guild) return err(s, 'Leave your current guild first.');
     const name = typeof m.name === 'string' ? m.name.replace(/[^\w \-']/g, '').trim().slice(0, 20) : '', tag = typeof m.tag === 'string' ? m.tag.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) : '';
     if (name.length < 3) return err(s, 'Guild name needs at least 3 characters.');
     if (tag.length < 2) return err(s, 'Guild tag needs 2–4 letters or numbers.');
@@ -2654,7 +2784,9 @@ const handlers = {
     sysChat(`🛡️ ${p.name} founded the guild [${tag}] ${name}!`, 'rare'); send(s, meState(s)); handlers.guildList(s);
   },
   guildJoin(s, m) {
-    const p = s.p, g = W.guilds[m.id]; if (!g) return; if (p.guild) return err(s, 'Leave your current guild first.');
+    const p = s.p;
+    if (p.isGuest) return err(s, 'Save your account first to join a guild.');
+    const g = W.guilds[m.id]; if (!g) return; if (p.guild) return err(s, 'Leave your current guild first.');
     if (g.members.length >= G.GUILD.max) return err(s, 'That guild is full.');
     g.members.push(p.id); p.guild = g.id;
     guildSay(g, `${p.name} joined the guild!`); send(s, meState(s)); handlers.guildList(s);
@@ -2707,6 +2839,7 @@ const handlers = {
   // Player feedback: appended to feedback.txt next to the save (download it with: npm run deploy -- feedback)
   feedback(s, m) {
     const p = s.p, now = Date.now(), cat = ['bug', 'idea', 'balance', 'other'].includes(m && m.cat) ? m.cat : 'other';
+    if (p.isGuest) return err(s, 'Save your account first to send feedback.');
     if ((p.playtime || 0) < G.FEEDBACK_MIN_PLAY) return err(s, `💌 Play for ${Math.ceil((G.FEEDBACK_MIN_PLAY - (p.playtime || 0)) / 60)} more minute(s) before sending feedback.`);   /* 15 min of playtime first */
     const text = String((m && m.text) || '').replace(/\s+/g, ' ').trim().slice(0, 5000);
     if (text.length < 5) return err(s, 'Write a little more so we know what you mean.');
@@ -2722,8 +2855,9 @@ const handlers = {
     let text = m.text.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200); if (!text) return;
     const now = Date.now(); if (now - s.lastChat < 800) return err(s, 'Slow down a little!');
     s.lastChat = now;
-    if (safety.command(s, text, { db, W, sessions, tokens, chatLog, err, toast })) return;   /* 🛡️ /report, /mute, /kick, /ban… */
+    if (safety.command(s, text, { db, W, sessions, tokens, chatLog, send, meState, err, toast })) return;   /* 🛡️ /report, /mute, /kick, /ban, /rename… */
     const muted = safety.muteLeft(s.p); if (muted) return err(s, `🔇 You are muted for ${safety.mins(muted)}.`);
+    if (s.p.isGuest && (s.p.playtime || 0) < 120) return err(s, `Save your account first (or play for ${Math.ceil(120 - (s.p.playtime || 0))}s more) to chat.`);
     text = safety.cleanChat(text);
     if (/^\/g\s/i.test(text)) {
       const g = W.guilds[s.p.guild]; if (!g) return err(s, 'You are not in a guild.');
@@ -2732,6 +2866,154 @@ const handlers = {
     const g = s.p.guild && W.guilds[s.p.guild];
     const msg = { t: 'chat', from: (g ? `[${g.tag}] ` : '') + s.p.name, color: s.p.color, text, kind: 'player', ts: now };
     chatLog.push(msg); if (chatLog.length > 60) chatLog.shift(); broadcast(msg);
+  },
+  // ===================== Guest Claim (P12/B47) =====================
+  claimGuest(s, m) {
+    const p = s.p;
+    if (!p.isGuest) return err(s, 'Your account is already saved.');
+    if (s.claimBusy) return;
+    const user = typeof (m && m.user) === 'string' ? m.user.trim() : '', pass = typeof (m && m.pass) === 'string' ? m.pass : '';
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(user)) return err(s, 'Username: 3–16 letters, numbers or _');
+    if (pass.length < 6 || pass.length > 64) return err(s, 'Password must be 6–64 characters.');
+    const bad = safety.badName(user); if (bad) return err(s, bad);
+    const lname = user.toLowerCase();
+    if (db.accounts[lname]) return err(s, 'That username is taken.');
+    s.claimBusy = true;
+    (async () => {
+      try {
+        const salt = crypto.randomBytes(16).toString('hex'), hash = (await scryptAsync(pass, salt)).toString('hex');
+        if (!p.isGuest || s.cleaned) return;
+        if (db.accounts[lname]) return err(s, 'That username is taken.');
+        const oldL = String(p.name || '').toLowerCase();
+        if (db.accounts[oldL] && db.accounts[oldL].id === p.id) delete db.accounts[oldL];
+        const acct = { id: p.id, salt, hash };
+        const code = await newRecovery(acct);
+        db.accounts[lname] = acct;
+        p.name = user;
+        delete p.isGuest;
+        delete p.guestCreated;
+        delete p.mustRename;
+        save();
+        pushPlayerChunks(p);
+        lbTick(true);
+        send(s, { t: 'guestClaimed', name: p.name });
+        send(s, { t: 'recoveryCode', code, why: 'signup', at: acct.rAt });
+        send(s, meState(s));
+        toast(s, `🎉 Account saved! Welcome, ${p.name}!`, 'good');
+        safety.event('guest_claim', { id: p.id, play: p.playtime || 0 });
+      } catch (e) { console.error('claimGuest error', e); err(s, 'Could not save account. Please try again.'); }
+      finally { s.claimBusy = false; }
+    })();
+  },
+  // ===================== Mod Drawer & Forced Rename (P5/B50/B51) =====================
+  modList(s, m) {
+    if (!safety.isMod(s.p)) return;
+    const q = String((m && m.q) || '').trim().toLowerCase();
+    let list = Object.values(db.players);
+    if (q) list = list.filter((p) => String(p.name || '').toLowerCase().includes(q) || String(p.id || '').toLowerCase().includes(q));
+    list.sort((a, b) => (sessions.has(b.id) ? 1 : 0) - (sessions.has(a.id) ? 1 : 0) || (b.lastSeen || 0) - (a.lastSeen || 0));
+    const players = list.slice(0, 60).map((p) => ({
+      id: p.id, name: p.name, online: sessions.has(p.id), isGuest: !!p.isGuest, isMod: safety.isMod(p),
+      muted: safety.muteLeft(p), banned: !!safety.banOf(p), ban: safety.banOf(p), mustRename: p.mustRename || null,
+      playtime: p.playtime || 0, level: p.level || 1, lastSeen: p.lastSeen || 0,
+    }));
+    send(s, { t: 'modList', players, reports: safety.tailReports(40), modLog: safety.tailModLog(40) });
+  },
+  modAct(s, m) {
+    if (!safety.isMod(s.p)) return;
+    const action = String((m && m.action) || '');
+    const who = String((m && m.name) || '').trim(), lname = who.toLowerCase();
+    let t = null;
+    if (lname && db.accounts[lname]) t = db.players[db.accounts[lname].id];
+    if (!t && lname) t = Object.values(db.players).find((x) => String(x.name || '').toLowerCase() === lname) || null;
+    if (!t && m && m.id) t = db.players[m.id] || null;
+    if (!t) return err(s, `No player called "${who}".`);
+    const res = safety.applyAction(s.p, t, action, { dur: m && m.dur, reason: m && m.reason }, { db, W, sessions, tokens, send, meState, toast, err });
+    if (!res.ok) return err(s, res.err);
+    toast(s, res.msg, 'good');
+    send(s, { t: 'modActOk', action, name: t.name, msg: res.msg });
+  },
+  submitRename(s, m) {
+    const p = s.p;
+    if (!p.mustRename) return err(s, 'You do not have a pending rename.');
+    const name = typeof (m && m.name) === 'string' ? m.name.trim() : '';
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) return err(s, 'Username: 3–16 letters, numbers or _');
+    const bad = safety.badName(name); if (bad) return err(s, bad);
+    const newL = name.toLowerCase(), oldL = String(p.name || '').toLowerCase();
+    if (newL === oldL) return err(s, 'Please choose a different username.');
+    if (db.accounts[newL]) return err(s, 'That username is taken.');
+    const oldAcct = (db.accounts[oldL] && db.accounts[oldL].id === p.id) ? db.accounts[oldL] : acctOf(p);
+    const oldKey = oldAcct ? Object.keys(db.accounts).find((k) => db.accounts[k] === oldAcct) : null;
+    if (oldAcct && oldKey) {
+      delete db.accounts[oldKey];
+      db.accounts[newL] = oldAcct;
+    } else {
+      db.accounts[newL] = { id: p.id, ...(p.isGuest ? { guest: true } : {}) };
+    }
+    const prevName = p.name;
+    p.name = name;
+    delete p.mustRename;
+    save();
+    pushPlayerChunks(p);
+    lbTick(true);
+    send(s, { t: 'renamed', name: p.name });
+    send(s, meState(s));
+    toast(s, `✅ Your username is now ${p.name}!`, 'good');
+    safety.event('renamed', { id: p.id, from: prevName, to: p.name });
+  },
+  // ===================== Guided Tutorial (P7/B46) =====================
+  tutAdvance(s, m) {
+    const p = s.p;
+    const tut = (p.tut ??= { step: 0, done: false, skipped: false });
+    if (tut.done) return send(s, meState(s));
+    if (m && m.skip) {
+      tut.done = true; tut.skipped = true;
+      safety.event('tut', { id: p.id, action: 'skip', step: tut.step });
+      return send(s, meState(s));
+    }
+    const step = m && typeof m.step === 'number' ? Math.floor(m.step) : NaN;
+    if (!Number.isFinite(step) || step < 0 || step > 6) return;
+    if (step <= tut.step) return;
+    tut.step = step;
+    safety.event('tut', { id: p.id, action: 'step', step });
+    if (step >= 6 && !tut.done) {
+      tut.done = true;
+      giveKey(p, 'common', 1);
+      safety.event('tut', { id: p.id, action: 'complete', play: p.playtime || 0 });
+      toast(s, '🎓 Tutorial complete! +1 📦 Common Crate Key!', 'good');
+      sfxTo(s, 'achievement');
+    }
+    send(s, meState(s));
+  },
+  // ===================== Keeper Slots (B9) =====================
+  keeperSet(s, m) {
+    const p = s.p, maxSlots = keeperMaxSlots(p);
+    p.keeper ??= { slots: maxSlots, saved: [] };
+    if (!Array.isArray(p.keeper.saved)) p.keeper.saved = [];
+    p.keeper.slots = maxSlots;
+    const idx = m && typeof m.slotIdx === 'number' ? Math.floor(m.slotIdx) : -1;
+    if (idx < 0 || idx >= maxSlots) return err(s, maxSlots ? `Keeper slot #${idx + 1} is locked.` : 'Unlock Keeper Slots at Prestige 2 or via Keeper Vault.');
+    const target = m && m.target;
+    if (target === undefined || target === null) return err(s, 'Choose a floor or upgrade to keep.');
+    let raw = '';
+    try { raw = JSON.stringify(target); } catch { return err(s, 'Invalid Keeper target.'); }
+    if (!raw || raw.length > 512) return err(s, 'Invalid Keeper target.');
+    while (p.keeper.saved.length <= idx) p.keeper.saved.push(null);
+    p.keeper.saved[idx] = JSON.parse(raw);
+    send(s, meState(s));
+    toast(s, `🔒 Saved to Keeper Slot #${idx + 1}.`, 'good');
+  },
+  keeperClear(s, m) {
+    const p = s.p, maxSlots = keeperMaxSlots(p);
+    p.keeper ??= { slots: maxSlots, saved: [] };
+    if (!Array.isArray(p.keeper.saved)) p.keeper.saved = [];
+    p.keeper.slots = maxSlots;
+    const idx = m && typeof m.slotIdx === 'number' ? Math.floor(m.slotIdx) : -1;
+    if (idx < 0 || idx >= Math.max(maxSlots, p.keeper.saved.length)) return err(s, 'Invalid Keeper slot.');
+    p.keeper.saved[idx] = null;
+    while (p.keeper.saved.length && p.keeper.saved[p.keeper.saved.length - 1] == null) p.keeper.saved.pop();
+    send(s, meState(s));
+    toast(s, `🔓 Cleared Keeper Slot #${idx + 1}.`, 'info');
   },
   mapInfo(s, m) {
     // owners for a window of chunks around a point (for the world map)
@@ -3334,9 +3616,10 @@ wss.on('connection', (ws, req) => {
     if (++n > 90) { if (n > safety.LIMITS.floodPerSec && !ws.local) ws.close(4003, 'Disconnected: too many messages.'); return; }
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m.t !== 'string') return;
-    if (m.t === 'signup' || m.t === 'login' || m.t === 'resume' || m.t === 'recover') return onAuth(ws, m).catch((e) => console.error('auth error', e));
+    if (m.t === 'signup' || m.t === 'login' || m.t === 'resume' || m.t === 'recover' || m.t === 'guest') return onAuth(ws, m).catch((e) => console.error('auth error', e));
     const s = ws.session; if (!s || s.cleaned) return;
     if (m.t === 'logout') { const i = (s.p.tokens || []).indexOf(m.token); if (i >= 0) { s.p.tokens.splice(i, 1); tokens.delete(m.token); } return ws.close(); }
+    if (s.p.mustRename && m.t !== 'submitRename' && m.t !== 'logout') return err(s, 'Please choose a new username first.');
     if (s.inBsm && (m.t === 'travel' || m.t === 'enterMine' || m.t === 'leaveMine')) { bsmHandlers.leaveBsm(s); if (m.t === 'leaveMine') return; }
     if (s.inPkr && (m.t === 'travel' || m.t === 'enterMine' || m.t === 'enterBsm')) pkr.leave(s);   /* 🏃 and the parkour trip */
     if (s.inPads && (m.t === 'travel' || m.t === 'enterMine' || m.t === 'enterBsm' || m.t === 'pkrEnter')) pads.leave(s);   /* 🏭 leave Pad prototype when traveling elsewhere */
@@ -3403,6 +3686,32 @@ function unparkTower(p) {
   baseChanged(p, p.claims); console.log(`🏡 ${p.name} came back: their tower stands again`);
 }
 setTimeout(parkIdleTowers, process.env.IDLE_TEST ? 2e3 : 60e3).unref(); setInterval(parkIdleTowers, 6 * 3600e3).unref();
+const GUEST_TTL = { bouncePlay: 600, bounceDays: 7, staleDays: 30 };
+function pruneAbandonedGuests() {
+  const now = Date.now(), bounceCut = now - GUEST_TTL.bounceDays * 86400e3, staleCut = now - GUEST_TTL.staleDays * 86400e3;
+  const pruned = [];
+  for (const p of Object.values(db.players)) {
+    if (!p || !p.isGuest || sessions.has(p.id)) continue;
+    const seen = p.lastSeen || p.guestCreated || p.created || 0;
+    const isBounce = (p.playtime || 0) < GUEST_TTL.bouncePlay && seen < bounceCut;
+    const isStale = seen < staleCut;
+    if (!isBounce && !isStale) continue;
+    const keys = (p.claims || []).filter((k) => W.claims[k] === p.id);
+    for (const k of keys) delete W.claims[k];
+    for (const tok of p.tokens || []) tokens.delete(tok);
+    const lname = String(p.name || '').toLowerCase();
+    if (db.accounts[lname] && db.accounts[lname].id === p.id) delete db.accounts[lname];
+    bases.delete(p.id); sims.delete(p.id);
+    delete db.players[p.id];
+    for (const k of keys) pushChunk(k);
+    pruned.push(p.name);
+  }
+  if (pruned.length) {
+    console.log(`🧹 Pruned ${pruned.length} abandoned guest account(s): ${pruned.slice(0, 20).join(', ')}${pruned.length > 20 ? '…' : ''}`);
+    safety.event('guests_pruned', { n: pruned.length });
+  }
+}
+setTimeout(pruneAbandonedGuests, process.env.IDLE_TEST ? 2e3 : 90e3).unref(); setInterval(pruneAbandonedGuests, 6 * 3600e3).unref();
 
 // ===================== World migrations (run once, flagged in the save) =====================
 function migrateWorld() {

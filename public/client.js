@@ -16,6 +16,7 @@ import { createSfx } from './sfx.js';
 import { createLife } from './life.js';
 import { createPortals } from './portals.js';
 import { createVips } from './vip.js';   // 🎩 Tower VIPs + ✨ Shiny droppers (F3/F4)   // 🌿 ambient life: townsfolk, pigeons, birds, butterflies, motes (public/life.js)
+import { createTutorial } from './tutorial.js';   // 🧭 P7/B46 First-5-Minutes Guided Tutorial
 import { createCodexUI } from './codex.js';   // 📖 Ore Codex menu (public/codex.js, F2)
 import { createPurrMode } from './purr.js';   // 🐱 Purr Tycoon: full-screen clicker panel (public/purr.js, rules shared/purr.js)
 import { createParkourMode } from './parkour.js';   // 🏃 Parkour: courses, moves, HUD and menu (public/parkour.js)
@@ -493,8 +494,19 @@ const ambState = { where: 'outdoor', night: 0, busy: 0, belt: 0, next: 0 };
 function tickAudio(now) {
   if (!S.inMine) audioFx.listener(S.x, S.y, S.cam.yaw);   // every frame, so placed sounds track you as you walk
   if (now < ambState.next) return; ambState.next = now + 250;
-  ambState.where = S.inMine ? 'mine' : S.towerChunk ? 'tower' : 'outdoor'; ambState.night = S.night || 0;
-  if (ambState.where === 'tower') { const c = S.chunks.get(S.towerChunk), n = c && c.machines ? c.machines.filter((m) => m.k === 'dropper' && (m.f || 0) === S.f).length : 0; ambState.busy = Math.min(1, n / 10); } else ambState.busy = 0;
+  ambState.where = S.inMine ? 'mine' : (S.towerChunk || S.inPads || (typeof padsMode === 'function' && padsMode().isOpen())) ? 'tower' : 'outdoor'; ambState.night = S.night || 0;
+  if (ambState.where === 'tower') {
+    const ps = typeof padsMode === 'function' ? padsMode().state() : null;
+    if (ps && (ps.inPads || ps.embedded) && ps.themeId) {
+      ambState.themeId = ps.themeId;
+      ambState.completion = ps.completion || 0;
+      ambState.busy = Math.min(1, (ps.completion || 0) * 1.15);
+    } else {
+      ambState.themeId = null; ambState.completion = 0;
+      const c = S.chunks.get(S.towerChunk), n = c && c.machines ? c.machines.filter((m) => m.k === 'dropper' && (m.f || 0) === S.f).length : 0;
+      ambState.busy = Math.min(1, n / 10);
+    }
+  } else { ambState.busy = 0; ambState.themeId = null; ambState.completion = 0; }
   audioFx.tick(ambState);
 }
 
@@ -2180,6 +2192,18 @@ class PlayerView {
     this.blink = 0; this.blinkT = 2 + Math.random() * 3; this.auraMeshes = []; this.auraParts = [];
     this.applyLook(defaultLook(color));
   }
+  setName(name) {
+    if (!name || name === this.name) return;
+    this.name = name;
+    if (this.label) {
+      const y = this.label.position.y;
+      this.g.remove(this.label);
+      disposeTree(this.label);
+      this.label = textSprite(name, { color: this.color, size: 56, scale: 0.62, bill: true });
+      this.label.position.y = y;
+      this.g.add(this.label);
+    }
+  }
   // (re)build the body from a look: skin, hair, and every worn cosmetic
   applyLook(L) {
     const key = lookKey(L); if (key === this.lookK) return; this.lookK = key; this.look = L;
@@ -2436,7 +2460,26 @@ function raidFrame(t, dt) {
   flushInst(dropMesh, db); flushInst(dropBeam, dn);
   for (const b of RAIDV.beams) if (b.visible) { b.userData.life -= dt; b.material.opacity = Math.max(0, b.userData.life / 0.18) * 0.9; if (b.userData.life <= 0) b.visible = false; }
   const R = S.me && S.me.raid, hud = $('raidHud');
-  if (hud) { const txt = R && R.carry ? `💰 Stolen crate ($${fmt(R.carry)}): run out the front door!` : ''; if (hud.dataset.t !== txt) { hud.dataset.t = txt; hud.textContent = txt;   /* compared via dataset: icons.js swaps the emoji out of textContent */ hud.classList.toggle('hidden', !txt); } }
+  if (hud) {
+    let txt = '';
+    if (R && R.carry) {
+      const escLeft = R.escapeUntil ? Math.max(0, Math.ceil((R.escapeUntil - Date.now()) / 1000)) : 0;
+      txt = escLeft > 0 ? `💰 Escaping with $${fmt(R.carry)} — survive ${escLeft}s!` : `💰 Stolen crate ($${fmt(R.carry)}): run out the front door! (-25% speed)`;
+    } else if (R && R.underRaid) {
+      txt = `🚨 RAID ALERT: ${R.underRaid.name || 'Raider'} is hitting your lobby!`;
+    }
+    if (hud.dataset.t !== txt) {
+      hud.dataset.t = txt;
+      hud.innerHTML = '';
+      if (txt) {
+        hud.append(document.createTextNode(txt));
+        if (R && R.underRaid && !R.carry) {
+          hud.append(el('button', { class: 'btn primary', style: 'margin-left:10px;padding:3px 10px;font-size:12px', onclick: () => send({ t: 'raidDefend' }) }, '🚨 Defend Lobby'));
+        }
+      }
+      hud.classList.toggle('hidden', !txt);
+    }
+  }
 }
 // =====================================================================
 // Prison mine (private instance, rendered far from the world)
@@ -2989,7 +3032,7 @@ function enterMineView(on) {
 // =====================================================================
 const BSM_ORIGIN = new THREE.Vector3(4000, 0, -4000); let BW = G.BSM.W, BD = G.BSM.D;   /* the current room's size (rooms differ) */
 const bsmRoot = new THREE.Group(); bsmRoot.position.copy(BSM_ORIGIN); bsmRoot.visible = false; scene.add(bsmRoot);
-const BSM = { ents: new Map(), drops: new Map(), pu: {}, combo: 0, comboLeft: 0, comboMax: 1, nextIn: 0, chain: true, bolts: [], boltAt: 0, hp: 100, max: 100, x: BW / 2, y: G.BSM.spawn[1], depth: 1, clear: false, lastShot: 0, recoil: 0, hurt: 0, shake: 0, flash: 0, parts: [], tracers: [], gunId: null, banner: null, killed: new Set(), obs: [], mod: null, lay: 0, ads: 0, rec: 0, swX: 0, swY: 0, sx: 0, sy: 0, swap: 0, decals: [], boom: 0 };
+const BSM = { ents: new Map(), drops: new Map(), pu: {}, combo: 0, comboLeft: 0, comboMax: 1, nextIn: 0, chain: true, bolts: [], boltAt: 0, hp: 100, max: 100, x: BW / 2, y: G.BSM.spawn[1], depth: 1, clear: false, lastShot: 0, recoil: 0, hurt: 0, shake: 0, flash: 0, parts: [], tracers: [], gunId: null, banner: null, killed: new Set(), obs: [], mod: null, lay: 0, ads: 0, rec: 0, swX: 0, swY: 0, sx: 0, sy: 0, swap: 0, decals: [], boom: 0, augEffects: null, strikeReady: false, strikeCd: 0, strikeCdAt: 0, turret: null, turretPos: null, turretAim: 0, turretFlash: 0 };
 const bsmTheme = (d) => G.bsmZone(d);   /* Basement 2.0: the zone (shared/game.js BSM_ZONES) sets the look */
 const FOG_BSM = new THREE.Fog(0x1a1410, 22, 62);
 const BK = makeBsmKit({ std, glow, box, cyl });   /* public/bsm-models.js */
@@ -3165,6 +3208,28 @@ function bsmPoolAdd(m) {
   const H = G.BSM_HAZ[m.c] || G.BSM_HAZ.acid, mesh = new THREE.Mesh(new THREE.CircleGeometry(m.r, 32), decal(new THREE.MeshBasicMaterial({ color: H.color, transparent: true, opacity: 0.8, depthWrite: false })));
   mesh.rotation.x = -Math.PI / 2; mesh.position.set(m.x, 0.075 + (BSM.pools.length % 12) * 0.003, m.y); bsmRoot.add(mesh); BSM.pools.push({ m: mesh, until: performance.now() + m.ms });
 }
+const TURRET_TIER_COLS = ['#f59e0b', '#38bdf8', '#a855f7', '#f43f5e', '#facc15'];
+function bsmEnsureTurret() {
+  if (BSM.turret) return BSM.turret;
+  const g = new THREE.Group(); g.visible = false;
+  const baseMat = std('#334155', { metal: 0.8, rough: 0.35 }), darkMat = std('#0f172a', { metal: 0.7, rough: 0.45 });
+  const ringMat = glow(TURRET_TIER_COLS[0], 3.2).clone();
+  const base = new THREE.Mesh(cyl(0.42, 0.52, 0.24, 8), baseMat); base.position.y = 0.12; base.castShadow = true;
+  const ped = new THREE.Mesh(cyl(0.18, 0.26, 0.52, 10), darkMat); ped.position.y = 0.48;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.04, 8, 24), ringMat); ring.rotation.x = Math.PI / 2; ring.position.y = 0.24;
+  const head = new THREE.Group(); head.position.y = 0.86;
+  const body = new THREE.Mesh(box(0.44, 0.3, 0.54), baseMat); body.castShadow = true;
+  const optic = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 8), ringMat); optic.position.set(0, 0.08, 0.26);
+  const bL = new THREE.Mesh(cyl(0.04, 0.04, 0.52, 10), darkMat); bL.rotation.x = Math.PI / 2; bL.position.set(-0.11, 0, 0.46);
+  const bR = new THREE.Mesh(cyl(0.04, 0.04, 0.52, 10), darkMat); bR.rotation.x = Math.PI / 2; bR.position.set(0.11, 0, 0.46);
+  const muz = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  muz.position.set(0, 0, 0.74);
+  head.add(body, optic, bL, bR, muz);
+  g.add(base, ped, ring, head);
+  bsmRoot.add(g);
+  BSM.turret = { g, head, ringMat, muz, tier: 0 };
+  return BSM.turret;
+}
 function bsmFxMsg(m) {
   const near = Math.max(0, 1 - Math.hypot(BSM.x - m.x, BSM.y - m.y) / 10);
   if (m.k === 'slam') { bsmBurst(m.x, 0.3, m.y, '#a8a29e', 14 + Math.round(m.r * 5), 3 + m.r); bsmFxRing(m.x, m.y, m.r, 0xfca5a5); bsmMark(m.x, 0, m.y, 1); BSM.shake = Math.min(1, BSM.shake + near * 0.5); sfx('stomp', { vol: 0.5 + near * 0.5 }); }
@@ -3175,6 +3240,36 @@ function bsmFxMsg(m) {
   else if (m.k === 'pop') { bsmBurst(m.x, 0.3, m.y, '#78716c', 22, 4); sfx('break', { vol: 0.5 }); }
   else if (m.k === 'implode') { bsmBurst(m.x, 1, m.y, '#e879f9', 30, 6); bsmFxRing(m.x, m.y, m.r, 0xe879f9, 0.35); }
   else if (m.k === 'thud') { bsmBurst(m.x, 0.4, m.y, '#a8a29e', 16, 4); BSM.shake = Math.min(1, BSM.shake + near * 0.4); sfx('stomp', { vol: 0.3 + near * 0.5 }); }
+  else if (m.k === 'strike') {
+    const rad = m.r || 14;
+    const outer = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.9, 18, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    outer.position.set(m.x, 9, m.y); bsmRoot.add(outer); BSM.fxs.push({ m: outer, t: 0.9, t0: 0.9, op: 0.85 });
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.7, 18, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    core.position.set(m.x, 9, m.y); bsmRoot.add(core); BSM.fxs.push({ m: core, t: 0.65, t0: 0.65, op: 1 });
+    bsmFxRing(m.x, m.y, rad, 0x38bdf8, 0.85); bsmFxRing(m.x, m.y, rad * 0.55, 0xfef08a, 0.6);
+    bsmBurst(m.x, 1.2, m.y, '#38bdf8', 48, 8); bsmBurst(m.x, 0.8, m.y, '#fde047', 30, 6);
+    boomLight.position.set(m.x, 2.5, m.y); BSM.boom = 1; BSM.shake = 1;
+    sfx('stomp', { vol: 1 }); sfx('zap'); bsmBanner('🛰️ ORBITAL STRIKE', 'Direct orbital impact!', '#38bdf8');
+  } else if (m.k === 'turret') {
+    BSM.turretAim = Math.atan2(m.x2 - m.x, m.y2 - m.y); BSM.turretFlash = 1;
+    const col = TURRET_TIER_COLS[Math.max(0, Math.min(TURRET_TIER_COLS.length - 1, (m.tier || 1) - 1))];
+    bsmArc(new THREE.Vector3(m.x, 0.88, m.y), new THREE.Vector3(m.x2, 1.0, m.y2), col);
+    bsmBurst(m.x2, 1.0, m.y2, col, 6, 2.6);
+  } else if (m.k === 'rico') {
+    bsmArc(new THREE.Vector3(m.x, 1.0, m.y), new THREE.Vector3(m.x2, 1.0, m.y2), '#fbbf24');
+    bsmBurst(m.x2, 1.0, m.y2, '#fbbf24', 8, 3);
+  } else if (m.k === 'arc') {
+    const p0 = new THREE.Vector3(m.x, 1.0, m.y), p1 = new THREE.Vector3(m.x2, 1.0, m.y2);
+    let a0 = p0;
+    for (let q = 1; q <= 3; q++) {
+      const a1 = q === 3 ? p1 : p0.clone().lerp(p1, q / 3).add(new THREE.Vector3((Math.random() - 0.5) * 0.45, (Math.random() - 0.5) * 0.45, (Math.random() - 0.5) * 0.45));
+      bsmArc(a0, a1, '#7dd3fc'); a0 = a1;
+    }
+    bsmBurst(m.x2, 1.0, m.y2, '#7dd3fc', 8, 2.8);
+  } else if (m.k === 'splash') {
+    bsmFxRing(m.x, m.y, m.r || 2.2, 0xf97316, 0.35);
+    bsmBurst(m.x, 0.6, m.y, '#fb923c', 12, 3.8);
+  }
 }
 function bsmTelClear() {
   for (const o of BSM.tels.values()) { bsmRoot.remove(o.g); disposeTree(o.g); if (o.ball) { bsmRoot.remove(o.ball); disposeTree(o.ball); } } BSM.tels.clear();
@@ -3365,7 +3460,7 @@ function enterBsmView(on) {
   scene.fog = on ? FOG_BSM : S.inMine ? FOG_MINE : FOG_WORLD; sky.visible = !on && !S.inMine; hemi.intensity = on ? 0.5 : S.inMine ? 0.55 : 0.8; sun.intensity = on ? 0.25 : S.inMine ? 0.6 : 2.3;
   $('bsmPanel').classList.toggle('hidden', !on); $('bsmBar').classList.toggle('hidden', !on); $('lb').classList.toggle('hidden', on || S.inMine); $('minimapWrap').classList.toggle('hidden', on || S.inMine);
   fpGun.visible = on; if (on) { fpHand.visible = false; fpPick.visible = false; } lantern.intensity = on ? 3 : S.inMine ? 9 : 0; lantern.visible = on || S.inMine; document.body.classList.toggle('bsm', on); if (!on) { BSM.ads = 0; S.mouse.ads = false; } setAutoFire(false);
-  if (!on) { for (const v of BSM.ents.values()) { bsmRoot.remove(v.g); disposeTree(v.g); } BSM.ents.clear(); for (const d of BSM.drops.values()) { bsmRoot.remove(d.g); disposeTree(d.g); } BSM.drops.clear(); BSM.pu = {}; BSM.combo = 0; BSM.comboLeft = 0; BSM.nextIn = 0; BSM.bolts = []; bsmTelClear(); $('bsmBoss').classList.add('hidden'); }
+  if (!on) { for (const v of BSM.ents.values()) { bsmRoot.remove(v.g); disposeTree(v.g); } BSM.ents.clear(); for (const d of BSM.drops.values()) { bsmRoot.remove(d.g); disposeTree(d.g); } BSM.drops.clear(); BSM.pu = {}; BSM.combo = 0; BSM.comboLeft = 0; BSM.nextIn = 0; BSM.bolts = []; BSM.turretPos = null; if (BSM.turret) BSM.turret.g.visible = false; bsmTelClear(); $('bsmBoss').classList.add('hidden'); }
 }
 function bsmBanner(text, sub, color = '#fde68a') { const b = $('bsmBanner'); b.innerHTML = ''; b.append(el('div', { class: 'bb1', style: `color:${color}` }, text), sub ? el('div', { class: 'bb2' }, sub) : ''); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
 function bsmMsg(m) {
@@ -3397,6 +3492,8 @@ function bsmMsg(m) {
     const prevCb = BSM.combo || 0; BSM.combo = m.cb || 0; BSM.comboLeft = m.ct || 0;
     if (BSM.combo > prevCb && [5, 10, 20, 35, 50].includes(BSM.combo)) addFloat(camera.position.x, camera.position.y + 0.1, camera.position.z - 1.4, `🔥 ${BSM.combo} STREAK!`, '#fde047');
     BSM.nextIn = m.nx || 0;
+    BSM.turretPos = m.tur || null;
+    if (m.sc_chg !== undefined && S.me && S.me.bsmAug) S.me.bsmAug.strikeCharge = m.sc_chg;
     BSM.bolts = m.b; BSM.boltAt = now; BSM.hp = m.hp; BSM.max = m.mx; BSM.pj = m.pj || [];
     for (const o of BSM.bolts) { let ts = 9; for (const ob of BSM.obs || []) if (ob[4] > 1.1) { const h = G.bsmRayBox(o[0], o[1], o[2] || 0, o[3] || 0, ob); if (h && h[0] < ts) ts = h[0]; } o[6] = ts; }   /* when the bolt reaches cover: stop drawing it there */
     if (S.me && S.me.bsm) { const was = S.me.bsm.scrap; S.me.bsm.scrap = m.sc; S.me.bsm.xp = m.xp; if (modalKind === 'armory' && was !== m.sc && now - (BSM.armAt || 0) > 400) { BSM.armAt = now; liveRefresh(); } }
@@ -3599,6 +3696,17 @@ function updateBsm(dt, now, t) {
     d.orb.rotation.y = t * 2.6; d.orb.position.y = 0.72 + Math.sin(t * 4 + d.x) * 0.12;
     d.ring.rotation.z = t * 3; d.g.visible = !d.blink || Math.sin(t * 18) > -0.2;
   }
+  // Deployable Auto-Turret 3D mesh
+  if (BSM.turretPos) {
+    const tu = bsmEnsureTurret(), [tx, ty, tier] = BSM.turretPos;
+    if (!tu.g.visible) { tu.g.position.set(tx, 0, ty); tu.g.visible = true; }
+    else { tu.g.position.x += (tx - tu.g.position.x) * Math.min(1, dt * 10); tu.g.position.z += (ty - tu.g.position.z) * Math.min(1, dt * 10); }
+    if (tu.tier !== tier) { tu.tier = tier; const col = TURRET_TIER_COLS[Math.max(0, Math.min(TURRET_TIER_COLS.length - 1, (tier || 1) - 1))]; tu.ringMat.color.set(col); tu.ringMat.emissive.set(col); }
+    const wantAim = BSM.turretFlash > 0.05 ? BSM.turretAim : (BSM.turretAim + Math.sin(t * 1.4) * 0.35);
+    let da = wantAim - tu.head.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); tu.head.rotation.y += da * Math.min(1, dt * 12);
+    BSM.turretFlash = Math.max(0, (BSM.turretFlash || 0) - dt * 6);
+    tu.muz.material.opacity = BSM.turretFlash * 0.9; tu.muz.scale.setScalar(0.6 + BSM.turretFlash * 0.9);
+  } else if (BSM.turret) BSM.turret.g.visible = false;
   // enemies (models and their own animation: public/bsm-models.js)
   for (const v of BSM.ents.values()) {
     const ox = v.x, oy = v.y; let air = 0;
@@ -3674,12 +3782,41 @@ function updateBsmHud() {
       slots.append(el('div', { class: 'gslot' + (b.gun === id ? ' on' : '') + (pv ? ' pap' : ''), title: D.name + (pv ? ` · PaP Tier ${pv}` : '') + (T ? ` · ${T.name}` : ''), style: T ? `box-shadow: inset 0 -3px 0 ${T.color}` : '' }, D.icon, pv ? el('em', {}, '⚡' + 'I'.repeat(pv)) : null)); });
     const locked = G.GUN_IDS.length - own.length; if (locked) slots.append(el('div', { class: 'gslot locked', title: `${locked} more guns in the 🔫 Armory` }, '🔒' + locked));
     slots.prepend(el('div', { class: 'gkey' }, el('kbd', {}, 'Q'))); slots.append(el('div', { class: 'gkey' }, el('kbd', {}, 'E'))); }   /* Q / E cycle guns */
+  { const aug = me.bsmAug, AUG = window.BSM_AUG;
+    const sb = $('bbStrike'), st = $('bbStrikeTxt'), sf = $('bbStrikeFill');
+    if (sb && st && sf) {
+      const chg = (aug && aug.strikeCharge) || 0;
+      const cdLeft = Math.max(0, (BSM.strikeCd || 0) - (performance.now() - (BSM.strikeCdAt || 0)));
+      const ready = chg >= 100 && cdLeft <= 0;
+      BSM.strikeReady = ready;
+      st.textContent = ready ? 'READY!' : (chg >= 100 && cdLeft > 0) ? `${Math.ceil(cdLeft / 1000)}s` : `${Math.round(chg)}%`;
+      sf.style.width = Math.min(100, chg) + '%';
+      sb.classList.toggle('ready', ready);
+    }
+    const tb = $('bbTurret'), tt = $('bbTurretTxt');
+    if (tb && tt) {
+      const hasTur = !!(aug && aug.turretTier > 0);
+      tb.classList.toggle('hidden', !hasTur);
+      if (hasTur) { tb.classList.toggle('on', !!aug.turretOn); tt.textContent = `T${aug.turretTier} ${aug.turretOn ? 'ON' : 'OFF'}`; }
+    }
+    const ab = $('bbAugs');
+    if (ab && AUG) {
+      const eq = (aug && Array.isArray(aug.equipped)) ? aug.equipped : [];
+      const ak = eq.join(',');
+      if (ab.dataset.k !== ak) {
+        ab.dataset.k = ak; ab.innerHTML = '';
+        eq.forEach((id) => { const def = AUG.augmentById(id); if (def) ab.append(el('span', { class: 'bb-aug', title: `${def.name}: ${def.desc}` }, def.icon)); });
+      }
+    }
+  }
   bsmBossHud();
 }
 $('bpArmory').onclick = () => openModal('armory');
 $('bpChain').onclick = () => send({ t: 'bsmChain', on: !BSM.chain });
 $('bpLeave').onclick = () => send({ t: 'leaveBsm' });
 $('bpRankup').onclick = () => openModal('crates');
+if ($('bbStrike')) $('bbStrike').onclick = () => send({ t: 'bsmStrikeFire' });
+if ($('bbTurret')) $('bbTurret').onclick = () => send({ t: 'bsmTurretToggle' });
 
 // ===================== 🌿 AMBIENT LIFE (public/life.js does the work) =====================
 /* 🚪 portal doors on the ground floor of your tower (public/portals.js): walk up, they open onto a live view of each place */
@@ -3863,13 +4000,36 @@ function pollCards(me) {
 // =====================================================================
 // Network
 // =====================================================================
+let _tutCtrl = null;
+function tutCtrl() {
+  if (!_tutCtrl) _tutCtrl = createTutorial({ send, store, toast });
+  return _tutCtrl;
+}
+function tickTutorial() {
+  if (!S.me || modalKind === 'plot' || S.mustRename) return;
+  const ps = typeof padsMode === 'function' ? padsMode().state() : null;
+  tutCtrl().tick({
+    owned: (ps && ps.owned) || [],
+    earned: (ps && ps.earned) || 0,
+    cash: (ps && ps.cash) || (S.me && S.me.cash) || 0,
+    roboOpen: !!(ps && ps.roboOpen),
+    robotsCount: (ps && ps.robots && ps.robots.inv && ps.robots.inv.length) || 0,
+    unlockedFloors: (ps && ps.unlockedFloors) || 1,
+    floor: (ps && ps.floor) || 0,
+    inMine: !!(S.me && S.me.inMine),
+    inBsm: !!(S.me && S.me.inBsm),
+    nearPortal: false,
+    playtime: (S.me && S.me.playtime) || 0,
+  });
+}
 let ws = null, authPending = null;
 const send = (m) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
 function connect(first) {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
   ws.onopen = () => {
+    const tok = sess.get('ct3_token') || store.get('ct3_guest_token');
     if (authPending) { send(authPending); authPending = null; }
-    else if (sess.get('ct3_token')) send({ t: 'resume', token: sess.get('ct3_token') });
+    else if (tok) send({ t: 'resume', token: tok });
   };
   ws.onmessage = (e) => { try { handle(JSON.parse(e.data)); } catch (er) { console.error(er); } };
   ws.onclose = (e) => {
@@ -3905,6 +4065,12 @@ function auth(kind) {
 /* a real <form>: Enter or LOG IN submits it, so browsers offer to save the login and autofill it next time */
 let typedLogin = null;
 $('authForm').addEventListener('submit', (e) => { e.preventDefault(); const k = e.submitter && e.submitter.id === 'signupBtn' ? 'signup' : 'login'; typedLogin = { user: $('userInput').value.trim(), pass: $('passInput').value }; auth(k); });
+if ($('guestBtn')) $('guestBtn').onclick = () => {
+  $('loginStatus').textContent = '…';
+  const msg = { t: 'guest' };
+  if (ws && ws.readyState === 1) send(msg); else { authPending = msg; connect(); }
+};
+if ($('guestClaimBtn')) $('guestClaimBtn').onclick = () => { openModal('claimGuest'); sfx('click'); };
 /* 🔑 "Forgot your password?": username + recovery code + new password (server: onAuth 'recover') */
 const showRec = (on) => { $('authForm').classList.toggle('hidden', on); $('recForm').classList.toggle('hidden', !on); $('recStatus').textContent = ''; if (on) { $('recUser').value = $('userInput').value.trim(); ($('recUser').value ? $('recCode') : $('recUser')).focus(); } };
 $('forgotBtn').onclick = () => showRec(true); $('recBack').onclick = () => showRec(false);
@@ -3935,9 +4101,9 @@ connect(true);
 function handle(m) {
   if (m.t && m.t.startsWith('pkr')) { pkMode().onMsg(m); return; }   /* 🏃 public/parkour.js */
   if (m.t && m.t.startsWith('purr')) { purrMode().onMsg(m); return; }   /* 🐱 public/purr.js */
-  if (m.t === 'padState' || m.t === 'padGot' || m.t === 'roboState') { padsMode().onMsg(m); if (m.t === 'padState' && !m.embedded && !!S.inPads !== !!m.inPads) enterPadsView(!!m.inPads); return; }   /* 🏭🤖 public/pads.js */
+  if (m.t === 'padState' || m.t === 'padGot' || m.t === 'roboState') { padsMode().onMsg(m); if (m.t === 'padState' && !m.embedded && !!S.inPads !== !!m.inPads) enterPadsView(!!m.inPads); tickTutorial(); return; }   /* 🏭🤖 public/pads.js */
   switch (m.t) {
-    case 'authErr': reconnecting = false; netNotice(null); if (!m.silent) { $('loginStatus').textContent = m.text; $('recStatus').textContent = m.text; } else sess.del('ct3_token'); $('login').classList.remove('hidden'); break;
+    case 'authErr': reconnecting = false; netNotice(null); if (!m.silent) { $('loginStatus').textContent = m.text; $('recStatus').textContent = m.text; } else { sess.del('ct3_token'); store.del('ct3_guest_token'); } $('login').classList.remove('hidden'); break;
     case 'welcome': {
       if (clientVer && m.ver && m.ver !== clientVer) { netNotice('✨ Loading the new version…'); location.reload(); return; }   // reconnected to an updated server
       clientVer = m.ver || clientVer;
@@ -3945,25 +4111,80 @@ function handle(m) {
       if (reconnecting) { reconnecting = false; serverRestarting = false; netNotice(null); resetWorldView(); toast('Back online!', 'good'); }
       if (m.pkDay) pkUseDay(m.pkDay, false);
       lbWantSent = ''; S.connected = true; S.myId = m.id; S.x = m.x; S.y = m.y; S.f = 0; S.towerChunk = null; S.cam.tx = S.x; S.cam.ty = S.y; S.districts = m.districts;
+      S.isGuest = !!m.isGuest; S.isMod = !!m.isMod; S.mustRename = m.mustRename || null;
       sess.set('ct3_token', m.token); store.set('ct3_user', m.name); saveLogin();
+      if (S.isGuest) store.set('ct3_guest_token', m.token);
+      $('guestClaimBtn')?.classList.toggle('hidden', !S.isGuest);
+      $('modToolbarBtn')?.classList.toggle('hidden', !S.isMod);
       $('login').classList.add('hidden'); $('hud').classList.remove('hidden'); $('loginStatus').textContent = '';
       $('chatLog').innerHTML = ''; for (const c of m.chat) addChat(c);
       setEvent(m.event);
-      if (!myView) myView = new PlayerView(m.name, m.color); S.myColor = m.color;
+      if (!myView) myView = new PlayerView(m.name, m.color); else myView.setName(m.name); S.myColor = m.color;
       if (m.bossOn) S.bossAlert = true;
       S.recAt = m.recAt || 0; if (!$('recForm').classList.contains('hidden')) showRec(false);
-      if (!m.recAt && !m.isNew && !S.recNudged) { S.recNudged = true; setTimeout(() => { if (!S.recAt) toast('🔑 Make a recovery code so a forgotten password can never lock you out: Your Base → Account security.', 'info'); }, 9000); }
-      if (m.pickPlot) openModal('plot');
+      if (!m.recAt && !m.isNew && !S.isGuest && !S.recNudged) { S.recNudged = true; setTimeout(() => { if (!S.recAt && !S.isGuest) toast('🔑 Make a recovery code so a forgotten password can never lock you out: Your Base → Account security.', 'info'); }, 9000); }
+      if (S.mustRename) openModal('forceRename');
+      else if (m.pickPlot) openModal('plot');
       else if (m.isNew && !store.get('ct3_help')) { store.set('ct3_help', '1'); openModal('help'); }
       else if (m.offline || m.daily) { welcomeData = m; openModal('welcome'); }
       break;
     }
     case 'recoveryCode': S.recAt = m.at || Date.now(); S.recCode = m; if (S.me && (!modalKind || modalKind === 'base')) openModal('reccode'); else S.recPending = true; break;
     case 'passChanged': if (modalKind === 'base') renderModal(); break;
+    case 'guestClaimed': {
+      store.del('ct3_guest_token');
+      S.isGuest = false;
+      $('guestClaimBtn')?.classList.add('hidden');
+      if (m.name) {
+        store.set('ct3_user', m.name);
+        if (S.me) S.me.name = m.name;
+        if (myView) myView.setName(m.name);
+      }
+      if (m.token) sess.set('ct3_token', m.token);
+      if (modalKind === 'claimGuest') closeModal();
+      toast('💾 Account saved! Your progress is now permanent.', 'good');
+      break;
+    }
+    case 'modList': {
+      S.modData = m;
+      if (modalKind === 'mod') renderModal();
+      break;
+    }
+    case 'forceRename': {
+      S.mustRename = { reason: m.reason || 'Please choose a new username.' };
+      openModal('forceRename');
+      break;
+    }
+    case 'renamed': {
+      S.mustRename = null;
+      if (m.name) {
+        store.set('ct3_user', m.name);
+        if (S.me) S.me.name = m.name;
+        if (myView) myView.setName(m.name);
+      }
+      if (modalKind === 'forceRename') closeModal();
+      toast('✅ Username updated!', 'good');
+      break;
+    }
     case 'me': {
       if (m.d) { const b = S.me ? { ...S.me } : {}; for (const k in m) if (k !== 'd' && k !== 'del') b[k] = m[k]; if (m.del) for (const k of m.del) delete b[k]; m = b; }   /* 📉 only the changed fields came (server sendMe) */
       if (m.mine) { const sz = G.mineSize(m.mine); if (S.mineSzShown && sz > S.mineSzShown) toast(`⛏️ Your mine grew to ${sz} × ${sz} blocks!`, 'good'); S.mineSzShown = sz; if (sz !== MW) resizeMine(sz); if (!S.reMineDone) { S.reMineDone = true; let re = null; try { re = sessionStorage.getItem('ct3_reMine'); sessionStorage.removeItem('ct3_reMine'); } catch {} if (re && !m.inMine) setTimeout(() => send({ t: 'enterMine' }), 800); } }
-      if (!S.newsChecked) { S.newsChecked = true; setTimeout(() => { if (!modalKind && S.me && (S.me.level || 1) >= 3 && store.get('ct3_news') !== G.CHANGELOG[0].id) openModal('news'); }, 2500); }   /* 📰 once per update */
+      if (!S.newsChecked) {
+        S.newsChecked = true;
+        setTimeout(() => {
+          const latest = G.CHANGELOG && G.CHANGELOG[0];
+          if (!latest || !S.me || (S.me.level || 1) < 2) return;
+          if (store.get('ct3_news') === latest.id) return;
+          const old = document.getElementById('whatsNewBanner');
+          if (old) old.remove();
+          const bar = el('div', { id: 'whatsNewBanner', style: 'position:fixed;top:62px;left:50%;transform:translateX(-50%);z-index:260;display:flex;align-items:center;gap:10px;padding:7px 14px;border-radius:12px;background:rgba(12,18,32,.92);border:1px solid rgba(56,189,248,.55);color:#e0f2fe;font:600 13px/1.2 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.45)' },
+            el('span', {}, `✨ What's New — ${latest.title || latest.id}`),
+            el('button', { class: 'btn primary', style: 'padding:3px 10px;font-size:12px', onclick: () => { store.set('ct3_news', latest.id); bar.remove(); openModal('news'); } }, 'View'),
+            el('button', { class: 'btn', style: 'padding:2px 8px;font-size:12px', onclick: () => { store.set('ct3_news', latest.id); bar.remove(); } }, '✕')
+          );
+          document.body.append(bar);
+        }, 2500);
+      }   /* 📰 B37: non-blocking What's New banner once per update */
       const prev = S.me; S.me = m;
       if (modalKind==='dust' && prev && (prev.dust!==m.dust || prev.cos.v!==m.cos.v || prev.cos.own.length!==m.cos.own.length)) renderModal();
       if (m.inMine && !m.inBsm && m.mine) deepHud(m.mine);
@@ -3979,6 +4200,8 @@ function handle(m) {
       if (!!S.inPkr !== !!m.inPkr) enterPkrView(!!m.inPkr);
       if (!!S.inPads !== !!m.inPads) enterPadsView(!!m.inPads);
       if (m.padLaunchPrompt && !S.padLaunchShown) S.padLaunchPending = true;
+      if (m.tut) tutCtrl().sync(m.tut);
+      tickTutorial();
       updateHUD();
       { const ae = document.activeElement, editing = ae && ['SELECT', 'INPUT'].includes(ae.tagName) && $('modal').contains(ae);
         if (modalKind && !prev && !editing) renderModal();   // !prev: a menu opened before your data arrived (e.g. the plot picker) draws now
@@ -4107,6 +4330,15 @@ function handle(m) {
     case 'guilds': guildData = m; if (modalKind === 'guild') renderModal(); break;
     case 'bt': case 'bsmFloor': case 'bsmShot': case 'bsmOuch': case 'bsmDodge': case 'bsmClear': case 'bsmDown': case 'bsmPos': case 'bsmKey': case 'bsmBoom': case 'bsmElite': case 'bsmGo': case 'mineRush':
     case 'bsmTel': case 'bsmPool': case 'bsmFx': case 'bsmPhase': case 'bsmPull': case 'bsmSlow': case 'bsmTier': bsmMsg(m); break;
+    case 'bsmAugState':
+      if (S.me) { S.me.bsmAug = m.bsmAug; if (S.me.bsm && m.scrap !== undefined) S.me.bsm.scrap = m.scrap; }
+      BSM.augEffects = m.effects || (window.BSM_AUG ? window.BSM_AUG.activeAugEffects(m.bsmAug) : null);
+      BSM.strikeReady = !!m.strikeReady;
+      BSM.strikeCd = m.strikeCooldownLeft || 0;
+      BSM.strikeCdAt = performance.now();
+      if (S.inBsm) updateBsmHud();
+      if (modalKind === 'armory' && armoryTab === 'aug') liveRefresh();
+      break;
     case 'bossAlert': if (m.on) { sfx('boss'); S.bossAlert = true; updateBossBar(); } break;
     case 'bossMe': S.bme = { ...m, at: performance.now() }; break;
     case 'bossKO': if (S.boss) addFloat(bossView.pos.x, 10.5, bossView.pos.y, `💀 ${m.n} knocked out · Titan +${fmt(m.heal)} HP`, '#f87171'); if (m.id && m.id !== S.myId) (S.bDowns || (S.bDowns = {}))[m.id] = { x: m.x, y: m.y, n: m.n, until: performance.now() + (m.ms || 12000) }; break;
@@ -5108,9 +5340,10 @@ function uiRemember() {
   store.set('ct3_ui', JSON.stringify({ p: profileTab, pr: prestigeTab, st: styleTab, ss: styleSlot, ts: towerSlot, tl: towerShowLocked, lb: lbTab, lm: lbMin }));
 }
 function openModal(kind, arg) {
+  if (S.mustRename && kind !== 'forceRename') return;
   if (modalKind === 'reccode' && kind !== 'reccode' && S.recCode) S.recPending = true;   /* 🔑 another menu pushed the unsaved code away: show it again after */
-  const box = document.querySelector('#modal .modal-box'), switching = kind !== modalKind; if (modalKind && switching) modalScroll[modalKind] = box.scrollTop; if (kind === 'project') kind = 'works'; unlockLook(); if (!modalKind) sfx('open'); if (kind === 'lines' && modalKind !== 'lines') linesFloor = null; modalKind = kind; configTarget = arg || null; $('modal').classList.remove('hidden'); renderModal(); if (switching) box.scrollTop = modalScroll[kind] || 0; if (kind === 'base') requestMap(); }
-function closeModal() { if (modalKind === 'reccode' && S.recCode) toast('🔑 Didn’t save your recovery code? Your Base → Account security → "Show my new code again".', 'info'); if (modalKind) { sfx('close'); modalScroll[modalKind] = document.querySelector('#modal .modal-box').scrollTop; } modalKind = null; $('modal').classList.add('hidden'); }
+  const box = document.querySelector('#modal .modal-box'), switching = kind !== modalKind; if (modalKind && switching) modalScroll[modalKind] = box.scrollTop; if (kind === 'project') kind = 'works'; unlockLook(); if (!modalKind) sfx('open'); if (kind === 'lines' && modalKind !== 'lines') linesFloor = null; modalKind = kind; configTarget = arg || null; $('modal').classList.remove('hidden'); document.querySelector('#modal .close')?.classList.toggle('hidden', !!S.mustRename); renderModal(); if (switching) box.scrollTop = modalScroll[kind] || 0; if (kind === 'base') requestMap(); }
+function closeModal() { if (S.mustRename) return; if (modalKind === 'reccode' && S.recCode) toast('🔑 Didn’t save your recovery code? Your Base → Account security → "Show my new code again".', 'info'); if (modalKind) { sfx('close'); modalScroll[modalKind] = document.querySelector('#modal .modal-box').scrollTop; } modalKind = null; document.querySelector('#modal .close')?.classList.remove('hidden'); $('modal').classList.add('hidden'); }
 // Live menus follow your cash/levels, but rebuilding the whole panel on every 4 Hz update made them flicker, cost a
 // lot of frame time, and ate clicks (mouse down on a button, the panel is rebuilt, mouse up lands on a new button).
 // Now: at most ~1.5 refreshes a second, and never while a mouse button is held inside the panel.
@@ -6173,6 +6406,116 @@ function renderModal() {
     body.append(weeklyCard());
     return;
   }
+  if (K === 'forceRename') {
+    const reason = (S.mustRename && S.mustRename.reason) || 'A moderator requested that you choose a new username before continuing.';
+    const inp = el('input', { class: 'txt', maxlength: 16, placeholder: 'New username (3–16 characters)', autocomplete: 'off', spellcheck: 'false', style: 'width:100%;max-width:340px' });
+    const status = el('div', { class: 'small', style: 'color:#fecaca;min-height:18px;margin-top:6px' });
+    const submit = () => {
+      const name = inp.value.trim();
+      if (name.length < 3 || name.length > 16) { status.textContent = 'Username must be 3–16 characters.'; return; }
+      status.textContent = '…';
+      send({ t: 'submitRename', name });
+    };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    body.append(
+      el('h2', {}, '✏️ Username Update Required'),
+      el('div', { class: 'notice', style: 'border-color:rgba(248,113,113,.55);background:rgba(248,113,113,.1)' }, `Reason: ${reason}`),
+      el('p', { class: 'small muted', style: 'margin-top:10px' }, 'Pick a new username to continue playing. Your tower, cash, and progress stay intact.'),
+      el('div', { class: 'btnrow', style: 'margin-top:10px;align-items:center' }, inp, el('button', { class: 'btn primary', onclick: submit }, '✅ Update Username')),
+      status
+    );
+    setTimeout(() => inp.focus(), 30);
+    return;
+  }
+  if (K === 'claimGuest') {
+    const uInp = el('input', { class: 'txt', maxlength: 16, placeholder: 'Username (3–16 chars)', autocomplete: 'username', spellcheck: 'false', style: 'width:100%' });
+    const pInp = el('input', { class: 'txt', type: 'password', maxlength: 64, placeholder: 'Password (6+ characters)', autocomplete: 'new-password', style: 'width:100%' });
+    const status = el('div', { class: 'small', style: 'color:#fecaca;min-height:18px;margin-top:4px' });
+    const submit = () => {
+      const user = uInp.value.trim(), pass = pInp.value;
+      if (user.length < 3 || user.length > 16) { status.textContent = 'Username must be 3–16 characters.'; return; }
+      if (pass.length < 6) { status.textContent = 'Password must be at least 6 characters.'; return; }
+      status.textContent = 'Saving…';
+      typedLogin = { user, pass };
+      send({ t: 'claimGuest', user, pass });
+    };
+    pInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    body.append(
+      el('h2', {}, '💾 Save Your Progress'),
+      el('div', { class: 'small muted' }, 'Upgrade your guest session into a permanent account with zero disconnect. We never ask for your email.'),
+      el('div', { style: 'display:flex;flex-direction:column;gap:8px;max-width:360px;margin-top:12px' },
+        uInp, pInp,
+        el('div', { class: 'btnrow' },
+          el('button', { class: 'btn gold', onclick: submit }, '💾 Save Account'),
+          el('button', { class: 'btn', onclick: closeModal }, 'Cancel')),
+        status)
+    );
+    setTimeout(() => uInp.focus(), 30);
+    return;
+  }
+  if (K === 'mod') {
+    if (!S.isMod) { closeModal(); return; }
+    const tab = S.modTab || 'players';
+    const D = S.modData || {};
+    const wrap = el('div', { id: 'modDrawer' });
+    wrap.append(
+      el('h2', {}, '🛡️ Moderation Drawer'),
+      el('div', { class: 'lbtabs' },
+        ...[['players', '👥 Players'], ['reports', '🚩 Reports'], ['audit', '📋 Audit Log']].map(([k, lbl]) =>
+          el('button', { class: 'lbtab' + (tab === k ? ' on' : ''), onclick: () => { S.modTab = k; renderModal(); sfx('click'); } }, lbl)))
+    );
+    const refresh = (q) => { S.modQuery = q; send({ t: 'modList', q }); };
+    const act = (payload) => { send({ t: 'modAct', ...payload }); setTimeout(() => { if (modalKind === 'mod') send({ t: 'modList', q: S.modQuery || '' }); }, 350); };
+    if (tab === 'players') {
+      const qInp = el('input', { class: 'search', value: S.modQuery || '', placeholder: 'Search username…' });
+      qInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); refresh(qInp.value.trim()); } });
+      wrap.append(el('div', { class: 'toolrow' },
+        qInp,
+        el('button', { class: 'btn primary', onclick: () => refresh(qInp.value.trim()) }, '🔍 Search'),
+        el('button', { class: 'btn', onclick: () => refresh(qInp.value.trim()) }, '🔄 Refresh')));
+      const list = el('div', { class: 'mod-list' });
+      const players = D.players || [];
+      if (!players.length) list.append(el('div', { class: 'small muted', style: 'padding:12px' }, S.modData ? 'No matching players.' : 'Loading…'));
+      for (const raw of players) {
+        const u = typeof raw === 'string' ? { name: raw } : raw;
+        const isMuted = !!(u.muted || (u.mutedUntil && u.mutedUntil > Date.now()));
+        const isBanned = !!u.banned;
+        list.append(el('div', { class: 'mod-row' },
+          el('div', { class: 'mod-row-info' },
+            el('span', { class: 'dot' + (u.online ? ' on' : '') }),
+            el('b', {}, u.name || '?'),
+            u.isGuest ? el('span', { class: 'mod-badge guest' }, 'GUEST') : null,
+            isMuted ? el('span', { class: 'mod-badge muted' }, 'MUTED') : null,
+            isBanned ? el('span', { class: 'mod-badge banned' }, 'BANNED') : null,
+            u.mustRename ? el('span', { class: 'mod-badge rename' }, 'RENAME') : null,
+            u.level ? el('span', { class: 'small muted' }, `Lv ${u.level}${u.floors ? ` · F${u.floors}` : ''}`) : null),
+          el('div', { class: 'mod-row-acts' },
+            isMuted
+              ? el('button', { class: 'btn', onclick: () => act({ act: 'unmute', target: u.name }) }, '🔊 Unmute')
+              : el('button', { class: 'btn', onclick: () => act({ act: 'mute', target: u.name, mins: 10 }) }, '🔇 Mute 10m'),
+            el('button', { class: 'btn', onclick: () => act({ act: 'kick', target: u.name }) }, '👢 Kick'),
+            isBanned
+              ? el('button', { class: 'btn', onclick: () => act({ act: 'unban', target: u.name }) }, '✅ Unban')
+              : el('button', { class: 'btn danger', onclick: () => act({ act: 'ban', target: u.name }) }, '⛔ Ban'),
+            el('button', { class: 'btn', onclick: () => { const reason = prompt(`Force rename reason for ${u.name}:`, 'Inappropriate username'); if (reason !== null) act({ act: 'forceRename', target: u.name, reason: reason.trim() || 'Inappropriate username' }); } }, '✏️ Force Rename'))));
+      }
+      wrap.append(list);
+    } else if (tab === 'reports') {
+      const list = el('div', { class: 'mod-list' });
+      const reps = D.reports || [];
+      if (!reps.length) list.append(el('div', { class: 'small muted', style: 'padding:12px' }, 'No recent reports.'));
+      for (const r of reps) list.append(el('div', { class: 'mod-log-line' }, typeof r === 'string' ? r : `${r.at ? `[${new Date(r.at).toLocaleString()}] ` : ''}${r.by || '?'} → ${r.target || '?'}: ${r.text || r.reason || ''}`));
+      wrap.append(list);
+    } else {
+      const list = el('div', { class: 'mod-list' });
+      const logs = D.audit || D.log || [];
+      if (!logs.length) list.append(el('div', { class: 'small muted', style: 'padding:12px' }, 'No audit log entries yet.'));
+      for (const l of logs) list.append(el('div', { class: 'mod-log-line' }, typeof l === 'string' ? l : `${l.at ? `[${new Date(l.at).toLocaleString()}] ` : ''}${l.by || '?'} ${l.act || ''} ${l.target || ''}${l.reason ? ` (${l.reason})` : ''}`));
+      wrap.append(list);
+    }
+    body.append(wrap);
+    return;
+  }
   if (!me) return;
   if (K === 'prestige') {
     // 🌟 Perks: permanent upgrades for every mode, each paid with that mode's prestige currency
@@ -6192,14 +6535,61 @@ function renderModal() {
     })));
     const T = TABS[prestigeTab];
     const maxedN = T.list.filter((d) => d.lv >= d.max).length, affN = T.list.filter((d) => d.lv < d.max && T.have >= d.cost(d.lv)).length;
-    const perkGrid = (list, have, cur, buy) => el('div', { class: 'grid perks' }, ...list.map((d) => {
+    const perkCard = (d, have, cur, buy) => {
       const maxed = d.lv >= d.max, cost = maxed ? 0 : d.cost(d.lv), afford = !maxed && have >= cost;
       return el('div', { class: 'card perk' + (maxed ? ' done' : afford ? ' perk-afford' : '') },
         el('div', { class: 't' }, `${d.icon} ${d.name}`, el('span', { class: 'perk-lv' }, d.max > 1 ? `${d.lv}/${d.max}` : d.lv ? '✓' : '')),
         d.max > 1 ? el('div', { class: 'bar perk-bar' }, el('div', { style: `width:${(d.lv / d.max) * 100}%` })) : null,
         el('div', { class: 'small muted' }, d.text),
         el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: maxed || !afford, onclick: () => buy(d) }, maxed ? '✓ Maxed' : `${cur} ${cost}`)));
-    }));
+    };
+    const perkGrid = (list, have, cur, buy) => el('div', { class: 'grid perks' }, ...list.map((d) => perkCard(d, have, cur, buy)));
+    const BRANCH_FALLBACK = {
+      drill: 'velocity', belts: 'velocity', core: 'velocity', holdBuy: 'velocity', overdrive_chain: 'velocity',
+      ore: 'wealth', gild: 'wealth', night: 'wealth', study: 'wealth', keys: 'wealth', midas_ledger: 'wealth',
+      station: 'automation', linesMenu: 'automation', mk: 'automation', robot: 'automation', keeper_vault: 'automation',
+    };
+    const BRANCH_META = [
+      { id: 'velocity', title: '⚡ Velocity', color: '#38bdf8' },
+      { id: 'wealth', title: '💰 Wealth', color: '#facc15' },
+      { id: 'automation', title: '🤖 Automation', color: '#4ade80' },
+    ];
+    let towerContent = null;
+    if (prestigeTab === 'tower') {
+      const kp = me.keeper || { slots: 0, saved: [] };
+      const slots = Math.max(0, kp.slots || 0);
+      const saved = Array.isArray(kp.saved) ? kp.saved : [];
+      const curFloor = (S.f || 0);
+      const keeperStrip = el('div', { class: 'keeper-strip' },
+        el('div', { class: 'ks-head' },
+          el('div', { class: 'ks-title' }, `🔐 Keeper Vault (${saved.filter(Boolean).length}/${slots})`),
+          el('div', { class: 'small muted' }, slots > 0 ? 'Preserves saved floors across Prestige resets.' : 'Unlock slots at Prestige 2+ or via the Keeper Vault perk.')),
+        el('div', { class: 'ks-slots' },
+          ...(slots > 0
+            ? Array.from({ length: slots }, (_, i) => {
+                const entry = saved[i];
+                if (entry) {
+                  const lbl = entry.label || entry.name || `Floor ${(entry.floor ?? 0) + 1}`;
+                  return el('div', { class: 'keeper-slot filled' },
+                    el('span', {}, `📌 #${i + 1}: `), el('b', {}, lbl),
+                    el('button', { class: 'btn danger', style: 'padding:2px 8px;font-size:11px', onclick: () => send({ t: 'keeperClear', slot: i }) }, '✕ Clear'));
+                }
+                return el('div', { class: 'keeper-slot' },
+                  el('span', { class: 'muted' }, `Slot #${i + 1}: Empty`),
+                  el('button', { class: 'btn primary', style: 'padding:2px 8px;font-size:11px', onclick: () => send({ t: 'keeperSet', slot: i, floor: curFloor }) }, `💾 Save F${curFloor + 1}`));
+              })
+            : [el('div', { class: 'keeper-slot muted' }, '🔒 Locked')])));
+      const tree = el('div', { class: 'skill-tree' }, ...BRANCH_META.map((br) => {
+        const items = T.list.filter((d) => (d.branch || BRANCH_FALLBACK[d.id] || 'wealth') === br.id);
+        const brMax = items.filter((d) => d.lv >= d.max).length;
+        return el('div', { class: 'skill-col', style: `--bc:${br.color}` },
+          el('div', { class: 'skill-col-head' },
+            el('div', { class: 'skill-col-title' }, br.title),
+            el('div', { class: 'skill-col-cnt' }, `${brMax}/${items.length}`)),
+          ...items.map((d) => perkCard(d, T.have, T.cur, T.buy)));
+      }));
+      towerContent = [keeperStrip, tree];
+    }
     body.append(el('div', { class: 'prog-banner' },
       el('div', { class: 'prog-banner-top' },
         el('div', {}, el('h2', { style: 'margin:0' }, `🌟 Perks · ${T.label}`),
@@ -6212,7 +6602,7 @@ function renderModal() {
         'Tower Perks spend ⭐ Prestige Stars (from Ascending your tower), Mine Perks spend 🔶 Prison Tokens (from Mine Prestige at rank Z), and Basement Perks spend 🔥 Boss Cores (every 5-floor Basement record).',
         'Green-highlighted cards are ready to buy now — switch tabs above to spend each currency.'
       ]),
-      perkGrid(T.list, T.have, T.cur, T.buy));
+      ...(towerContent || [perkGrid(T.list, T.have, T.cur, T.buy)]));
   } else if (K === 'lines') {
     if (!G.shopLv(me, 'linesMenu')) { body.append(el('h2', {}, '📋 Lines Menu'), el('div', { class: 'notice' }, `Run your lines with the consoles on each floor of your tower. The 📋 Lines Menu perk (⭐ ${G.PRESTIGE_SHOP.find((d) => d.id === 'linesMenu').cost(0)} in Perks, K) lets you manage every line from anywhere.`), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => openModal('prestige') }, '🌟 Open Perks'))); }
     else renderLines(body);
@@ -6253,7 +6643,7 @@ function renderModal() {
         el('div', { class: 'card' }, el('div', { class: 't' }, '🔒 Change password'),
           el('div', { class: 'acct-row' }, cur2, np, el('button', { class: 'btn', onclick: () => { if (!cur2.value || np.value.length < 6) return toast('Type your current password and a new one (6+ characters).', 'err'); send({ t: 'changePass', pass: cur2.value, newPass: np.value }); cur2.value = ''; np.value = ''; } }, 'Change'))));
     }
-    body.append(el('div', { class: 'btnrow' }, el('button', { class: 'btn danger', onclick: () => { send({ t: 'logout', token: sess.get('ct3_token') }); sess.del('ct3_token'); location.reload(); } }, '⎋ Log out')));
+    body.append(el('div', { class: 'btnrow' }, el('button', { class: 'btn danger', onclick: () => { send({ t: 'logout', token: sess.get('ct3_token') }); sess.del('ct3_token'); store.del('ct3_guest_token'); location.reload(); } }, '⎋ Log out')));
     refreshBaseText(); drawLandMap();
   } else if (K === 'travel') {
     body.append(el('h2', {}, '🗺️ Fast Travel'), el('div', { class: 'small muted' }, 'Go anywhere in one click. The number keys do the same from anywhere.'), totwCard());
@@ -6301,7 +6691,7 @@ function renderModal() {
   } else if (K === 'armory') {
     const b = me.bsm, sc = b.scrap;
     if (armoryTab === 'clear') armoryTab = 'guns';
-    body.append(el('div', { class: 'lbtabs' }, ...[['guns', '🔫 Guns'], ['vars', '🎨 Variants'], ['perks', '🧰 Perks'], ['floors', '🗺️ Floors & bosses'], ['best', '📖 Bestiary'], ['bty', '📜 Bounties'], ['top', '🏆 Top Delvers']].map(([k, label]) => el('button', { class: 'lbtab' + (armoryTab === k ? ' on' : ''), onclick: () => { armoryTab = k; renderModal(); } }, label))));
+    body.append(el('div', { class: 'lbtabs' }, ...[['guns', '🔫 Guns'], ['aug', '⚡ Augments & Turret'], ['vars', '🎨 Variants'], ['perks', '🧰 Perks'], ['floors', '🗺️ Floors & bosses'], ['best', '📖 Bestiary'], ['bty', '📜 Bounties'], ['top', '🏆 Top Delvers']].map(([k, label]) => el('button', { class: 'lbtab' + (armoryTab === k ? ' on' : ''), onclick: () => { armoryTab = k; renderModal(); } }, label))));
     body.append(el('h2', {}, '🔫 The Armory'), el('div', {}, '🔩 Scrap: ', el('b', {}, fmt(sc)), el('span', { class: 'small muted' }, ` · Combat level ${G.combatLevel(b.xp)} (+${Math.round((G.bsmDmgBonus(b) - 1) * 100)}% damage) · floor B${b.cur || 1} · best B${b.best} (tower sales +${Math.round((G.bsmTowerMult(me) - 1) * 100)}%) · 🔩 Scrap Crate keys: ${(me.keys && me.keys.bsm) || 0}`)));
     if (armoryTab === 'guns') {
       body.append(el('div', { class: 'notice' }, '⚡ Armory purchases are permanent. Spend Scrap at Pack-a-Punch beside the hatch to upgrade your equipped gun for this run.'));
@@ -6324,6 +6714,36 @@ function renderModal() {
               return [el('div', { class: 'small', style: 'margin-top:4px' }, '🧩 Wonder parts (beat each boss once):'), ...G.WONDER_PARTS.map((w) => el('div', { class: 'small' + (have.includes(w) ? '' : ' muted') }, `${have.includes(w) ? '✅' : '⬜'} ${w.icon} ${w.name}: B${w.d} ${G.ENEMIES[G.bsmBoss(w.d)].name}`)),
                 el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: !all || sc < Gn.unlock, onclick: () => send({ t: 'bsmBuyGun', id }) }, all ? `🛠️ Build 🔩 ${fmt(Gn.unlock)}` : `🔒 ${have.length}/${G.WONDER_PARTS.length} parts`))]; })()
             : [el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', disabled: b.best < Gn.depth || sc < Gn.unlock, onclick: () => send({ t: 'bsmBuyGun', id }) }, b.best < Gn.depth ? `🔒 Reach B${Gn.depth}` : `Unlock 🔩 ${fmt(Gn.unlock)}`))])); })));
+    } else if (armoryTab === 'aug') {
+      const AUG = window.BSM_AUG, a = (me && me.bsmAug) || (AUG ? AUG.newBsmAug() : { cores: 0, owned: [], equipped: [], strikeCharge: 0, turretTier: 0, turretOn: false });
+      const curD = G.gunDef(b.gun, b), curL = G.gunLv(b.guns[b.gun]), curBaseDmg = curD ? G.gunDmg(b.gun, curL) * curD.dmgK * G.bsmDmgBonus(b) : 10;
+      const tDps = AUG ? AUG.turretDps(a, curBaseDmg) : 0;
+      body.append(el('div', { class: 'notice' }, `⚡ Tactical Cores: `, el('b', {}, String(a.cores || 0)), ` (dropped by Basement bosses on B10, B20, B30…) · Equipped Augments: `, el('b', {}, `${(a.equipped || []).length} / ${AUG ? AUG.MAX_EQUIPPED : 2}`), ` · 🛰️ Orbital Strike: `, el('b', {}, `${Math.round(a.strikeCharge || 0)}%`), ` (press X in Basement at 100%).`));
+      if (AUG) {
+        body.append(el('h3', { style: 'margin:10px 0 6px' }, '⚡ Gun Augments (equip up to 2)'),
+          el('div', { class: 'grid' }, ...AUG.AUGMENT_LIST.map((def) => {
+            const own = (a.owned || []).includes(def.id), eq = (a.equipped || []).includes(def.id);
+            const full = !eq && (a.equipped || []).length >= AUG.MAX_EQUIPPED;
+            return el('div', { class: 'card' + (eq ? ' done' : '') },
+              el('div', { class: 't' }, `${def.icon} ${def.name}`),
+              el('div', { class: 'small muted' }, def.desc),
+              el('div', { class: 'btnrow' }, own
+                ? el('button', { class: 'btn' + (eq ? '' : ' primary'), disabled: full, onclick: () => send({ t: 'bsmAugEquip', id: def.id }) }, eq ? '✅ Equipped (Unequip)' : full ? `Slots Full (${AUG.MAX_EQUIPPED}/${AUG.MAX_EQUIPPED})` : 'Equip')
+                : el('button', { class: 'btn primary', disabled: (a.cores || 0) < def.cost, onclick: () => send({ t: 'bsmAugBuy', id: def.id }) }, `Unlock · ⚡ ${def.cost} Core${def.cost > 1 ? 's' : ''}`)));
+          })));
+        const curTier = AUG.turretTierInfo(a.turretTier), nextTier = a.turretTier < AUG.TURRET.maxTier ? AUG.TURRET.tiers[a.turretTier] : null;
+        const canBuyTur = !!nextTier && sc >= nextTier.scrapCost && (a.cores || 0) >= nextTier.coreCost;
+        body.append(el('h3', { style: 'margin:14px 0 6px' }, '🤖 Deployable Auto-Turret'),
+          el('div', { class: 'card' + (a.turretOn ? ' done' : '') },
+            el('div', { class: 't' }, curTier ? `${AUG.TURRET.icon} ${curTier.name} (Tier ${curTier.tier}/${AUG.TURRET.maxTier})` : `${AUG.TURRET.icon} Not Built Yet`),
+            el('div', { class: 'small muted' }, curTier
+              ? `Fire rate ${curTier.fireRate}/s · ${Math.round(curTier.dmgMult * 100)}% gun dmg · ${curTier.range} m range · Est. ${fmt(tDps)} DPS · Active shooting keeps +${Math.round(AUG.TURRET.activeBonusPct * 100)}% dmg while ON.`
+              : `Auto-targets nearest Basement enemy with Line of Sight. Active aiming & shooting gets a +${Math.round(AUG.TURRET.activeBonusPct * 100)}% bonus while the turret is active!`),
+            nextTier ? el('div', { class: 'small', style: 'margin-top:4px' }, `Next: ${nextTier.name} (${nextTier.fireRate}/s, ${Math.round(nextTier.dmgMult * 100)}% dmg, ${nextTier.range} m)`) : el('div', { class: 'small up', style: 'margin-top:4px' }, '✅ Max Tier reached!'),
+            el('div', { class: 'btnrow' },
+              nextTier ? el('button', { class: 'btn primary', disabled: !canBuyTur, onclick: () => send({ t: 'bsmTurretBuy' }) }, `${a.turretTier === 0 ? 'Build' : 'Upgrade'} · 🔩 ${fmt(nextTier.scrapCost)}${nextTier.coreCost ? ` + ⚡ ${nextTier.coreCost}` : ''}`) : null,
+              a.turretTier > 0 ? el('button', { class: 'btn' + (a.turretOn ? ' primary' : ''), onclick: () => send({ t: 'bsmTurretToggle' }) }, a.turretOn ? '🟢 Turret: ON' : '⚪ Turret: OFF') : null)));
+      }
     } else if (armoryTab === 'vars') {
       body.append(el('div', { class: 'notice' }, `🎨 Gun variants: reworked versions of your guns with a new trick and a new look. Two open up each time you beat the boss on ${G.VARIANT_FLOORS.map((d) => 'B' + d).join(', ')}. A variant keeps the gun's upgrades and kill tier; switch back and forth any time, here or on the gun's card.`));
       for (const f of G.VARIANT_FLOORS) { const open = b.best >= f, boss = G.ENEMIES[G.bsmBoss(f)];
@@ -6955,6 +7375,7 @@ function action(a) {
   else if (a === 'pkr') { if (S.inMine || S.inBsm) { toast('Leave the mine or the Basement first.'); return; } send(S.inPkr ? { t: 'pkrLeave' } : { t: 'pkrEnter' }); }
   else if (a === 'purr') purrMode().toggle();   /* 🐱 */
   else if (a === 'guild') { send({ t: 'guildList' }); openModal('guild'); }
+  else if (a === 'mod') { if (!S.isMod) return; send({ t: 'modList', q: S.modQuery || '' }); openModal('mod'); }
   else if (a === 'capital') send({ t: 'travel', to: 0 });
   else if (a === 'map') toggleMap();
   else openModal(a);
@@ -6994,11 +7415,13 @@ addEventListener('keydown', (e) => {
   else if (k === 'r' && S.inMine) { MINE_SPAWN(); toast('Back at the top of your mine.'); }
   else if (k === 'r' && !e.repeat) dodgeRoll();
   else if (S.inBsm && (k === 'q' || k === 'e')) { if (!e.repeat) bsmCycleGun(k === 'e' ? 1 : -1); }
+  else if (S.inBsm && k === 'x') { if (!e.repeat) send({ t: 'bsmStrikeFire' }); }
   else if (k === 'q' && !S.inMine) raidZap();   /* ⚡ raid blaster */
   else if (k === 't' && (S.inBsm || S.inMine) && !e.repeat) { setAutoFire(!S.tpHold); toast(S.tpHold ? (S.inBsm ? '🔥 Auto-fire on (T again to stop)' : '⛏️ Auto-mine on (T again to stop)') : 'Auto-fire off'); }
   else if ((e.key === 'PageUp' || k === ']' || e.key === 'PageDown' || k === '[') && S.towerChunk && S.me && S.towerChunk === G.ck(S.me.home[0], S.me.home[1])) { const up = e.key === 'PageUp' || k === ']'; const nf = Math.max(0, Math.min(S.me.floors - 1, S.f + (up ? 1 : -1))); if (nf !== S.f) send({ t: 'elevator', f: nf }); }
   else if (k === 'h') action('home');
   else if (TRAVEL_KEYS[k] && !e.repeat) action(TRAVEL_KEYS[k]);
+  else if (k === 'm' && e.shiftKey && S.isMod) { e.preventDefault(); action('mod'); }
   else if (k === 'm') toggleMap();
   else if (KEY_MODAL[k] && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); action(KEY_MODAL[k]); }
   else if (k === 'u') upgradeHovered(e.shiftKey);

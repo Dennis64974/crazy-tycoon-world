@@ -77,6 +77,36 @@ export function createCodexUI(ctx) {
       el('div', { class: 'small muted' }, `Ship an ore to discover it; its ✨ gilded variant counts too. Mastery ★ at ${C.STARS.map((x) => fmt(x)).join(' / ')} shipped.`),
       el('div', { class: 'cx-total' }, el('b', {}, `${fmt(found)} / ${fmt(all)} found (${(found / all * 100).toFixed(1)}%)`), el('span', { class: 'small muted' }, ` · 🏅 ${famBonus.length} family bonus${famBonus.length === 1 ? '' : 'es'} active`)),
       el('div', { class: 'bar cx-bar' + totFlash }, el('div', { style: `width:${Math.min(100, found / all * 100)}%;background:linear-gradient(90deg,#fbbf24,#f472b6)` })));
+
+    // B19 & B21: Tower Ore Mutation Badges & Personal-Best Lobby Trophy
+    const PADS = window.PADS;
+    if (PADS && Array.isArray(PADS.MUTATIONS)) {
+      const ms = (ctx.S && ctx.S.padMutStats) || { frozen: 0, molten: 0, prismatic: 0, combos: 0, bestMult: 1, totalMutated: 0 };
+      const tr = ctx.S && ctx.S.padTrophy;
+      const mutRow = el('div', { class: 'cx-mut-row' },
+        ...PADS.MUTATIONS.map((m) => {
+          const cnt = ms[m.id] || 0;
+          return el('span', {
+            class: 'cx-mut-badge' + (cnt > 0 ? ' on' : ''),
+            style: cnt > 0 ? `border-color:${m.color};color:${m.color}` : '',
+            title: `${m.name} Mutation (×${m.mult}, ${Math.round(m.chance * 100)}% base chance, stacks up to ×${PADS.MUTATION_CAP || 25})`,
+          }, `${m.icon} ${m.name} ×${m.mult} · ${fmt(cnt)}`);
+        }),
+        el('span', { class: 'cx-mut-badge' + ((ms.combos || 0) > 0 ? ' on' : ''), style: (ms.combos || 0) > 0 ? 'border-color:#facc15;color:#fde047' : '' },
+          `⚡ Combos: ${fmt(ms.combos || 0)} · Best ×${ms.bestMult || 1}`)
+      );
+      const trIcons = tr && Array.isArray(tr.mutations)
+        ? tr.mutations.map((id) => (PADS.MUTATION_BY_ID && PADS.MUTATION_BY_ID[id] ? PADS.MUTATION_BY_ID[id].icon : '')).join('')
+        : '';
+      const trLine = tr
+        ? `🏆 Lobby Trophy: ${trIcons} ×${tr.mult} ($${fmt(Math.round(tr.value))}) · Floor ${(tr.floor || 0) + 1}`
+        : '🏆 Lobby Trophy: Ship a mutated ore on your tower belt to claim your Floor 1 display!';
+      body.append(el('div', { class: 'cx-mut-box' },
+        el('div', { class: 'small' }, el('b', {}, '🧪 Tower Ore Mutations'), el('span', { class: 'muted' }, ' (stack independently up to ×25)')),
+        mutRow,
+        el('div', { class: 'small muted', style: 'margin-top:4px' }, trLine)
+      ));
+    }
     // page picker: every set you can reach, the next one as a teaser, the rest hidden
     body.append(el('div', { class: 'lbtabs cx-pages' }, ...Array.from({ length: Math.min(C.SETS, top + 2) }, (_, e) => {
       const lock = e > top, n = lock ? 0 : pageCount(e), set = G.ERA_SETS[e];
@@ -127,6 +157,10 @@ function injectStyle() {
   const st = document.createElement('style'); st.id = 'codex-css';
   st.textContent = `
 .cx-empire{margin:6px 0 8px;padding:8px 11px;border-radius:10px;background:linear-gradient(135deg,rgba(251,191,36,.12),rgba(244,114,182,.08));border:1px solid rgba(251,191,36,.32);font-size:12.5px;line-height:1.4}
+.cx-mut-box{margin:6px 0 8px;padding:8px 11px;border-radius:10px;background:rgba(15,23,42,.55);border:1px solid rgba(56,189,248,.32);font-size:12px}
+.cx-mut-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
+.cx-mut-badge{padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.28);color:#94a3b8;opacity:.7}
+.cx-mut-badge.on{opacity:1;background:rgba(30,41,59,.95)}
 .cx-total{margin-top:8px}
 .cx-pages{flex-wrap:wrap;max-height:84px;overflow:auto}
 .cx-bar > div{transition:width .55s cubic-bezier(.22,1,.36,1)}

@@ -15,15 +15,79 @@
   const FLOOR_SKIP_BASE_COST = 500000; // R51: expensive prestige upgrade to start future prestiges higher
   const FLOOR_SKIP_MAX = 10;           // max 10 auto-completed starting floors (start on Floor 11)
 
-  function floorSkipCost(currentSkip) {
+  function floorSkipCost(currentSkip, maxSkip) {
     const lvl = Math.max(0, Math.floor(Number(currentSkip) || 0));
-    if (lvl >= FLOOR_SKIP_MAX) return null;
+    const cap = Number.isInteger(maxSkip) && maxSkip > 0 ? maxSkip : FLOOR_SKIP_MAX;
+    if (lvl >= cap) return null;
     return Math.round(FLOOR_SKIP_BASE_COST * Math.pow(4, lvl));
   }
 
   function prestigeMult(prestige) {
     const p = Math.max(0, Math.floor(Number(prestige) || 0));
     return Math.round((1 + p * 0.5) * 100) / 100;
+  }
+
+  // =========================================================================
+  // B6: New Rule per Prestige (P1, P2, P3, P5, P8)
+  // =========================================================================
+  function prestigeUnlocks(prestige) {
+    const p = Math.max(0, Math.floor(Number(prestige) || 0));
+    return {
+      prestige: p,
+      archetypes: p >= 1,
+      challenges: p >= 1,
+      bonusRobotSlot: p >= 1 ? 1 : 0,
+      blueprints: p >= 2,
+      keeper1: p >= 2,
+      robotAbilities: p >= 3,
+      autoMerge: p >= 3,
+      extraHotTheme: p >= 5,
+      keeper2: p >= 5,
+      challengeT2: p >= 5,
+      skyline: p >= 8,
+      floorSkipMax: p >= 8 ? 15 : FLOOR_SKIP_MAX,
+      keeperSlots: p >= 5 ? 2 : (p >= 2 ? 1 : 0),
+    };
+  }
+
+  // =========================================================================
+  // B17/T35: Tower Specialization Archetypes (unlocked at P1+)
+  // =========================================================================
+  const ARCHETYPES = {
+    speed_syndicate: {
+      id: 'speed_syndicate',
+      name: 'Speed Syndicate',
+      icon: '⚡',
+      color: '#38bdf8',
+      desc: '+35% belt speed, −20% ability cooldowns · ×0.92 ore value',
+      mods: { speedMult: 1.35, cdMult: 0.80, valueMult: 0.92, costMult: 1, offlineMult: 1, hotMult: 1, rareBotMult: 1, checkinMult: 1, surgeDurMult: 1 },
+    },
+    gilded_guild: {
+      id: 'gilded_guild',
+      name: 'Gilded Guild',
+      icon: '👑',
+      color: '#facc15',
+      desc: '+45% ore value, +25% Hot/Gilded, +20% rare bots · +10% pad cost',
+      mods: { speedMult: 1, cdMult: 1, valueMult: 1.45, costMult: 1.10, offlineMult: 1, hotMult: 1.25, rareBotMult: 1.20, checkinMult: 1, surgeDurMult: 1 },
+    },
+    vault_baron: {
+      id: 'vault_baron',
+      name: 'Vault Baron',
+      icon: '🏦',
+      color: '#4ade80',
+      desc: '+50% offline, +30% check-ins & expeditions, −15% pad cost · −20% surge duration',
+      mods: { speedMult: 1, cdMult: 1, valueMult: 1, costMult: 0.85, offlineMult: 1.50, hotMult: 1, rareBotMult: 1, checkinMult: 1.30, surgeDurMult: 0.80 },
+    },
+  };
+
+  const NEUTRAL_ARCH_MODS = {
+    speedMult: 1, cdMult: 1, valueMult: 1, costMult: 1, offlineMult: 1,
+    hotMult: 1, rareBotMult: 1, checkinMult: 1, surgeDurMult: 1,
+  };
+
+  function archetypeMods(id) {
+    const a = typeof id === 'string' && ARCHETYPES[id] ? ARCHETYPES[id] : null;
+    return a ? { ...a.mods } : { ...NEUTRAL_ARCH_MODS };
   }
 
   // =========================================================================
@@ -1345,6 +1409,115 @@
     return true;
   }
 
+  // =========================================================================
+  // B19: Stacking Ore Mutations (independent rolls, capped at x25)
+  // =========================================================================
+  const MUTATION_CAP = 25;
+  const MUTATIONS = [
+    { id: 'frozen',    name: 'Frozen',    icon: '❄️', mult: 1.8, chance: 0.04, color: '#38bdf8', affinityThemes: ['ice', 'crystal'] },
+    { id: 'molten',    name: 'Molten',    icon: '🔥', mult: 2.2, chance: 0.03, color: '#f97316', affinityThemes: ['foundry', 'magma'] },
+    { id: 'prismatic', name: 'Prismatic', icon: '🌈', mult: 4.0, chance: 0.01, color: '#e879f9', affinityThemes: ['quantum', 'cyber', 'arcade', 'biolume'] },
+  ];
+  const MUTATION_BY_ID = Object.fromEntries(MUTATIONS.map((m) => [m.id, m]));
+
+  function mutationChance(mut, themeId) {
+    if (!mut) return 0;
+    const hasAff = Array.isArray(mut.affinityThemes) && mut.affinityThemes.includes(themeId || 'foundry');
+    return Math.min(0.5, mut.chance * (hasAff ? 1.5 : 1));
+  }
+
+  // Exact expected multiplier across all independent mutation combinations (respecting MUTATION_CAP).
+  function mutationEV(themeId) {
+    const tid = themeId || 'foundry';
+    const probs = MUTATIONS.map((m) => mutationChance(m, tid));
+    const n = MUTATIONS.length;
+    let ev = 0;
+    for (let mask = 0; mask < (1 << n); mask++) {
+      let p = 1;
+      let mult = 1;
+      for (let i = 0; i < n; i++) {
+        if (mask & (1 << i)) {
+          p *= probs[i];
+          mult *= MUTATIONS[i].mult;
+        } else {
+          p *= (1 - probs[i]);
+        }
+      }
+      ev += p * Math.min(MUTATION_CAP, mult);
+    }
+    return Math.round(ev * 10000) / 10000;
+  }
+
+  function rollOreMutations(themeId, rng) {
+    const tid = themeId || 'foundry';
+    const rand = typeof rng === 'function' ? rng : Math.random;
+    const ids = [];
+    const icons = [];
+    let rawMult = 1;
+    let color = null;
+    for (let i = 0; i < MUTATIONS.length; i++) {
+      const m = MUTATIONS[i];
+      if (rand() < mutationChance(m, tid)) {
+        ids.push(m.id);
+        icons.push(m.icon);
+        rawMult *= m.mult;
+        color = m.color;
+      }
+    }
+    const mult = Math.round(Math.min(MUTATION_CAP, rawMult) * 100) / 100;
+    return {
+      ids,
+      icons,
+      label: icons.join(''),
+      mult,
+      mutated: ids.length > 0,
+      color: ids.includes('prismatic') ? '#e879f9' : (color || '#4ade80'),
+    };
+  }
+
+  // =========================================================================
+  // B2: Per-Floor Upgrade Breakpoints
+  // Full Production Line (x1.5), All Decor (x1.35), 100% Mastered (x2.0)
+  // =========================================================================
+  function floorBreakpoints(owned, themeId) {
+    const th = THEMES[themeId || 'foundry'] || THEMES.foundry;
+    const set = ownedSet(owned);
+    let lineCount = 0, lineTotal = 0, decorCount = 0, decorTotal = 0, ownedCount = 0;
+    const totalCount = th.pads.length;
+    for (let i = 0; i < totalCount; i++) {
+      const p = th.pads[i];
+      const has = set.has(p.id);
+      if (has) ownedCount++;
+      if (p.kind === 'decor') {
+        decorTotal++;
+        if (has) decorCount++;
+      } else if (p.kind !== 'setpiece') {
+        lineTotal++;
+        if (has) lineCount++;
+      }
+    }
+    const lineDone = lineTotal > 0 && lineCount >= lineTotal;
+    const decorDone = decorTotal > 0 && decorCount >= decorTotal;
+    const mastered = totalCount > 0 && ownedCount >= totalCount;
+    const mult = Math.round(((lineDone ? 1.5 : 1) * (decorDone ? 1.35 : 1) * (mastered ? 2.0 : 1)) * 10000) / 10000;
+    let nextHint = '';
+    if (mastered) {
+      nextHint = '👑 100% Mastered (×4.05 breakpoints active)';
+    } else if (!lineDone) {
+      nextHint = `⚙️ Full Line: ${lineCount}/${lineTotal} (×1.5)`;
+    } else if (!decorDone) {
+      nextHint = `🎨 All Decor: ${decorCount}/${decorTotal} (×1.35)`;
+    } else {
+      nextHint = '👑 Build Set Piece for 100% Mastered (×2.0)';
+    }
+    return {
+      lineDone, decorDone, mastered,
+      lineCount, lineTotal, decorCount, decorTotal,
+      ownedCount, totalCount,
+      mult, nextHint,
+    };
+  }
+
   // Exact income breakdown used by BOTH server settlement and client HUD/labels.
   // Production only pays once starter dropper + belt + collector are all owned.
   // Backwards-compatible: 1-arg / 2-arg calls default to floorIdx = 0, extraMult = 1.
@@ -1368,14 +1541,18 @@
       if (e.robotSynergy) robotSynergy += e.robotSynergy;
       if (e.setpieceMult) setpieceMult *= e.setpieceMult;
     }
+    const breakpoints = floorBreakpoints(set, th.id);
+    const mutEV = mutationEV(th.id);
     const active = rate > 0 && belt && collect;
     const effectiveRate = rate * (1 + speedBonus);
     const effectiveExtraMult = rMult > 1 ? 1 + (rMult - 1) * (1 + robotSynergy) : rMult;
-    const oreValue = th.baseOre * mult * (1 + decorBonus) * setpieceMult * scale * effectiveExtraMult;
+    const oreValue = th.baseOre * mult * (1 + decorBonus) * setpieceMult * breakpoints.mult * scale * effectiveExtraMult;
     const perSec = active ? Math.round(effectiveRate * oreValue * 100) / 100 : 0;
+    const expectedPerSec = active ? Math.round(effectiveRate * oreValue * mutEV * 100) / 100 : 0;
     return {
       rate, speedBonus, effectiveRate, belt, collect, mult, decorBonus, robotSynergy,
-      setpieceMult, scale, extraMult: rMult, effectiveExtraMult, active, oreValue, perSec,
+      setpieceMult, breakpoints, mutationEV: mutEV, scale, extraMult: rMult, effectiveExtraMult,
+      active, oreValue, perSec, expectedPerSec,
     };
   }
 
@@ -1458,6 +1635,73 @@
     return th.pads.filter((p) => !set.has(p.id) && reqsMet(p, set));
   }
 
+  // =========================================================================
+  // B8/T27: Floor Blueprints (CTBP1:<b64> encode / decode)
+  // =========================================================================
+  const BLUEPRINT_PREFIX = 'CTBP1:';
+  const BLUEPRINT_MAX = 12;
+
+  function toBase64Utf8(str) {
+    if (typeof Buffer !== 'undefined') return Buffer.from(str, 'utf8').toString('base64');
+    return btoa(unescape(encodeURIComponent(str)));
+  }
+
+  function fromBase64Utf8(b64) {
+    if (typeof Buffer !== 'undefined') return Buffer.from(b64, 'base64').toString('utf8');
+    return decodeURIComponent(escape(atob(b64)));
+  }
+
+  function encodeBlueprint(bp) {
+    if (!bp || typeof bp !== 'object') return null;
+    const theme = typeof bp.theme === 'string' && THEMES[bp.theme] ? bp.theme : null;
+    if (!theme) return null;
+    const rawOrder = Array.isArray(bp.order) ? bp.order : [];
+    const seen = new Set();
+    const order = [];
+    for (let i = 0; i < rawOrder.length; i++) {
+      const id = rawOrder[i];
+      if (typeof id !== 'string' || !padById(id, theme) || seen.has(id)) continue;
+      seen.add(id);
+      order.push(id);
+    }
+    if (!order.length) return null;
+    const rawName = typeof bp.name === 'string' ? bp.name.trim() : '';
+    const name = (rawName || `${THEMES[theme].name} Plan`).slice(0, 32);
+    const payload = JSON.stringify({ v: 1, name, theme, order });
+    return BLUEPRINT_PREFIX + toBase64Utf8(payload);
+  }
+
+  function decodeBlueprint(code) {
+    if (typeof code !== 'string') return null;
+    const trimmed = code.trim();
+    if (!trimmed.startsWith(BLUEPRINT_PREFIX) || trimmed.length > 4096) return null;
+    const b64 = trimmed.slice(BLUEPRINT_PREFIX.length);
+    if (!b64 || !/^[A-Za-z0-9+/=]+$/.test(b64)) return null;
+    let obj;
+    try {
+      obj = JSON.parse(fromBase64Utf8(b64));
+    } catch (_) {
+      return null;
+    }
+    if (!obj || typeof obj !== 'object' || obj.v !== 1) return null;
+    if (typeof obj.theme !== 'string' || !THEMES[obj.theme]) return null;
+    if (!Array.isArray(obj.order) || !obj.order.length) return null;
+    const seen = new Set();
+    const order = [];
+    for (let i = 0; i < obj.order.length; i++) {
+      const id = obj.order[i];
+      if (typeof id !== 'string' || !padById(id, obj.theme)) return null;
+      if (!seen.has(id)) {
+        seen.add(id);
+        order.push(id);
+      }
+    }
+    if (!order.length) return null;
+    const rawName = typeof obj.name === 'string' ? obj.name.trim() : '';
+    const name = (rawName || `${THEMES[obj.theme].name} Plan`).slice(0, 32);
+    return { v: 1, name, theme: obj.theme, order };
+  }
+
   function newProto(now) {
     const owned0 = [];
     return {
@@ -1476,6 +1720,11 @@
       autoBuildOn: false,
       prevOwned: {},
       skipFloors: 0,
+      archetype: null,
+      blueprints: [],
+      buyOrder: {},
+      mutStats: { frozen: 0, molten: 0, prismatic: 0, combos: 0, bestMult: 1, totalMutated: 0 },
+      trophy: null,
     };
   }
 
@@ -1497,7 +1746,13 @@
     ROOM, START_CASH, BASE_ORE, BUY_RADIUS,
     PRESTIGE_FLOORS, PRESTIGE_MIN_FLOORS, AUTOBUILD_COST,
     FLOOR_SKIP_BASE_COST, FLOOR_SKIP_MAX,
+    BLUEPRINT_PREFIX, BLUEPRINT_MAX,
     THEME_ORDER, THEMES,
+    ARCHETYPES, archetypeMods,
+    prestigeUnlocks, encodeBlueprint, decodeBlueprint,
+    MUTATIONS, MUTATION_BY_ID, MUTATION_CAP,
+    mutationChance, mutationEV, rollOreMutations,
+    floorBreakpoints,
     prestigeMult, floorSkipCost, nextAutoBuildTarget,
     floorMeta, padById, setpieceId, padCost, reqsMet,
     incomeBreakdown, income, totalIncome, padDelta, availablePads,

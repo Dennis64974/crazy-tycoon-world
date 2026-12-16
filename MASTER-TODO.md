@@ -9,7 +9,7 @@
 - [x] **In-world Prestige & Auto-Build access (now that the top bar is removed)** — wired cleanly into Tab 2 (`🏛️ Tower & Prestige`) of the physical Robot Conveyor Kiosk drawer (`#padsRobots`) with zero top-bar clutter.
 - [ ] **`[U11-3]` Simulate & lock 50-floor/prestige pad economy curve** — run `scripts/sim-economy.js` / `scripts/research-pads.cjs --paths` across 50–250 floors, tune carried balances between themes (so Floor 2+ has real pacing, not zero-wait carryover), and lock the final theme order with owner OK.
 - [x] **Expand beyond 6 themes (Themes 7–10)** — added `magma` (🌋 Magma Forge), `biolume` (🍄 Biolume Grotto), `clockwork` (⚙️ Clockwork Spire), and `cyber` (🌐 Cyber Vault) with unique opening choices & animated 3D centerpieces (Tier 2+ now starts on Floor 11).
-- [ ] **Per-theme music / ambient audio beds** — hook `public/music.js` and `public/sfx.js` so Foundry, Crystal Lab, Neon Arcade, Sky Garden, Ice Vault, and Quantum Reactor each have distinct subtle ambience/rhythm as the room wakes up.
+- [x] **Per-theme music / ambient audio beds** — added 10-theme procedural Web Audio ambient bed engine (`THEME_BEDS`) in `public/sfx.js` scaling smoothly with floor completion % and crossfading on floor switches.
 - [x] **Visible multi-floor exterior theme sync** — `ChunkView.buildBuilding` now tints exterior tower floor glass/trim by Pad Theme across all 10 themes on the World Map & skyline.
 - [ ] **Full legacy console/lines code retirement (Phase 6 cleanup)** `[ASK]` — once Pad Tower is 100% settled, decide whether to permanently retire the old `Lines` modal / `buyLine` / `upgrade` console code (and update `scripts/check.js` to test pad buying instead).
 
@@ -34,23 +34,23 @@
 
 ## 4. Core Tower Depth, Economy & Progression (`B` / `T` Backlog)
 - [ ] **`[B1]` / `[T12-tune]` First-hour pacing & late-run curve** `[ASK]` — tune early curve so Floor 10 takes ~20–30 active minutes (not 2.5–4.9 h) and decide whether later prestiges should get shorter in real time & longer in floors.
-- [ ] **`[B2]` Per-floor upgrade breakpoints** — milestone multipliers (`×2` / `×3` / `×5`) when all droppers/pads on a floor hit key tiers.
+- [x] **`[B2]` Per-floor upgrade breakpoints** — `PADS.floorBreakpoints()` (`×1.5` Full Line, `×1.35` All Decor, `×2.0` Mastered) wired into `shared/pads.js`, `pads-server.js`, and `public/pads.js`.
 - [ ] **`[B3]` Floor Traits** `[ASK]` — distinct per-floor modifiers (*Rich Vein*, *Magnetic*, *Lucky Seam*, *Overcharged*, *Echo*) previewed before climbing.
 - [ ] **`[B5]` / `[T15]` Adjacency / Ore-Family Synergies** `[ASK]` — pick A (module adjacency links), B (family set bonus), or C (cross-grade selection) and adapt to the new pad floors.
-- [ ] **`[B6]` New rule per Prestige/Ascension set** `[ASK]` — unlock a fresh mechanic at Prestige 1, 2, 3, 5, 8 so every reset introduces a new toy.
-- [ ] **`[B7]` / `[T36]` Opt-in Prestige Challenge Runs** — 6 rule-changing mutator runs (*No Boosts*, *Half Speed*, *Minimalist*, etc.) awarding permanent badges, cosmetics, and +Star bonuses.
-- [ ] **`[B8]` / `[T27]` Floor Blueprints** — save/apply/share floor module or layout setups in 1 click.
-- [ ] **`[B9]` 3-Branch Prestige Skill Tree + Keeper Slot** — reorganize Prestige Shop (`K`) into a visual 3-branch tree plus a Keeper slot that preserves one favorite upgrade through resets.
+- [x] **`[B6]` New rule per Prestige/Ascension set** — `PADS.prestigeUnlocks()` unlocks concrete mechanics at P1, P2, P3, P5, and P8 (`shared/pads.js`, `pads-server.js`, `public/pads.js`).
+- [x] **`[B7]` / `[T36]` Opt-in Prestige Challenge Runs** — 6 mutators (`no_boosts`, `half_speed`, `minimalist`, `solo_bot`, `no_skip`, `inflation`) in `shared/challenges.js`, `pads-server.js`, and `public/pads.js` (`test-prestige-depth.js`).
+- [x] **`[B8]` / `[T27]` Floor Blueprints** — save/apply/copy/import `CTBP1:...` floor build orders in `shared/pads.js`, `pads-server.js`, and `public/pads.js`.
+- [x] **`[B9]` 3-Branch Prestige Skill Tree + Keeper Slot** — reorganized `G.PRESTIGE_SHOP` into **⚡ Velocity / 💰 Wealth / 🤖 Automation** + 3 Tier-4 capstones + `p.keeper` floor preservation (`shared/game.js`, `server.js`, `pads-server.js`, `public/client.js`).
 - [ ] **`[B10]` Second Prestige Layer ("Skyline" / Relics)** `[ASK]` — high-end meta layer once Prestige 1–5 pacing is proven.
 - [x] **`[B11]` Achievement "Polish" Multiplier** — capped `+35%` Achievement Polish multiplier in `shared/empire.js` / `empire-server.js`, wired into server `getRobotMult`.
-- [ ] **`[B13]` / `[T33]` Active Robot / Manager Cooldown Abilities** — give equipped robots active burst skills (*Overclock*, *Appraise*, *Bargain*) on cooldowns.
+- [x] **`[B13]` / `[T33]` Active Robot / Manager Cooldown Abilities** — *Overclock* (`Z`, ×2.5 speed), *Appraise* (`X`, ×2.0 value), and *Bargain* (`V`, −25% pad/slot/conveyor costs) in `shared/robots.js`, `robots-server.js`, `pads-server.js`, and `public/pads.js`.
 - [x] **`[B14]` / `[T28]` "🔥 Hot Ores" Rotating Server Market Trends** — `+40%` sell value on 2 rotating themes every 30 minutes in `shared/liveops.js` / `liveops-server.js`, wired into server `getRobotMult`.
 - [x] **`[B15]` / `[T32]` Optional Floor Mini-Emergencies** — positive opt-in bursts (*⚡ Power Surge* 45 s ×3 output, *🎩 VIP Rush*) in `shared/liveops.js` / `liveops-server.js`.
 - [x] **`[B16]` / `[T38]` R&D Tech Tree (Ore Codex Sample Research)** — 10-node Ore Codex R&D Tech Tree in `shared/empire.js` / `empire-server.js`.
-- [ ] **`[B17]` / `[T35]` Tower Specialization Archetypes** — pick a Prestige 1+ build identity (*Speed Syndicate*, *Gilded Guild*, *Vault Baron*).
-- [ ] **`[B18]` / `[T25]` Bulk Buy (`×1 / ×10 / ×Max / Next`)** — quantity toggles on upgrade UIs/menus where applicable.
-- [ ] **`[B19]` Stacking Ore Mutations** — rare visual & value variants beyond Gilded (*Frozen*, *Molten*, *Prismatic*) that can stack.
-- [ ] **`[B21]` Part 2 — Physical "One Shipment" Lobby Case & Ore Replay** — optional display case in the lobby showing trophy ores/shipments.
+- [x] **`[B17]` / `[T35]` Tower Specialization Archetypes** — *Speed Syndicate*, *Gilded Guild*, and *Vault Baron* selectable at P1+ in `shared/pads.js`, `pads-server.js`, and `public/pads.js`.
+- [x] **`[B18]` / `[T25]` Bulk Buy (`×1 / ×10 / ×Max / Next`)** — `padBuyBulk` ("⚡ Buy All Affordable", hotkey `B`) wired into `pads-server.js` and `public/pads.js`.
+- [x] **`[B19]` Stacking Ore Mutations** — `❄️ Frozen` (×1.8), `🔥 Molten` (×2.2), and `🌈 Prismatic` (×4.0) stacking up to `×25` with visual belt glow, floating popups, and Codex badges.
+- [x] **`[B21]` Part 2 — Physical "One Shipment" Lobby Case & Ore Replay** — 3D glass trophy pedestal in Floor 1 Lobby (`[-9.2, 8.0]`) displaying personal-best mutated ore with `E` / Kiosk 2.5 s Replay Shipment animation.
 - [x] **`[B23]` & `[B24]` Shiny & VIP Markers** — `✨ SHINY` markers across menus/inspect and `🎩 VIP` floor badges inside the Elevator modal (`public/client.js`, `public/codex.js`, `public/style.css`).
 
 ---
@@ -62,13 +62,13 @@
 - [ ] **`[B33]` / `[U4]` Seasons with Leaderboard Resets** `[ASK]` — optional seasonal ladders with permanent trophies.
 - [x] **`[B34]` Daily Login Streak Protection** — grace/freeze shields (max 3) in `shared/liveops.js` / `liveops-server.js`, wired into `onLogin`.
 - [x] **`[B35]` Asymmetric Check-In Clocks** — staggered 1 h / 4 h / 12 h claimable bonuses in `shared/liveops.js` / `liveops-server.js`.
-- [ ] **`[B36]` Raid Rules Audit** — ensure theft stays short, visible, interruptible, and refundable (zero permanent griefing).
-- [ ] **`[B37]` Login "What's New" Polish** — crisp weekly changelog cadence surfaced cleanly on login.
+- [x] **`[B36]` Raid Rules Audit** — fixed all 7 live raid exploits (`raid.dropCarry` on TP, 10 m victim shield, peaceful toggle, side-mode protection, 20% door damage cap, 8 s interruptible escape + 25% slow, 75% insurance + 25% bounty, defender HUD & Defend Lobby button; 9/9 `test-raid.js`).
+- [x] **`[B37]` Login "What's New" Polish** — non-blocking top-center `#whatsNewBanner` for unread `G.CHANGELOG` entries in `public/client.js`.
 
 ---
 
 ## 6. Other Side Modes & Audio/Visual Polish
-- [ ] **`[B43]` Basement Full Depth Pass** — after Mine Rebuild (`U10`), give The Basement a matching depth/progression pass (ties into `R52`/`R53`).
+- [x] **`[B43]` Basement Full Depth Pass** — wired all 6 Gun Augments, Orbital Tactical Strike AoE + 3D beam (`X`), 5-tier 3D Deployable Auto-Turret, `#bsmBar` HUD, and Armory `⚡ Augments & Turret` tab (86/86 `test-basement-server.js`).
 - [ ] **`[B41]` Real CC0 Cat Purr / Meow Recordings** *(needs audio files from user)* — replace synthesized Purr Tycoon cat sounds.
 - [ ] **`[B44]` Fully Delete Retired Farm / Fishing / Casino Code** `[ASK]` — remove remaining inert legacy code once confirmed safe.
 - [ ] **`[B45]` Parkour Value vs. Upkeep Review** `[ASK]` — confirm whether to expand Parkour further or keep it compact.
@@ -77,11 +77,11 @@
 ---
 
 ## 7. Onboarding, UX, Mobile & Code Health
-- [ ] **`[P7]` / `[B46]` First-5-Minutes Guided Tutorial** — now that the Pad Tower loop is in the real tower, build a crisp non-intrusive first-5-min flow teaching pads → first sale → Robot Kiosk → Elevator → Mine/Basement portals.
-- [ ] **`[P12]` / `[B47]` Guest Play** — let web visitors play immediately without creating an account and seamlessly claim a username later without losing progress.
+- [x] **`[P7]` / `[B46]` First-5-Minutes Guided Tutorial** — non-blocking 6-step Pad Tower HUD pill (`public/tutorial.js`), monotonic `tutAdvance` (+1 common key reward), skip & veteran auto-skip (`test-tutorial.js` 15/15).
+- [x] **`[P12]` / `[B47]` Guest Play** — `▶ PLAY NOW (NO ACCOUNT)` auto-plot entry, `localStorage` guest auto-resume, seamless `claimGuest` account upgrade with zero progress loss, anti-spam limits & 7d/30d TTL purge (`test-guest-mod.js` 36/36).
 - [x] **`[B48]` In-Game "How It Works" Tooltips for Every System** — collapsible `<details class="how-fold">` explainers added across Tower, Perks, Goals, and Codex screens.
 - [x] **`[P15]` / `[B49]` Remaining Mobile & Real-Device Polish** — landscape/notch safe-area CSS, modal tab-bar `✕` clearance, and touch-wording updates shipped *(real iOS Safari / Android Chrome smoke-test after deploy)*.
-- [ ] **`[P5]` / `[B50]` / `[B51]` Moderator UI & Forced Rename Flow** — simple in-game Mod panel (instead of chat-only commands) + forced account rename flow for existing bad usernames.
+- [x] **`[P5]` / `[B50]` / `[B51]` Moderator UI & Forced Rename Flow** — 3-tab `#modDrawer` (`Shift+M`), shared `safety.applyAction()`, and blocking Forced Rename modal + atomic `submitRename` re-key (`test-guest-mod.js` 36/36).
 - [ ] **`[T23]` / `[B52]` Split `public/client.js` (~8,000 lines) into ES Modules** — break out render helpers, Mine, Basement, network, HUD, modals, and input into clean modules (pure refactor, run `check.js` after each split).
 
 ---

@@ -20,7 +20,12 @@ const PORT = Number(process.env.PORT) || 3001;
 const SAVE = path.join(ROOT, 'data', 'world3.json');
 const BACKUPS = path.join(ROOT, 'data', 'backups');
 const KEEP_BACKUPS = 30;
-const SERVER_FILES = [path.join(ROOT, 'server.js'), path.join(ROOT, 'shared', 'game.js')];
+/* every file the game server runs: server.js, the *-server.js modules, safety.js, save-store.js and all of shared/ (the server
+   require()s them, so an edit to any of them must restart it, or clients reload with new rules while the server keeps the old) */
+const SERVER_FILES = [
+  ...fs.readdirSync(ROOT).filter((f) => f === 'server.js' || f === 'safety.js' || f === 'save-store.js' || /-server\.js$/.test(f)).map((f) => path.join(ROOT, f)),
+  ...fs.readdirSync(path.join(ROOT, 'shared')).filter((f) => f.endsWith('.js')).map((f) => path.join(ROOT, 'shared', f)),
+];
 const stamp = () => new Date().toLocaleTimeString();
 const log = (msg) => console.log(`[${stamp()}] ${msg}`);
 

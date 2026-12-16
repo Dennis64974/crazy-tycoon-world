@@ -408,7 +408,7 @@ body.looking #crosshair span { display: block; }
 .modal-box { width: min(880px, calc(100vw - 32px)); max-height: calc(100vh - 70px); padding: 0 26px 14px; border-radius: 22px; border: 1px solid rgba(148,163,184,.22);
   background: radial-gradient(900px 260px at 0% 0%, rgba(56,189,248,.10), transparent 60%), radial-gradient(700px 260px at 100% 0%, rgba(250,204,21,.08), transparent 60%), linear-gradient(180deg, #121b30, #0b1222 70%);
   box-shadow: 0 30px 80px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.06); scrollbar-width: thin; scrollbar-color: rgba(148,163,184,.35) transparent; }
-.modal-box[data-kind="style"], .modal-box[data-kind="profile"], .modal-box[data-kind="lines"], .modal-box[data-kind="works"] { width: min(1040px, calc(100vw - 32px)); }
+.modal-box[data-kind="style"], .modal-box[data-kind="profile"], .modal-box[data-kind="lines"], .modal-box[data-kind="works"], .modal-box[data-kind="prestige"], .modal-box[data-kind="mod"] { width: min(1040px, calc(100vw - 32px)); }
 .modal-box::-webkit-scrollbar { width: 10px; } .modal-box::-webkit-scrollbar-thumb { background: rgba(148,163,184,.3); border-radius: 10px; border: 2px solid transparent; background-clip: padding-box; }
 #modalBody { padding-top: 20px; }
 .modal-box h2 { font-size: 24px; letter-spacing: .2px; margin: 2px 40px 6px 0; color: #f8fafc; text-shadow: 0 2px 14px rgba(129,140,248,.35); }   /* solid text: gradient-clipped text turned emojis into white boxes */
@@ -546,6 +546,19 @@ body.looking #crosshair span { display: block; }
 .gslot.on { border-color: #fbbf24; box-shadow: 0 0 12px rgba(251,191,36,.5); } .gslot.pap { box-shadow: inset 0 0 12px rgba(232,121,249,.6), 0 0 12px rgba(232,121,249,.45); }
 .gslot em { position: absolute; right: 2px; bottom: 1px; font: 900 9px/1 system-ui; color: #f0abfc; text-shadow: 0 1px 2px #000; }
 .gslot.locked { opacity: .45; font-size: 16px; } .gslot kbd { position: absolute; top: 1px; left: 4px; font-size: 10px; color: #cbd5e1; background: none; border: 0; padding: 0; }
+.bb-tact { display: flex; align-items: center; gap: 6px; pointer-events: auto; }
+.bb-btn { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 78px; height: 44px; padding: 4px 10px; border-radius: 10px; background: rgba(15,23,42,.82); border: 2px solid rgba(148,163,184,.28); color: #e2e8f0; font: 700 12px/1.1 var(--display, inherit); cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .1s; }
+.bb-btn:hover { border-color: rgba(255,255,255,.5); transform: translateY(-1px); }
+.bb-btn kbd { position: absolute; top: 2px; right: 4px; font-size: 9px; color: #94a3b8; background: none; border: 0; padding: 0; }
+#bbStrike .bar { width: 100%; height: 4px; margin: 0; background: rgba(255,255,255,.15); border-radius: 3px; overflow: hidden; }
+#bbStrikeFill { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #818cf8); transition: width .15s; }
+#bbStrike.ready { border-color: #38bdf8; color: #e0f2fe; box-shadow: 0 0 14px rgba(56,189,248,.65); animation: bsmStrikePulse 1.2s ease-in-out infinite; }
+#bbStrike.ready #bbStrikeFill { background: linear-gradient(90deg, #38bdf8, #fde047); }
+@keyframes bsmStrikePulse { 0%, 100% { box-shadow: 0 0 10px rgba(56,189,248,.55); } 50% { box-shadow: 0 0 20px rgba(56,189,248,.95); } }
+#bbTurret { min-width: 68px; flex-direction: row; gap: 4px; }
+#bbTurret.on { border-color: #4ade80; color: #dcfce7; box-shadow: 0 0 12px rgba(74,222,128,.45); }
+#bbAugs { display: flex; gap: 4px; align-items: center; }
+.bb-aug { padding: 4px 7px; border-radius: 8px; background: rgba(15,23,42,.82); border: 1px solid rgba(250,204,21,.45); color: #fef08a; font-size: 13px; font-weight: 800; line-height: 1; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
 #bsmBanner { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); text-align: center; pointer-events: none; z-index: 6; opacity: 0; font-family: var(--display, inherit); text-shadow: 0 4px 16px rgba(0,0,0,.8); }
 #bsmBanner.show { animation: bsmBan 2.6s ease-out forwards; } #bsmBanner .bb1 { font-size: 56px; font-weight: 900; letter-spacing: .04em; } #bsmBanner .bb2 { font-size: 16px; color: #e2e8f0; margin-top: 4px; }
 @keyframes bsmBan { 0% { opacity: 0; transform: translate(-50%, 10px) scale(.96); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; } }
@@ -1252,4 +1265,137 @@ body.touch #dronePill { top: auto; bottom: 142px; }
   body.touch #bsmBar .bbhp { width: min(190px, 34vw); }
   body.touch #moHud { top: 52px; left: 46%; transform: translateX(-50%) scale(.74); transform-origin: top center; min-width: 190px; }
   body.touch #moHud .mo-mana { width: 180px; }
+}
+
+/* ===== Wave 3C: Guest Play CTA, Save Progress, 3-Branch Prestige Skill Tree, Keeper Strip & Mod Drawer ===== */
+.guest-cta {
+  width: 100%;
+  padding: 14px 16px;
+  font: 700 18px var(--display);
+  letter-spacing: .8px;
+  border: none;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  color: #052e16;
+  cursor: pointer;
+  box-shadow: 0 5px 0 #15803d, 0 10px 24px rgba(34,197,94,.28);
+  transition: transform .08s, filter .15s, box-shadow .15s;
+}
+.guest-cta:hover { filter: brightness(1.07); }
+.guest-cta:active { transform: translateY(3px); box-shadow: 0 2px 0 #15803d; }
+
+.btn.gold {
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  border-color: #fef08a;
+  color: #1c1300;
+  font-weight: 800;
+  box-shadow: 0 4px 14px rgba(245,158,11,.28);
+}
+.btn.gold:hover:not(:disabled) { filter: brightness(1.08); background: linear-gradient(180deg, #fef08a, #f59e0b); }
+
+/* B9: Keeper Slot Strip */
+.keeper-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(168,85,247,.14), rgba(56,189,248,.08));
+  border: 1px solid rgba(192,132,252,.38);
+}
+.keeper-strip .ks-head { display: flex; flex-direction: column; gap: 2px; min-width: 180px; }
+.keeper-strip .ks-title { font: 700 14px var(--display); color: #e9d5ff; }
+.keeper-strip .ks-slots { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; justify-content: flex-end; }
+.keeper-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(15,23,42,.65);
+  border: 1px solid rgba(148,163,184,.25);
+  font-size: 12px;
+}
+.keeper-slot.filled { border-color: rgba(74,222,128,.55); background: rgba(74,222,128,.08); }
+
+/* B9: 3-Branch Prestige Skill Tree */
+.skill-tree {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+  align-items: start;
+}
+.skill-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(255,255,255,.025);
+  border: 1px solid color-mix(in srgb, var(--bc, #94a3b8) 32%, transparent);
+  border-top: 3px solid var(--bc, #94a3b8);
+}
+.skill-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(148,163,184,.16);
+}
+.skill-col-title {
+  font: 700 15px var(--display);
+  color: var(--bc, #f8fafc);
+}
+.skill-col-cnt { font-size: 11px; color: var(--muted); font-weight: 700; }
+.skill-col .card.perk { margin: 0; }
+@media (max-width: 780px) {
+  .skill-tree { grid-template-columns: 1fr; }
+  .keeper-strip .ks-slots { justify-content: flex-start; }
+}
+
+/* P5/B50/B51: In-Game Mod Drawer */
+#modDrawer .mod-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-height: 460px; overflow-y: auto; }
+.mod-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(255,255,255,.04);
+  border: 1px solid rgba(148,163,184,.18);
+  font-size: 13px;
+}
+.mod-row-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.mod-row-acts { display: flex; gap: 5px; flex-wrap: wrap; }
+.mod-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  background: rgba(148,163,184,.18);
+  color: #e2e8f0;
+}
+.mod-badge.muted { background: rgba(250,204,21,.2); color: #fde047; }
+.mod-badge.banned { background: rgba(248,113,113,.22); color: #fca5a5; }
+.mod-badge.guest { background: rgba(56,189,248,.2); color: #bae6fd; }
+.mod-badge.rename { background: rgba(192,132,252,.22); color: #e9d5ff; }
+.mod-log-line {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(2,6,23,.5);
+  border: 1px solid rgba(148,163,184,.14);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: #cbd5e1;
+  word-break: break-word;
 }
