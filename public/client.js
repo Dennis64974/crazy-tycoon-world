@@ -1631,7 +1631,7 @@ class ChunkView {
     grp.add(base, trimR, glass, cap, core, halo, coins, lever, portal, nm);
     if (mine) { const lb = textSprite('⛏️ Mine portal', { color: '#ddd6fe', size: 48, scale: 0.7 }); lb.position.set(-2.2, 2.2, 0); grp.add(lb); }
     this.coreParts = { core, halo, coins, knob, mine, grp, labelKey: '' };
-    this.vaultGroup = grp; this.dyn.add(grp);
+    this.vaultGroup = grp; if (S.me && S.me.padsProto) grp.visible = false; this.dyn.add(grp);
   }
   // The plot itself: a glass tower, 24x24 per floor, with a front door on the ground floor and an elevator.
   // The plot itself: a glass tower, 24x24 per floor, up to 250 floors in sets of 50. Every repeated part (slabs, walls,
@@ -1804,7 +1804,7 @@ class ChunkView {
     if (this.near === near) return; this.near = near;
     const padHide = !!(S.me && S.me.padsProto && this.owner && this.owner.id === S.myId);
     if (this.machineGroup) this.machineGroup.visible = near && !padHide;
-    if (this.vaultGroup) this.vaultGroup.visible = near;   // the Tower Core (a dozen parts)
+    if (this.vaultGroup) this.vaultGroup.visible = near && !(S.me && S.me.padsProto);   // the Tower Core (hidden in Pad Rework)
     for (const o of this.nearOnly || []) o.visible = near;
     if (!near) for (const g of this.floorGroups || []) if (g) g.visible = false;
   }
@@ -2409,6 +2409,7 @@ function raidFrame(t, dt) {
   for (const [id, b] of Object.entries(S.raid || {})) {
     seen.add(id); const [n, lv, hp, hx, hy] = b, F = G.footOf([hx, hy]), pad = RAID.padOf(G.vaultOf([hx, hy]));
     let pm = RAIDV.pads.get(id); if (!pm) { pm = new THREE.Mesh(RAID_PAD_GEO, Object.assign(decal(glow('#facc15', 0.9).clone()), { transparent: true, depthWrite: false })); pm.position.set(pad.x, 0.145, pad.y); worldRoot.add(pm); RAIDV.pads.set(id, pm); }
+    pm.visible = !(S.me && S.me.padsProto);
     pm.material.opacity = n ? 0.6 + 0.3 * Math.sin(t * 5) : 0.35;
     for (let i = 0; i < n && cn + cp < 64; i++) { const px = pad.x + (i % 2 ? 0.3 : -0.3), py = 0.4 + (i >= 2 ? 0.5 : 0), pz = pad.y + (i % 2 ? -0.1 : 0.15), h = raidProp('crate', cp);
       if (h.children.length) { h.position.set(px, py - 0.25, pz); h.rotation.y = 0.3 * i; h.visible = true; cp++; continue; }
@@ -7266,7 +7267,7 @@ function findInteract() {
   const c = chunkAtTile(Math.floor(S.x), Math.floor(S.y));
   if (c && c.owner) {
     let vault = null; for (const ch of [c, ...G.DIRS.map(([a, b]) => S.chunks.get(G.ck(c.cx + a, c.cy + b)))]) if (ch && ch.vault && ch.owner.id === c.owner.id) vault = ch.vault;
-    if (vault && S.f === 0) {
+    if (vault && S.f === 0 && !(S.me && S.me.padsProto)) {
       const dv = dist(S.x, S.y, vault.cx, vault.cy);
       if (c.owner.id === S.myId) {
         const dp = dist(S.x, S.y, vault.cx - 2.2, vault.cy); if (dp < 1.8) consider(dp - 0.5, '⛏️ Enter your Prison Mine', () => send({ t: 'enterMine' }));
@@ -7312,7 +7313,7 @@ function frame(now) {
   if (S.recPending && S.me && !modalKind) { S.recPending = false; openModal('reccode'); }   /* 🔑 show a new recovery code once nothing else is open */
   if (S.padLaunchPending && !S.padLaunchShown && S.me && S.me.padLaunchPrompt && !modalKind) { S.padLaunchPending = false; S.padLaunchShown = true; S.padLaunchStep = 1; openModal('padLaunch'); }   /* 🚀 one-time Restart/Keep card */
   if (MOMO.hud && (!S.inMine || S.inBsm || !S.connected) && !MOMO.hud.classList.contains('hidden')) MOMO.hud.classList.add('hidden');   /* the Momentum HUD only updates inside the mine: hide it on the way out */
-  if (S.connected) { if (S.inBsm) updateBsm(now < (BSM.hs || 0) ? dt * 0.08 : dt, now, t); else if (S.inPads) updatePads(dt, now, t); else if (S.inPkr) updatePkr(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else { updateWorld(dt, now, t); if (S.me && S.me.padsProto) { const _hm = S.chunks.get(G.ck(S.me.home[0], S.me.home[1])); const _ft = _hm ? G.footOf(S.me.home) : null; const _inOwn = !!(_hm && _ft && !S.map && (S.towerChunk === _hm.k || G.inFoot(_ft, S.x, S.y))); if (_hm && _hm.machineGroup && _hm.machineGroup.visible) _hm.machineGroup.visible = false; padsMode().updateInTower(dt, now, t, _ft, S.f, _inOwn); } } updateCommon(dt, now, t); pumpChunkQueue(6); updateFarTerrain(now); treeRebuild(); tickCrate(dt); tickAudio(now); }
+  if (S.connected) { if (S.inBsm) updateBsm(now < (BSM.hs || 0) ? dt * 0.08 : dt, now, t); else if (S.inPads) updatePads(dt, now, t); else if (S.inPkr) updatePkr(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else { updateWorld(dt, now, t); if (S.me && S.me.padsProto) { const _hm = S.chunks.get(G.ck(S.me.home[0], S.me.home[1])); const _ft = _hm ? G.footOf(S.me.home) : null; const _inOwn = !!(_hm && _ft && !S.map && (S.towerChunk === _hm.k || G.inFoot(_ft, S.x, S.y))); if (_hm && _hm.machineGroup && _hm.machineGroup.visible) _hm.machineGroup.visible = false; if (_hm && _hm.vaultGroup && _hm.vaultGroup.visible) _hm.vaultGroup.visible = false; padsMode().updateInTower(dt, now, t, _ft, S.f, _inOwn); } } updateCommon(dt, now, t); pumpChunkQueue(6); updateFarTerrain(now); treeRebuild(); tickCrate(dt); tickAudio(now); }
   if (!drawFrame) return;
   const drawDt = lastDraw ? Math.min(1, (now - lastDraw) / 1000) : dt; lastDraw = now;
   portals.update(drawDt, t, S.connected && !S.inMine && !S.inBsm && !S.inPkr, PORTAL_OPTS);
