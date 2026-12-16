@@ -3971,7 +3971,7 @@ function handle(m) {
       if (!prev || !!prev.inBsm !== !!m.inBsm) enterBsmView(!!m.inBsm);
       if (!!S.inPkr !== !!m.inPkr) enterPkrView(!!m.inPkr);
       if (!!S.inPads !== !!m.inPads) enterPadsView(!!m.inPads);
-      if (m.padLaunchPrompt && !modalKind && !S.padLaunchShown) { S.padLaunchShown = true; S.padLaunchStep = 1; openModal('padLaunch'); }
+      if (m.padLaunchPrompt && !S.padLaunchShown) S.padLaunchPending = true;
       updateHUD();
       { const ae = document.activeElement, editing = ae && ['SELECT', 'INPUT'].includes(ae.tagName) && $('modal').contains(ae);
         if (modalKind && !prev && !editing) renderModal();   // !prev: a menu opened before your data arrived (e.g. the plot picker) draws now
@@ -3980,6 +3980,8 @@ function handle(m) {
     }
     case 'padLaunchDone':
       S.padLaunchStep = 1;
+      S.padLaunchPending = false;
+      if (S.me) S.me.padLaunchPrompt = null;
       if (modalKind === 'padLaunch') closeModal();
       toast(m.choice === 'restart' ? '🔄 Full reset complete! Welcome to the new pad-built tower.' : '🏭 Your tower was converted to the new pad style with all progress kept!', 'good');
       break;
@@ -7308,6 +7310,7 @@ function frame(now) {
   const _t0 = performance.now(), dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; const t = now / 1000; SHADER_TIME.value = t;
   if (S.connected && drawFrame) { updatePropBatches(); warmShaders(now); }
   if (S.recPending && S.me && !modalKind) { S.recPending = false; openModal('reccode'); }   /* 🔑 show a new recovery code once nothing else is open */
+  if (S.padLaunchPending && !S.padLaunchShown && S.me && S.me.padLaunchPrompt && !modalKind) { S.padLaunchPending = false; S.padLaunchShown = true; S.padLaunchStep = 1; openModal('padLaunch'); }   /* 🚀 one-time Restart/Keep card */
   if (MOMO.hud && (!S.inMine || S.inBsm || !S.connected) && !MOMO.hud.classList.contains('hidden')) MOMO.hud.classList.add('hidden');   /* the Momentum HUD only updates inside the mine: hide it on the way out */
   if (S.connected) { if (S.inBsm) updateBsm(now < (BSM.hs || 0) ? dt * 0.08 : dt, now, t); else if (S.inPads) updatePads(dt, now, t); else if (S.inPkr) updatePkr(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else { updateWorld(dt, now, t); if (S.me && S.me.padsProto) { const _hm = S.chunks.get(G.ck(S.me.home[0], S.me.home[1])); const _ft = _hm ? G.footOf(S.me.home) : null; const _inOwn = !!(_hm && _ft && !S.map && (S.towerChunk === _hm.k || G.inFoot(_ft, S.x, S.y))); if (_hm && _hm.machineGroup && _hm.machineGroup.visible) _hm.machineGroup.visible = false; padsMode().updateInTower(dt, now, t, _ft, S.f, _inOwn); } } updateCommon(dt, now, t); pumpChunkQueue(6); updateFarTerrain(now); treeRebuild(); tickCrate(dt); tickAudio(now); }
   if (!drawFrame) return;
