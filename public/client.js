@@ -2518,7 +2518,7 @@ function raidFrame(t, dt) {
     let pm = RAIDV.pads.get(id); if (!pm) { pm = new THREE.Mesh(RAID_PAD_GEO, Object.assign(decal(glow('#facc15', 0.9).clone()), { transparent: true, depthWrite: false })); pm.position.set(pad.x, 0.145, pad.y); worldRoot.add(pm); RAIDV.pads.set(id, pm); }
     pm.visible = !(S.me && S.me.padsProto);
     pm.material.opacity = n ? 0.6 + 0.3 * Math.sin(t * 5) : 0.35;
-    for (let i = 0; i < n && cn + cp < 64; i++) { const px = pad.x + (i % 2 ? 0.3 : -0.3), py = 0.4 + (i >= 2 ? 0.5 : 0), pz = pad.y + (i % 2 ? -0.1 : 0.15), h = raidProp('crate', cp);
+    if (!(S.me && S.me.padsProto)) for (let i = 0; i < n && cn + cp < 64; i++) { const px = pad.x + (i % 2 ? 0.3 : -0.3), py = 0.4 + (i >= 2 ? 0.5 : 0), pz = pad.y + (i % 2 ? -0.1 : 0.15), h = raidProp('crate', cp);
       if (h.children.length) { h.position.set(px, py - 0.25, pz); h.rotation.y = 0.3 * i; h.visible = true; cp++; continue; }
       _m.makeRotationY(0.3 * i); _m.setPosition(px, py, pz); raidCrateMesh.setMatrixAt(cn++, _m); }
     let dm = RAIDV.doors.get(id);
