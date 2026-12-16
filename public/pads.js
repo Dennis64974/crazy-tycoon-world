@@ -1441,8 +1441,7 @@ export function createPads(ctx) {
       st.elevGlowMeshes = [];
     }
 
-    // In-world 3D Robot Conveyor Kiosk (south-west corner)
-    buildRobotKiosk();
+    // In-world Robot Conveyor moved to the shared 20m Global Robot Conveyor in the Capital Center (Key 5).
 
     // B21 Part 2: Physical Lobby Trophy Case in Floor 1 ([-9.2, 8.0])
     // Trophy pedestal removed to keep Floor 1 lobby clean and clip-free.
@@ -2796,7 +2795,7 @@ export function createPads(ctx) {
     tickSync(dt, now);
     tickPadsProximity(t);
     st.nearElev = Math.hypot(st.x - R.elevator[0], st.z - (R.elevator[1] - 0.8)) < 2.4;
-    st.nearKiosk = Math.hypot(st.x - KIOSK_POS[0], st.z - (KIOSK_POS[1] - 0.85)) < 2.6;
+    st.nearKiosk = false;
     st.nearTrophy = false;
     tickAnims(dt, t);
     tickOres(dt, t);
@@ -2845,7 +2844,7 @@ export function createPads(ctx) {
     tickPadsProximity(t);
     // Real tower elevator is at north-west corner (foot.elev.x + 1, foot.elev.y + 1) -> local (-10, -10)
     st.nearElev = Math.hypot(st.x - (-10), st.z - (-10)) < 2.8;
-    st.nearKiosk = Math.hypot(st.x - KIOSK_POS[0], st.z - (KIOSK_POS[1] - 0.85)) < 2.6;
+    st.nearKiosk = false;
     st.nearTrophy = false;
     tickAnims(dt, t);
     tickOres(dt, t);
