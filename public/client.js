@@ -6728,15 +6728,6 @@ function renderModal() {
     }
   } else if (K === 'menu') {
     body.append(el('h2', {}, '⚙️ Menu'));
-    if (S.me && S.me.padsProto) {
-      body.append(el('div', { class: 'notice', style: 'margin-bottom:10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between' },
-        el('div', {}, el('b', {}, '🏭 Pad Tower Rework (6 Themes + Robots + Auto-Build)'), el('div', { class: 'small muted' }, 'Private pad-built tower (Foundry → Quantum Reactor, Robot Team & Prestige). Real towers & cash are untouched.')),
-        el('div', { class: 'btnrow', style: 'margin:0' },
-          S.inPads
-            ? el('button', { class: 'btn danger', onclick: () => { send({ t: 'padLeave' }); closeModal(); } }, '🚪 Leave Pad Tower')
-            : el('button', { class: 'btn primary', onclick: () => { send({ t: 'padEnter' }); closeModal(); } }, '🏭 Pad prototype'),
-          el('button', { class: 'btn', onclick: () => { send({ t: 'padReset' }); closeModal(); } }, '↺ Reset Tower'))));
-    }
     // a labelled slider row that shows its value as you drag
     const slider = (label, min, max, step, val, fmtV, onInput) => {
       const v = el('span', { class: 'set-val' }, fmtV(val)), r = el('input', { type: 'range', min, max, step, class: 'set-range' }); r.value = val;

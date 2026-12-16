@@ -1083,8 +1083,8 @@ export function createPads(ctx) {
     const meta = st.themeMeta || PADS.floorMeta(st.floor);
 
     const activeVis = st.inPads || st.embedded;
-    st.hud.bar.classList.toggle('hidden', !activeVis);
-    st.hud.bar.style.borderColor = pal.hudBorder || 'rgba(249,115,22,.45)';
+    // Top prototype bar removed per user feedback (no top menu / reset / auto-build clutter)
+    st.hud.bar.classList.add('hidden');
     if (!activeVis) {
       st.hud.tip.classList.add('hidden');
       st.hud.picker.classList.add('hidden');
