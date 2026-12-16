@@ -10,7 +10,7 @@ module.exports = function makePads(ctx) {
   const getRobotMult = typeof ctx.getRobotMult === 'function' ? ctx.getRobotMult : () => 1;
   const onFloorsChanged = typeof ctx.onFloorsChanged === 'function' ? ctx.onFloorsChanged : null;
   const gotoRealFloor = typeof ctx.gotoRealFloor === 'function' ? ctx.gotoRealFloor : null;
-  const enabled = process.env.PADS_PROTO === '1';
+  const enabled = process.env.PADS_PROTO !== '0';
   const now = () => Date.now();
   const R = PADS.ROOM;
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);

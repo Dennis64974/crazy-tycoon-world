@@ -90,7 +90,7 @@ function makePadsLaunch(ctx) {
   const err = typeof c.err === 'function' ? c.err : () => {};
   const toast = typeof c.toast === 'function' ? c.toast : null;
   const meState = typeof c.meState === 'function' ? c.meState : null;
-  const enabled = typeof c.enabled === 'boolean' ? c.enabled : process.env.PADS_PROTO === '1';
+  const enabled = typeof c.enabled === 'boolean' ? c.enabled : process.env.PADS_PROTO !== '0';
   const now = typeof c.now === 'function' ? c.now : () => Date.now();
   const defaultBackupDir = (typeof c.backupDir === 'string' && c.backupDir)
     ? c.backupDir

@@ -7,7 +7,7 @@ const PADS = require('./shared/pads.js');
 
 module.exports = function makeRobots(ctx) {
   const { send, err, toast } = ctx || {};
-  const enabled = typeof (ctx && ctx.enabled) === 'boolean' ? ctx.enabled : process.env.PADS_PROTO === '1';
+  const enabled = typeof (ctx && ctx.enabled) === 'boolean' ? ctx.enabled : process.env.PADS_PROTO !== '0';
   const now = (ctx && typeof ctx.now === 'function') ? ctx.now : () => Date.now();
   const rng = (ctx && typeof ctx.rng === 'function') ? ctx.rng : Math.random;
 
