@@ -198,10 +198,9 @@ export function createSfx({ ctx, volume, ambience, onBig, grid }) {
         const sp = 0.25; burst({ t, out, att: 0.001, d: 0.045, vol: 0.13 * k, f: R(2000 + sp * 900, 0.1), to: 600, q: 1 }); tone({ t, out, f: R(110 + sp * 40), to: 50, dec: 0.06, vol: 0.12 * k });
         tone({ t, out, f: 300 + sp * 700, to: 320 + sp * 720, type: 'sawtooth', att: 0.01, dec: 0.09, vol: (0.012 + sp * 0.02) * k, lp: 2400 }); burst({ t: t + 0.015, out, d: 0.02, vol: 0.04 * k, f: 5200, q: 3 }); return;
       }
-      const heavy = g === 'shotgun' ? 1.6 : g === 'rifle' ? 1.3 : g === 'smg' ? 0.55 : 1.35;   /* the Revolver booms */
-      burst({ t, out, att: 0.001, d: 0.05 + 0.06 * heavy, vol: 0.22 * heavy * k, f: R(g === 'rifle' ? 3200 : 1800, 0.1), to: 500, q: 0.9 });
+      const heavy = g === 'shotgun' ? 1.6 : 1.35;   /* the Revolver booms */
+      burst({ t, out, att: 0.001, d: 0.05 + 0.06 * heavy, vol: 0.22 * heavy * k, f: R(1800, 0.1), to: 500, q: 0.9 });
       tone({ t, out, f: R(140 / heavy + 40), to: 45, dec: 0.07 + 0.08 * heavy, vol: 0.22 * heavy * k });
-      if (g === 'rifle') bell({ t, out, f: 2400, ratio: 2.7, index: 2, dec: 0.25, vol: 0.03 * k });
       if (g === 'shotgun') { burst({ t: t + 0.03, out, d: 0.3, vol: 0.06 * k, ft: 'lowpass', f: 900, pink: true }); burst({ t: t + 0.32, out, d: 0.04, vol: 0.07 * k, f: 1600, q: 3 }); burst({ t: t + 0.42, out, d: 0.05, vol: 0.07 * k, f: 1100, q: 3 }); }   /* pump: rack-rack */
       burst({ t: t + 0.03, out, d: 0.02, vol: 0.05 * k, f: 4200, q: 3 });   /* the action cycling */
       burst({ t, out, d: 0.12 + 0.1 * heavy, vol: 0.05 * heavy * k, ft: 'lowpass', f: 400, pink: true });   /* room thump */

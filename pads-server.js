@@ -139,19 +139,35 @@ module.exports = function makePads(ctx) {
     return list;
   }
 
-  function statePayload(s, extra) {
-    const pr = s.p.padProto;
-    const gm = multFor(s.p);
+  function syncActiveFloorMirrors(pr, floorIdx) {
+    pr.floor = floorIdx;
+    if (!pr.floors[floorIdx]) pr.floors[floorIdx] = { owned: [] };
+    const meta = PADS.floorMeta(floorIdx);
+    pr.theme = meta.themeId;
+    pr.owned = pr.floors[floorIdx].owned;
+    pr.complete = pr.owned.includes(PADS.setpieceId(meta.themeId));
+    return meta;
+  }
+
+  function unlockNextFloorIfSetpiece(s, pr, floorIdx, isSetpiece) {
+    if (!isSetpiece) return false;
+    if (floorIdx === pr.floor) pr.complete = true;
+    if (floorIdx === pr.unlockedFloors - 1 && pr.unlockedFloors < pr.maxFloors) {
+      pr.unlockedFloors += 1;
+      if (!pr.floors[pr.unlockedFloors - 1]) pr.floors[pr.unlockedFloors - 1] = { owned: [] };
+      syncRealTowerFloors(s);
+      return true;
+    }
+    return false;
+  }
+
+  function basePadFields(s, pr, gm) {
     const pMult = PADS.prestigeMult(pr.prestige || 0);
-    PADS.settle(pr, now(), gm);
     const meta = PADS.floorMeta(pr.floor);
     const curOwned = (pr.floors[pr.floor] && pr.floors[pr.floor].owned) || [];
     const floorIncome = PADS.income(curOwned, meta.themeId, pr.floor, gm(meta.themeId) * pMult);
     const totalIncome = PADS.totalIncome(pr, gm);
     return {
-      t: 'padState',
-      enabled,
-      inPads: !!s.inPads,
       floor: pr.floor,
       unlockedFloors: pr.unlockedFloors,
       maxFloors: pr.maxFloors || PADS.PRESTIGE_FLOORS,
@@ -170,10 +186,34 @@ module.exports = function makePads(ctx) {
       owned: curOwned.slice(),
       complete: !!pr.complete,
       floorSummaries: buildFloorSummaries(s.p, pr),
+      tNow: now(),
+    };
+  }
+
+  function statePayload(s, extra) {
+    const pr = s.p.padProto;
+    const gm = multFor(s.p);
+    PADS.settle(pr, now(), gm);
+    return {
+      t: 'padState',
+      enabled,
+      inPads: !!s.inPads,
+      ...basePadFields(s, pr, gm),
       x: typeof s.padX === 'number' ? s.padX : R.spawn[0],
       z: typeof s.padZ === 'number' ? s.padZ : R.spawn[1],
-      tNow: now(),
       ...extra,
+    };
+  }
+
+  function padGotPayload(s, pr, gm, pad, extra) {
+    return {
+      t: 'padGot',
+      id: pad.id,
+      label: pad.label,
+      kind: pad.kind,
+      isSetpiece: pad.kind === 'setpiece',
+      ...extra,
+      ...basePadFields(s, pr, gm),
     };
   }
 
@@ -198,12 +238,7 @@ module.exports = function makePads(ctx) {
       s.inPadsTower = true;
       const reqF = Number(m && m.floor);
       if (Number.isInteger(reqF) && reqF >= 0 && reqF < pr.unlockedFloors) {
-        pr.floor = reqF;
-        if (!pr.floors[reqF]) pr.floors[reqF] = { owned: [] };
-        const meta = PADS.floorMeta(reqF);
-        pr.theme = meta.themeId;
-        pr.owned = pr.floors[reqF].owned;
-        pr.complete = pr.owned.includes(PADS.setpieceId(meta.themeId));
+        syncActiveFloorMirrors(pr, reqF);
       }
       if (m && Number.isFinite(Number(m.x)) && Number.isFinite(Number(m.z))) {
         s.padX = clamp(Number(m.x), -R.W / 2 + 0.6, R.W / 2 - 0.6);
@@ -272,12 +307,7 @@ module.exports = function makePads(ctx) {
       // Settle combined income across all built floors before switching
       PADS.settle(pr, now(), multFor(s.p));
 
-      pr.floor = target;
-      if (!pr.floors[target]) pr.floors[target] = { owned: [] };
-      const meta = PADS.floorMeta(target);
-      pr.theme = meta.themeId;
-      pr.owned = pr.floors[target].owned;
-      pr.complete = pr.owned.includes(PADS.setpieceId(meta.themeId));
+      syncActiveFloorMirrors(pr, target);
 
       // Teleport player to the elevator spawn on the destination floor
       s.padX = R.spawn[0];
@@ -316,50 +346,8 @@ module.exports = function makePads(ctx) {
       curFloor.owned.push(id);
       pr.owned = curFloor.owned;
 
-      const isSetpiece = pad.kind === 'setpiece';
-      let unlockedNext = false;
-      if (isSetpiece) {
-        pr.complete = true;
-        if (pr.floor === pr.unlockedFloors - 1 && pr.unlockedFloors < pr.maxFloors) {
-          pr.unlockedFloors += 1;
-          if (!pr.floors[pr.unlockedFloors - 1]) pr.floors[pr.unlockedFloors - 1] = { owned: [] };
-          unlockedNext = true;
-          syncRealTowerFloors(s);
-        }
-      }
-
-      const pMult = PADS.prestigeMult(pr.prestige || 0);
-      const floorIncome = PADS.income(curFloor.owned, meta.themeId, pr.floor, gm(meta.themeId) * pMult);
-      const totalIncome = PADS.totalIncome(pr, gm);
-
-      send(s, {
-        t: 'padGot',
-        id,
-        label: pad.label,
-        kind: pad.kind,
-        isSetpiece,
-        unlockedNext,
-        floor: pr.floor,
-        builtFloor: pr.floor,
-        unlockedFloors: pr.unlockedFloors,
-        maxFloors: pr.maxFloors,
-        prestige: pr.prestige || 0,
-        prestigeMult: pMult,
-        canPrestige: pr.unlockedFloors > PADS.PRESTIGE_MIN_FLOORS,
-        autoBuild: !!pr.autoBuild,
-        autoBuildOn: !!pr.autoBuildOn,
-        theme: meta.themeId,
-        themeMeta: meta,
-        cash: Math.floor(pr.cash * 100) / 100,
-        earned: Math.floor(pr.earned * 100) / 100,
-        income: totalIncome,
-        floorIncome,
-        totalIncome,
-        owned: curFloor.owned.slice(),
-        complete: !!pr.complete,
-        floorSummaries: buildFloorSummaries(s.p, pr),
-        tNow: now(),
-      });
+      const unlockedNext = unlockNextFloorIfSetpiece(s, pr, pr.floor, pad.kind === 'setpiece');
+      send(s, padGotPayload(s, pr, gm, pad, { unlockedNext, builtFloor: pr.floor }));
     },
 
     padPrestige(s) {
@@ -455,55 +443,9 @@ module.exports = function makePads(ctx) {
       fl.owned.push(pad.id);
       if (targetFloor === pr.floor) pr.owned = fl.owned;
 
-      const isSetpiece = pad.kind === 'setpiece';
-      let unlockedNext = false;
-      if (isSetpiece) {
-        if (targetFloor === pr.floor) pr.complete = true;
-        if (targetFloor === pr.unlockedFloors - 1 && pr.unlockedFloors < pr.maxFloors) {
-          pr.unlockedFloors += 1;
-          if (!pr.floors[pr.unlockedFloors - 1]) pr.floors[pr.unlockedFloors - 1] = { owned: [] };
-          unlockedNext = true;
-          syncRealTowerFloors(s);
-        }
-      }
-
-      const activeMeta = PADS.floorMeta(pr.floor);
-      const activeOwned = (pr.floors[pr.floor] && pr.floors[pr.floor].owned) || [];
-      pr.owned = activeOwned;
-      pr.complete = activeOwned.includes(PADS.setpieceId(activeMeta.themeId));
-      const pMult = PADS.prestigeMult(pr.prestige || 0);
-      const floorIncome = PADS.income(activeOwned, activeMeta.themeId, pr.floor, gm(activeMeta.themeId) * pMult);
-      const totalIncome = PADS.totalIncome(pr, gm);
-
-      send(s, {
-        t: 'padGot',
-        id: pad.id,
-        label: pad.label,
-        kind: pad.kind,
-        isSetpiece,
-        unlockedNext,
-        autoBuilt: true,
-        builtFloor: targetFloor,
-        floor: pr.floor,
-        unlockedFloors: pr.unlockedFloors,
-        maxFloors: pr.maxFloors,
-        prestige: pr.prestige || 0,
-        prestigeMult: pMult,
-        canPrestige: pr.unlockedFloors > PADS.PRESTIGE_MIN_FLOORS,
-        autoBuild: !!pr.autoBuild,
-        autoBuildOn: !!pr.autoBuildOn,
-        theme: activeMeta.themeId,
-        themeMeta: activeMeta,
-        cash: Math.floor(pr.cash * 100) / 100,
-        earned: Math.floor(pr.earned * 100) / 100,
-        income: totalIncome,
-        floorIncome,
-        totalIncome,
-        owned: activeOwned.slice(),
-        complete: !!pr.complete,
-        floorSummaries: buildFloorSummaries(s.p, pr),
-        tNow: now(),
-      });
+      const unlockedNext = unlockNextFloorIfSetpiece(s, pr, targetFloor, pad.kind === 'setpiece');
+      syncActiveFloorMirrors(pr, pr.floor);
+      send(s, padGotPayload(s, pr, gm, pad, { unlockedNext, autoBuilt: true, builtFloor: targetFloor }));
     },
 
     padReset(s) {

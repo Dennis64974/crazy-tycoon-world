@@ -194,7 +194,7 @@ export function makeBsmKit(H) {
     A.cur = null;
     A.play = (name, fade = 0.2, once = false) => { if (!A.acts || !A.acts[name] || A.cur === name) return; const a = A.acts[name]; a.reset(); a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat); a.clampWhenFinished = once; a.fadeIn(fade).play(); if (A.cur && A.acts[A.cur]) A.acts[A.cur].fadeOut(fade); A.cur = name; };
     A.tick = (dt, t, st) => {
-      if (A.mixer) { const want = st.busy && C.atk ? C.atk : st.mv && C.walk ? C.walk : C.idle; if (!A.dead) A.play(want); A.mixer.update(dt * (st.mv && !C.walk ? C.ws : st.mv ? C.ws : 1)); }
+      if (A.mixer) { const want = st.busy && C.atk ? C.atk : st.mv && C.walk ? C.walk : C.idle; if (!A.dead) A.play(want); A.mixer.update(dt * (st.mv ? C.ws : 1)); }
       if (C.lean && A.model) A.model.rotation.x = st.mv ? C.lean : 0;
       if (!C.walk) holder.position.y = (C.y || 0) + (st.mv ? Math.abs(Math.sin(t * 9)) * 0.06 : 0) + (E.fly ? Math.sin(t * 2.5) * 0.12 : 0);
       if (A.lanternOrb) A.lanternOrb.material.emissiveIntensity = 5 + Math.sin(t * 7) * 1.5 + Math.random();
@@ -208,7 +208,7 @@ export function makeBsmKit(H) {
   function makeEnemy(k) {
     const E = (globalThis.G || window.G).ENEMIES[k], g = new THREE.Group(), A = { legs: [], k };
     if (CHARS[k]) makeChar(k, g, A, E);
-    else if (M[k]) { M[k](g, P(g), A, E); if (A.tick) { const t0 = A.tick; A.tick = (dt, t, st) => t0(dt, t, st); } }
+    else if (M[k]) M[k](g, P(g), A, E);
     else { const p = P(g); p(sph(E.r, 12, 8), std(E.color), 0, E.r, 0); }
     if (E.phase && !A.fadeMats) { A.fadeMats = []; g.traverse((o) => { if (!o.isMesh) return; o.material = o.material.clone(); o.material.transparent = true; A.fadeMats.push(o.material); }); }
     A.setFade = (f) => { for (const m of A.fadeMats || []) { m.opacity = f; m.depthWrite = f > 0.9; } };
@@ -253,7 +253,7 @@ export function makeBsmKit(H) {
     } else if (zi === 3) {   /* 🍄 grotto: giant glowing mushrooms, moss */
       for (const [x, z] of spots(16)) { const hgt = R(0.8, 2.8), c = ['#84cc16', '#22d3ee', '#a855f7', '#f472b6'][Math.floor(rnd() * 4)]; p(cyl(0.08 * hgt, 0.12 * hgt, hgt, 8), dull('#e7e5e4'), x, hgt / 2, z); const cap = p(sph(0.35 * hgt, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), std(c, { emissive: c, ei: 0.9, rough: 0.5 }), x, hgt, z); cap.scale.y = 0.55; }
       for (let i = 0; i < 20; i++) { const [x, z] = edge(); p(sph(R(0.25, 0.6), 8, 6), mat('#365314', { rough: 1 }), x, 0, z).scale.y = 0.4; }
-      for (let i = 0; i < 12; i++) { const r0 = p(cyl(0.03, 0.01, R(0.8, 2), 4), dull('#57534e'), R(2, W - 2), 4.0, R(2, D - 2)); r0.position.y = 4.6 - 0.6; }
+      for (let i = 0; i < 12; i++) p(cyl(0.03, 0.01, R(0.8, 2), 4), dull('#57534e'), R(2, W - 2), 4.0, R(2, D - 2));
     } else if (zi === 4) {   /* 👾 hive: resin ribs on the walls, egg clusters, glowing pods */
       const resin = std('#701a75', { rough: 0.3, metal: 0.1, emissive: '#a21caf', ei: 0.15 });
       for (let i = 0; i < 10; i++) { const along = 1.5 + i * ((W - 3) / 9); for (const [x, z, ry] of [[along, 0.3, 0], [along, D - 0.3, 0]]) { const rib = p(new THREE.TorusGeometry(0.9, 0.12, 8, 16, Math.PI), resin, x, 0, z); rib.rotation.y = ry; } }

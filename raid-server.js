@@ -54,7 +54,7 @@ module.exports = function makeRaid(ctx) {
       /* 💰 crates drop on your pad while you are online */
       if (!crateAt.has(p.id)) crateAt.set(p.id, now + RAID.CRATE_EVERY * 1000);
       if (now >= crateAt.get(p.id)) { crateAt.set(p.id, now + RAID.CRATE_EVERY * 1000); if (r.crates.length < RAID.CRATE_MAX) { r.crates.push(RAID.crateValue(prodRate(p))); send(s, meState(s)); } }
-      if (s.inMine || s.inRanch || s.f > 0) { if (s.carry) { returnCrate(s); toast(s, 'The stolen crate slipped away.', 'err'); } continue; }
+      if (s.inMine || s.f > 0) { if (s.carry) { returnCrate(s); toast(s, 'The stolen crate slipped away.', 'err'); } continue; }
       /* 🏃 carrying a stolen crate: out of that tower = it's yours */
       if (s.carry) {
         const o = db.players[s.carry.from];
@@ -88,7 +88,7 @@ module.exports = function makeRaid(ctx) {
     for (let k = drops.length - 1; k >= 0; k--) {
       const d = drops[k]; if (now - d.born < RAID.DROP_LAND * 1000) continue;
       for (const s of sessions.values()) {
-        if (s.inMine || s.inRanch || s.f > 0 || dist(s.x, s.y, d.x, d.y) > 1.4) continue;
+        if (s.inMine || s.f > 0 || dist(s.x, s.y, d.x, d.y) > 1.4) continue;
         drops.splice(k, 1); const v = Math.max(500, prodRate(s.p) * RAID.DROP_SECS); bank(s.p, s, v, 'dropCash'); R(s.p).drops++; bump(s.p, 'supplyDrops');
         let key = ''; if (Math.random() < RAID.DROP_KEY) { giveKey(s.p, 'common'); key = ' + 1 🔑 key'; }
         send(s, { t: 'fx', kind: 'pickup', x: d.x, y: d.y, text: `📦 Supply Drop: +$${G.fmt(v)}${key}` }); sfxTo(s, 'cash'); send(s, meState(s));
@@ -109,7 +109,7 @@ module.exports = function makeRaid(ctx) {
     },
     /* ⚡ zap: { door: ownerId } shoots a laser door, { id: playerId } a raider inside your (or your guild's) tower */
     zap(s, m) {
-      const p = s.p, r = R(p), now = Date.now(); if (!m || !r.gun || s.inMine || s.inRanch || s.f > 0 || s.stunUntil > now) return;
+      const p = s.p, r = R(p), now = Date.now(); if (!m || !r.gun || s.inMine || s.f > 0 || s.stunUntil > now) return;
       if (now - (s.zapAt || 0) < RAID.ZAP_CD * 950) return; const dmg = RAID.GUNS[r.gun].dmg;
       if (m.door !== undefined) {
         const o = db.players[m.door]; if (!o || o === p || typeof m.door !== 'string' && typeof m.door !== 'number') return;
@@ -121,7 +121,7 @@ module.exports = function makeRaid(ctx) {
         else if (now - d.warnAt > 15000) { d.warnAt = now; const os = sessions.get(o.id); if (os) toast(os, `🚨 ${p.name} is shooting your Laser Door!`, 'err'); }
         doors.set(o.id, d); cast(s, { t: 'zap', from: p.id, x: dx, y: dy, z: 1.2 }); return;
       }
-      const o = sessions.get(m.id); if (!o || o === s || o.inMine || o.inRanch || o.f > 0) return;
+      const o = sessions.get(m.id); if (!o || o === s || o.inMine || o.f > 0) return;
       const t = towerAt(o.x, o.y); if (!t || t === o.p || friends(t, o.p) || !friends(t, p)) return err(s, 'You can only zap raiders inside your own (or your guild\'s) tower.');
       if (dist(s.x, s.y, o.x, o.y) > RAID.ZAP_RANGE) return err(s, 'Too far away.');
       s.zapAt = now; o.stunUntil = Math.max(o.stunUntil || 0, now + RAID.STUN_MS); o.zapHits = (o.zapHits || []).filter((h) => now - h < RAID.KO_WINDOW); o.zapHits.push(now);

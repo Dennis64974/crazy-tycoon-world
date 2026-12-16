@@ -38,7 +38,6 @@ export function createPads(ctx) {
     autoBuild: false,
     autoBuildOn: false,
     lastAutoStepAt: 0,
-    prestigeConfirmOpen: false,
     themeId: 'foundry',
     themeMeta: PADS.floorMeta(0),
     floorSummaries: [],
@@ -101,37 +100,12 @@ export function createPads(ctx) {
     st.cssAdded = true;
     const s = document.createElement('style');
     s.textContent = `
-      #padsHud{position:fixed;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:15;
-        display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;max-width:min(95vw,760px);
-        background:rgba(15,23,42,.90);border:1px solid rgba(249,115,22,.45);border-radius:14px;padding:8px 12px;
-        color:#f8fafc;font:600 13px/1.25 Inter,system-ui,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.45);backdrop-filter:blur(6px)}
-      #padsHud.hidden{display:none}
-      #padsHud .ph-stat{display:flex;align-items:center;gap:6px;white-space:nowrap}
-      #padsHud .ph-title{font-weight:800;color:#f8fafc}
-      #padsHud .ph-tier{background:rgba(251,191,36,.22);border:1px solid #fbbf24;color:#fde68a;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:800}
-      #padsHud .ph-cash{color:#4ade80;font-weight:800;font-size:15px}
-      #padsHud .ph-inc{color:#fbbf24;font-weight:700}
-      #padsHud .ph-prog{color:#cbd5e1;font-size:12px}
-      #padsHud .ph-btn{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);
+      .ph-btn{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);
         background:rgba(30,41,59,.92);color:#f8fafc;font:700 13px Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap}
-      #padsHud .ph-btn:hover{background:rgba(51,65,85,.95)}
-      #padsHud .ph-btn.buy{background:linear-gradient(135deg,#16a34a,#22c55e);border-color:#86efac;color:#052e16}
-      #padsHud .ph-btn.buy:disabled{background:rgba(120,53,15,.75);border-color:#f59e0b;color:#fde68a;cursor:default}
-      #padsHud .ph-btn.elev{background:linear-gradient(135deg,#d97706,#f59e0b);border-color:#fde047;color:#1c1917}
-      #padsHud .ph-btn.prestige{background:linear-gradient(135deg,#7c3aed,#db2777);border-color:#f9a8d4;color:#fff}
-      #padsHud .ph-btn.prestige:disabled{background:rgba(30,41,59,.7);border-color:rgba(148,163,184,.25);color:#64748b;cursor:default}
-      #padsHud .ph-btn.auto-on{background:linear-gradient(135deg,#0284c7,#06b6d4);border-color:#67e8f9;color:#082f49}
-      #padsHud .ph-btn.danger{background:rgba(127,29,29,.85);border-color:rgba(248,113,113,.5)}
-      #padsHud .ph-pres{background:rgba(168,85,247,.25);border:1px solid #c084fc;color:#e9d5ff;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:800}
-      #padsPrestige{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:20;
-        width:min(92vw,420px);background:rgba(15,23,42,.97);border:2px solid #c084fc;border-radius:16px;padding:16px;
-        color:#f8fafc;font:600 13px/1.45 Inter,system-ui,sans-serif;box-shadow:0 20px 50px rgba(0,0,0,.7);backdrop-filter:blur(8px)}
-      #padsPrestige.hidden{display:none}
-      #padsPrestige .pp-title{font-size:17px;font-weight:800;color:#f5d0fe;margin-bottom:8px}
-      #padsPrestige .pp-box{background:rgba(30,41,59,.85);border:1px solid rgba(192,132,252,.35);border-radius:10px;padding:10px;margin:8px 0}
-      #padsPrestige .pp-keep{color:#86efac}
-      #padsPrestige .pp-reset{color:#fca5a5}
-      #padsPrestige .pp-acts{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+      .ph-btn:hover{background:rgba(51,65,85,.95)}
+      .ph-btn.buy{background:linear-gradient(135deg,#16a34a,#22c55e);border-color:#86efac;color:#052e16}
+      .ph-btn.buy:disabled{background:rgba(120,53,15,.75);border-color:#f59e0b;color:#fde68a;cursor:default}
+      .ph-btn.elev{background:linear-gradient(135deg,#d97706,#f59e0b);border-color:#fde047;color:#1c1917}
       #padsTip{position:fixed;bottom:max(78px,calc(env(safe-area-inset-bottom) + 64px));left:50%;transform:translateX(-50%);
         z-index:15;display:flex;align-items:center;gap:8px;max-width:92vw}
       #padsTip.hidden{display:none}
@@ -162,7 +136,7 @@ export function createPads(ctx) {
       #padsRobots .rb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px}
       #padsRobots .rb-chip{background:rgba(30,41,59,.85);border:1.5px solid #475569;border-radius:10px;padding:6px 8px;font-size:11px}
       #padsRobots .rb-chip.eq{box-shadow:0 0 0 1px #4ade80 inset;background:rgba(20,83,45,.45)}
-      @media (max-width:640px){#padsHud{padding:6px 8px;gap:6px;font-size:12px}#padsHud .ph-btn{padding:0 10px;font-size:12px}#padsTip{bottom:172px}}
+      @media (max-width:640px){.ph-btn{padding:0 10px;font-size:12px}#padsTip{bottom:172px}}
     `;
     document.head.appendChild(s);
   }
@@ -170,90 +144,12 @@ export function createPads(ctx) {
   function ensureHud() {
     if (st.hud) return;
     ensureCss();
-    const titleEl = el('span', { class: 'ph-title' }, '🏭 Floor 1 · The Foundry');
-    const tierEl = el('span', { class: 'ph-tier', style: 'display:none' }, 'Tier 2');
-    const presEl = el('span', { class: 'ph-pres', style: 'display:none' }, '🌟 P1');
-    const progEl = el('span', { class: 'ph-prog' }, '0/24 pads');
-    const cashEl = el('span', { class: 'ph-cash' }, '$100');
-    const incEl = el('span', { class: 'ph-inc' }, '+$0/s');
-    const floorsBtn = el('button', {
-      class: 'ph-btn elev',
-      style: 'display:none',
-      title: 'Switch between unlocked floors',
-      onclick: () => { st.roboOpen = false; st.prestigeConfirmOpen = false; renderRobots(); renderPrestigeConfirm(); toggleFloorPicker(); },
-    }, '🛗 Floors');
-    const roboBtn = el('button', {
-      class: 'ph-btn',
-      style: 'border-color:rgba(56,189,248,.55);color:#bae6fd',
-      title: 'Tower-Wide Robot Team & Lobby Conveyor',
-      onclick: () => { st.prestigeConfirmOpen = false; renderPrestigeConfirm(); toggleRobots(); },
-    }, '🤖 Robots');
-    const autoBtn = el('button', {
-      class: 'ph-btn',
-      title: 'Auto-Build cascades previously owned pads after Prestige (survives Prestige!)',
-      onclick: () => {
-        if (!st.autoBuild) send({ t: 'padBuyAutoBuild' });
-        else send({ t: 'padToggleAutoBuild' });
-      },
-    }, `⚡ Auto-Build ($${fmt(PADS.AUTOBUILD_COST)})`);
-    const prestigeBtn = el('button', {
-      class: 'ph-btn prestige',
-      disabled: true,
-      title: `Complete ${PADS.PRESTIGE_MIN_FLOORS} floors to Prestige (+${PADS.PRESTIGE_FLOORS} max floors & +50% permanent income)`,
-      onclick: () => {
-        if (!st.canPrestige) return;
-        st.floorPickerOpen = false; st.roboOpen = false;
-        renderFloorPicker(); renderRobots();
-        st.prestigeConfirmOpen = !st.prestigeConfirmOpen;
-        renderPrestigeConfirm();
-      },
-    }, '🌟 Prestige (+50 Floors)');
-    const resetBtn = el('button', { class: 'ph-btn', title: 'Reset Pad Tower to Floor 1 ($100)', onclick: () => { st.floorPickerOpen = false; st.roboOpen = false; st.prestigeConfirmOpen = false; renderRobots(); renderPrestigeConfirm(); send({ t: 'padReset' }); } }, '↺ Reset');
-    const exitBtn = el('button', { class: 'ph-btn danger', title: 'Return to world', onclick: () => { st.floorPickerOpen = false; st.roboOpen = false; st.prestigeConfirmOpen = false; renderRobots(); renderPrestigeConfirm(); send({ t: 'padLeave' }); } }, '🚪 Exit');
-    const bar = el('div', { id: 'padsHud', class: 'hidden' },
-      el('span', { class: 'ph-stat' }, titleEl, tierEl, presEl, progEl),
-      el('span', { class: 'ph-stat' }, cashEl, incEl),
-      roboBtn, autoBtn, prestigeBtn, floorsBtn, resetBtn, exitBtn
-    );
     const actBtn = el('button', { class: 'ph-btn buy', onclick: () => onTapAction() }, 'Buy');
     const tip = el('div', { id: 'padsTip', class: 'hidden' }, actBtn);
     const picker = el('div', { id: 'padsFloors', class: 'hidden' });
     const roboBox = el('div', { id: 'padsRobots', class: 'hidden' });
-    const prestigeBox = el('div', { id: 'padsPrestige', class: 'hidden' });
-    document.body.append(bar, tip, picker, roboBox, prestigeBox);
-    st.hud = { bar, titleEl, tierEl, presEl, cashEl, incEl, progEl, roboBtn, autoBtn, prestigeBtn, floorsBtn, exitBtn, tip, actBtn, picker, roboBox, prestigeBox };
-  }
-
-  function renderPrestigeConfirm() {
-    if (!st.hud || !st.hud.prestigeBox) return;
-    const boxEl = st.hud.prestigeBox;
-    if (!st.inPads || !st.prestigeConfirmOpen || !st.canPrestige) {
-      boxEl.classList.add('hidden');
-      return;
-    }
-    const nextP = st.prestige + 1;
-    const nextMult = PADS.prestigeMult(nextP);
-    const nextMax = st.maxFloors + PADS.PRESTIGE_FLOORS;
-    boxEl.innerHTML = '';
-    boxEl.append(
-      el('div', { class: 'pp-title' }, `🌟 Prestige ${st.prestige} → ${nextP}`),
-      el('div', { class: 'pp-box' },
-        el('div', {}, `✨ Permanent Income Multiplier: ×${st.prestigeMult.toFixed(1)} → ×${nextMult.toFixed(1)} (+50%)`),
-        el('div', {}, `🏢 Max Tower Height: ${st.maxFloors} → ${nextMax} Floors (+${PADS.PRESTIGE_FLOORS} Floors)`),
-      ),
-      el('div', { class: 'pp-box' },
-        el('div', { class: 'pp-keep' }, '✓ Survives Prestige: 🤖 Robot Team, ⚡ Auto-Build, & remembered pad blueprint'),
-        el('div', { class: 'pp-reset' }, '↺ Resets: Tower floors back to Floor 1 & $100 starting cash'),
-      ),
-      el('div', { class: 'pp-acts' },
-        el('button', { class: 'ph-btn', onclick: () => { st.prestigeConfirmOpen = false; renderPrestigeConfirm(); } }, 'Cancel'),
-        el('button', {
-          class: 'ph-btn prestige',
-          onclick: () => { st.prestigeConfirmOpen = false; renderPrestigeConfirm(); send({ t: 'padPrestige' }); },
-        }, '🌟 Confirm Prestige')
-      )
-    );
-    boxEl.classList.remove('hidden');
+    document.body.append(tip, picker, roboBox);
+    st.hud = { tip, actBtn, picker, roboBox };
   }
 
   function toggleRobots(force) {
@@ -270,13 +166,8 @@ export function createPads(ctx) {
     if (!st.hud) return;
     const RMOD = window.ROBOTS;
     const rb = st.robots;
-    if (rb && st.hud.roboBtn) {
-      const m = rb.mults && rb.mults[st.themeId] ? rb.mults[st.themeId] : 1;
-      const pct = Math.round((m - 1) * 100);
-      st.hud.roboBtn.textContent = `🤖 ${rb.equipped.length}/${rb.slots}` + (pct > 0 ? ` (+${pct}%)` : '');
-    }
     const boxEl = st.hud.roboBox;
-    if (!st.inPads || !st.roboOpen || !RMOD) {
+    if (!(st.inPads || st.embedded) || !st.roboOpen || !RMOD) {
       boxEl.classList.add('hidden');
       return;
     }
@@ -366,7 +257,7 @@ export function createPads(ctx) {
   function renderFloorPicker() {
     if (!st.hud) return;
     const boxEl = st.hud.picker;
-    if (!st.inPads || !st.floorPickerOpen || st.unlockedFloors <= 1) {
+    if (!(st.inPads || st.embedded) || !st.floorPickerOpen || st.unlockedFloors <= 1) {
       boxEl.classList.add('hidden');
       return;
     }
@@ -1078,62 +969,12 @@ export function createPads(ctx) {
   function updateHud() {
     ensureHud();
     if (!st.hud) return;
-    const th = activeTheme();
-    const pal = activePalette();
-    const meta = st.themeMeta || PADS.floorMeta(st.floor);
 
-    const activeVis = st.inPads || st.embedded;
-    // Top prototype bar removed per user feedback (no top menu / reset / auto-build clutter)
-    st.hud.bar.classList.add('hidden');
-    if (!activeVis) {
+    if (!st.inPads && !st.embedded) {
       st.hud.tip.classList.add('hidden');
       st.hud.picker.classList.add('hidden');
-      if (st.hud.prestigeBox) st.hud.prestigeBox.classList.add('hidden');
+      st.hud.roboBox.classList.add('hidden');
       return;
-    }
-
-    if (st.hud.exitBtn) st.hud.exitBtn.style.display = st.embedded ? 'none' : '';
-    st.hud.titleEl.textContent = `${th.icon} Floor ${st.floor + 1} · ${th.name}`;
-    if (meta.tier > 1) {
-      st.hud.tierEl.textContent = `Tier ${meta.tier}`;
-      st.hud.tierEl.style.display = '';
-    } else {
-      st.hud.tierEl.style.display = 'none';
-    }
-    if (st.prestige > 0) {
-      st.hud.presEl.textContent = `🌟 P${st.prestige} (×${st.prestigeMult.toFixed(1)})`;
-      st.hud.presEl.style.display = '';
-    } else {
-      st.hud.presEl.style.display = 'none';
-    }
-    st.hud.cashEl.textContent = '$' + fmt(Math.floor(st.cash));
-    st.hud.incEl.textContent = '+$' + fmt(st.income) + '/s';
-    st.hud.progEl.textContent = `${st.owned.size}/${th.pads.length} pads` + (st.complete ? ' ★' : '');
-
-    // Auto-Build button
-    if (!st.autoBuild) {
-      const canAuto = st.cash + 1e-6 >= PADS.AUTOBUILD_COST;
-      st.hud.autoBtn.textContent = `⚡ Auto-Build ($${fmt(PADS.AUTOBUILD_COST)})`;
-      st.hud.autoBtn.className = 'ph-btn' + (canAuto ? ' buy' : '');
-      st.hud.autoBtn.disabled = false;
-    } else {
-      st.hud.autoBtn.textContent = st.autoBuildOn ? '⚡ Auto: ON' : '⚡ Auto: OFF';
-      st.hud.autoBtn.className = 'ph-btn' + (st.autoBuildOn ? ' auto-on' : '');
-      st.hud.autoBtn.disabled = false;
-    }
-
-    // Prestige button
-    st.hud.prestigeBtn.disabled = !st.canPrestige;
-    st.hud.prestigeBtn.textContent = st.canPrestige
-      ? `🌟 Prestige (+${PADS.PRESTIGE_FLOORS} Floors)`
-      : `🌟 Prestige (${Math.max(0, st.unlockedFloors - 1)}/${PADS.PRESTIGE_MIN_FLOORS})`;
-
-    // Show Elevator Floor Switcher button once Floor 2+ is unlocked
-    if (st.unlockedFloors > 1) {
-      st.hud.floorsBtn.style.display = '';
-      st.hud.floorsBtn.textContent = `🛗 Floors (${st.floor + 1}/${st.unlockedFloors})`;
-    } else {
-      st.hud.floorsBtn.style.display = 'none';
     }
 
     // Touch / proximity action button
@@ -1271,9 +1112,7 @@ export function createPads(ctx) {
       st.nearElev = false;
       st.floorPickerOpen = false;
       st.roboOpen = false;
-      st.prestigeConfirmOpen = false;
       renderRobots();
-      renderPrestigeConfirm();
       updateHud();
     }
   }
@@ -1324,8 +1163,6 @@ export function createPads(ctx) {
         st.pourActive = false;
         st.pourT = 0;
         st.floorPickerOpen = false;
-        st.prestigeConfirmOpen = false;
-        renderPrestigeConfirm();
         if (m.justEntered) send({ t: 'roboState' });
         blockPadsUnderPlayer();
         if (m.prestiged) {
@@ -1410,46 +1247,8 @@ export function createPads(ctx) {
     }
   }
 
-  // ---- Per-frame update when S.inPads is true ----
-  function update(dt, now, t) {
-    if (!st.inPads) return;
-
-    // 1. Client-side smooth income interpolation (exact same combined formula as server)
-    if (st.income > 0) {
-      st.cash += st.income * dt;
-      st.earned += st.income * dt;
-    }
-
-    // 2. First-person movement inside the active floor
-    const [fw, rt] = ctx.modalOpen() || ctx.typing() ? [0, 0] : moveFR();
-    const len = Math.hypot(fw, rt);
-    const spd = S.keys.shift ? 8.2 : 5.6;
-    if (len > 0.01) {
-      const sy = Math.sin(S.cam.yaw), cy = Math.cos(S.cam.yaw);
-      const dx = (-sy * fw + cy * rt) / len * spd * dt;
-      const dz = (-cy * fw - sy * rt) / len * spd * dt;
-      st.x = Math.max(-R.W / 2 + 0.85, Math.min(R.W / 2 - 0.85, st.x + dx));
-      st.z = Math.max(-R.D / 2 + 0.85, Math.min(R.D / 2 - 0.85, st.z + dz));
-      if (footsteps && now - st.lastStep > 360) { st.lastStep = now; footsteps('metal'); }
-    }
-    camera.position.set(PADS_ORIGIN.x + st.x, 1.72, PADS_ORIGIN.z + st.z);
-    camera.rotation.set(S.cam.pitch, S.cam.yaw, 0, 'YXZ');
-
-    if (now - st.lastMoveAt > 100) {
-      st.lastMoveAt = now;
-      send({ t: 'padMove', x: +st.x.toFixed(2), z: +st.z.toFixed(2) });
-    }
-    if (now - st.lastSyncAt > 4000) {
-      st.lastSyncAt = now;
-      send({ t: 'padSync' });
-    }
-    // Phase 5: Auto-Build visible cascade (~220ms pace so pads pop in one by one with bounce & chimes!)
-    if (st.autoBuild && st.autoBuildOn && now - st.lastAutoStepAt >= 220) {
-      st.lastAutoStepAt = now;
-      send({ t: 'padAutoStep' });
-    }
-
-    // 3. Pad proximity, ghost preview, affordability refresh & edge-triggered walk-over buying
+  // ---- Shared per-frame helpers (standalone + embedded real-tower floor) ----
+  function tickPadsProximity(t) {
     let closest = null, bestD = Infinity;
     for (const [id, pm] of st.padMeshes) {
       const pad = pm.pad;
@@ -1484,15 +1283,15 @@ export function createPads(ctx) {
       }
 
       if (dist < 2.5 && dist < bestD) { bestD = dist; closest = pad; }
-
       if (affordable && dist < 1.32 && !st.blockedPads.has(id) && !ctx.modalOpen()) {
         attemptBuy(id);
       }
     }
     st.nearPad = closest;
-    st.nearElev = Math.hypot(st.x - R.elevator[0], st.z - (R.elevator[1] - 0.8)) < 2.4;
+  }
 
-    // 4. Pop-in elastic bounce animation for newly built structures
+  function tickAnims(dt, t) {
+    // Pop-in elastic bounce animation for newly built structures
     const pNow = performance.now();
     for (const entry of st.builtMeshes.values()) {
       if (entry.bornAt) {
@@ -1502,8 +1301,7 @@ export function createPads(ctx) {
         if (u >= 1) { entry.group.scale.setScalar(1); entry.bornAt = 0; }
       }
     }
-
-    // 5. Machine & Set-Piece Animations
+    // Machine & Set-Piece Animations
     for (const sp of st.spinners) sp.mesh.rotation[sp.axis] += sp.speed * dt;
     for (const smp of st.stamps) {
       if (smp.kick > 0) {
@@ -1550,12 +1348,53 @@ export function createPads(ctx) {
         a.r1.rotation.x += dt * 1.9; a.r1.rotation.y += dt * 1.2;
         a.r2.rotation.y -= dt * 1.6; a.r2.rotation.z += dt * 1.4;
         a.r3.rotation.z -= dt * 1.3; a.r3.rotation.x += dt * 0.9;
-        const ps = 1 + Math.sin(t * 5.0) * 0.12;
-        a.orb.scale.setScalar(ps);
+        a.orb.scale.setScalar(1 + Math.sin(t * 5.0) * 0.12);
       }
     }
+  }
 
-    // 6. Live ore/item flow along the belt
+  function tickSync(dt, now) {
+    if (st.income > 0) {
+      st.cash += st.income * dt;
+      st.earned += st.income * dt;
+    }
+    if (now - st.lastMoveAt > 100) {
+      st.lastMoveAt = now;
+      send({ t: 'padMove', x: +st.x.toFixed(2), z: +st.z.toFixed(2) });
+    }
+    if (now - st.lastSyncAt > 4000) {
+      st.lastSyncAt = now;
+      send({ t: 'padSync' });
+    }
+    if (st.autoBuild && st.autoBuildOn && now - st.lastAutoStepAt >= 220) {
+      st.lastAutoStepAt = now;
+      send({ t: 'padAutoStep' });
+    }
+  }
+
+  // ---- Per-frame update when S.inPads is true ----
+  function update(dt, now, t) {
+    if (!st.inPads) return;
+
+    // 1. First-person movement inside the active floor
+    const [fw, rt] = ctx.modalOpen() || ctx.typing() ? [0, 0] : moveFR();
+    const len = Math.hypot(fw, rt);
+    const spd = S.keys.shift ? 8.2 : 5.6;
+    if (len > 0.01) {
+      const sy = Math.sin(S.cam.yaw), cy = Math.cos(S.cam.yaw);
+      const dx = (-sy * fw + cy * rt) / len * spd * dt;
+      const dz = (-cy * fw - sy * rt) / len * spd * dt;
+      st.x = Math.max(-R.W / 2 + 0.85, Math.min(R.W / 2 - 0.85, st.x + dx));
+      st.z = Math.max(-R.D / 2 + 0.85, Math.min(R.D / 2 - 0.85, st.z + dz));
+      if (footsteps && now - st.lastStep > 360) { st.lastStep = now; footsteps('metal'); }
+    }
+    camera.position.set(PADS_ORIGIN.x + st.x, 1.72, PADS_ORIGIN.z + st.z);
+    camera.rotation.set(S.cam.pitch, S.cam.yaw, 0, 'YXZ');
+
+    tickSync(dt, now);
+    tickPadsProximity(t);
+    st.nearElev = Math.hypot(st.x - R.elevator[0], st.z - (R.elevator[1] - 0.8)) < 2.4;
+    tickAnims(dt, t);
     tickOres(dt);
     updateHud();
   }
@@ -1571,9 +1410,7 @@ export function createPads(ctx) {
         st.nearElev = false;
         st.floorPickerOpen = false;
         st.roboOpen = false;
-        st.prestigeConfirmOpen = false;
         renderRobots();
-        renderPrestigeConfirm();
         updateHud();
         send({ t: 'padDetach' });
       }
@@ -1597,95 +1434,11 @@ export function createPads(ctx) {
     st.x = lx;
     st.z = lz;
 
-    // 1. Income interpolation + server sync
-    if (st.income > 0) {
-      st.cash += st.income * dt;
-      st.earned += st.income * dt;
-    }
-    if (now - st.lastMoveAt > 100) {
-      st.lastMoveAt = now;
-      send({ t: 'padMove', x: +st.x.toFixed(2), z: +st.z.toFixed(2) });
-    }
-    if (now - st.lastSyncAt > 4000) {
-      st.lastSyncAt = now;
-      send({ t: 'padSync' });
-    }
-    if (st.autoBuild && st.autoBuildOn && now - st.lastAutoAt >= 220) {
-      st.lastAutoAt = now;
-      send({ t: 'padAutoStep' });
-    }
-
-    // 2. Pad proximity, ghost preview, affordability refresh & edge-triggered walk-over buying
-    let closest = null, bestD = Infinity;
-    for (const [id, pm] of st.padMeshes) {
-      const pad = pm.pad;
-      const cost = pm.cost;
-      const dist = Math.hypot(st.x - pad.pos[0], st.z - pad.pos[1]);
-      const affordable = st.cash + 1e-6 >= cost;
-      const wasAff = st.prevAffordable.has(id);
-      if (affordable && !wasAff) {
-        st.prevAffordable.add(id);
-        if (dist < 1.85) st.blockedPads.add(id);
-        syncScene();
-      } else if (!affordable && wasAff) {
-        st.prevAffordable.delete(id);
-      }
-      if (st.blockedPads.has(id) && dist > 1.95) st.blockedPads.delete(id);
-      const pulse = 1 + Math.sin(t * 4.2 + pad.pos[0]) * 0.08;
-      pm.ring.scale.set(pulse, pulse, 1);
-      if (pm.beacon.visible) pm.beacon.material.opacity = 0.11 + Math.sin(t * 3.5) * 0.05;
-      const wantGhost = dist < 5.2;
-      let gm = st.ghostMeshes.get(id);
-      if (wantGhost && !gm) {
-        gm = makeStructure(pad, true);
-        ghostGroup.add(gm);
-        st.ghostMeshes.set(id, gm);
-      } else if (!wantGhost && gm) {
-        ghostGroup.remove(gm);
-        st.ghostMeshes.delete(id);
-      }
-      if (dist < 2.5 && dist < bestD) { bestD = dist; closest = pad; }
-      if (affordable && dist < 1.32 && !st.blockedPads.has(id) && !ctx.modalOpen()) {
-        attemptBuy(id);
-      }
-    }
-    st.nearPad = closest;
+    tickSync(dt, now);
+    tickPadsProximity(t);
     // Real tower elevator is at north-west corner (foot.elev.x + 1, foot.elev.y + 1) -> local (-10, -10)
     st.nearElev = Math.hypot(st.x - (-10), st.z - (-10)) < 2.8;
-
-    // 3. Pop-in bounce, machine/set-piece animations & moving ores
-    const pNow = performance.now();
-    for (const entry of st.builtMeshes.values()) {
-      if (entry.bornAt) {
-        const u = Math.min(1, (pNow - entry.bornAt) / 420);
-        const s = u < 0.72 ? 0.05 + (u / 0.72) * 1.07 : 1.12 - ((u - 0.72) / 0.28) * 0.12;
-        entry.group.scale.setScalar(s);
-        if (u >= 1) { entry.group.scale.setScalar(1); entry.bornAt = 0; }
-      }
-    }
-    for (const sp of st.spinners) sp.mesh.rotation[sp.axis] += sp.speed * dt;
-    for (const smp of st.stamps) {
-      if (smp.kick > 0) {
-        smp.kick = Math.max(0, smp.kick - dt * 5.5);
-        smp.mesh.position.y = smp.baseY - Math.sin(smp.kick * Math.PI) * 0.35;
-      }
-    }
-    if (st.furnaceLight) st.furnaceLight.intensity = 3.0 + Math.sin(t * 11) * 0.35;
-    if (st.pourActive && st.ladle && st.pourStream) {
-      st.pourT += dt;
-      const tilt = st.pourT < 1.2 ? (st.pourT / 1.2) * 0.55 : st.pourT < 3.6 ? 0.55 : Math.max(0, 0.55 * (1 - (st.pourT - 3.6) / 1.2));
-      st.ladle.rotation.x = tilt;
-      st.pourStream.visible = st.pourT > 0.7 && st.pourT < 3.9;
-      if (st.pourT > 5.2) st.pourActive = false;
-    }
-    if (st.setpieceAnim) {
-      const a = st.setpieceAnim;
-      if (a.kind === 'crystal') { const s = 1 + Math.sin(t * 2.4) * 0.1; a.spire.scale.set(0.85 * s, 2.15 * s, 0.85 * s); a.spire.rotation.y += dt * 0.7; a.orbit.rotation.y -= dt * 1.2; }
-      else if (a.kind === 'arcade') { for (const b of a.bars) { const h = 0.45 + Math.abs(Math.sin(t * 4.5 + b.phase)) * 1.25; b.mesh.scale.y = h; b.mesh.position.y = 0.65 + h * 1.1; } a.star.rotation.y += dt * 2.2; a.star.rotation.x += dt * 1.1; }
-      else if (a.kind === 'garden') { a.motes.rotation.y += dt * 0.65; a.canopy.rotation.y += dt * 0.15; }
-      else if (a.kind === 'ice') { a.core.rotation.y += dt * 0.9; a.ring1.rotation.z += dt * 1.1; a.ring1.rotation.x += dt * 0.5; a.ring2.rotation.y -= dt * 1.3; for (const c of a.curtains) { c.mesh.position.y = 4.75 + Math.sin(t * 2.1 + c.phase) * 0.18; c.mesh.rotation.y = Math.sin(t * 1.3 + c.phase) * 0.15; } }
-      else if (a.kind === 'quantum') { a.r1.rotation.x += dt * 1.9; a.r1.rotation.y += dt * 1.2; a.r2.rotation.y -= dt * 1.6; a.r2.rotation.z += dt * 1.4; a.r3.rotation.z -= dt * 1.3; a.r3.rotation.x += dt * 0.9; a.orb.scale.setScalar(1 + Math.sin(t * 5.0) * 0.12); }
-    }
+    tickAnims(dt, t);
     tickOres(dt);
     updateHud();
   }

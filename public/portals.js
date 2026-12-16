@@ -111,8 +111,8 @@ export function createPortals(ctx) {
       return { sc, tick: (t) => { lamps.forEach((l, i) => (l.intensity = 6.5 + Math.sin(t * 13 + i * 2) * 0.4 + Math.sin(t * 7.3 + i) * 0.5)); crystals.forEach((k, i) => (k.material.emissiveIntensity = 1.6 + Math.sin(t * 1.5 + i) * 0.5)); } };
     },
     basement() {
-      const sc = new THREE.Scene(), R = rng(11); sc.background = new THREE.Color('#050506'); sc.fog = new THREE.Fog('#050506', 2, 17);
-      sc.add(new THREE.HemisphereLight('#9ca3af', '#27272a', 0.75)); sc.fog = new THREE.Fog('#0b0b0e', 4, 22); sc.background = new THREE.Color('#0b0b0e');
+      const sc = new THREE.Scene(), R = rng(11); sc.background = new THREE.Color('#0b0b0e'); sc.fog = new THREE.Fog('#0b0b0e', 4, 22);
+      sc.add(new THREE.HemisphereLight('#9ca3af', '#27272a', 0.75));
       const conc = M('#3f3f46', { rough: 0.95 }), wall = M('#52525b', { rough: 0.9 });
       mesh(BOX(8, 0.2, 19), conc, 0, -0.1, -9.5, sc); mesh(BOX(8, 0.2, 19), M('#27272a', { rough: 0.9 }), 0, 3.5, -9.5, sc);
       for (const x of [-4.15, 4.15]) mesh(BOX(0.3, 3.6, 19), wall, x, 1.7, -9.5, sc);

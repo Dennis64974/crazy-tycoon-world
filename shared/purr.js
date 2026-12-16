@@ -365,7 +365,6 @@
   const gardenSize = (r) => Math.min(6, 1 + lvOf(r, 4));
   const plantCost = (r, id) => Math.ceil(Math.max(1, basePps(r)) * PLANTS[id].cost);
   const ripe = (c, now) => !!c && PLANTS[c[0]] && now - c[1] >= PLANTS[c[0]].grow;
-  const ripeCount = (r, id) => (miniOpen(r, 'garden') ? (r.gn || []).filter((c) => c && c[0] === id && ripe(c, r.t)).length : 0);   /* uses the settle time */
   const hasSeed = (r, id) => { const Pl = PLANTS[id]; if (!Pl) return false; if (!Pl.seed) return true; return (id === 'gold' && !!r.gs) || (Array.isArray(r.gds) && r.gds.includes(id)); };
   const seedCount = (r) => Object.keys(PLANTS).filter((id) => hasSeed(r, id)).length;
   function gardenBonus(r, stat) {
@@ -554,12 +553,12 @@
   const goldGap = (rnd, r) => (GOLD.min + rnd() * (GOLD.max - GOLD.min)) / Math.max(0.5, 1 + (r ? goldBoost(r) : 0));
   const goldLife = (r) => GOLD.life * (1 + nodeSum(r, 'gold'));
 
-  return { GROWTH, SELL, MAX_TIERS, AFF_PER_ACH, PET_RATE, PET_BURST, GOLD, BUFFS, UNITS, TIER_AT, TIER_COST, UP, UP_IDS, ACH, ACH_BY,
-    newPurr, cnt, units, has, affection, costMult, unitCost, bulkCost, sellValue, pawsBonus, unitMult, globalMult, prestigeMult, totemMult, unitEachPps, unitPps, basePps, buffMult,
-    pps, ppc, earnBetween, settle, available, crate, revealed, newAch, addBuff, rollGold, luckyGain, goldGap,
-    SEASON_MS, SEASONS, TREATS, SANTA, santaCost, seasonOn, seasonMult, dropTreat, FORT, fortMult, SHADOW,
-    TUNA, MINI, lvOf, miniOpen, tunaTick, SPELLS, maxMana, manaAt, spellCost, cast, SLOT_W, SLOT_N, GODS, godW, chaosMult, onSold, petMini,
-    PLANTS, gardenSize, plantCost, ripe, ripeCount, hasSeed, seedCount, gardenBonus, nearRipe, crossesFor, tryCross, GOODS, mkCap, mkFee, brokerCost, dollar,
-    RESEARCH_MS, GREM, SPRAY, labOpen, researchMs, pacts, stage, sprayCost, gremStomach, popGrem, shelfLoss,
-    gain, PRESTIGE_DIV, ASTRAL, AURAS, hasN, levelOf, levelAt, pendingLv, potency, slotCount, offBonus, goldBoost, goldLife, canNode, ascend };
+  return { PET_RATE, PET_BURST, GOLD, BUFFS, UNITS, UP, UP_IDS, ACH, ACH_BY,
+    newPurr, cnt, units, has, affection, costMult, bulkCost, sellValue, pawsBonus, unitMult, globalMult, prestigeMult, unitEachPps, unitPps, basePps,
+    pps, ppc, settle, available, crate, revealed, newAch, addBuff, rollGold, luckyGain, goldGap,
+    SEASON_MS, SEASONS, TREATS, SANTA, santaCost, seasonOn, dropTreat, FORT,
+    TUNA, MINI, lvOf, miniOpen, SPELLS, maxMana, manaAt, spellCost, cast, SLOT_N, GODS, chaosMult, onSold,
+    PLANTS, gardenSize, plantCost, ripe, hasSeed, seedCount, gardenBonus, nearRipe, crossesFor, tryCross, GOODS, mkCap, mkFee, brokerCost, dollar,
+    GREM, SPRAY, labOpen, researchMs, pacts, stage, sprayCost, gremStomach, popGrem, shelfLoss,
+    gain, ASTRAL, AURAS, hasN, levelOf, levelAt, pendingLv, potency, slotCount, offBonus, goldBoost, goldLife, canNode, ascend };
 });

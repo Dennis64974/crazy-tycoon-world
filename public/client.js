@@ -1156,7 +1156,7 @@ function boardTexture(w, h) { const c = document.createElement('canvas'); c.widt
 // State
 // =====================================================================
 const S = {
-  myId: null, me: null, x: 0, y: 0, chunks: new Map(), players: new Map(), meteors: [], shields: {}, items: new Map(),
+  myId: null, me: null, x: 0, y: 0, chunks: new Map(), players: new Map(), meteors: [], shields: {},
   lb: null, event: null, eventEnd: 0, districts: 1,
   f: 0, towerChunk: null,
   keys: {}, mouse: { x: 0, y: 0, down: -1, rdrag: false },
@@ -2150,7 +2150,6 @@ function handMat(h, skin) {
 }
 // face shell helper (shared with public/cosmetics.js)
 const _faceShells = new Map();
-const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 function faceShell(key, puff, w) { let g = _faceShells.get(key); if (!g) { g = squircle(HEAD.x, HEAD.y, HEAD.z, HEAD.n, 56, 40, (x, y, z) => 0.95 + (puff - 0.95) * w(x, y, z)); _faceShells.set(key, g); } return g; }
 const EYE_Y = 0.045, EYE_Z = 0.082, eyeX = headX(EYE_Y, EYE_Z);
 const { makeHat, makeFace, makeBack, makeAura, handParts, dressTop, dressLeg, dressShoe } = createCosmeticsKit(THREE, {
@@ -3359,7 +3358,7 @@ function enterBsmView(on) {
   scene.fog = on ? FOG_BSM : S.inMine ? FOG_MINE : FOG_WORLD; sky.visible = !on && !S.inMine; hemi.intensity = on ? 0.5 : S.inMine ? 0.55 : 0.8; sun.intensity = on ? 0.25 : S.inMine ? 0.6 : 2.3;
   $('bsmPanel').classList.toggle('hidden', !on); $('bsmBar').classList.toggle('hidden', !on); $('lb').classList.toggle('hidden', on || S.inMine); $('minimapWrap').classList.toggle('hidden', on || S.inMine);
   fpGun.visible = on; if (on) { fpHand.visible = false; fpPick.visible = false; } lantern.intensity = on ? 3 : S.inMine ? 9 : 0; lantern.visible = on || S.inMine; document.body.classList.toggle('bsm', on); if (!on) { BSM.ads = 0; S.mouse.ads = false; } setAutoFire(false);
-  if (!on) { for (const v of BSM.ents.values()) { bsmRoot.remove(v.g); disposeTree(v.g); } BSM.ents.clear(); for (const d of BSM.drops.values()) { bsmRoot.remove(d.g); disposeTree(d.g); } BSM.drops.clear(); BSM.pu = {}; BSM.combo = 0; BSM.comboLeft = 0; BSM.nextIn = 0; BSM.bolts = []; S.bsmHint = null; bsmTelClear(); $('bsmBoss').classList.add('hidden'); }
+  if (!on) { for (const v of BSM.ents.values()) { bsmRoot.remove(v.g); disposeTree(v.g); } BSM.ents.clear(); for (const d of BSM.drops.values()) { bsmRoot.remove(d.g); disposeTree(d.g); } BSM.drops.clear(); BSM.pu = {}; BSM.combo = 0; BSM.comboLeft = 0; BSM.nextIn = 0; BSM.bolts = []; bsmTelClear(); $('bsmBoss').classList.add('hidden'); }
 }
 function bsmBanner(text, sub, color = '#fde68a') { const b = $('bsmBanner'); b.innerHTML = ''; b.append(el('div', { class: 'bb1', style: `color:${color}` }, text), sub ? el('div', { class: 'bb2' }, sub) : ''); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
 function bsmMsg(m) {
@@ -3886,7 +3885,7 @@ function netNotice(text) {
 }
 // Tear down the old world view after a reconnect; the server sends everything again for the new session
 function resetWorldView() {
-  for (const c of S.chunks.values()) c.dispose(); S.chunks.clear(); chunkQueue.clear(); S.items.clear();
+  for (const c of S.chunks.values()) c.dispose(); S.chunks.clear(); chunkQueue.clear();
   for (const v of playerViews.values()) v.dispose(); playerViews.clear(); S.players.clear();
 }
 function auth(kind) {
@@ -3994,38 +3993,6 @@ function handle(m) {
     case 'incomeInfo': S.income = { ...m, at: Date.now() }; if (modalKind === 'tower') renderModal(); break;   /* 📊 T12 */
     case 'totw': S.totw = { ...m, _at: Date.now() }; if (modalKind === 'travel' || modalKind === 'ranks') renderModal(); break;   /* 🏆 T18 */
     case 'chunk': if (chunkQueue.has(m.k)) chunkQueue.set(m.k, m); else if (S.chunks.has(m.k)) { setChunk(m); if (modalKind === 'config' || modalKind === 'tower' || modalKind === 'lines') renderModal(); } break;
-    case 'it': {
-      const now = performance.now(), a = m.a, old = S.items.get(m.o) || new Map(), next = new Map();
-      { const gap = old.stamp ? now - old.stamp : G.TICK_MS; next.iv = old.iv ? old.iv * 0.8 + Math.min(1000, Math.max(150, gap)) * 0.2 : G.TICK_MS; }
-      const dur = Math.max(G.TICK_MS, next.iv) * 1.12;
-      // Items that vanished were swallowed by an upgrader or Export Dock this tick (on fast belts that can be several
-      // tiles further on). Let them finish sliding into that machine instead of disappearing mid-belt.
-      for (const [id, o] of old) {
-        if (id === 'iv' || id === 'stamp') continue;
-        if (a.length && idSet(a).has(id)) continue;
-        if (o.dying) { if (now - o.at < o.dur) next.set(id, o); continue; }
-        const cur = lerpItem(o, now), end = itemSink(o.x - 0.5, o.y - 0.5, o.f);
-        next.set(id, { ...o, fx: cur.x, fy: cur.y, x: end.x, y: end.y, sh: 0, at: now, dur, dying: true, sink: end.key, sinkK: end.k, mine: m.o === S.myId });
-      }
-      for (let k = 0; k < a.length; k += 6) {
-        const id = a[k], x = a[k + 1] + 0.5, y = a[k + 2] + 0.5, o = old.get(id);
-        let cur, sh = 0;
-        if (o) cur = lerpItem(o, now);
-        else {
-          // an upgrader's output IS the ore that just rode into its ring: carry on from where that ore is now. On fast
-          // belts the ore can drop, ride and pass every upgrader inside one server tick; then follow it back to the dropper.
-          let src = itemSource(a[k + 1], a[k + 2], a[k + 3]), done = false;
-          for (let guard = 0; src && src.k === 'upgrader' && guard < 6; guard++) {
-            for (const [did, d] of next) if (d.dying && d.sink === src.key) { cur = lerpItem(d, now); next.delete(did); done = true; break; }
-            if (done) break;
-            const back = itemSource(src.tx, src.ty, a[k + 3]); if (!back) break; src = back;
-          }
-          if (!done) { cur = src || { x, y }; sh = src ? src.h : 0; }
-        }
-        next.set(id, { fx: cur.x, fy: cur.y, sh, x, y, f: a[k + 3], t: G.ITEM_IDS[a[k + 4]], g: a[k + 5] === 1, at: now, dur });
-      }
-      next.stamp = now; S.items.set(m.o, next); break;
-    }
     case 'w': {
       const seen = new Set();
       for (const p of m.players) {
@@ -4312,10 +4279,6 @@ function setChunk(d) {
   const [cx, cy] = G.parseCk(d.k);
   for (const [dx, dy] of G.DIRS) { const n = S.chunks.get(G.ck(cx + dx, cy + dy)); if (n && n.owner && d.owner && n.owner.id === d.owner.id && !ex) n.setData(n.data, true); }
 }
-function lerpItem(it, now) { const v = Math.min(1, (now - it.at) / (it.dur || G.TICK_MS)); return { x: it.fx + (it.x - it.fx) * v, y: it.fy + (it.y - it.fy) * v, h: it.sh ? it.sh * (1 - v) * (1 - v) : 0 }; }
-// A brand-new item on a belt came out of the machine pointing at that tile: start it there (droppers: up in the hopper).
-// Fast conveyors move an item up to 4 tiles in the same server tick it was dropped, so walk back along the belt to the
-// dropper/upgrader it came from; otherwise it would pop into view halfway down the line.
 // ---------- 4. Export Docks: coins pop; drops, sales and belt rattle are heard by distance (public/sfx.js near sounds) ----------
 let MACHINE_LOD = 48, SHELL_LOD = 110, LINE_VIS_DIST = 48;   // set by the View distance option (VIEW_BASE)
 // Far-away towers are one block with a window texture (lit at night), tinted per floor set
@@ -4378,35 +4341,6 @@ function dockPop(it, now) {
   for (let i = 0; i < 3 + vt; i++) wplist.push({ x: it.x + (Math.random() - 0.5) * 0.3, y: h, z: it.y + (Math.random() - 0.5) * 0.3, vx: (Math.random() - 0.5) * 1.2, vy: 2.2 + 0.25 * vt + Math.random() * 1.5, vz: (Math.random() - 0.5) * 1.2, t: 0, life: 0.7, c: GILD_COLOR, g: 7, sz });
   if (it.gild) for (let i = 0; i < 6; i++) wplist.push({ x: it.x, y: h + 0.2, z: it.y, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 1.5, vz: (Math.random() - 0.5) * 2, t: 0, life: 0.55, c: GILD_SPARK, g: 1, sz: 0.6 });
   while (wplist.length > 900) wplist.shift();
-}
-function machineAt(x, y, f) { const c = chunkAtTile(x, y); return c && c.machineMap && c.machineMap.get(x + ',' + y + ',' + f); }
-// Where an item that left the belt went: follow the belts on from its last tile to the machine that took it
-const _idSets = new WeakMap();
-function idSet(a) { let st = _idSets.get(a); if (!st) { st = new Set(); for (let k = 0; k < a.length; k += 6) st.add(a[k]); _idSets.set(a, st); } return st; }
-function itemSink(x, y, f) {
-  let dir = null;
-  for (let hop = 0; hop <= G.BELT_TIERS.length; hop++) {
-    const m = machineAt(x, y, f);
-    if (!m) break;
-    if (m.k !== 'belt') { const back = dir && m.k !== 'upgrader' ? 0.3 : 0; return { x: x + 0.5 - (dir ? dir[0] : 0) * back, y: y + 0.5 - (dir ? dir[1] : 0) * back, key: x + ',' + y + ',' + f, k: m.k }; }
-    dir = G.DIRS[m.d]; x += dir[0]; y += dir[1];
-  }
-  return { x: x + 0.5 - (dir ? dir[0] : 0), y: y + 0.5 - (dir ? dir[1] : 0), key: null };
-}
-function itemSource(x, y, f) {
-  for (let hop = 0; hop < G.BELT_TIERS.length; hop++) {
-    let prevBelt = null;
-    for (let d = 0; d < 4; d++) {
-      const [dx, dy] = G.DIRS[d], sx = x - dx, sy = y - dy, m = machineAt(sx, sy, f);
-      if (!m || m.d !== d) continue;
-      if (m.k === 'upgrader') return { x: sx + 0.5, y: sy + 0.5, h: 0, k: 'upgrader', key: sx + ',' + sy + ',' + f, tx: sx, ty: sy };
-      if (m.k !== 'belt') return { x: sx + 0.5 + dx * 0.2, y: sy + 0.5 + dy * 0.2, h: m.k === 'dropper' ? 0.95 : 0.15, k: m.k };
-      prevBelt = prevBelt || [sx, sy];
-    }
-    if (!prevBelt) return null;
-    [x, y] = prevBelt;
-  }
-  return null;
 }
 function setEvent(e) { S.event = e; S.eventEnd = e ? performance.now() + e.left : 0; $('event').classList.toggle('hidden', !e); }
 
@@ -5143,7 +5077,7 @@ function addFloat(x, h, y, text, color) { const d = document.createElement('div'
 // Modals
 // =====================================================================
 let modalKind = null, welcomeData = null, configTarget = null, mapData = null;
-const LIVE_MODALS = ['pkr', 'raid', 'armory', 'prestige', 'works', 'enchants', 'base', 'travel', 'profile', 'tower', 'config', 'lines', 'medals', 'style', 'enchants'];
+const LIVE_MODALS = ['pkr', 'raid', 'armory', 'prestige', 'works', 'enchants', 'base', 'travel', 'profile', 'tower', 'config', 'lines', 'medals', 'style'];
 const feedbackDraft = { cat: 'idea', text: '' };
 const ODDS_OPEN = new Set();   /* which crate odds lists are open (survives the menu re-rendering) */
 let armoryTab = 'guns', workshopTab = 'ench', profileTab = 'daily', guildForm = { name: '', tag: '' };
@@ -5189,7 +5123,6 @@ function liveRefresh() {
   if (modalPress || now - liveAt < 650 || now - modalScrollAt < 900) { if (!livePending) { livePending = true; setTimeout(() => { livePending = false; liveRefresh(); }, 700); } return; }
   liveAt = now; livePending = false; renderModal();
 }
-$('modal').addEventListener('mousedown', (e) => { if (e.target.id === 'modal') closeModal(); });
 document.querySelector('#modal .close').onclick = closeModal;
 $('modal').addEventListener('mousedown', (e) => { if (e.target === $('modal')) closeModal(); });   // click outside the menu closes it
 // Profit split slider for the Great Works: 0% = all cash, 100% = everything your tower sells goes to your Work
@@ -7892,7 +7825,6 @@ function updateCommon(dt, now, t) {
     if (f.t > 1.6) { f.el.remove(); S.floats.splice(i, 1); }
   }
   const pr = $('prompt'); if (S.interact) { setHTML(pr, (TOUCH ? '👆 Tap here · ' : '<kbd>F</kbd> ') + escHTML(S.interact.text)); pr.classList.remove('hidden'); } else pr.classList.add('hidden');
-  $('channel').classList.add('hidden');
   if (S.event) setHTML('event', `<div class="ev-title">${S.event.icon} ${S.event.name} <span class="small muted">${Math.max(0, Math.ceil((S.eventEnd - now) / 1000))}s</span></div><div class="small">${S.event.desc}</div>`);
 }
 const mm = $('minimap'), mctx = mm.getContext('2d');

@@ -465,7 +465,7 @@ export function createGraphics(env){
   const maxSize=Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),gl.getParameter(gl.MAX_TEXTURE_SIZE));
   const screen=renderer.domElement, systemMotion=matchMedia('(prefers-reduced-motion: reduce)');
   let draft=null, data=null, effective={}, ratio=1, lastFrame=0, next=0, lastInfo=0, lastSample=0;
-  let stats={textures:0,geometry:0}, record=[], run=null, report=null, ui=null, tab='Quick', validating=false, dirty=false, rollback=0, pending=0, filter='';
+  let stats={textures:0,geometry:0}, record=[], run=null, report=null, ui=null, tab='Quick', validating=false, rollback=0, pending=0, filter='';
   let frameIndex=0, peak=0, variants='', uploaded='', lost=false;
   const baseMode=()=>settings.quality==='custom'?'Custom':settings.quality;
   const prefs=()=>draft||data;
@@ -558,7 +558,7 @@ export function createGraphics(env){
   function close(){
     clearTimeout(pending);clearTimeout(rollback);
     if(run)stop(false);
-    draft=null;dirty=false;filter='';
+    draft=null;filter='';
     ui.close();document.body.classList.remove('ct-studio');
     ui.querySelector('.gx-ref').width=1;
     perf.dyn=clamp(1,data.min/100,data.max/100);
@@ -693,7 +693,7 @@ export function createGraphics(env){
       Object.assign(draft,{quality:'Custom',output:720,res:deck?.9:.75,resCap:1,aa:deck?'FXAA':'Off',shdist:35,props:.65,
         bloom:deck?.2:0,target:deck?40:30,fpsCap:deck?40:30,min:deck?72:73});
     }
-    perf.dyn=1;dirty=true;apply();paint();
+    perf.dyn=1;apply();paint();
   }
   function suggest(){
     const target=draft.target, m=memory(), base=report?.fps||perf.fps;
@@ -761,7 +761,7 @@ export function createGraphics(env){
       if(key==='max'&&draft.max<draft.min)draft.max=draft.min;
       if(slider){c.value=draft[key];show();}
       if(key in preset(2)||['aa','texture','surface','lod','particles','foliage','glass','af','reflect','indirect','portal','contacts','rays','fog'].includes(key))draft.quality='Custom';
-      dirty=true;clearTimeout(pending);pending=setTimeout(apply,slider?160:5);
+      clearTimeout(pending);pending=setTimeout(apply,slider?160:5);
       note('Preview only · Apply to save or Cancel to restore.');
     };
     const wrap=label.querySelector('div');wrap.append(c);if(slider)wrap.append(out);
@@ -782,7 +782,7 @@ export function createGraphics(env){
       if(tab==='Resolution'&&!filter){
         add('Scale shortcuts','h3');
         for(const [name,res] of Object.entries({'Ultra performance':.33,Performance:.5,Balanced:.59,Quality:.67,'Ultra quality':.77,'Native AA':1})){
-          list.append(button(name,()=>{Object.assign(draft,{res,spatial:res===1?'Linear':'Crisp',aa:'FXAA',dyn:false,quality:'Custom'});dirty=true;apply();paint();}));
+          list.append(button(name,()=>{Object.assign(draft,{res,spatial:res===1?'Linear':'Crisp',aa:'FXAA',dyn:false,quality:'Custom'});apply();paint();}));
         }
       }
     }else if(tab==='Quick'){
@@ -839,7 +839,7 @@ export function createGraphics(env){
       const back=()=>{if(run)stop(false);else if(ui.classList.contains('gx-wide')){ui.classList.remove('gx-wide');split(0);}else close();};
       ui.querySelector('.gx-bar button').onclick=back;
       ui.oncancel=e=>{e.preventDefault();back();};
-      ui.querySelector('footer').append(button('Cancel',close),button('Revert',()=>{draft=snapshot();dirty=false;apply();paint();note('Saved preferences restored.');}),button('Apply',()=>{
+      ui.querySelector('footer').append(button('Cancel',close),button('Revert',()=>{draft=snapshot();apply();paint();note('Saved preferences restored.');}),button('Apply',()=>{
         if(rollback){accept();rollback=0;return;}
         if(draft.aspect===data.aspect&&draft.output===data.output){accept();return;}
         const b=ui.querySelector('footer button:last-child');b.textContent='Keep changes';note('Confirm the new display in 15 seconds or it will revert.');
@@ -848,7 +848,7 @@ export function createGraphics(env){
       addEventListener('keydown',e=>{if(ui.open){e.stopImmediatePropagation();if(e.key==='Escape'){e.preventDefault();back();}}},true);
     }
     try{const saved=JSON.parse(localStorage.getItem('ct3_benchmark'));if(saved?.version===1&&saved.scenes?.length===6&&Number.isFinite(saved.fps))report=saved;}catch{}
-    draft=snapshot();tab='Quick';peak=0;dirty=false;rollback=0;
+    draft=snapshot();tab='Quick';peak=0;rollback=0;
     ui.querySelector('input[type=search]').value='';ui.querySelector('footer button:last-child').textContent='Apply';
     document.body.classList.add('ct-studio');ui.showModal();ui.dataset.capture='yes';split(0);paint();note('Live preview · Changes stay local until applied.');updateMeter();
   }

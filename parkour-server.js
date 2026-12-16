@@ -28,7 +28,7 @@ module.exports = function makeParkour(ctx) {
   function leave(s) { if (!s.inPkr) return; s.inPkr = false; s.pkrRun = null; send(s, { t: 'pkrLeft' }); send(s, meState(s)); }
 
   const intList = (a, max, n) => (Array.isArray(a) ? [...new Set(a.slice(0, n).filter((i) => Number.isInteger(i) && i >= 0 && i < max))] : []);
-  const pay = (s, n, why) => { const r = s.p.pkr; n = Math.max(0, Math.round(n)); r.coins += n; r.earned += n; if (n) bump(s.p, 'pkrCoins', n); return n; };
+  const pay = (s, n) => { const r = s.p.pkr; n = Math.max(0, Math.round(n)); r.coins += n; r.earned += n; if (n) bump(s.p, 'pkrCoins', n); return n; };
 
   // ---- finishing a level or a trial ----
   function finishCourse(s, m) {

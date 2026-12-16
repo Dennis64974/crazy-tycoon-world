@@ -694,8 +694,6 @@ class BaseSim {
     p.rateSince = p.lastSim = now;
   }
 }
-// An Export Dock sells what it receives on the spot, at the ore's fixed value
-function depositGoods(p, t, n, s, share = 0) { p.stats.sold += n; gain(p, sellPrice(t, p) * n * (1 - share), s, 'catchup'); }
 // Apply production that happened while this base was not simulated (offline: 15% base, +15% per Night Shift level)
 function settleOffline(p, now = Date.now()) {
   const since = p.lastSim || p.rateSince;
@@ -771,7 +769,6 @@ function effects() {
 // 📊 T12: the multiplier categories live in shared/game.js (valueCats / valueMult); the server adds the world buffs
 const worldBuffs = () => ({ sell: effects().sell, boom: event && event.type === 'boom' ? 1.5 : 1 });
 function sellPrice(item, p) { return G.oreValue(item, p, worldBuffs()) * (p && (p.tipBoostUntil || 0) > socialNow() ? G.SOCIAL.tipBoostMult : 1); }   /* 📖 the Codex family bonus is in the Collection category; 💡 T18 tip boost */
-const inCapital = (s) => { if (s.f || s.inMine) return false; const [cx, cy] = G.chunkOf(s.x, s.y); return G.isHubChunk(cx, cy) && G.districtOfChunk(cx, cy).every((v) => v === 0); };
 
 // ===================== Payloads =====================
 // Floor Medals: re-check this run's floors (after any machine change). A floor keeps the best medal it ever reached.
@@ -795,14 +792,14 @@ function medalStr(p) { return runMedals(p).map((t) => Math.min(5, t)).join(''); 
 function meState(s) {
   const p = s.p, now = Date.now(), M = p.mine;
   return {
-    t: 'me', name: p.name, cash: p.cash, income: incomeRate(s), prod: prodRate(p), prodOre: Object.entries(p.rates.exp || {}).reduce((a, [k, r]) => a + r * G.workPoints(k), 0), net: netWorth(p), stars: p.stars, shop: p.shop, workToday: p.workDay && p.workDay.d === today() ? Math.floor(p.workDay.pts) : 0, vault: Math.floor(p.vault || 0), coreIn: Math.max(0, (p.coreReady || 0) - now), pledge: p.pledge || pledgeDefault(), inCapital: inCapital(s),
+    t: 'me', name: p.name, cash: p.cash, income: incomeRate(s), prod: prodRate(p), prodOre: Object.entries(p.rates.exp || {}).reduce((a, [k, r]) => a + r * G.workPoints(k), 0), net: netWorth(p), stars: p.stars, shop: p.shop, workToday: p.workDay && p.workDay.d === today() ? Math.floor(p.workDay.pts) : 0, vault: Math.floor(p.vault || 0), coreIn: Math.max(0, (p.coreReady || 0) - now), pledge: p.pledge || pledgeDefault(),
     contrib: Math.round(p.contrib || 0), workVote: (W.workVote && W.workVote.votes[p.id]) || null, contribRank: p.contribRank ?? -1, workShare: p.workShare ?? G.WORK_SHARE_DEFAULT, myWorks: Object.fromEntries(G.WORK_IDS.map((id) => [id, Math.round(W.workBy[id][p.id] || 0)])),
     freight: freightView(p, now), social: socialMe(p, socialNow()),
     claims: p.claims, home: p.home, quest: p.quest, medals: runMedals(p), medalN: p.medalN || 0, towerStar: towerStarSummary(p),
     stunLeft: Math.max(0, s.stunUntil - now), raid: raid.meOf(s),
     counts: Object.fromEntries(G.MACHINE_ORDER.map((k) => [k, G.countOf(p.machines, k)])),
     topLines: G.topFloorLines(p),
-    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm, inBsm: !!s.inBsm, bsm: bsmView(s), inPkr: !!s.inPkr, pkr: pkr.view(s), inPads: !!s.inPads, padsProto: pads.enabled, padLaunchPrompt: padsLaunch.needsPrompt(p) ? { erased: padsLaunch.RESET_ERASED_LIST, kept: padsLaunch.RESET_KEPT_LIST } : null, purrPl: (p.purr && p.purr.pl) || 0, floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0, run: p.run, rs: p.rs, runBest: p.runBest, vip: p.vip ? { q: p.vip.q, gf: p.vip.gf, ge: p.vip.ge } : null,
+    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm, inBsm: !!s.inBsm, bsm: bsmView(s), inPkr: !!s.inPkr, pkr: pkr.view(s), inPads: !!s.inPads, padsProto: pads.enabled, padLaunchPrompt: padsLaunch.needsPrompt(p) ? { erased: padsLaunch.RESET_ERASED_LIST, kept: padsLaunch.RESET_KEPT_LIST } : null, purrPl: (p.purr && p.purr.pl) || 0, floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0, run: p.run, rs: p.rs, vip: p.vip ? { q: p.vip.q, gf: p.vip.gf, ge: p.vip.ge } : null,
     level: p.level, xp: p.xp, xpNext: G.xpForLevel(p.level), pick: p.pick, keys: p.keys, cos: p.cos, tcos: p.tcos, ach: p.ach, daily: p.daily,
     dust: p.dust || 0, pity: p.pity || {},
     boostInv: p.boostInv,

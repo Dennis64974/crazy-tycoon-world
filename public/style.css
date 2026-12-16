@@ -97,20 +97,9 @@ kbd { background: rgba(255,255,255,.14); border-radius: 4px; padding: 0 5px; fon
 #toolbar button:hover { transform: translateY(-2px); border-color: var(--gold); }
 #toolbar button.active { background: rgba(255,210,63,.18); border-color: var(--gold); }
 
-.hb { min-width: 86px; background: rgba(255,255,255,.05); border: 2px solid transparent; border-radius: 12px; padding: 6px; cursor: pointer; text-align: center; font-size: 11px; }
-.hb .sw { width: 30px; height: 30px; margin: 0 auto 4px; border-radius: 8px; box-shadow: inset 0 -6px 0 rgba(0,0,0,.25), 0 0 12px currentColor; }
-.hb .nm { font-weight: 700; }
-.hb .cs { color: var(--gold); font-weight: 800; }
-.hb.sel { border-color: var(--gold); background: rgba(255,210,63,.14); }
-
-.hb.locked { opacity: .35; }
-
 #prompt { position: fixed; bottom: 150px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.72); padding: 9px 18px; border-radius: 999px; font-weight: 700; border: 1px solid var(--gold); white-space: nowrap; }
 #banner { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); background: rgba(127,29,29,.9); border: 1px solid var(--raid); padding: 9px 18px; border-radius: 12px; font-weight: 800; animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: .75; } }
-#channel { position: fixed; top: 45%; left: 50%; transform: translate(-50%, -50%); width: 280px; text-align: center; font-weight: 800; text-shadow: 0 2px 6px #000; }
-#channel .bar { height: 14px; background: rgba(0,0,0,.6); border-radius: 999px; overflow: hidden; border: 1px solid var(--raid); margin-top: 6px; }
-#channelFill { height: 100%; background: linear-gradient(90deg, #ff4d6d, #ffd23f); width: 0; }
 #stun { position: fixed; top: 38%; left: 50%; transform: translateX(-50%); font-family: var(--display); font-size: 34px; color: #fde047; text-shadow: 0 0 20px #38bdf8; }
 
 #minimapWrap { position: fixed; right: 14px; bottom: 14px; width: 220px; height: 220px; }
@@ -267,11 +256,8 @@ canvas.plotmap { flex: 1 1 320px; width: 100%; max-width: 520px; aspect-ratio: 1
   border: 1px solid rgba(253, 230, 138, .35); pointer-events: none; animation: netPulse 1.6s ease-in-out infinite; }
 #netNotice.hidden { display: none; }
 @keyframes netPulse { 50% { opacity: .75; } }
-/* economy v2: demand, routes, Great Works */
-.chip.demand { background: rgba(251,146,60,.2); border-color: #fb923c; color: #ffedd5; animation: netPulse 2s ease-in-out infinite; }
+/* economy v2: Great Works */
 .notice.good { background: rgba(74,222,128,.12); border-color: rgba(74,222,128,.5); }
-.demand { margin-top: 8px; padding: 8px 10px; border-radius: 10px; font-size: 13px; background: rgba(251,146,60,.14); border: 1px solid rgba(251,146,60,.55); color: #ffedd5; }
-table.mk tr.hot td { background: rgba(251,146,60,.08); }
 
 .grid.works .card .btnrow { flex-wrap: wrap; }
 .grid.works .card .btnrow select { flex: 1 1 100%; min-width: 0; font-size: 12px; }
@@ -288,8 +274,6 @@ body.looking #crosshair span { display: block; }
 .lbtab.on { flex: 1; background: rgba(255,210,63,.15); border-color: var(--gold); color: #fde68a; text-align: left; font-size: 14px; }
 
 /* tiered achievements */
-.achsum { margin: 4px 0 6px; font-size: 14px; }
-.achsum .bar { margin-top: 6px; }
 .grid.ach .card .t { font-size: 14px; }
 .achpips { display: flex; gap: 3px; margin: 4px 0 6px; flex-wrap: wrap; }
 .achpips span { width: 10px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); }
@@ -678,7 +662,6 @@ details.odds { margin: 6px 0 2px; font-size: 12px; } details.odds summary { curs
 .gkey { display: grid; place-items: center; width: 22px; opacity: .8; } .gkey kbd { font-size: 11px; }
 
 /* Perks 2.0 */
-.perk-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .perk-cur { font: 800 18px var(--display, inherit); color: #fde68a; }
 .grid.perks { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 .card.perk .t { display: flex; justify-content: space-between; gap: 6px; }
@@ -1108,12 +1091,6 @@ svg.ico { width: 1.15em; height: 1.15em; vertical-align: -0.22em; display: inlin
 #toolbar button i.tb-svg { font-size: 26px; line-height: 1; height: 28px; display: flex; align-items: center; }
 #toolbar button i.tb-svg svg.ico { width: 26px; height: 26px; vertical-align: 0; }
 #stats .row.small b { text-align: right; margin-left: 10px; }
-/* ❓ mode panels: the how-to text folds away */
-details.howto { margin-top: 6px; }
-details.howto > summary { cursor: pointer; list-style: none; color: var(--text); opacity: .75; font-weight: 600; user-select: none; }
-details.howto > summary::-webkit-details-marker { display: none; }
-details.howto > summary:hover { opacity: 1; }
-details.howto[open] > summary { margin-bottom: 4px; }
 
 /* ===== Juice (J2/J4, @claude-f 2026-12-14) ===== */
 /* J2: a big one-off gain pulses the cash counter gold (cashPulse in client.js; at most every 1.5 s) */

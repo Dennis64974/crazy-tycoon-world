@@ -193,7 +193,7 @@ export function createLife(ctx) {
   const pedHead = inst(BG(new THREE.SphereGeometry(0.155, 12, 10)), mat('#ffffff', { rough: 0.6 }), PED_N, true);
   const pedHair = inst(BG(new THREE.SphereGeometry(0.165, 12, 8, 0, TAU, 0, Math.PI * 0.55)), mat('#ffffff', { rough: 0.9 }), PED_N);
   const pedEyes = inst(BG(new THREE.SphereGeometry(0.022, 6, 5)), mat('#111827', { rough: 0.3 }), PED_N * 2);
-  const peds = Array.from({ length: PED_N }, (_, i) => ({ on: false, i, x: 0, z: 0, h: 0, th: 0, sp: 1.4, ph: 0, swing: 0, state: 'walk', st: 0, look: 0, wave: 0, waved: 0, grow: 0, look2: 0 }));
+  const peds = Array.from({ length: PED_N }, (_, i) => ({ on: false, i, x: 0, z: 0, h: 0, th: 0, sp: 1.4, ph: 0, swing: 0, state: 'walk', st: 0, look: 0, wave: 0, waved: 0, grow: 0 }));
   function dressPed(p) {
     const pick = (a) => a[Math.floor(rnd() * a.length)];
     p.cS = pick(SHIRT); p.cP = pick(PANTS); p.cK = pick(SKIN); p.cH = pick(HAIR); p.sp = 1.15 + rnd() * 0.55; p.tall = 0.92 + rnd() * 0.16;

@@ -116,7 +116,6 @@ export function createParkourMode(ctx) {
     V.killZ = C.minZ - 12; V.look = L;
   }
   function buildHub() {
-    const L = theme(0).look;
     for (const H of HUB_PORTALS) {   /* a glowing sheet between the posts, and a sign */
       const sh = mesh(new THREE.PlaneGeometry(3.6, 4.6), new THREE.MeshBasicMaterial({ color: H.c, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }), H.x, H.y, 2.3); V.portals.push({ m: sh, H });
       const sp = ctx.cachedSprite(H.name, { color: '#ffffff', size: 56, scale: 0.9 }); const s2 = new THREE.Sprite(sp.material); s2.scale.copy(sp.scale); s2.position.set(H.x, 6.1, H.y); world.add(s2);
@@ -138,7 +137,6 @@ export function createParkourMode(ctx) {
     kk(world, 'pkHeart', -2, 10.75, 5.05);   /* on top of the tall block by the bounce pad */
     kk(world, 'pkPower', 14.75, 7.5, 2.45, { ry: -Math.PI / 2 });   /* on the top step of the stairs */
     backdrop(0, -1, 6);
-    void L;
   }
   /* what you see far away: city, factory, ice peaks, a lava sea or the stars */
   function backdrop(th, minZ, maxZ) {
@@ -239,14 +237,13 @@ export function createParkourMode(ctx) {
     if (V.z < V.killZ || (V.place === 'end' && V.cp && V.z < V.cp[2] - 16)) { die('fall'); return; }
     pickups();
     if (V.ground >= 0) { const q = C.P[V.ground];
-      if (q.role === 'cp') { const c = [(q.b[0] + q.b[3]) / 2, (q.b[1] + q.b[4]) / 2, q.b[5]]; if (!V.cp || V.cp[0] !== c[0] || V.cp[1] !== c[1]) { V.cp = c; sfx('quest'); hintLine('🚩 Checkpoint!'); for (const f of V.flags) if (f.q === q) { if (f.on) f.on(); else f.m.material = greenFlag; } } }
+      if (q.role === 'cp') { const c = [(q.b[0] + q.b[3]) / 2, (q.b[1] + q.b[4]) / 2, q.b[5]]; if (!V.cp || V.cp[0] !== c[0] || V.cp[1] !== c[1]) { V.cp = c; sfx('quest'); hintLine('🚩 Checkpoint!'); for (const f of V.flags) if (f.q === q) f.on(); } }
       if (q.role === 'fin' && V.run && !V.done) finish();
       if (V.place === 'end') { V.maxZ = Math.max(V.maxZ, V.z); growEndless(); }
       if (V.run && V.run.t0 === null && q.role !== 'start' && q.role !== 'hub') startClock();
     }
     if (V.place === 'hub') hubPortals();
   }
-  const greenFlag = std('#22c55e', { side: THREE.DoubleSide });
   function moveAxis(ax, d, grounded, T) {
     if (!d) return; if (ax === 0) V.x += d; else V.y += d;
     for (const i of near) { const q = V.C.P[i]; if (!solidNow(i, q, T)) continue; const b = boxNow(i, T); if (!over(b, V.x, V.y, V.z)) continue;
@@ -284,7 +281,6 @@ export function createParkourMode(ctx) {
   const glassBit = new THREE.MeshStandardMaterial({ color: '#cffafe', transparent: true, opacity: 0.7, metalness: 0.6, roughness: 0.05 });
   function pickups() {
     const C = V.C, r = V.ph.PICK;
-    for (const i of near) void i;
     for (let i = 0; i < C.coins.length; i++) { if (V.got.has(i)) continue; const c = C.coins[i]; if (Math.abs(c[0] - V.x) > r + 0.3 || Math.abs(c[1] - V.y) > r + 0.3) continue; if (c[2] < V.z - r || c[2] > V.z + P.H + r) continue;
       V.got.add(i); const m = V.coinM[i]; if (m) { m.userData.pop = 0.35; } sfx('cash', { vol: 0.7 }); }
     for (let i = 0; i < C.gems.length; i++) { if (V.gems.has(i) || V.gemHad && V.gemHad.has(i)) continue; const g = C.gems[i]; if (Math.hypot(g[0] - V.x, g[1] - V.y) > r + 0.4 || g[2] < V.z - 0.5 || g[2] > V.z + P.H + 0.6) continue;

@@ -653,7 +653,6 @@
   }
   const medalOfProgress = (pr) => { if (pr.lines < LINES.PER_FLOOR) return 0; let t = 1; while (t < MEDALS.length && pr.frac >= MEDALS[t].at - 1e-9) t++; return t; };
   const medalCount = (med) => { let c = 0; for (const k in med || {}) c += Math.min(MEDALS.length, med[k] | 0); return c; };
-  const medalMult = (p) => 1 + MEDAL_BONUS * ((p && p.medalN) || 0);
   // ===== 📊 Multiplier categories (T12 / R2). Ore value = base price x one factor per category; categories multiply.
   // Inside a category the bonuses ADD (Side modes, Collection, World), except Prestige, which keeps its old product
   // (Ascension x Golden Ore) so nobody's income drops. A category past its soft cap grows only by log:
@@ -1413,9 +1412,7 @@
   const gunRate = (id, g, spin = 0) => { const Gn = GUNS[id], L = gunLv(g); if (Gn.rateMax) return Gn.rate + (Gn.rateMax * (1 + 0.04 * L.c) - Gn.rate) * Math.sqrt(Math.max(0, Math.min(1, spin)));   /* sqrt: fast early spin-up */ return Gn.rate * (1 + 0.04 * (id === 'rifle' ? L.c : L.r)); };
   const gunSpinUp = (id, g) => (GUNS[id].spinTime ? (1 / GUNS[id].spinTime) * (1 + 0.08 * gunLv(g).r) : 0);   // spin gained per second of firing
   const gunSpread = (id, g) => GUNS[id].spread * (id === 'shotgun' || id === 'smg' ? Math.max(0.3, 1 - 0.03 * gunLv(g).c) : 1);
-  const gunChain = (id, g) => (GUNS[id].chain ? GUNS[id].chain.n + Math.floor(gunLv(g).c / 4) : 0);
   const gunBlast = (id, g) => (GUNS[id].blast || 0) * (1 + 0.05 * gunLv(g).r);
-  const gunSplash = (id, g) => (GUNS[id].splash || 0) * (1 + 0.05 * (id === 'plasma' ? gunLv(g).c : 0));
   /* ===== 🔫 Guns 6.0 (Basement 2.0): seven new guns, gun kill tiers and gun variants =====
      🏅 Kill tiers: every gun counts its own kills (b.gk). Each tier: +10% damage with that gun and +10 more Damage levels
      you can buy (Overcharge); Silver adds +5% fire rate, Diamond +5% crit chance, Mythic the gun's own Mastery.
@@ -2789,25 +2786,25 @@
   /* the checkpoint pad you're standing on (1...), or 0 */
   const pkCpAt = (x, y, z) => { for (const q of PARKOUR.CP) if (Math.abs(z - q.h) < 0.4 && pkIn(q, q, x, y, 0.6)) return q.cp; return 0; };
   return {
-    CHANGELOG, FEEDBACK_MIN_PLAY, PARKOUR, PK, PK_SECTIONS, PK_PER_DAY, pkDayKey, pkPick, pkBuild, pkSetDay, pkAt, pkSupport, pkGround, pkHit, pkCeil, pkStep, pkCpAt,
-    MILESTONES, msDone, msCount, cosMilestone, cosUnlocked, achTiers,
+    CHANGELOG, FEEDBACK_MIN_PLAY, PARKOUR, PK, PK_SECTIONS, PK_PER_DAY, pkDayKey, pkSetDay, pkAt, pkSupport, pkGround, pkHit, pkCeil, pkStep, pkCpAt,
+    MILESTONES, msDone, msCount, cosMilestone, cosUnlocked,
     COS, COS_LIST, COS_RARITY, RARITY_ORDER, PLAYER_SLOTS, TOWER_SLOTS, SLOT_INFO, SKIN_TONES, HAIR_STYLES, HAIR_COLORS, cosOfSlot, climbOf, gateText, CRATE_POOL,
     PITY_MAX, keyChance, crateProgress, COS_ODDS, crateCosmetic, DUST_ITEMS, DUST_PRICES, craftStyle,
     TICK_MS, TICK, CHUNK, AOI, DIRS, ck, parseCk, chunkOf, districtOfChunk, dk, isHubChunk, isRoadChunk, roadAt, hubSites, spiral, districtName,
     hash2, vnoise, RAWS, tileInfo, chunkTiles, vaultOf, inVault, TOWER, footOf, inFoot, isElevTile, wallBlocks,
-    CODEX, codexStars, codexFamIds, codexFamDone, codexFamBonus, codexPage, codexNeed, codexReward, ORE_LIST,
+    CODEX, codexStars, codexFamIds, codexFamBonus, codexPage, codexNeed, codexReward, ORE_LIST,
     ITEMS, ITEM_IDS, LINES, LINE_SLOTS, V2_SLOTS, lineMachines, slotAt, usedSlots, lineCost, addonCost, MODULES, moduleFee, lineSpec, beltCap, lineThroughput, floorThroughput,
     absF, topFloorLines, topFloorReady, floorReqLv, floorReqUpg, floorReqExp, floorReqText, linePos, lineValueMult, floorOreMult, orePriceAt, beltTierFor, ORE_BASE, ERA_SETS, ORE_STEP, oreOfFloor, floorsInSet, maxFloorsFor, ascSellMult, oreValue, MACHINES, MACHINE_ORDER, machineCost, GILD_MULT, BELT_TIERS, TIER_COLORS, UPGRADER_MAX_PASSES, upgraderMult, exportBonus, holdBuyGap,
     canUpgrade, maxLevel, tierName, tierStat, upgradeCost, levelOf, upgradesSpent, countOf,
-    sideMult, pkrTowerMult, purrTowerMult, VALUE_CAPS, softCap, valueRaw, valueMult, valueCats,
-    PRISON_SHOP, OLD_TOWER_PERKS, BSM_SHOP, BSM_CORES, bsmLv, prisonLv, pmShards, pmDrops, pmSpeed, enchMax, COMBO, comboMult, MINE_CONTRACTS, contractTarget, RUSH, pickCost, MINE, BLOCKS, RANKS, rankCost, prestigeCost, rankQuota, rankReady, MINE_PACE, prestigeTier, MINING_MAX, COMBAT_MAX, MINE_XP_RATE, SKILL_XP, skillLevel, mineSellMult, mineMastery, masteryMult, mineComposition, ENCHANTS, BACKPACK, bpCap, mineSize, mineExpandCost, breakTime,
-    WEEK_TIERS, WEEK_JOBS, weekId, weekEnd, weeklyOrder, SOCIAL, freightOffer, freightTick, freightSegments, freightProject, freightForecast, QUESTS, walkSpeed, SPRINT, CORE, STAR_FLOOR_EVERY, ascendStars, ascendBonus, ASC_BONUS, RUN_MARKS, runGoals, runGoalVal, PRESTIGE_SHOP, shopLv, offlineRate, floorPrice,
-    MEDALS, MEDAL_BONUS, lineProgress, floorProgress, medalOfProgress, medalCount, mineTheme, blockColor, sc, xpForLevel, FLOOR_XP, levelReward, PICKAXES, BOOSTS, BOOST_DESC, boostText, boostMult, pickBoost, CRATE_POOLS, poolOf, poolW, rollPool, poolOdds, CRATES, LEVEL_UNLOCKS, ACH_TRACKS, achReward, ACH_TIERS, achPoints, DAILY_POOL, sumProduced, GUILD, BOSS, bossHitDamage, DAY_MS,
+    sideMult, pkrTowerMult, purrTowerMult, VALUE_CAPS, softCap, valueMult, valueCats,
+    PRISON_SHOP, OLD_TOWER_PERKS, BSM_SHOP, BSM_CORES, bsmLv, prisonLv, pmShards, pmDrops, pmSpeed, enchMax, COMBO, comboMult, MINE_CONTRACTS, contractTarget, RUSH, pickCost, MINE, BLOCKS, RANKS, rankCost, prestigeCost, rankQuota, rankReady, MINE_PACE, prestigeTier, MINING_MAX, MINE_XP_RATE, SKILL_XP, skillLevel, mineSellMult, mineMastery, masteryMult, mineComposition, ENCHANTS, BACKPACK, bpCap, mineSize, mineExpandCost, breakTime,
+    WEEK_TIERS, WEEK_JOBS, weekId, weekEnd, weeklyOrder, SOCIAL, freightOffer, freightTick, freightProject, freightForecast, QUESTS, walkSpeed, SPRINT, CORE, STAR_FLOOR_EVERY, ascendStars, ascendBonus, RUN_MARKS, runGoals, runGoalVal, PRESTIGE_SHOP, shopLv, offlineRate, floorPrice,
+    MEDALS, MEDAL_BONUS, lineProgress, floorProgress, medalOfProgress, medalCount, mineTheme, blockColor, sc, xpForLevel, FLOOR_XP, levelReward, PICKAXES, BOOSTS, boostText, boostMult, pickBoost, CRATE_POOLS, rollPool, poolOdds, CRATES, LEVEL_UNLOCKS, ACH_TRACKS, achReward, ACH_TIERS, achPoints, DAILY_POOL, sumProduced, GUILD, BOSS, bossHitDamage, DAY_MS,
     fmt, bossComboMult,
     SHINY, VIP, VIP_IDS, vipSpot,
-    BSM_WALL, bsmRoomGen, bsmRoomCheck, bsmFreeSpot, BSM_ZONES, bsmZone, bsmZoneIdx, bsmLoop, BSM_HAZ, bsmHazAt, GUN_TIERS, gunKills, gunTier, tierPerks, GUN_MASTERY, GUN_VARIANTS, VARIANT_IDS, VARIANT_FLOORS, variantCost, variantOpen, gunDef, gunCap,
-    BSM, ENEMIES, bsmRay, BSM_EYE, bsmHpMult, bsmDmgMult, bsmScrapMult, bsmBossFloor, bsmBoss, BSM_LAYOUTS, BSM_MODS, bsmPush, bsmBlocked, bsmInObs, bsmRayBox: rayBox, bsmFloorPlan, GUNS, GUN_IDS, GUN_MODS, WONDER_PARTS, wonderParts, gunChain, gunDps, GUN_MODSET, gunMod, gunSpinUp, gunSpread, gunBlast, gunSplash, gunRangeMult, OLD_MODCOST, gunLv, modCost, gunDmg, gunRate, PERKS, perkCost, bsmMaxFloor, bsmCheckpoint, bsmTowerMult, bsmCrit, bsmCritMult, bsmSpeed, bsmDodgeCd, bsmJumps,
+    BSM_WALL, bsmFreeSpot, BSM_ZONES, bsmZone, bsmZoneIdx, bsmLoop, BSM_HAZ, bsmHazAt, GUN_TIERS, gunKills, gunTier, tierPerks, GUN_MASTERY, GUN_VARIANTS, VARIANT_IDS, VARIANT_FLOORS, variantCost, variantOpen, gunDef, gunCap,
+    BSM, ENEMIES, bsmRay, BSM_EYE, bsmHpMult, bsmDmgMult, bsmScrapMult, bsmBossFloor, bsmBoss, BSM_LAYOUTS, BSM_MODS, bsmPush, bsmBlocked, bsmInObs, bsmRayBox: rayBox, bsmFloorPlan, GUNS, GUN_IDS, GUN_MODS, WONDER_PARTS, wonderParts, gunDps, gunMod, gunSpinUp, gunSpread, gunBlast, gunRangeMult, OLD_MODCOST, gunLv, modCost, gunDmg, gunRate, PERKS, perkCost, bsmMaxFloor, bsmCheckpoint, bsmTowerMult, bsmCrit, bsmCritMult, bsmSpeed, bsmDodgeCd, bsmJumps,
     combatLevel, bsmMaxHp, bsmDmgBonus, BSM_COMBO, bsmComboMult, bsmComboLabel, BSM_DROPS, BSM_DROP_IDS, BSM_PAP_MAX, bsmPapBonus, bsmPackCost, BEST_TIERS, bestTier, bestReward, BOUNTY_KINDS, bountyText, bountyReward,
-    WORKS, WORK_IDS, WORK_STAGES, WORK_TARGETS, WORK_FLOOR_K, workFloorTarget, workFloorStage, floorsBuiltOf, WORK_DAILY_FULL, WORK_OVER_CAP, workStage, workPoints, worksEffects, WORK_POINT_RATE, WORK_SHARE_DEFAULT, WORK_VOTE, CONTRIB_RANKS, contribRank,
+    WORKS, WORK_IDS, WORK_STAGES, WORK_TARGETS, workFloorTarget, workFloorStage, floorsBuiltOf, WORK_DAILY_FULL, WORK_OVER_CAP, workStage, workPoints, worksEffects, WORK_POINT_RATE, WORK_SHARE_DEFAULT, WORK_VOTE, CONTRIB_RANKS, contribRank,
   };
 });

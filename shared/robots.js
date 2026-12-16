@@ -27,7 +27,6 @@
 
   // Tier scaling via 3-of-a-kind merging: Tier 1 = x1, Tier 2 = x1.8, Tier 3 = x3.2.
   const TIER_MULTS = { 1: 1.0, 2: 1.8, 3: 3.2 };
-  const TIER_LABELS = { 1: 'Mk I', 2: 'Mk II', 3: 'Mk III' };
 
   const THEME_IDS = ['foundry', 'crystal', 'arcade', 'garden', 'ice', 'quantum'];
 
@@ -278,10 +277,10 @@
   const ROBOTS = {
     MIN_SLOTS, MAX_SLOTS, MAX_TIER, MERGE_COUNT,
     CONVEYOR_SIZE, CONVEYOR_TTL_MS,
-    SLOT_COSTS, TIER_MULTS, TIER_LABELS, THEME_IDS,
+    SLOT_COSTS, THEME_IDS,
     RARITY_ORDER, RARITIES, CATALOG, BY_ID, BY_RARITY,
     robotById, nextSlotCost, powerOf, teamMult, equipBest, findMergeable,
-    rollRarity, rollConveyor, newRobots,
+    rollConveyor, newRobots,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = ROBOTS;

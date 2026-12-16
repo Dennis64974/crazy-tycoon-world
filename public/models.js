@@ -16,7 +16,6 @@ export const PROPS = {
   lantern:   ['wooden_lantern_01', 0.55],
   hammer:    ['sledgehammer_01', 0.95],
   /* streets */
-  manhole:   ['water_manhole_cover', null],
   bin:       ['metal_trash_can', null],
   trashbag:  ['trashbag', null],
   utility:   ['utility_box_01', null],
@@ -236,7 +235,7 @@ export async function loadBlasters(map) {
 }
 /* 👁️ distance culling & lazy loading: props further than the range from the camera aren't drawn at all, and props in
    hidden mode roots (Mine, Basement) or before the first rendered frame don't even fetch their .glb/.gltf until visible. */
-const SMALL = new Set(['sWood', 'sStone', 'sFire', 'sBedroll', 'hPlanter', 'kCone', 'dStones', 'dPot', 'manhole', 'trashbag', 'oiltin', 'kBoxS', 'jerrycan', 'wetsign', 'pcrate', 'extinguisher', 'lantern', 'hammer', 'ammo', 'kCog',
+const SMALL = new Set(['sWood', 'sStone', 'sFire', 'sBedroll', 'hPlanter', 'kCone', 'dStones', 'dPot', 'trashbag', 'oiltin', 'kBoxS', 'jerrycan', 'wetsign', 'pcrate', 'extinguisher', 'lantern', 'hammer', 'ammo', 'kCog',
   'ccHydrant', 'kdCoinsM', 'pkHeart']), SMALL_K = 0.55;
 const holders = new Set();
 let _gateOpen = true;
@@ -299,7 +298,7 @@ export function createPropBatch(parent, opts = {}) {
       if (!ms || ms.cap < list.length) {
         if (ms) for (const m of ms.list) { parent.remove(m); m.dispose(); }
         const cap = Math.ceil(list.length * 1.5) + 8;
-        ms = { cap, list: t.subs.map((sb) => { const m = new THREE.InstancedMesh(sb.geo, sb.mat, cap); m.castShadow = opts.shadow !== false && key !== 'manhole'; m.receiveShadow = true; m.frustumCulled = false; m.userData.prop = true; parent.add(m); return m; }) };
+        ms = { cap, list: t.subs.map((sb) => { const m = new THREE.InstancedMesh(sb.geo, sb.mat, cap); m.castShadow = opts.shadow !== false; m.receiveShadow = true; m.frustumCulled = false; m.userData.prop = true; parent.add(m); return m; }) };
         meshes.set(key, ms);
       }
       list.forEach((p, i) => {
