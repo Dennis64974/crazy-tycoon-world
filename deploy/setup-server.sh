@@ -44,6 +44,8 @@ cat > /etc/caddy/Caddyfile <<EOF
 # Crazy Tycoon World: everything (pages + WebSocket) goes to the game server on port 3001
 $SITE {
 	encode gzip
+	@static_media path /models/* /music/* /sfx/* /tex/* /ui/*
+	header @static_media Cache-Control "public, max-age=2592000"
 	reverse_proxy localhost:3001
 }
 EOF

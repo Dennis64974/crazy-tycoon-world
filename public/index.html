@@ -14,6 +14,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="world-art.css">
+  <link rel="icon" type="image/png" href="/icon.png">
   <script type="importmap">
     { "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
   </script>
@@ -55,7 +57,14 @@
     <div id="banner" class="hidden"></div>
     <div id="channel" class="hidden"><div class="lbl">Cracking vault…</div><div class="bar"><div id="channelFill"></div></div></div>
     <div id="crosshair" class="hidden"><span></span><i class="cl l"></i><i class="cl r"></i><i class="cl t"></i><i class="cl b"></i><b class="hx"></b><em>Click to look around</em></div>
-    <div id="mapHint" class="hidden"><b>🌍 World Map</b> · drag to pan · WASD move (Shift faster) · wheel zoom · right-drag or Q/E rotate &amp; tilt · <kbd>M</kbd> / <kbd>Esc</kbd> back</div>
+    <div id="mapHint" class="hidden">
+      <span>Click a tower to focus · drag to pan · wheel to zoom · right-drag to orbit</span>
+      <button id="mapLeft" aria-label="Rotate left">↶</button>
+      <button id="mapFit" title="Frame the tower nearest the center of the map">Fit tower</button>
+      <button id="mapRight" aria-label="Rotate right">↷</button>
+      <button id="mapAbove" title="Return to overhead view">Overhead</button>
+      <button id="mapExit" aria-label="Close World Map" title="Back (M or Esc)">✕</button>
+    </div>
 
     <div id="bsmPanel" class="panel hidden">
       <div class="mp-head"><span id="bpRank" class="rank">C0</span><div><div class="t" id="bpTitle">The Basement</div><div class="small muted" id="bpCheck"></div></div></div>
@@ -100,7 +109,7 @@
       <div class="small muted mp-hint">Hold to mine · Glowing targets give 3× charge · N Nuke · F Interact · R Top</div>
       <button id="deepOpen" type="button"><span id="deepTitle">Deepworks</span><b id="deepCharge"></b><span class="bar"><span id="deepFill"></span></span><span id="deepEvent"></span></button>
     </div>
-    <div id="bossMe" class="hidden"><div class="bm-row"><span class="bm-l">❤️ YOU</span><div class="bm-track"><div id="bmHp"></div></div><span id="bmScrap">🔩 0</span></div><div class="bm-charge hidden" id="bmCharge"><div></div></div><div class="bm-ko hidden" id="bmKo">💀 KNOCKED OUT · back in <b>10</b>s</div><div class="bm-keys">F smash · F in the air: slam · hold Z: heavy slam · X: throw scrap · R: dodge · hit it from behind!</div></div>
+    <div id="bossMe" class="hidden"><div class="bm-row"><span class="bm-l">❤️ YOU</span><div class="bm-track"><div id="bmHp"></div></div><span id="bmScrap">🔩 0</span></div><div class="bm-charge hidden" id="bmCharge"><div></div></div><div class="bm-ko hidden" id="bmKo">💀 KNOCKED OUT · back in <b>12</b>s · a teammate can revive you</div><div class="bm-keys">F smash · F in the air: slam · hold Z: heavy slam · X: throw scrap · R: dodge · hit it from behind!</div></div>
     <div id="bossCombo" class="hidden"><div class="cl">⚔️ BOSS COMBO <b class="cn">0</b></div><div class="cm">×1.00</div><div class="cbarw"><div class="cbar"></div></div></div>
     <div id="comboHud" class="hidden"><div class="cl">🔥 COMBO <b class="cn">0</b></div><div class="cm">×1.00</div><div class="cbarw"><div class="cbar"></div></div></div>
     <div id="raidHud" class="hidden"></div>
@@ -158,6 +167,7 @@
         <div id="dlWin" class="dl-win hidden"><a id="dlWinA" class="dl-btn" href="/download/CrazyTycoonWorld-Portable.exe">🖥️ Download for Windows</a>
           <div class="small muted">Same game, same account, its own window. <a id="dlWinSetup" href="/download/CrazyTycoonWorld-Setup.exe">Installer version</a> · if Windows warns: <b>More info → Run anyway</b></div></div>
         <p class="safe-note">🔒 This is only an account for this game: pick a <b>new</b> password you don't use anywhere else. We never ask for your email, real name or payment details.</p>
+        <p class="small muted legal-links">By playing you agree to the <a href="/rules.html" target="_blank">rules</a> · <a href="/privacy.html" target="_blank">privacy</a> · <a href="/credits.html" target="_blank">credits</a></p>
       </form>
       <form class="auth hidden" id="recForm" method="post" action="/" autocomplete="on">
         <div class="rec-h">🔑 Reset your password</div>
@@ -186,6 +196,8 @@
   <script src="/shared/prison.js"></script>
   <script src="/shared/parkour.js"></script>
   <script src="/shared/purr.js"></script>
+  <script src="/shared/pads.js"></script>
+  <script src="/shared/robots.js"></script>
   <script type="module" src="icons.js"></script>
   <script type="module" src="client.js"></script>
 </body>

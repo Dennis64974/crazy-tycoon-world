@@ -18,3 +18,7 @@ feedback.txt
 # Third-party files whose licenses forbid redistribution: kept locally and deployed, never committed (see README "Assets")
 public/sfx/*.ogg
 public/ui/icons/
+reports.txt
+_to_delete/
+.agents/
+*.blend1

@@ -1,0 +1,289 @@
+// 🤖 TOWER-WIDE ROBOT TEAM RULES (shared by server and client; global ROBOTS).
+// Source of truth: TOWER-LOOP-DESIGN.md (Workers: robots) + TOWER-BUILD-INSTRUCTIONS.md (§2 Phase 3).
+// Pure data & pure math: 5 rarities, 18 original robots across 6 floor themes + tower-wide ('all') elites,
+// 3 -> 12 tower-wide slots (never 1/floor), tier merging (x1 / x1.8 / x3.2), Equip Best, and lobby conveyor rolls.
+(function (root) {
+  'use strict';
+
+  const MIN_SLOTS = 3;
+  const MAX_SLOTS = 12;
+  const MAX_TIER = 3;
+  const MERGE_COUNT = 3;
+  const CONVEYOR_SIZE = 4;
+  const CONVEYOR_TTL_MS = 45000;
+
+  // Costs to unlock slots 4 through 12 (index = currentSlots - 3).
+  const SLOT_COSTS = [
+    500,     // Slot 4
+    1200,    // Slot 5
+    2800,    // Slot 6
+    6500,    // Slot 7
+    15000,   // Slot 8
+    35000,   // Slot 9
+    80000,   // Slot 10
+    180000,  // Slot 11
+    400000,  // Slot 12
+  ];
+
+  // Tier scaling via 3-of-a-kind merging: Tier 1 = x1, Tier 2 = x1.8, Tier 3 = x3.2.
+  const TIER_MULTS = { 1: 1.0, 2: 1.8, 3: 3.2 };
+  const TIER_LABELS = { 1: 'Mk I', 2: 'Mk II', 3: 'Mk III' };
+
+  const THEME_IDS = ['foundry', 'crystal', 'arcade', 'garden', 'ice', 'quantum'];
+
+  // 5 Rarities with drop weights summing to 100 (55% / 27% / 12% / 5% / 1%).
+  const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary', 'mythic'];
+  const RARITIES = {
+    common:    { id: 'common',    name: 'Common',    weight: 55, chance: 0.55, color: '#94a3b8', icon: '⚙️', basePower: 0.16, costBase: 120 },
+    rare:      { id: 'rare',      name: 'Rare',      weight: 27, chance: 0.27, color: '#38bdf8', icon: '🔷', basePower: 0.38, costBase: 350 },
+    epic:      { id: 'epic',      name: 'Epic',      weight: 12, chance: 0.12, color: '#a855f7', icon: '💜', basePower: 0.80, costBase: 950 },
+    legendary: { id: 'legendary', name: 'Legendary', weight: 5,  chance: 0.05, color: '#f59e0b', icon: '🌟', basePower: 1.70, costBase: 2600 },
+    mythic:    { id: 'mythic',    name: 'Mythic',    weight: 1,  chance: 0.01, color: '#fb7185', icon: '👑', basePower: 3.80, costBase: 8500 },
+  };
+  const TOTAL_WEIGHT = RARITY_ORDER.reduce((sum, k) => sum + RARITIES[k].weight, 0);
+
+  // 18 distinct robots across the 6 themes (foundry, crystal, arcade, garden, ice, quantum) + tower-wide ('all') elites.
+  // basePower is the additive multiplier bonus at Tier 1 (e.g. 0.16 = +16% income on matching floors).
+  const CATALOG = [
+    // --- Common (6: one starter specialist per theme) ---
+    { id: 'smelter_bot',      name: 'Smelter Bot',      theme: 'foundry', rarity: 'common',    icon: '🤖', basePower: 0.16, cost: 120,
+      desc: 'Stokes Foundry belts and speeds up iron pours.' },
+    { id: 'prism_drone',      name: 'Prism Drone',      theme: 'crystal', rarity: 'common',    icon: '🛸', basePower: 0.16, cost: 125,
+      desc: 'Aligns refraction lenses across Crystal Lab chambers.' },
+    { id: 'pixel_unit',       name: 'Pixel Unit',       theme: 'arcade',  rarity: 'common',    icon: '👾', basePower: 0.16, cost: 130,
+      desc: 'Keeps Neon Arcade cabinets humming at peak combo.' },
+    { id: 'sprout_bot',       name: 'Sprout Bot',       theme: 'garden',  rarity: 'common',    icon: '🌱', basePower: 0.16, cost: 125,
+      desc: 'Mists Sky Garden planters on an exact solar rhythm.' },
+    { id: 'cryo_droid',       name: 'Cryo Droid',       theme: 'ice',     rarity: 'common',    icon: '🧊', basePower: 0.16, cost: 130,
+      desc: 'Stabilizes sub-zero rails inside the Ice Vault.' },
+    { id: 'quark_core',       name: 'Quark Core',       theme: 'quantum', rarity: 'common',    icon: '⚛️', basePower: 0.17, cost: 140,
+      desc: 'Calibrates particle emitters on Quantum floors.' },
+
+    // --- Rare (5: four theme upgrades + one tower-wide scout) ---
+    { id: 'slag_hauler',      name: 'Slag Hauler',      theme: 'foundry', rarity: 'rare',      icon: '🦾', basePower: 0.38, cost: 340,
+      desc: 'Heavy-duty Foundry loader that doubles ingot throughput.' },
+    { id: 'facet_scanner',    name: 'Facet Scanner',    theme: 'crystal', rarity: 'rare',      icon: '💎', basePower: 0.38, cost: 350,
+      desc: 'Grades raw gems for maximum Crystal Lab harvest value.' },
+    { id: 'synth_hopper',     name: 'Synth Hopper',     theme: 'arcade',  rarity: 'rare',      icon: '🕹️', basePower: 0.38, cost: 360,
+      desc: 'Syncs light banks to boost Neon Arcade payouts.' },
+    { id: 'pollen_drone',     name: 'Pollen Drone',     theme: 'garden',  rarity: 'rare',      icon: '🐝', basePower: 0.38, cost: 350,
+      desc: 'Cross-pollinates rare blooms throughout Sky Garden.' },
+    { id: 'relay_scout',      name: 'Relay Scout',      theme: 'all',     rarity: 'rare',      icon: '📡', basePower: 0.32, cost: 420,
+      desc: 'Links elevator telemetry to boost every floor in the tower.' },
+
+    // --- Epic (3: two theme specialists + one tower-wide commander) ---
+    { id: 'glacier_mech',     name: 'Glacier Mech',     theme: 'ice',     rarity: 'epic',      icon: '❄️', basePower: 0.80, cost: 950,
+      desc: 'Deep-freeze walker that supercools Ice Vault collectors.' },
+    { id: 'flux_weaver',      name: 'Flux Weaver',      theme: 'quantum', rarity: 'epic',      icon: '🌀', basePower: 0.82, cost: 1000,
+      desc: 'Entangles Quantum lines for synchronized payout surges.' },
+    { id: 'tower_marshal',    name: 'Tower Marshal',    theme: 'all',     rarity: 'epic',      icon: '🛡️', basePower: 0.72, cost: 1150,
+      desc: 'Coordinates logistics across every themed floor at once.' },
+
+    // --- Legendary (2: one Foundry titan + one tower-wide prime) ---
+    { id: 'forge_titan',      name: 'Forge Titan',      theme: 'foundry', rarity: 'legendary', icon: '🔥', basePower: 1.75, cost: 2600,
+      desc: 'Colossal molten-core walker built to dominate the Foundry.' },
+    { id: 'aegis_prime',      name: 'Aegis Prime',      theme: 'all',     rarity: 'legendary', icon: '⚡', basePower: 1.55, cost: 3200,
+      desc: 'Overcharges the entire tower grid with resonant power.' },
+
+    // --- Mythic (2: tower-wide apex elites) ---
+    { id: 'omega_mech',       name: 'Omega Mech',       theme: 'all',     rarity: 'mythic',    icon: '👑', basePower: 3.60, cost: 8500,
+      desc: 'Mythic flagship automaton revered across every prestige.' },
+    { id: 'singularity_core', name: 'Singularity Core', theme: 'all',     rarity: 'mythic',    icon: '🌌', basePower: 4.20, cost: 11000,
+      desc: 'Bends tower-wide production into an unstoppable cascade.' },
+  ];
+
+  const BY_ID = {};
+  const BY_RARITY = {};
+  for (let i = 0; i < RARITY_ORDER.length; i++) BY_RARITY[RARITY_ORDER[i]] = [];
+  for (let i = 0; i < CATALOG.length; i++) {
+    const r = CATALOG[i];
+    BY_ID[r.id] = r;
+    if (BY_RARITY[r.rarity]) BY_RARITY[r.rarity].push(r);
+  }
+
+  function robotById(id) {
+    return (typeof id === 'string' && Object.prototype.hasOwnProperty.call(BY_ID, id)) ? BY_ID[id] : null;
+  }
+
+  function nextSlotCost(slots) {
+    const cur = Number.isInteger(slots) ? slots : MIN_SLOTS;
+    if (cur >= MAX_SLOTS) return null;
+    const idx = Math.max(0, cur - MIN_SLOTS);
+    return idx < SLOT_COSTS.length ? SLOT_COSTS[idx] : null;
+  }
+
+  // Effective additive power boost for a robot instance { id, tier }.
+  // Tier 1 = x1, Tier 2 = x1.8, Tier 3 = x3.2.
+  function powerOf(inst) {
+    if (!inst || typeof inst !== 'object') return 0;
+    const def = robotById(inst.id);
+    if (!def) return 0;
+    const rawTier = Number(inst.tier);
+    const tier = Number.isInteger(rawTier) ? Math.max(1, Math.min(MAX_TIER, rawTier)) : 1;
+    const mult = TIER_MULTS[tier] || 1;
+    return Math.round(def.basePower * mult * 10000) / 10000;
+  }
+
+  // Resolve equipped robot instances from either an array of instances or a { inv, equipped } state object.
+  function resolveTeamInstances(team) {
+    if (!team) return [];
+    if (Array.isArray(team)) return team;
+    if (Array.isArray(team.inv) && Array.isArray(team.equipped)) {
+      const byUid = new Map();
+      for (let i = 0; i < team.inv.length; i++) {
+        const it = team.inv[i];
+        if (it && typeof it.uid === 'string') byUid.set(it.uid, it);
+      }
+      const out = [];
+      for (let i = 0; i < team.equipped.length; i++) {
+        const inst = byUid.get(team.equipped[i]);
+        if (inst) out.push(inst);
+      }
+      return out;
+    }
+    return [];
+  }
+
+  // Total income multiplier contributed by equipped team to a given themeId (or tower-wide 'all' when omitted).
+  // Returns >= 1 (e.g. 1.0 with no matching robots, 1.16 with +16%, 4.6 with +360%).
+  function teamMult(team, themeId) {
+    const list = resolveTeamInstances(team);
+    const target = typeof themeId === 'string' && themeId ? themeId : 'all';
+    let bonus = 0;
+    for (let i = 0; i < list.length; i++) {
+      const inst = list[i];
+      const def = inst && robotById(inst.id);
+      if (!def) continue;
+      if (def.theme === 'all' || (target !== 'all' && def.theme === target)) {
+        bonus += powerOf(inst);
+      }
+    }
+    return Math.round((1 + bonus) * 10000) / 10000;
+  }
+
+  // Picks the optimal `maxSlots` robot instance UIDs sorted by highest power (zero inventory chores).
+  // Optional `themeId` gives matching-theme and 'all' robots priority when optimizing for a specific floor.
+  function equipBest(inv, maxSlots, themeId) {
+    if (!Array.isArray(inv) || inv.length === 0) return [];
+    const cap = Math.max(0, Math.min(MAX_SLOTS, Number.isInteger(maxSlots) ? maxSlots : MIN_SLOTS));
+    if (cap === 0) return [];
+    const target = typeof themeId === 'string' && themeId && themeId !== 'all' ? themeId : null;
+
+    const scored = [];
+    const seen = new Set();
+    for (let i = 0; i < inv.length; i++) {
+      const inst = inv[i];
+      if (!inst || typeof inst.uid !== 'string' || !inst.uid || seen.has(inst.uid)) continue;
+      const def = robotById(inst.id);
+      if (!def) continue;
+      seen.add(inst.uid);
+      const pwr = powerOf(inst);
+      const applies = !target || def.theme === 'all' || def.theme === target;
+      scored.push({
+        uid: inst.uid,
+        effPower: applies ? pwr : 0,
+        rawPower: pwr,
+        isAll: def.theme === 'all' ? 1 : 0,
+        tier: inst.tier || 1,
+      });
+    }
+
+    scored.sort((a, b) =>
+      (b.effPower - a.effPower) ||
+      (b.rawPower - a.rawPower) ||
+      (b.isAll - a.isAll) ||
+      (b.tier - a.tier) ||
+      (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0)
+    );
+
+    return scored.slice(0, cap).map((s) => s.uid);
+  }
+
+  // Groups 3+ identical (id, tier < MAX_TIER) robots ready to merge into tier + 1.
+  function findMergeable(inv) {
+    if (!Array.isArray(inv) || inv.length < MERGE_COUNT) return [];
+    const buckets = new Map();
+    for (let i = 0; i < inv.length; i++) {
+      const inst = inv[i];
+      if (!inst || typeof inst.uid !== 'string' || !robotById(inst.id)) continue;
+      const tier = Number.isInteger(inst.tier) ? inst.tier : 1;
+      if (tier < 1 || tier >= MAX_TIER) continue;
+      const key = inst.id + ':' + tier;
+      let b = buckets.get(key);
+      if (!b) {
+        b = { id: inst.id, tier, nextTier: tier + 1, uids: [] };
+        buckets.set(key, b);
+      }
+      b.uids.push(inst.uid);
+    }
+
+    const groups = [];
+    buckets.forEach((b) => {
+      if (b.uids.length >= MERGE_COUNT) {
+        groups.push({
+          id: b.id,
+          tier: b.tier,
+          nextTier: b.nextTier,
+          count: b.uids.length,
+          mergesPossible: Math.floor(b.uids.length / MERGE_COUNT),
+          uids: b.uids.slice(),
+        });
+      }
+    });
+
+    groups.sort((a, b) => powerOf({ id: b.id, tier: b.nextTier }) - powerOf({ id: a.id, tier: a.nextTier }));
+    return groups;
+  }
+
+  function rollRarity(rng) {
+    const r = (typeof rng === 'function' ? rng : Math.random)() * TOTAL_WEIGHT;
+    let acc = 0;
+    for (let i = 0; i < RARITY_ORDER.length; i++) {
+      const key = RARITY_ORDER[i];
+      acc += RARITIES[key].weight;
+      if (r < acc) return key;
+    }
+    return RARITY_ORDER[RARITY_ORDER.length - 1];
+  }
+
+  let _conveyorSeq = 0;
+
+  // Generates a live Lobby Robot Conveyor offer { cid, id, rarity, cost, expiresAt, ... }.
+  function rollConveyor(rng, now) {
+    const rand = typeof rng === 'function' ? rng : Math.random;
+    const tNow = typeof now === 'number' && Number.isFinite(now) ? now : Date.now();
+    const rarity = rollRarity(rand);
+    const pool = BY_RARITY[rarity] && BY_RARITY[rarity].length ? BY_RARITY[rarity] : CATALOG;
+    const idx = Math.min(pool.length - 1, Math.floor(rand() * pool.length));
+    const def = pool[idx];
+    _conveyorSeq = (_conveyorSeq + 1) % 1000000;
+    const suffix = Math.floor(rand() * 0xffff).toString(16).padStart(4, '0');
+    return {
+      cid: 'c_' + tNow.toString(36) + '_' + _conveyorSeq + '_' + suffix,
+      id: def.id,
+      name: def.name,
+      rarity: def.rarity,
+      theme: def.theme,
+      icon: def.icon,
+      power: powerOf({ id: def.id, tier: 1 }),
+      cost: def.cost,
+      expiresAt: tNow + CONVEYOR_TTL_MS,
+    };
+  }
+
+  function newRobots() {
+    return { slots: MIN_SLOTS, inv: [], equipped: [] };
+  }
+
+  const ROBOTS = {
+    MIN_SLOTS, MAX_SLOTS, MAX_TIER, MERGE_COUNT,
+    CONVEYOR_SIZE, CONVEYOR_TTL_MS,
+    SLOT_COSTS, TIER_MULTS, TIER_LABELS, THEME_IDS,
+    RARITY_ORDER, RARITIES, CATALOG, BY_ID, BY_RARITY,
+    robotById, nextSlotCost, powerOf, teamMult, equipBest, findMergeable,
+    rollRarity, rollConveyor, newRobots,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = ROBOTS;
+  else root.ROBOTS = ROBOTS;
+})(typeof globalThis !== 'undefined' ? globalThis : window);

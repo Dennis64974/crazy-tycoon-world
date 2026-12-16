@@ -246,3 +246,151 @@ Mostly blogs, developer posts and forum threads; treat their numbers as examples
 - Social and shared goals in MMOs: https://massivelyop.com/2017/06/30/massively-overthinking-do-mmorpgs-aspire-to-pro-social-mechanics/ ,
   https://www.videogamer.com/features/helldivers-2-community-wide-orders-build-legacy-mmos ,
   https://www.engadget.com/2013/06/21/some-assembly-required-five-ways-all-games-should-support-playe/ , https://core.ac.uk/download/55642407.pdf
+
+-----------------------------------------------------------------------------------------------------------------------
+## 10. Popular Tycoon Game Compendium (2026-12-15 @gemini) — Every Major Sub-Genre & Mechanics (R31–R48)
+-----------------------------------------------------------------------------------------------------------------------
+Research across 16 landmark tycoon, automation, management, and idle games so every agent can pull proven mechanics
+into Crazy Tycoon World without copying any single title.
+
+### A. What Every Top Tycoon Teaches Us (16 Landmark Games)
+
+1. ROBLOX SANDBOX & CONVEYOR TYCOONS
+   - Miner's Haven:
+     * Core hook: Dropper -> Upgrader -> Furnace spatial optimization puzzle, quirky combinatorial item interactions
+       (e.g. overheat/cool, order-dependent multipliers), and multi-layer "Sacrifice" prestige that grants exotic relics.
+     * Lesson: Conveyor lines feel 10x deeper when upgraders have distinct rules/synergies and prestige unlocks new mechanics.
+   - Theme Park Tycoon 2:
+     * Core hook: Creative self-expression + Park Star Rating (scenery, variety, guest happiness) + showing off your
+       build to visitors on the server.
+     * Lesson: Give players a visible quality/star rating for their tower that rewards cosmetics, medals, and polish.
+   - Restaurant Tycoon 2:
+     * Core hook: Dual active/passive loop (do it by hand early, hire AI staff to automate later) + themed aesthetic
+       progression + visiting & flexing to other players.
+     * Lesson: Hiring specialists/managers with visible roles makes automation feel alive, not just a hidden multiplier.
+   - Retail Tycoon 2:
+     * Core hook: Supply-chain logistics (stock vs. demand turnover), floor layout flow, and tangible visual evolution
+       from tiny shop to mega-hypermarket.
+     * Lesson: Show clear visual evolution as floors level up and give rotating product demand so players adapt.
+   - Lumber Tycoon 2:
+     * Core hook: Physical open-world exploration & hauling rare exotic materials from dangerous/timed biomes back to
+       your plot to process for huge profit.
+     * Lesson: Timed world expeditions for exotic ore/materials bridge open-world exploration directly back into the tower.
+
+2. ROBLOX INCREMENTAL & COLLECTOR HYBRIDS
+   - Bee Swarm Simulator:
+     * Core hook: Compulsive micro-progression, NPC questlines gating map zones, and distinct late-game build
+       specializations (Red / Blue / White hive archetypes) so endgame players craft an identity.
+     * Lesson: Offer meaningful Tower Specializations (Speed / Gilded / Vault archetypes) instead of one identical meta.
+   - Pet Simulator 99:
+     * Core hook: Collection mastery, rare glowing status symbols, clear zone-to-zone power leaps, and social flex.
+     * Lesson: Visual rarity flexing (auras, shiny droppers, star ratings) and clean bulk-buy UX drive long-term goals.
+
+3. PC AUTOMATION & MANAGEMENT CLASSICS
+   - Factorio & Satisfactory:
+     * Core hook: Engineering satisfaction — diagnosing throughput bottlenecks, blueprints to eliminate tedious rebuilds,
+       and the "Horizon Effect" (each milestone tier reveals an unexpected new system like power, trains, or MAM research).
+     * Lesson: Surface bottlenecks (`Dropper vs Belt vs Dock`), provide 1-click Floor Blueprints after Ascension, and add
+       an R&D Tech Tree fed by ore samples.
+   - RollerCoaster Tycoon & Cities: Skylines:
+     * Core hook: Watching a living, bustling skyline/city thrive as a visual reward for economic mastery.
+     * Lesson: Make high-medal floors physically transform (lighting, trim, trophy pedestals) so mastery shows from outside.
+   - Two Point Hospital:
+     * Core hook: Staff with quirky traits & training, escalating mini-crises that reward active attention, and comedic
+       PA announcements / headlines that keep spreadsheet management charming.
+     * Lesson: Optional non-punishing floor emergencies + witty server news ticker add huge personality.
+   - Game Dev Tycoon:
+     * Core hook: Combinatorial topic/genre discovery, shifting market trends, and R&D investment decisions.
+     * Lesson: Rotating "Hot Ore" server market trends create fresh short-term optimization targets every 30 minutes.
+
+4. MOBILE & PURE IDLE JUGGERNAUTS
+   - Egg, Inc.:
+     * Core hook: Incoming clickable sky delivery drones (active reward in idle play), asymmetrical check-in clocks
+       (short hopper, medium vault, long contract), high-stakes Prestige, and 2–4 player Co-Op Contracts.
+     * Lesson: Sky delivery drones, tiered check-in clocks, and small-group Co-Op Contracts are gold for retention.
+   - Idle Miner Tycoon:
+     * Core hook: 3-stage internal logistics balance (Shaft -> Elevator -> Warehouse) + hired Managers with active
+       cooldown abilities (e.g. 60 s speed burst or upgrade discount).
+     * Lesson: Floor throughput meters + active-cooldown Floor Managers turn passive floors into fun micro-decisions.
+   - Cookie Clicker & AdVenture Capitalist:
+     * Core hook: Juicy exponential feedback, bulk buy toggles (`x1 / x10 / xMax / Next Milestone`), golden clickable
+       surprises, and opt-in Challenge Runs ("Born Again") that remix prestige.
+     * Lesson: Fast bulk-buy controls and opt-in Challenge Runs keep veteran players engaged for months.
+
+### B. Concrete Actionable Mechanics for Crazy Tycoon World (R31–R48)
+
+R31  Sky Delivery Drones / Active Clickable Drops (S-M). [Egg, Inc. / Cookie Clicker]
+     Glowing cargo drones fly past your tower and the Capital every 2-4 min; click or shoot one down for instant scaled
+     cash, Shards, Dust, or a rare crate key. Never punishing if ignored; huge active-play hook while watching your tower.
+
+R32  Floor Bottleneck & Throughput Meter (S). [Idle Miner Tycoon / Factorio]
+     Show a compact `Dropper -> Belt -> Dock` throughput bar on each floor console and in the Tower/Lines menu,
+     highlighting whichever stage is currently bottlenecking the line so players immediately know what to upgrade next.
+
+R33  Hired Floor Managers with Active Cooldown Abilities (M). [Idle Miner Tycoon / Two Point Hospital]
+     Let players assign 1 of 3 quirky managers per floor (or tower-wide squad): Overclocker (active 30 s x2 drop speed),
+     Appraiser (+15% gilded chance), or Bargain Boss (-10% upgrade costs on that floor for 30 s). Adds active bursts and
+     personality to floors.
+
+R34  Multi-Stage "Super-Ascension" / Relic Layer (L) [ASK]. [Miner's Haven Sacrifice / Egg, Inc. Enlightenment]
+     A second prestige layer unlocked at Ascension 5+: resets Ascensions/Stars in exchange for permanent Exotic Relics
+     and a unique skyline aura. Needs user sign-off on economy pacing before starting.
+
+R35  Combinatorial Upgrader Rules (M-L) [ASK]. [Miner's Haven]
+     Special Ore Upgraders with order/state effects (e.g. Overheat x3 then Cryo Chiller x2.5). Ties into U9 conveyor
+     rework; wait for U9 direction.
+
+R36  Tower Star Rating (1★–5★) & Showroom Appeal (S-M). [Theme Park Tycoon 2 / Restaurant Tycoon 2]
+     Compute a live 1★–5★ Tower Rating from equipped tower cosmetics, Floor Medals, fitted modules, and weekly visitor
+     likes. Higher Star Ratings increase Tower VIP spawn rate and boost visitor tip payouts, making cosmetics gameplay-felt
+     without being pay-to-win.
+
+R37  Asymmetrical Check-In Clocks (S-M). [Egg, Inc. / Idle Miner Tycoon]
+     Complement the main Tower Vault with a fast 20-min "Express Hopper" (small instant bonus + XP when emptied) and a
+     24-hour "Daily Shipment" crate, giving both quick 2-minute check-ins and daily sessions distinct payoffs.
+
+R38  Dynamic Server Market Trends — "Hot Ores" (S-M). [Game Dev Tycoon / Retail Tycoon 2]
+     Every 30 minutes, 2 ore families go "🔥 Hot Demand (+40% sell value)" server-wide (shown in HUD, Tower panel, and
+     chat). Rewards players who adapt by upgrading those floors or swapping Speed/Value modules.
+
+R39  Optional Floor Mini-Emergencies / Surges (S-M). [Two Point Hospital / Factorio]
+     Occasional positive-only floor events: "⚡ Power Surge" (press E at the floor console within 60 s for 45 s of x3
+     output) or "🎩 VIP Rush" (2 VIPs arrive together). Missing one has zero penalty; catching one feels electric.
+
+R40  Timed Exotic Biome Expeditions (M-L). [Lumber Tycoon 2]
+     Every hour, a temporary Exotic Rift (Volcanic Crater / Crystal Cavern / Sunken Vault) opens near the Capital for
+     10 min. Players mine/haul glowing exotic ore chunks back to their tower's Export Dock for massive one-off payouts
+     and exclusive cosmetics.
+
+R41  Tower Specialization Archetypes (M). [Bee Swarm Simulator]
+     At Ascension 1+, let players pick 1 of 3 switchable Tower Specializations: Speed Syndicate (faster belts/droppers +
+     stronger Mountain Express), Gilded Guild (higher gilded chance + Codex/Luck synergy), or Vault Baron (higher offline
+     rate, VIP payouts & Express Hopper).
+
+R42  1-Click Floor Blueprints (Copy / Apply Modules) (S). [Miner's Haven / Factorio]
+     Add "Copy Floor Setup" and "Apply Module Blueprint to Floor / All Floors" buttons in the Modules & Lines menus so
+     re-fitting lines after an Ascension takes 1 click instead of 50.
+
+R43  Live Server Headlines / Comedic Tycoon News Ticker (S). [Two Point Hospital / Cookie Clicker]
+     A sleek, toggleable scrolling ticker in the Capital / HUD mixing real server news (Hot Ores, Shiny drops, Ascensions,
+     Tower of the Week) with witty tycoon headlines.
+
+R44  Small-Group Co-Op Tower Contracts (2–4 Players) (M). [Egg, Inc. Co-Op Contracts]
+     Let 2–4 guildmates or friends join a shared 24-hour shipping contract with 3 tiered rewards (crate keys, Dust, Stars)
+     and a live contribution bar.
+
+R45  Visual Floor Mastery Evolution (S-M). [Theme Park Tycoon 2 / Retail Tycoon 2]
+     As a floor earns Bronze -> Silver -> Gold -> Diamond medals, visibly upgrade its trim glow, ceiling accent strips,
+     and a holographic floor trophy pedestal so mastered floors look genuinely prestigious.
+
+R46  R&D Tech Tree (Ore Sample Research) (M-L). [Game Dev Tycoon / Satisfactory MAM]
+     Spend shipped ore samples (tracked in Ore Codex) to research permanent QoL & cross-mode tech upgrades (faster
+     elevator, auto-collect vault, drone radar, VIP magnet, wider module discounts).
+
+R47  Bulk Buy & "Next Milestone" Upgrade Toggles (S). [AdVenture Capitalist / Cookie Clicker]
+     Add `x1 / x10 / xMax / Next` quantity toggles to floor consoles and the Lines menu so upgrading dozens of machines
+     feels snappy and satisfying.
+
+R48  Opt-In Ascension Challenge Runs (M). [Cookie Clicker Born Again / Egg, Inc. Enlightenment]
+     When Ascending, let players optionally toggle a Challenge Mutator ("No Boosts", "Half Belt Speed", "5-Line Cap").
+     Completing the run awards a unique prestige badge, exclusive cosmetic, and permanent +Star bonus.

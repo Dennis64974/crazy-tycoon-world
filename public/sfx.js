@@ -13,7 +13,7 @@
 //   fx.play('cash'); fx.play('stomp', { x, z }); fx.step('metal'); fx.listener(x, z, yaw); fx.tick({ where, night, busy });
 /* J3 ka-ching ladder: +1 semitone per purchase within `win` s of the last one, back to the root after a pause, capped at `cap` (1 octave). Pure. */
 export function ladderStep(lad, t, win = 1.5, cap = 12) { lad.n = t - lad.t < win ? Math.min(cap, lad.n + 1) : 0; lad.t = t; return lad.n; }
-export function createSfx({ ctx, volume, ambience, onBig }) {
+export function createSfx({ ctx, volume, ambience, onBig, grid }) {
   let a = null, bus, uiIn, worldIn, sendRoom, sendCave, noiseBuf, pinkBuf, amb = null, nextAmbEvent = 0, nextGust = 0;
   const L = { x: 0, z: 0, yaw: 0 }, last = {};
   let vmul = 1;   /* frequent sounds vary more (feedback: effects too repetitive) */
@@ -24,6 +24,9 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
   const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
   let pmul = 1;   /* J3: pitch multiplier of the sound being played (purchase ladder); tone/bell/samples read it, like vmul */
   const LADDER = new Set(['buy', 'upgrade']), ladder = { t: -9, n: 0 };
+  /* T21 (R29): round-robin. Frequent synth sounds step through 4 voicings (pitch + tone colour) in turn, on top of VARY's random wobble;
+     QUANT sounds (tower sell chimes) wait for the music's next 16th note (music.grid()) so a busy tower plays in time with the soundtrack. */
+  const RR = {}, RR_P = [1, 1.045, 0.965, 1.09], RR_F = [7000, 4200, 10500, 5600], QUANT = new Set(['dock', 'dockGild']);
 
   // ---------- set-up ----------
   function impulse(secs, decay, bright) {   // a generated reverb tail: filtered noise, a short pre-delay, a few early reflections
@@ -282,7 +285,8 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
 
   function play(name, o = {}) {
     const fn = D[name] || D[ALIAS[name]]; if (!fn || !(volume() > 0) || !ready(true)) return;
-    const t = a.currentTime + 0.005, gap = GAP[name] ?? 0.02;
+    let t = a.currentTime + 0.005; const gap = GAP[name] ?? 0.02;
+    if (QUANT.has(name) && grid) { const g = grid(); if (g && g.step > 0.04) t = g.t0 + Math.ceil((t - g.t0) / g.step) * g.step + 0.002; }   /* T21: on the beat grid (at most one 16th late) */
     if (last[name] && t - last[name] < gap) return; last[name] = t;
     if (name === 'click' && last.tab && t - last.tab < 0.1) return;   /* a tab button already played its tab sound */
     let k = (o.vol ?? 1) * (TRIM[name] || 1) * volume(), pan = o.pan || 0;
@@ -293,9 +297,10 @@ export function createSfx({ ctx, volume, ambience, onBig }) {
     }
     if (!admit(name, t, k)) return;
     pmul = LADDER.has(name) ? Math.pow(2, ladderStep(ladder, t) / 12) : 1;   /* J3: held / quick repeat buys climb the scale (only admitted plays count) */
+    const rr = VARY[name] && !LADDER.has(name) ? (RR[name] = ((RR[name] ?? Math.floor(Math.random() * 4)) + 1) % 4) : -1; if (rr >= 0 && !SAMPLES[name]) pmul = RR_P[rr];   /* T21 round-robin voicing (recorded samples already rotate files) */
     { const r = recent[name] && t - recent[name].t < 1.5 ? recent[name] : (recent[name] = { t, n: 0 }); r.t = t; r.n = Math.min(10, r.n + 1); if (r.n > 3 && !BIG[name]) k *= 1 / (1 + 0.07 * (r.n - 3)); }   /* the same sound over and over gets a little softer */
     let out = UI.has(name) ? uiIn : worldIn;
-    if (!UI.has(name) && VARY[name]) { const tf = a.createBiquadFilter(); tf.type = 'lowpass'; tf.frequency.value = 3500 + Math.random() * 9000; tf.Q.value = 0.5 + Math.random() * 0.6; tf.connect(out); out = tf; k *= 0.88 + Math.random() * 0.24; }   /* a slightly different colour every time */
+    if (!UI.has(name) && VARY[name]) { const tf = a.createBiquadFilter(); tf.type = 'lowpass'; tf.frequency.value = rr >= 0 ? RR_F[rr] * (0.8 + Math.random() * 0.4) : 3500 + Math.random() * 9000; tf.Q.value = 0.5 + Math.random() * 0.6; tf.connect(out); out = tf; k *= 0.88 + Math.random() * 0.24; }   /* a slightly different colour every time */
     if (pan) { const p = a.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(out); out = p; }
     vmul = VARY[name] || 1; try { if (!sample(name, t, out, k / (TRIM[name] || 1))) fn(t, out, k, o); } catch {} vmul = 1; pmul = 1;
     if (BIG[name] && onBig) onBig(BIG[name]);

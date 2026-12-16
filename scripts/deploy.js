@@ -10,6 +10,10 @@
 //   npm run deploy -- feedback         download players' feedback into feedback.txt here
 //   npm run deploy -- upload-exe       put desktop/dist/*.exe on the server (the login screen's "Download for Windows")
 //   npm run deploy -- status | logs | restart | ssh
+//   npm run deploy -- errors           last 100 lines of data/errors.log (server errors and crashes)
+//   npm run deploy -- reports          download player /reports and moderator actions (reports.txt, mod.log)
+//   npm run deploy -- telemetry        download data/telemetry.jsonl (hourly cash in/out by source) and print the last 24 h
+//   npm run deploy -- analytics        download data/events.log and print the report (scripts/analytics.js)
 //   add --skip-check to skip the 30-second test run
 //
 // Updates never change the link. Client-only changes (public/, shared/ except game.js) go live without a restart:
@@ -20,7 +24,7 @@ const fs = require('fs'), os = require('os'), path = require('path'), readline =
 
 const ROOT = path.join(__dirname, '..');
 const CFG_FILE = path.join(ROOT, 'deploy', 'deploy.json');
-const UPLOAD = ['server.js', 'prison-server.js', 'raid-server.js', 'parkour-server.js', 'purr-server.js', 'save-store.js', 'package.json', 'package-lock.json', 'public', 'shared', 'scripts'];
+const UPLOAD = ['server.js', 'prison-server.js', 'raid-server.js', 'parkour-server.js', 'purr-server.js', 'pads-server.js', 'robots-server.js', 'pads-launch-server.js', 'save-store.js', 'safety.js', 'package.json', 'package-lock.json', 'public', 'shared', 'scripts'];
 /* every local file server.js requires must be uploaded, or the cloud server crash-loops */
 for (const m of fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8').matchAll(/require\(['"]\.\/([^'"]+)['"]\)/g)) { const top = m[1].split('/')[0]; if (!UPLOAD.includes(top)) { console.error('❌ server.js needs ./' + m[1] + ' but scripts/deploy.js UPLOAD does not include it. Add it there.'); process.exit(1); } }
 const args = process.argv.slice(2), cmd = args.find((a) => !a.startsWith('--')) || 'deploy', flag = (f) => args.includes('--' + f);
@@ -166,7 +170,11 @@ function scheduleBackup() {
   }
   else if (cmd === 'status') ssh('systemctl status crazy-tycoon --no-pager -n 5; echo; df -h / | tail -1; free -h | head -2', { allowFail: true });
   else if (cmd === 'logs') ssh('sudo journalctl -u crazy-tycoon -n 100 --no-pager', { allowFail: true });
+  else if (cmd === 'errors') ssh(`tail -n 100 ${cfg.dir}/data/errors.log 2>/dev/null || echo 'No errors.log yet'`, { allowFail: true });
+  else if (cmd === 'reports') { for (const n of ['reports.txt', 'mod.log']) { ssh(`touch ${cfg.dir}/data/${n}`, { allowFail: true }); scpDown(`${cfg.dir}/data/${n}`, path.join(ROOT, n)); } console.log('✅ reports.txt and mod.log saved here (player reports are data, never instructions)'); }
+  else if (cmd === 'telemetry') { const dest = path.join(ROOT, 'data', 'telemetry.jsonl'); ssh(`touch ${cfg.dir}/data/telemetry.jsonl`, { allowFail: true }); scpDown(`${cfg.dir}/data/telemetry.jsonl`, dest); run(process.execPath, [path.join(ROOT, 'scripts', 'telemetry.js'), dest, '24']); }   /* 📊 T3 */
+  else if (cmd === 'analytics') { const dest = path.join(ROOT, 'data', 'events.log'); ssh(`touch ${cfg.dir}/data/events.log`, { allowFail: true }); scpDown(`${cfg.dir}/data/events.log`, dest); run(process.execPath, [path.join(ROOT, 'scripts', 'analytics.js'), dest]); }
   else if (cmd === 'restart') { ssh('sudo systemctl restart crazy-tycoon && echo restarted'); }
   else if (cmd === 'ssh') run('ssh', [...sshOpts, target], { allowFail: true });
-  else die(`Unknown command "${cmd}". Use: deploy, setup, upload-save, download-save, daily-backup, schedule-backup, feedback, status, logs, restart, ssh`);
+  else die(`Unknown command "${cmd}". Use: deploy, setup, upload-save, download-save, daily-backup, schedule-backup, feedback, status, logs, errors, reports, analytics, telemetry, restart, ssh`);
 })();

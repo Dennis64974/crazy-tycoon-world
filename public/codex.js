@@ -9,7 +9,7 @@ const FRESH_MS = 1600;
 
 export function createCodexUI(ctx) {
   const { send, el, fmt, sfx, toast } = ctx;
-  let data = null, got = 0, asked = -1e9, page = null;
+  let data = null, got = 0, asked = -1e9, page = null, prevFound = -1, prevHave = -1, barFlash = 0, pageFlash = 0;
   const fresh = new Map();   // 'o12' / 'g12' -> time it was found (colour-in animation)
   const starBump = {};       // idx -> stars from events newer than the last full codex
   injectStyle();
@@ -27,8 +27,8 @@ export function createCodexUI(ctx) {
     for (const [k, idx, v] of ev) {
       if (k === 'c') continue;   // page checkpoints: the server toasts the reward itself
       cnt[k] && cnt[k].push([idx, v]);
-      if (k === 'd') { fresh.set('o' + idx, now); if (data && !data.n.has(idx)) data.n.set(idx, 1); }
-      if (k === 'g') { fresh.set('g' + idx, now); if (data) data.g.add(idx); }
+      if (k === 'd') { fresh.set('o' + idx, now); if (data && !data.n.has(idx)) data.n.set(idx, 1); barFlash = now; pageFlash = now; }
+      if (k === 'g') { fresh.set('g' + idx, now); if (data) data.g.add(idx); barFlash = now; pageFlash = now; }
       if (k === 'd' || k === 's') starBump[idx] = Math.max(starBump[idx] || 0, v || 0);
     }
     const name = (idx) => G.ITEMS[G.ORE_LIST[idx]].name, total = cnt.d.length + cnt.g.length + cnt.s.length;
@@ -39,7 +39,11 @@ export function createCodexUI(ctx) {
       const parts = [cnt.d.length && `${cnt.d.length} new ore${cnt.d.length > 1 ? 's' : ''}`, cnt.g.length && `${cnt.g.length} gilded`, cnt.s.length && `${cnt.s.length} mastery star${cnt.s.length > 1 ? 's' : ''}`].filter(Boolean);
       toast(`📖 Codex: ${parts.join(', ')}!`, 'info');
     }
-    if (total) sfx(cnt.d.length || cnt.g.length ? 'gem' : 'medal');
+    if (total) {
+      const disc = cnt.d.length || cnt.g.length;
+      sfx(disc ? 'gem' : 'medal');
+      if (disc) setTimeout(() => sfx('coin'), 120);   /* B27: two-note rewarding discovery chime */
+    }
     if (ctx.modalKind() === 'codex') { if (now - asked > 1500) { asked = now; send({ t: 'codex' }); } ctx.renderModal(); }
   }
 
@@ -54,36 +58,46 @@ export function createCodexUI(ctx) {
     if (!data) { body.append(el('div', { class: 'small muted' }, 'Opening the Codex…')); return; }
     const C = G.CODEX, top = Math.min(C.SETS - 1, Math.max(data.top, me.asc || 0)), all = C.SETS * C.PAGE;
     let found = 0; for (let e = 0; e <= top; e++) found += pageCount(e);
+    if (prevFound >= 0 && found > prevFound) barFlash = now;
+    prevFound = found;
     if (page === null || page > C.SETS - 1) page = Math.min(top, me.asc || 0);
     const famBonus = []; for (let e = 0; e <= top; e++) for (let t = 0; t < G.ORE_BASE.length; t++) if (famDone(e, t)) famBonus.push([e, t]);
+    const totFlash = now - barFlash < 900 ? ' cx-flash' : '';
     body.append(el('div', { class: 'small muted' }, `Ship an ore to discover it; its ✨ gilded variant counts too. Mastery ★ at ${C.STARS.map((x) => fmt(x)).join(' / ')} shipped. All ${G.CODEX.PER / G.ORE_BASE.length} grades of a family at ★${C.FAM_STAR}: +${Math.round(C.FAM_BONUS * 100)}% value for that family's ore. Kept forever (Ascension too).`),
-      el('div', { class: 'cx-total' }, el('b', {}, `${fmt(found)} / ${fmt(all)} found (${(found / all * 100).toFixed(1)}%)`), el('span', { class: 'small muted' }, ` · 🏅 family bonuses: ${famBonus.length}`)),
-      el('div', { class: 'bar' }, el('div', { style: `width:${Math.min(100, found / all * 100)}%;background:linear-gradient(90deg,#fbbf24,#f472b6)` })));
+      el('div', { class: 'cx-total' }, el('b', {}, `${fmt(found)} / ${fmt(all)} found (${(found / all * 100).toFixed(1)}%)`), el('span', { class: 'small muted' }, ` · 🏅 family bonuses: ${famBonus.length}${famBonus.length ? ` (+${famBonus.length * Math.round(C.FAM_BONUS * 100)}% across ${famBonus.length} families)` : ''}`)),
+      el('div', { class: 'bar cx-bar' + totFlash }, el('div', { style: `width:${Math.min(100, found / all * 100)}%;background:linear-gradient(90deg,#fbbf24,#f472b6)` })));
     // page picker: every set you can reach, the next one as a teaser, the rest hidden
     body.append(el('div', { class: 'lbtabs cx-pages' }, ...Array.from({ length: Math.min(C.SETS, top + 2) }, (_, e) => {
       const lock = e > top, n = lock ? 0 : pageCount(e), set = G.ERA_SETS[e];
-      return el('button', { class: 'lbtab' + (page === e ? ' on' : ''), title: lock ? 'Ascend to open this page' : `${n} / ${C.PAGE}`, onclick: () => { if (page !== e) { page = e; sfx('click'); ctx.renderModal(); } } },
+      return el('button', { class: 'lbtab' + (page === e ? ' on' : ''), title: lock ? 'Ascend to open this page' : `${n} / ${C.PAGE}`, onclick: () => { if (page !== e) { page = e; prevHave = -1; sfx('click'); ctx.renderModal(); } } },
         lock ? `🔒 ${set.name}` : `${set.name} ${Math.round(n / C.PAGE * 100)}%`);
     })));
     const e = page, set = G.ERA_SETS[e], lock = e > top, have = lock ? 0 : pageCount(e), paid = data.ck[e] || 0;
+    if (prevHave >= 0 && have > prevHave) pageFlash = now;
+    prevHave = have;
+    const pgFlash = now - pageFlash < 900 ? ' cx-flash' : '';
     body.append(el('h3', { style: `color:${set.trim || '#a5d8ff'}` }, `${set.name} page: ${have} / ${C.PAGE}`),
-      el('div', { class: 'bar cx-pbar' }, el('div', { style: `width:${have / C.PAGE * 100}%;background:${set.trim || '#38bdf8'}` }),
+      el('div', { class: 'bar cx-bar cx-pbar' + pgFlash }, el('div', { style: `width:${have / C.PAGE * 100}%;background:${set.trim || '#38bdf8'}` }),
         ...C.CKS.map((c) => el('i', { class: 'cx-mark', style: `left:${c.at * 100}%` }))),
       el('div', { class: 'cx-cks' }, ...C.CKS.map((c, i) => el('span', { class: 'cx-ck' + (i < paid ? ' done' : have >= G.codexNeed(i) ? ' ready' : '') },
         `${i < paid ? '✅' : '🎁'} ${Math.round(c.at * 100)}% (${G.codexNeed(i)}): ${G.codexReward(c)}`))));
     if (lock) body.append(el('div', { class: 'notice' }, `🔒 Ascend to the ${set.name} floor set to start this page. Every ore here is still a mystery…`));
     const grid = el('div', { class: 'cx-grid' });
+    const bonusPct = Math.round(C.FAM_BONUS * 100);
     for (let t = 0; t < G.ORE_BASE.length; t++) {
       const ids = G.codexFamIds(e, t), stars3 = ids.filter((_, g) => starsOf(idxOf(e, t, g)) >= C.FAM_STAR).length, done = stars3 === ids.length, known = ids.some((_, g) => data.n.has(idxOf(e, t, g)));
-      grid.append(el('div', { class: 'cx-fam' + (done ? ' done' : ''), title: `All ${ids.length} grades at ★${C.FAM_STAR}: +${Math.round(C.FAM_BONUS * 100)}% value for this family` },
-        known ? G.ORE_BASE[t].name : '???', el('span', { class: 'small' }, done ? ` 🏅 +${Math.round(C.FAM_BONUS * 100)}%` : ` ★${C.FAM_STAR} ${stars3}/${ids.length}`)));
+      grid.append(el('div', { class: 'cx-fam' + (done ? ' done' : ''), title: `All ${ids.length} grades at ★${C.FAM_STAR}: +${bonusPct}% value for this family` },
+        known ? G.ORE_BASE[t].name : '???', el('span', { class: 'small' }, done ? ` 🏅 +${bonusPct}% active` : ` ★${C.FAM_STAR} ${stars3}/${ids.length}`)));
       ids.forEach((id, g) => {
         const idx = idxOf(e, t, g), it = G.ITEMS[id], n = data.n.get(idx) || 0, k = starsOf(idx), on = n > 0 || k > 0, gd = data.g.has(idx);
-        const next = C.STARS[k], tip = on ? `${it.name}\nShipped: ${fmt(n)}${next ? `\nNext ★ at ${fmt(next)}` : '\nFully mastered!'}${gd ? '\n✨ Gilded variant found' : '\n✨ Gilded variant: not seen yet (higher Mk droppers make more)'}` : 'Not discovered yet: ship it to fill this slot';
-        grid.append(el('div', { class: 'cx-cell' + (on ? ' on' : ''), title: tip },
+        const baseP = it.price || 0, effP = done ? baseP * (1 + C.FAM_BONUS) : baseP;
+        const next = C.STARS[k], priceLine = done ? `Value: $${fmt(baseP)} → $${fmt(effP)} (+${bonusPct}% family bonus)` : `Base value: $${fmt(baseP)}`;
+        const tip = on ? `${it.name}\n${priceLine}\nShipped: ${fmt(n)}${next ? `\nNext ★ at ${fmt(next)}` : '\nFully mastered!'}${gd ? '\n✨ Gilded variant found' : '\n✨ Gilded variant: not seen yet (higher Mk droppers make more)'}` : 'Not discovered yet: ship it to fill this slot';
+        grid.append(el('div', { class: 'cx-cell' + (on ? ' on' : '') + (done && on ? ' fam-on' : ''), title: tip },
           el('span', { class: 'cx-gem' + (on ? ' on' : ''), style: on ? `--c:${it.color};${anim('o' + idx)}` : '' }),
           el('span', { class: 'cx-gem gild' + (gd ? ' on' : ''), style: gd ? anim('g' + idx) : '' }),
           el('div', { class: 'cx-name' }, on ? it.name.replace(set.prefix, '') : '???'),
+          on ? el('div', { class: 'cx-price' + (done ? ' bonus' : '') }, `$${fmt(effP)}${done ? ` (+${bonusPct}%)` : ''}`) : null,
           el('div', { class: 'cx-stars' + (k >= C.STARS.length ? ' max' : '') }, on ? starText(k) : '')));
       });
     }
@@ -103,26 +117,34 @@ function injectStyle() {
   st.textContent = `
 .cx-total{margin-top:8px}
 .cx-pages{flex-wrap:wrap;max-height:84px;overflow:auto}
+.cx-bar > div{transition:width .55s cubic-bezier(.22,1,.36,1)}
+.cx-bar.cx-flash{box-shadow:0 0 12px rgba(251,191,36,.75);animation:cxBarFlash .85s ease-out}
 .cx-pbar{position:relative}
 .cx-mark{position:absolute;top:-2px;bottom:-2px;width:2px;background:rgba(255,255,255,.7)}
 .cx-cks{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px}
 .cx-ck{font-size:12px;padding:2px 8px;border-radius:10px;background:rgba(255,255,255,.06);opacity:.75}
 .cx-ck.done{opacity:1;background:rgba(74,222,128,.18)}
 .cx-ck.ready{opacity:1;background:rgba(251,191,36,.25)}
-.cx-grid{display:grid;grid-template-columns:110px repeat(5,1fr);gap:4px;align-items:stretch}
+.cx-grid{display:grid;grid-template-columns:110px repeat(5,minmax(0,1fr));gap:4px;align-items:stretch}
 .cx-fam{font-weight:700;font-size:12px;display:flex;flex-direction:column;justify-content:center;opacity:.85}
 .cx-fam.done{color:#fbbf24;opacity:1}
-.cx-cell{position:relative;background:rgba(0,0,0,.35);border-radius:8px;padding:6px 4px 4px;text-align:center;min-height:62px}
+.cx-cell{position:relative;background:rgba(0,0,0,.35);border-radius:8px;padding:6px 4px 4px;text-align:center;min-height:70px;border:1px solid transparent;transition:background .25s,border-color .25s}
 .cx-cell.on{background:rgba(255,255,255,.07)}
+.cx-cell.fam-on{border-color:rgba(251,191,36,.35);background:linear-gradient(180deg,rgba(251,191,36,.10),rgba(255,255,255,.05))}
 .cx-gem{display:inline-block;width:22px;height:22px;clip-path:polygon(50% 0,100% 38%,80% 100%,20% 100%,0 38%);background:#1b1f27;box-shadow:inset 0 0 0 2px #2a2f3a}
-.cx-gem.on{background:var(--c);filter:drop-shadow(0 0 4px var(--c));animation:cxIn 1.6s ease-out both}
+.cx-gem.on{background:var(--c);filter:drop-shadow(0 0 4px var(--c));animation:cxIn 1.6s cubic-bezier(.22,1,.36,1) both}
 .cx-gem.gild{position:absolute;top:4px;right:4px;width:11px;height:11px}
-.cx-gem.gild.on{background:linear-gradient(135deg,#fff7c2,#fbbf24 50%,#b45309);--c:#fbbf24;animation:cxIn 1.6s ease-out both}
+.cx-gem.gild.on{background:linear-gradient(135deg,#fff7c2,#fbbf24 50%,#b45309);--c:#fbbf24;animation:cxIn 1.6s cubic-bezier(.22,1,.36,1) both}
 .cx-name{font-size:11px;line-height:1.15;margin-top:2px;word-break:break-word}
 .cx-cell:not(.on) .cx-name{color:#5b6372;letter-spacing:2px}
+.cx-price{font-size:10px;line-height:1.2;color:#94a3b8;font-variant-numeric:tabular-nums;margin-top:1px}
+.cx-price.bonus{color:#fde68a;font-weight:700}
 .cx-stars{font-size:11px;color:#fbbf24;letter-spacing:1px}
 .cx-stars.max{color:#f472b6;text-shadow:0 0 6px #f472b6}
-@keyframes cxIn{0%{background:#1b1f27;transform:scale(.6);filter:none}45%{transform:scale(1.45);filter:drop-shadow(0 0 12px #fff) brightness(1.8)}100%{transform:scale(1)}}
+@keyframes cxIn{0%{background:#1b1f27;transform:scale(.55);filter:grayscale(1) brightness(.5)}42%{transform:scale(1.48);filter:drop-shadow(0 0 14px #fff) saturate(1.8) brightness(1.75)}100%{transform:scale(1);filter:drop-shadow(0 0 4px var(--c))}}
+@keyframes cxBarFlash{0%{filter:brightness(1.9)}100%{filter:brightness(1)}}
+@media (max-width:560px){.cx-grid{grid-template-columns:repeat(5,minmax(0,1fr))}.cx-fam{grid-column:1 / -1;flex-direction:row;justify-content:space-between;align-items:center;padding:4px 2px 0}}
+@media (prefers-reduced-motion:reduce){.cx-gem.on,.cx-gem.gild.on,.cx-bar.cx-flash{animation:none}.cx-bar > div{transition:none}}
 `;
   document.head.append(st);
 }

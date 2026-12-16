@@ -13,7 +13,10 @@
     "test:prison-server": "node scripts/test-prison-server.js",
     "test:parkour": "node scripts/test-parkour.js",
     "test:recovery": "node scripts/test-recovery.js",
-    "test:basement": "node scripts/test-basement-server.js"
+    "test:basement": "node scripts/test-basement-server.js",
+    "test:pads": "node scripts/test-pads.js",
+    "test:robots": "node scripts/test-robots.js",
+    "test:pads-launch": "node scripts/test-pads-launch.js"
   },
   "dependencies": {
     "three": "^0.170.0",

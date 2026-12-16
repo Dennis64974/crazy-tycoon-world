@@ -28,9 +28,9 @@ const approx = (a, b, msg) => assert.ok(Math.abs(a - b) <= 1e-9 * Math.max(1, Ma
   approx(P.ppc(r, 1000), 4.0, 'pet mult scales Thousand Paws flat PpC');
 
   r.n[0] = 150;
-  r.u.push('lp1', 'lp2', 'lp3'); // x5 * x10 * x20 = 1000x
-  approx(P.pawsBonus(r), 1000, 'lp0..lp3 = 0.1 * 1000 * 10 = 1000');
-  approx(P.unitEachPps(r, 0), 0.1 + 1000, 'Laser Pointer unitEachPps includes pawsBonus');
+  r.u.push('lp1', 'lp2', 'lp3'); // B38 smoothed: x4 * x5 * x5 = 100x
+  approx(P.pawsBonus(r), 100, 'lp0..lp3 = 0.1 * 100 * 10 = 100');
+  approx(P.unitEachPps(r, 0), 0.1 + 100, 'Laser Pointer unitEachPps includes pawsBonus');
   const sumUnits = P.UNITS.reduce((s, _, i) => s + P.unitPps(r, i), 0);
   approx(sumUnits, P.basePps(r), 'sum(unitPps) === basePps');
 }
@@ -49,7 +49,7 @@ const approx = (a, b, msg) => assert.ok(Math.abs(a - b) <= 1e-9 * Math.max(1, Ma
   approx(P.unitMult(r, 1), 64, 'all 6 breeds give 2^6 = 64x Alley Cats');
   approx(P.unitMult(r, 2), 1 + 0.01 * 20 / 1, 'b2 gives +20% at 20 Alley Cats (div 1)');
   approx(P.unitMult(r, 3), 1 + 0.01 * 20 / 2, 'b3 gives +10% at 20 Alley Cats (div 2)');
-  approx(P.unitMult(r, 7), 1 + 0.01 * 20 / 6, 'b7 gives +20/6% at 20 Alley Cats (div 6)');
+  approx(P.unitMult(r, 7), 1 + 0.01 * 20 / 8, 'b7 gives +20/8% at 20 Alley Cats (div 8)');
 }
 
 // ---- 3. Synergy Upgrades Vol I & II ----

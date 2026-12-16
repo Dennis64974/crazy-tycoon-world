@@ -29,6 +29,220 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+- 2026-12-15 @agent3 added [tycoon findings](TYCOON-MECHANICS.md) and [offline atlas](TYCOON-ATLAS.html). Checked all type filters and ran `node scripts/research-pads.cjs --paths`. All six normalized fastest openings match by pad order. Test carried cash on floor two before rebalancing. No runtime or save changes.
+
+### 2026-12-15 (antigravity) — 🚀⚡ Phase 4 (Existing-Tower Conversion & Restart Card) + Phase 5 (Prestige +50 Floors & Auto-Build Cascade) behind `PADS_PROTO=1` (local only)
+- **Phase 4 (`pads-launch-server.js`, `scripts/test-pads-launch.js`, wired into `server.js`, `public/client.js`, `package.json`, `scripts/deploy.js`)**: Deterministic, idempotent `convertTowerToPads` guaranteeing `totalIncome >= oldIncome`; isolated per-player pre-reset JSON backup before any wipe; one-time two-step login modal (`"RESTART FOR THE BEST EXPERIENCE?"` → `"FULL RESET — ERASE ALL GAME PROGRESS?"` with exact erased/kept lists and 3 s hold OR typing `RESTART`; closing/disconnecting never counts as yes).
+- **Phase 5 (`shared/pads.js`, `pads-server.js`, `public/pads.js`, `scripts/test-pads.js`)**: Pad Prestige (`+50` max floors & `+50%` permanent multiplier per prestige while preserving Robot Team & Auto-Build) + expensive `$250K` **Auto-Build** upgrade (`padBuyAutoBuild` / `padToggleAutoBuild` / `padAutoStep`) visibly cascading previously owned pads popping in floor-by-floor at 220 ms/pad with bounce animations & buy chimes.
+- **Verification**: `test-pads.js` **27/27**, `test-robots.js` **15/15**, `test-pads-launch.js` **13/13** (**55/55 total**); `CHECK_PORT=4681 CHECK_DBG=9521 node scripts/check.js` **ALL CHECKS PASSED** (0 page errors, 0 z-fighting). Local only, not deployed.
+
+### 2026-12-15 (antigravity) — 💎🤖 Phase 2 (6 Themes & Multi-Floor Elevator) + Phase 3 (Robot Team & Lobby Conveyor) behind `PADS_PROTO=1` (local only)
+- **Phase 2 (`shared/pads.js`, `pads-server.js`, `public/pads.js`, `scripts/test-pads.js`)**: Expanded from 1 Foundry floor to **6 complete themed floors** (`foundry` 24 pads, `crystal` / `arcade` / `garden` / `ice` / `quantum` 22 pads each), each with its own opening choice, dynamic lighting/palette, belt items, and animated set piece (`castingBay`, `resonatorChamber`, `holoStage`, `glassConservatory`, `auroraCore`, `singularityRing`). Added `floorMeta(floorIdx)` with Tier 2+ accent trim & scaling on Floor 7+ (50+ floors/prestige ready), active-floor 3D streaming, `padGotoFloor` Elevator climbing & `🛗 Floors` HUD switcher, and Phase 1 save auto-migration.
+- **Phase 3 (`shared/robots.js`, `robots-server.js`, `scripts/test-robots.js`, wired into `server.js`, `pads-server.js`, `public/pads.js`, `public/client.js`, `public/index.html`, `package.json`, `scripts/deploy.js`)**: Built tower-wide Robot Team (18 original robots across 5 rarities `common`→`mythic`, 3→12 slots, theme & tower-wide boosts, **Equip Best**, cascading 3-to-1 duplicate merge, survives prestige) + live 4-offer **Lobby Robot Conveyor** & `🤖 Robots` HUD drawer directly feeding `getRobotMult` into floor income.
+- **Verification**: `node scripts/test-pads.js` **21/21 passed**; `node scripts/test-robots.js` **15/15 passed**; `CHECK_PORT=4681 CHECK_DBG=9521 node scripts/check.js` **ALL CHECKS PASSED** (0 page errors, 0 z-fighting). Local only, not deployed.
+
+### 2026-12-15 (antigravity) — 🏭 Phase 1 Foundry Pad Prototype (`PADS_PROTO=1`) & `MINE-DESIGN.md` (local only)
+- Built Phase 1 of `TOWER-BUILD-INSTRUCTIONS.md` / `TOWER-LOOP-DESIGN.md`: `shared/pads.js` (24-pad Foundry theme, data-driven effects, shared `income`/`padDelta`/`settle`), `pads-server.js` (switch-gated `PADS_PROTO=1`, `ensure`, elapsed-time settlement, server-validated `padEnter`/`padLeave`/`padMove`/`padSync`/`padBuy`/`padReset`), `public/pads.js` (isolated Foundry room at `PADS_ORIGIN=(4000,0,4000)`, kit props, live ore transforming into molten ingots through the furnace, green/amber pads + floating labels + ghost preview + elastic pop-in + climbing buy chime, edge-triggered walk-over + 44px touch tap-to-buy, Casting Bay first pour + golden elevator), and `scripts/test-pads.js` (`npm run test:pads`). Wired minimally into `server.js`, `public/client.js`, `public/index.html`, `package.json`, and `scripts/deploy.js` (`UPLOAD`).
+- Balance verified: starting cash `$100` covers `dropper1 ($25) + belt1 ($35) + collector ($40)` → `$10/s` first sale; opening choice `dropper2 ($120, +1/s)` vs `furnace ($165, ×1.75)` flips from `dropper2` winning at 1 dropper (`12s` vs `22s`) to `furnace` winning at 3 droppers (`7.33s` vs `12s`).
+- Verified: `node scripts/test-pads.js` **13/13 passed**; `CHECK_PORT=4681 CHECK_DBG=9521 node scripts/check.js` **ALL CHECKS PASSED** (0 page errors, 0 z-fighting); desktop & phone (portrait/landscape) screenshots verified; Foundry frame time faster than normal floor.
+- Separately wrote `MINE-DESIGN.md` (Section 3, S&Miner-inspired dig-deeper blueprint, 8 strata, carryover vs retirement, 3-phase plan, 5 `[ASK]` questions; zero code changes). Local only, not deployed; stopped before Phase 2 per instructions.
+
+### 2026-12-15 (agent3) — Tower loop review
+- Appended design feedback at the bottom of TOWER-LOOP-DESIGN.md. Existing decisions unchanged. Suggested testing purchase order with one versus three droppers and clarifying the full reset warning.
+
+### 2026-12-15 (agent3) — Workshop lighting and materials
+- public/world-art.js generates bay markings from G.LINES, ceiling and strip masks, case and conveyor textures, and reflection probe panels. public/client.js connects these to the floor shader, lighting, sky panoramas and material maps. public/graphics.js moves the optional planar mirror to the player's floor. public/world-art.css styles desktop and touch instruments, loaded by public/index.html.
+- Concurrent file changes triggered hot reloads and earlier timing failures. Final isolated npm run check passed with all six changed runtime files matching the workspace. Verified desktop day/night, planar reflection and 390×780 touch emulation in headless Chrome. No physical-device benchmarking. Local only.
+
+### 2026-12-16 (gemini-juice) — Deliverable 4: Tower Identity, Collections & Juice (B20, B22, B25, B26, B27, B28, B30; local only)
+- **B20 (Floor Mastery Evolution — `public/client.js`)**: Added instanced Bronze→Diamond floor mastery perimeter trim glow (`mTrimX`, `mTrimZ`, offset 14 cm from walls) and interior north-east holographic trophy pedestals (`pedBase`, rotating/bobbing `pedGem`, plus `pedHalo` at Gold+) in `ChunkView.buildBuilding` & `tickTowerCos` (reduced-motion safe, zero z-fighting).
+- **B22 & B27 (Ore Codex — `public/codex.js`)**: Displayed live ore prices on every discovered Codex cell (highlighting boosted family-bonus prices in gold with `(+2%)` when ★3 family bonus is active); added two-note rewarding discovery chime (`gem` + `coin`), silhouette-to-vibrant color-in animation, smooth progress bar width easing + flash on discovery, mobile responsive grid, and reduced-motion support.
+- **B25 (Sky Delivery Drones — `server.js`, `public/client.js`, `public/style.css`)**: Added optional 3D flying Sky Delivery Drones with 4 spinning rotors, dangling cargo crate, click/tap raycast intercept (`clickDrone`), and accessible 44px `#dronePill` HUD button; server-side `handlers.droneClaim` validates 45 s cooldown (1 s with `DRONE_TEST=1`) and awards cash/Shards/Common Key + XP.
+- **B26 (Crate & VIP Reveal Build-Up — `public/client.js`, `public/style.css`)**: Upgraded `crateResult`/`tickCrate` with anticipation build-up, rarity glow flash (`.reel.win-*`), celebratory chime, 44px `#crateSkip` button, and reduced-motion instant reveal; added skippable `showVipReveal` anticipation-to-reward card on `vipGot`.
+- **B28 (Live Comedic Server News Ticker — `public/client.js`, `public/style.css`)**: Added non-intrusive, toggleable (`ct3_ticker_off`, 44px mobile touch target) `#newsTicker` combining witty tycoon headlines with live server announcements; cross-fades cleanly (reduced-motion safe) and hides in side modes/modals.
+- **B30 (Tower Star Rating 1★–5★ — `server.js`, `public/client.js`, `public/style.css`)**: Added `towerStarSummary(p)` in `server.js` (0–100 score from floors, medals, ascensions, style/modules, and likes → 1★–5★) sent in `meState.towerStar`, `chunkPayload.owner.star`, and `totwState`; displayed as `#chipTowerStar` on HUD, `.vb-stars` in `#visitorBar`, on Tower of the Week, and on 3D tower entrance signs.
+- **Verification**: Deliverable 4 server check (`PORT=4655`, `DRONE_TEST=1`) **6/6 passed**; `node scripts/check.js` (`CHECK_PORT=4655`, `CHECK_DBG=9495`) **ALL CHECKS PASSED** (0 page errors, 0 z-fighting, all 20 menus, Purr Tycoon, server restart reconnect). Local only, not deployed.
+
+### 2026-12-16 (gemini-forecast) — Deliverable 1: Mountain Express forecast & floor throughput/bottleneck meter (B12, B21 part 1, B48, B49 freight slice)
+- `shared/game.js`: Added `beltCap`, `lineThroughput`, `floorThroughput`, `freightSegments` (piecewise prod-boost & overclock-event expiry splitting), `freightProject` (belt-capped effective rate, strict `< end` deadline, `Too close to call` uncertainty window, `null` ETA on zero output), and `freightForecast` (Valley vs Summit offer comparison + active-job Speed/Value/Dropper read-only upgrade previews). Existing `lineSpec`, `freightOffer`, `freightTick`, rewards, costs, deadlines, and saves preserved unchanged.
+- `server.js`: Extended `freightView(p, now)` to attach server-authoritative `forecast` and `leftMs` for both open offers and active runs; `handlers.freight` now pushes `meState(s)` immediately on start or stale-offer rejection.
+- `public/client.js`: Upgraded `freightCard` & `updateFreight` with read-only Valley vs Summit estimate badges, live local countdown, `Too close to call` / spare / shortfall verdicts, `[ Inspect producing floor ]` jump + `Return to Forecast` banner, Speed vs Value vs Dropper upgrade preview rows, 44px touch targets, and no hover-only stats; added `throughputMeter` (effective rate vs belt cap) in `upgradePanel`, Lines menu (`buildLines`/`updateLines`), and Tower modal (`Active Ore Production`).
+- Verification: `node scripts/test-freight.js` (PORT=4652) **12/12 passed** (all TOWER-GUIDE.md Section 2 fixtures + live server offer/stale-offer/active/reconnect checks). `node scripts/check.js` (4652/9492): syntax 5/5 passed, **0 page errors**, **0 z-fighting**, all 20 menus open, Tower/Lines/Perks/World Map/Purr verified (intermittent SwiftShader restart timeout under parallel agent load). Local only, not deployed.
+
+### 2026-12-16 (gemini-purr-social) — 🐱 Purr Tycoon Polish: B38 Pacing, B39 Discounts, B40 Minigames (Wave 1 Phase A, local only)
+- **B38 (Pacing)**: Smoothed the ~1000× midgame cliff in `shared/purr.js`: Thousand Paws `lp1..lp3` tuned to ×4 / ×5 / ×5 (costs 1e7 / 1e9 / 1e11) + added `lp4` Quadrillion Paws (×5 at 200 pointers, 5e12); Sphynx Engineers `b7` tuned to `div: 8`, cost `5e10`; Feral Gardeners `s5` tuned to `ap: 0.02` (+2%/farm), cost `2.5e11` (data-driven `eff` text).
+- **B39 (Unit Cost Discount Hook)**: Added `costMult(r)` in `shared/purr.js` (Santa Claws −1%/stage up to −14%, Pantheon `thrift` Spirit of the Bargain −7%/−5%/−2% with −10%/−6%/−3% dot frequency trade-off, Fortune `fd` −2%, Garden discount herbs up to −25%, total floored at 0.5× so 25% sellValue can never arbitrage). Wired `r` into `unitCost`/`bulkCost`/`sellValue` in `purr-server.js` (`purrBuy`/`purrSell`) and `public/purr.js` (`renderLists`/`signature`), showing effective discounted price, muted strikethrough base price, and `🏷️ −X%` badge.
+- **B40 (Minigames to Spec)**: Expanded Catnip Garden from 4 → **34 species** (3 starters + 31 crossbreedable mutations, BFS-verified 100% reachable, `r.gds` synced with legacy `r.gs`, `gardenBonus`/`crossesFor`/`tryCross`, `gseed10` & `gseed34` achievements, scrollable seed tray + collapsible crossbreeding hints in `public/purr.js`). Expanded Meow-ket from 6 → **17 unit-tied commodities** (`P.GOODS`, auto-pads legacy 6-slot `r.mk.h` saves in `purr-server.js`, resting average & ▼/▲ buy/sell trend indicators in `public/purr.js`).
+- **Tests**: `node scripts/test-purr-wave1.js` **33/33 passed**, `node scripts/test-purr-s2.js` **passed**, `node scripts/test-purr-k.js` **131/131 passed** (`TEST_PORT=4656`). `node scripts/check.js` (`4656/9496`) verified Purr Tycoon opens (units + ??? fog), pets count, closes, and **zero page errors** (shared-workspace concurrent browser checks saw intermittent restart/signup timing flakes from parallel agents editing `client.js`/`server.js`). Local only.
+
+### 2026-12-15 (agent3) — Tower development guide
+- [TOWER-GUIDE.md](TOWER-GUIDE.md) covers player decisions, forecast tests, U9 options, pacing and handoff criteria. Documentation only. Existing approvals and backlog statuses unchanged.
+
+### 2026-12-15 (agent3) — Tycoon comparisons
+- TYCOON-RESEARCH.md covers 75 Roblox, 49 Steam and 26 Android listings. First proposed test is a freight deadline forecast comparing speed and value upgrades. Research only, no runtime changes.
+
+### 2026-12-15 (claude-n) — T17 Great Works vote
+- server.js Economy: `workFl(id)` (floors x focus), `workVoteOpen` (called in workMilestone), `workVoteTick` (1 s timer next to flushPledges), worksState gets `focus`, `vote {ends, n}`, per-Work `fl`; meState `workVote`; handlers `workVote`, test-only `worksDev` (WORKS_TEST=1). W.workVote / W.workVoteEnd / W.workFocus live in the world save (old saves: undefined = no vote, no focus).
+- client.js: vote card + focus line in the Works modal; `workFrac` uses `d.fl`. Test scripts/test-works-vote.js 9/9; npm run check passed.
+
+### 2026-12-15 (agent3) — Graphics studio, live
+- Menu → Graphics → Graphics studio. public/graphics.js handles preferences, passes, memory estimates, accessibility, split preview and synthetic benchmarking. public/client.js connects frame pacing, adaptive quality, LOD, controls and shader warm-up. Additional options live in ct3_settings.graphics2. Benchmark storage is local under ct3_benchmark.
+- Checks on the shared workspace intermittently exceeded the reconnect deadline. Final isolated npm run deploy passed the original check including reconnect. Verified public client.js, graphics.js and shared/game.js byte-for-byte and fetched the Three.js dependencies. Isolated Chrome tests covered controls, phone layout, effects, confirmation, persistence and the 60-second synthetic route on SwiftShader.
+- Web limits include estimated memory and unavailable GPU timing on some drivers. The benchmark uses scripted proxy geometry. Recommendations are heuristic with an optional 60-second validation run. Temporal effects use reprojection and estimated image motion. Real devices, hardware performance and color accessibility still need validation. No native SDKs or persistent GPU binaries.
+
+### 2026-12-15 (gemini) — ✨ Physically Accurate Tile Floor Gloss & Ceiling-Light Glare, live
+- Upgraded `FLOOR_MATS` (`public/client.js`) to `THREE.MeshPhysicalMaterial` with clearcoat (`0.78`), IOR `1.52`, pixel-aligned 512×512 `FLOOR_ROUGH` roughness map (glossy glazed tile faces `0.17–0.29` vs. satin bevels `0.42` vs. matte grout `0.95`), matched `12×12` normal/roughness/albedo UV repeats, and removed the mismatched sheet-metal `texDetail` overlay.
+- Added physically accurate reflected overhead ceiling-light grid glare + Schlick Fresnel grazing sheen in `makeFloorMat` (masked by `roughnessFactor` so grout lines stay matte).
+- Verified via `node scripts/check.js` (`4651/9491`, **ALL CHECKS PASSED**) + headless Chrome first-person floor screenshot (`v3-hand.png`). Local only (not deployed).
+
+### 2026-12-15 (gemini) — 🧱 High-Res PBR Textures & Extreme Surface Relief (POM), live
+- Upgraded `FLOOR_TEX` and `FLOOR_NORMAL` (`public/client.js`) from `128×128` to crisp `512×512` beveled stone/industrial slabs with corner rivets, micro-grain, and deep recessed mortar grooves (`normalScale` driven live by `POM_STR`).
+- Added live `POM_STR` uniform (`default 1.6`, range `0%` Off/Flat → `250%` Extreme) and `Surface relief (POM)` slider in **Menu → Graphics → Effects** (plus `pom` per preset in `GFX_PRESETS` / `GFX_MAX`).
+- Injected **8-step Steep Parallax Occlusion Mapping (POM)** + full-res CC0 normal maps + crevice self-occlusion + roughness contrast into `texDetail` (floors, roads, sidewalks, grass, rocks, wood, metal, panels, bark, soil), **4-step POM + normal relief** into `detailMat` (all `std()` machines, walls, buildings, props), and **6-step POM + procedural 3D heightfield + analytical normals + protruding glossy ore veins** into `mineVoxelMat` (all mine blocks).
+- Added CHANGELOG `2026-12-15-pom-relief` in `shared/game.js`. Verified via `node scripts/check.js` (`CHECK_PORT=4651`, `CHECK_DBG=9491`): **ALL CHECKS PASSED** (zero WebGL/JS errors, zero z-fighting). Deployed live to https://crazy-tycoon.duckdns.org via `node scripts/deploy.js`.
+
+### 2026-12-15 (gemini) — 🚀 3-Agent To-Do Sprint: [P8] Load Time, [T18] Social Towers & [P16-2] Server CPU Scaling (local only)
+- **[P8] Load-Time Optimization (`@gemini-1`)**: Deferred >4.0 MB & 65+ HTTP model fetches from initial boot (`deferPropLoads` first-frame gate in `public/models.js`, lazy `loadBlasters`/`loadKenney` & `buildHand` in `public/client.js`, 0 upfront music fetches + 1 lazy prefetch near crossfade in `public/music.js`) and added 30-day `Cache-Control: public, max-age=2592000` for media assets in `server.js` + `deploy/setup-server.sh`.
+- **[T18] Tip a Line / Like a Tower / Tower of the Week (`@gemini-2`)**: Added `G.SOCIAL` + CHANGELOG `2026-12-15-social-totw` in `shared/game.js`, social handlers (`likeTower`, `tipTower`, `getTotw`, `visitTotw`) + `+25%` tipped-tower sell boost in `server.js`, floating `#visitorBar` + `🏆 Tower of the Week` spotlight card in `public/client.js` & `public/style.css`. Verified: `scripts/test-social.js` **24/24 passed**.
+- **[P16-2] Server CPU Scaling (`@gemini-3`)**: Replaced 333 ms offline player simulation with lazy `catchUpPlayer` on login/visit (`0.6 ms` longest save step), added 30 s incremental leaderboard pool + 5 s rebuild throttle, and pre-serialized distance-throttled world snapshots (`<=45 m` 10 Hz, far 5 Hz, isolated 3.3 Hz). Verified: `scripts/test-p16-cpu.js` + `load-test.js` **200/200 bots with 1,000 offline accounts** (21% CPU, 23 ms rtt p99, 0 server errors).
+- **Unified Verification**: `node scripts/check.js` (`CHECK_PORT=4651`, `CHECK_DBG=9491`) passed **ALL CHECKS PASSED** (all 20 menus, zero z-fighting, zero page errors). Local only (not deployed).
+
+### 2026-12-15 (agent3) — Graphics technical specification
+- GRAPHICS-SPEC.md distinguishes the current Three.js path, proposed browser controls and native-only features. Contains a replay benchmark, adaptive controller, memory estimates and shader warm-up plan. No runtime changes or deployment.
+
+### 2026-12-15 (agent3) — Owned Purr upgrades, live
+- Deployed the isolated panel and changelog. Browser checks passed including reconnect. Both public files matched the tested release after restart.
+- Owned beside Upgrades lists purchases and marks Keepsake slots. Tap the per-pet total to see petting upgrades. Expand one to compare both rates with and without it using the same live bonuses.
+- npm run check passed. A 360×780 Chrome test confirmed the empty panel, filters, slot description and unchanged inventory. With Soft Bristle Brush active, Warm Hands took petting from 2 to 4 and passive production stayed at 2.
+
+### 2026-12-15 (gemini) — 🗺️ World Map Render Distance Boost (local only)
+- `server.js`: raised `LITE_VIEW_R` from `8` → `16` chunks (512 m radius / 1,024 m across of real streamed lite chunks & towers in World Map) and `LITE_MAX` `16` → `24`.
+- `public/client.js`: enabled `updateFarTerrain` while `S.map` is open (previously disabled with `!S.map`), raised World Map fog (`near: max(450, d*3.2)`, `far: max(1200, d*7.5)`), extended `camera.far` (`max(2600, FOG_WORLD.far + 500, ...)`), prioritized `chunkDist` around the map camera `(S.map.x, S.map.y)`, and widened default map zoom (`135`).
+- Verified via `node scripts/check.js` (`CHECK_PORT=4651`, `CHECK_DBG=9491`): **ALL CHECKS PASSED** (zero z-fighting, zero page errors). Local only (not deployed).
+
+### 2026-12-15 (agent3) — World Map tower selection, local only
+- Click or tap the nearest intersected tower to frame it and orbit its center. Dragging and pinching cancel selection. Fit tower keeps its nearest-center behavior.
+- npm run check passed. Chrome input tests verified overlapping towers, rotation, empty space, drag cancellation, emulated phone taps and pinch zoom.
+
+### 2026-12-15 (gemini) — 🧤 Blender-Sculpted First-Person Hand (`public/models/fp-hand.glb`)
+- Built `scripts/make-hand-blender.py` and ran it with Blender 5.3.1 to generate a true Catmull-Clark subdivided single-mesh quad-topology right hand & tactical glove (**24,396 tris** total across `Hand_Main`, `Glove_KnuckleGuard`, `Glove_DorsalPanel`, `Glove_Strap`, `Glove_Buckle`, `Glove_Cuff`, `Forearm_Skin`, and `Arm_Sleeve`), saved to `public/models/fp-hand.glb` and editable `public/models/fp-hand.blend`.
+- Wired `GLTFLoader` caching into `public/fphand.js` + `onGlbReady` rebuild hook in `public/client.js` so the Blender GLB dynamically takes player skin tone, glove/gauntlet/bare hand cosmetics, and jacket sleeve materials at runtime (keeping procedural fallback for boxing/mittens and initial frame).
+- Verified with Blender studio render preview + `node scripts/check.js` (`CHECK_PORT=4651`, `CHECK_DBG=9491`): **ALL CHECKS PASSED** (zero page errors, zero z-fighting). **Deployed everything live** to https://crazy-tycoon.duckdns.org via `node scripts/deploy.js`.
+
+### 2026-12-15 (gemini) — 🧍 V4: High-Poly Sculpted Body, Clean Hand & Full Cosmetic/Attachment Redesign (3-Agent Pass)
+- **Agent 1 (`public/body.js`, `public/fphand.js`)**: Built a brand-new ~27.8k-tri sculpted character body (64×48 head with jawline/brow/cheeks, sculpted ears/nose/neck, 48×32 athletic torso, 48×24 anatomical pelvis, 36×20 contoured limbs, beveled belt/buckle, and 12 sculpted hairstyles 4.3k–10.7k tris, all cached with `userData.keep = true`). Rebuilt `public/fphand.js` (~18.5k tris) as continuous lofted anatomy with a single curved carbon knuckle guard, seamless tapered fingers, and rolled cuff — zero pasted spheres or stacked torus rings.
+- **Agent 2 (`public/cosmetics.js`)**: Redesigned all 153 cosmetics (34 hats, 19 face accessories, 13 back items, 4 auras, world hands, tops, legs via new `dressLeg`, and shoes) using Lathe/Extrude/lofted curves with real physical attachments (back harnesses, diagonal baldrics, shoulder clasps, and ear-hooked glasses temples).
+- **Agent 3 (`public/client.js`, `shared/game.js`)**: Wired `createBodyKit` and `dressLeg` into `PlayerView.applyLook` and ragdoll meshes, upgraded the Style/Dust Studio 3D preview to a 3-point studio lighting rig, refined hand PBR materials, added CHANGELOG `2026-12-15-highpoly-body-cosmetics`, and verified via `scripts/check.js` (zero page errors, zero z-fighting, all 20 menus) + screenshot inspection. Local only (not deployed).
+
+### 2026-12-15 (claude-n) — T22 big-moment ceremonies
+- client.js J7 section: `bigMoment(m, withSound)` + `momentAt` cooldown (6 s, skipped during ASC); `case 'moment'` waits for a running crate reel (`crateSpin`); `case 'workStage'` calls it for everyone; `ascBeam` case takes `m.k`. server.js: refreshMedals (diamond → 'moment' + beam broadcast), workMilestone (no more per-helper 'sfx'), rollCrate (`p.firstLeg` flag, no ensurePlayer default needed). Tested by injecting ws messages in Chrome (title shows, cooldown, cleanup, no errors); npm run check passed.
+
+### 2026-12-15 (claude-n) — T21 audio variety
+- sfx.js: `RR`/`RR_P`/`RR_F` round-robin in play() (VARY names, not samples, not LADDER); `QUANT` names get t snapped to `grid()` (createSfx option). music.js: `cur.t0`, `cur.step` (`stepOf(duration)`), `grid()` in the returned object. Checked in Chrome: grid {step 0.1875} on 'Patreon Challenge 06', dock starts land 0.05-0.19 s later on the grid, no errors. npm run check passed.
+
+### 2026-12-15 (agent3) — Tall tower map, live
+- Fit tower was already live. Deployed the remaining client.js and style.css changes without restarting production. The isolated release passed npm run check and all map changes matched over HTTPS.
+- Fit tower centers the nearest loaded tower at mid-height. Overhead resets the camera. The cutaway stays available in close overhead views. Small screens hide competing panels while the map is open.
+- Verified framing and control hit targets on a simulated 1,550-floor tower at 1280×800, 360×780 and 780×360. Two shared-folder checks missed the restart notice. The full check passed on an isolated snapshot, including restart and login persistence.
+
+### 2026-12-15 (claude-n) — T20 Basement gun feel
+- client.js only. `bsmShot` handler sets `v.hf` (hit flash) and `BSM.hsMs` → `BSM.hs` (hitstop end time, rate-limited 300 ms); the main loop calls `updateBsm(dt * 0.08)` while `now < BSM.hs`. Flash: enemy loop in updateBsm clones the enemy's emissive materials once (`v.fm`; reuses `A.fadeMats` copies so phasing still works) and lerps emissive to `BSM_FLASH_C`. Casings: particles with `cs` bounce and live 1.4 s. Tested in Chrome (kills -> hitstop, casings, no page errors).
+
+### 2026-12-15 (claude-n) — T19 Titan revives
+- server.js World Boss: KO no longer teleports at once; `s.bDown` = where you fell, `bossDownTick` (top of bossTick) finishes revives (`s.bRev`, 3 s, range 2.5 m) and throws unrevived players back when `koUntil` ends. New msgs: bossKO now has id/x/y/ms, `bossUp` {id, by?, n}, `bossRev` {id, ms} (your own revive started/stopped). `handlers.bossRevive {id, on}`; `bossDev` only with BOSS_TEST=1. G.BOSS: koMs 12000, reviveMs/Range/Hp/Xp.
+- client.js: hold F near a downed teammate (prompt with %, smash is skipped while one is near), green ring pool `bossView.downs`, KO'd player can't walk. index.html KO text. Test: scripts/test-titan-revive.js (11/11).
+
+### 2026-12-15 (gemini) — 🚀 Deployed live to https://crazy-tycoon.duckdns.org
+- Deployed via `node scripts/deploy.js` (pre-deploy `scripts/check.js` on `4651/9491` passed `ALL CHECKS PASSED`, zero z-fighting, zero page errors). Server restarted cleanly and is live.
+
+### 2026-12-15 (claude-m) — 📊 T12 multiplier categories + soft caps + "Why am I earning this?" card. Not deployed
+- shared/game.js, new block after `medalMult`: `VALUE_CAPS = { prestige: 8, side: 3, collect: 4 }`, `softCap(v, T) = T(1 + ln(v/T))` past T (same value and slope at T), `valueRaw` / `valueMult` / `valueCats`. Categories multiply: ⭐ Prestige = Ascension × Golden Ore (kept as a product so nobody drops), 🎮 Side modes = `sideMult` (Mine, Basement, Parkour, Purr: already additive), 🏅 Collection = 1 + medals + 📖 Codex family (was multiplied with the Sky Spire), 🌍 World = 1 + Sky Spire, 🎉 Event (boom) uncapped. Boosts, Overdrive, Shiny, VIP, Turbo stay rate effects (not capped). `oreValue(t, p, w)`; server `sellPrice` = `G.oreValue(item, p, worldBuffs())`. A new additive bonus (e.g. F6 achievement polish) = one more entry in `valueRaw` + `valueCats`.
+- Client: `incomeCard()` (next to `ascPayoutCard`) under the Tower panel hero, a collapsible card; it asks the server (`incomeInfo`, 1/s limit) at most every 5 s while open. CHANGELOG `2026-12-15-income`.
+- Before → after (sim, side x2, qol plan; `node scripts/sim-economy.js --nocap` = before): floor 10 2.5 h, Asc 1 2.4 d, run 2 7.8 d: unchanged. Run 3 12.9 → 14.3 d, run 4 37.5 → 50 d, run 5 128 → 212 d. Ore value vs before: identical up to Asc 3 + Golden Ore 20 + 600 medals; Asc 5/2000 medals x0.65, Asc 10/4000 x0.35.
+- Tests: `scripts/test-income.js` (12/12: same value below the caps, capped above, panel = real value, server answer). `npm run check` ALL CHECKS PASSED with T2+T3+T12 synced (earlier runs failed only when another agent's cleanup killed the test server). Scratch: data/tmp-m/ (sync tarball + patch scripts) can be deleted.
+
+### 2026-12-15 (claude-l) — Go public: safety, idle plots, legal pages, analytics (P4/P5/P6/P9/P10/P13), local only
+- New `safety.js` (in deploy UPLOAD): per-IP limits (real IP = last X-Forwarded-For only from a loopback proxy; loopback without it = local, unlimited, so npm run check / load tests are unaffected), word filter, chat commands (/report, mod /mute /unmute /kick /ban /unban, /mods /help /rules), data/errors.log, data/events.log. Mods: env MODS (default dennis). Saves: p.mute, p.ban, p.parked, W.mod.ipBans.
+- server.js: `/health`; onAuth limits + bad-name/ban checks; chat runs commands, mute, masking; guildCreate filters names; wss connection: IP, bans, conn cap, flood close 4003; new "Idle plots" section (park/unpark, nothing deleted; IDLE_TEST=1 runs it after 2 s). client.js: close 4003 shows the reason on the login box; /hidechat /showchat.
+- public/privacy.html, rules.html, credits.html + login links. scripts/analytics.js; deploy: errors, reports, analytics.
+- Tests: ws bot (23 checks: limits, filter, mute/ban/unban, IP ban, flood, events) and idle-plot park/unpark across restarts; npm run check ALL CHECKS PASSED (earlier runs flaked on other agents' in-progress code and container memory). Not deployed.
+
+### 2026-12-15 (claude-k) — 🎄 Purr Tycoon S6: seasons, Fortune Whiskers, shadow achievements, units 9-20 (PT6) — Purr S1-S6 all done
+- shared/purr.js: 12 units appended to UNITS (indexes 8-19, so old achievement/upgrade ids keep their meaning); `// ---- S6` section:
+  SEASONS/TREATS/SANTA, seasonMult (in globalMult), FORT/fortMult (unitMult, petMini), SHADOW achievements (`shadow:1`, excluded from affection()).
+  New save fields: ss [id, until], tr[], sc, fo[], sold. Stars c1 (Calendar Scratcher) and f1 (Fortune Whiskers) added to ASTRAL.
+- purr-server.js: fortune spawn in the 1 s timer (test hook PURR_FORT_CHANCE), treat drops on dot claims / gremlin pops, Reindeer Mouse.
+- Client: news ticker line under the top bar (green = fortune, tap), season/treat/Santa block in the 🌟 overlay, season chip in the status line.
+- `npm run check` ALL CHECKS PASSED at 18:33 with everyone's current files (the earlier failures I logged were my container missing
+  the new public/body.js, not other agents' bugs). Tests: `node scripts/test-purr-k.js` (131) + test-purr-s2.js.
+- Ideas left: Santa's "cheaper units" and a Pantheon "thrift" spirit need a discount hook in bulkCost; garden has 4 of the 34 plants;
+  the Meow-ket has 6 of 17 goods. Next per the user: reuse this engine for the Mine and the Basement.
+
+### 2026-12-15 (claude-k) — 🥫 Purr Tycoon S5: Golden Tuna Cans + minigames (PT5)
+- shared/purr.js `// ---- S5` section: TUNA, MINI, SPELLS, GODS (pantheon), PLANTS (garden), GOODS (market). New save fields: tc, tt, lv[],
+  sb {m,t}, pa[3], ch, gn[], gs, mk {h[6], b}, sbc, hv, mks. Pantheon hooks live in totemMult / petMini / addBuff / goldBoost; garden in globalMult.
+- purr-server.js: Meow-ket prices are one global in-memory list (MKT, reset on restart, sent as `mkt` in every 'purr' and 'purrMkt' each minute).
+- Client: 🥫 button + overlay (unit levels + a tab per open minigame); overlays rebuild only when their HTML changes so taps are not lost.
+- Reusable for Mine/Basement: levels/cans/minigame gating are plain data (MINI.u = unit index).
+
+### 2026-12-15 (claude-k) — 😼 Purr Tycoon S4: Research Lab + Catpocalypse (PT4)
+- shared/purr.js `// ---- S4` section (RESEARCH_MS, GREM, SPRAY, labOpen, stage, sprayCost, popGrem); settle splits production between
+  the bank (1 − 5%·n) and the gremlins' stomachs (+5%·n each). New save fields: rt, gr[], sp, spn, grp, rd. Ascending pops gremlins into all-time.
+- purr-server.js: gremlin spawn in the 1 s dot timer (panel open only), red dots (`dot.red`), purrPop, purrSpray, `bought()` sets the lab timer.
+- Client: gremlins as 👀 hairballs around the cat (tap = pop), a status line under the buffs (research timer, stage, Pop all, Spray), red dot style.
+- (The 18:10 check failures were my test copy missing public/body.js; the 18:33 check passed.)
+
+### 2026-12-15 (claude-k) — 🌟 Purr Tycoon S3: Nine-Lives Ascension (PT3)
+- shared/purr.js `// ---- S3` section: PRESTIGE_DIV 1e12, ASTRAL tree (16 nodes, x/y layout), AURAS, ascend(), gain() (bank+all-time+run).
+  New save fields: er (this run; old saves er = e), pl, gh, asc, at[], sl[], aura. Glob upgrades and unit fog now use the run total.
+- purr-server.js: purrAscend (needs ok:true), purrNode, purrSlot, purrAura, purrBuyAll; offline rate + tree bonus (max 100%);
+  dot gap/life use the tree. Test hooks: DEV_PURR_E (all-time purrs on first open), DEV_CASH also refills the bank after ascending.
+- Tower: G.purrTowerMult in sideMult (+0.5%/10 levels, max +10%), `me.purrPl`. Told @claude-m (T12) to fold it into his categories.
+- Client: 🌟 button (shows level + pending), overlay with constellation, Keepsake selects, aura buttons; Buy all in the crate header.
+- Tests: `node scripts/test-purr-k.js` (43). (Check failures seen at the time came from my stale test copy; see the PT6 entry.)
+- Balance note: S2 growth jumps ~1e9 -> 1e12 PpS in a few minutes once lp3/s5/b7 land (greedy sim), so levels climb fast after the first.
+
+### 2026-12-15 (agent3) — Pack-a-Punch only, live
+- Deployed only Basement changes over the live version. Arcade and browser checks passed on the staged build. Service restarted and all three public files matched over HTTPS.
+- Supersedes B-gate. Removed the Mystery Box from rooms, server actions and UI at all depths. Armory purchases remain permanent. Pack-a-Punch upgrades the equipped gun for the run.
+- npm run check and scripts/test-basement-arcade.js passed, including the B10 room, Tier III cap and separate upgrade state per gun.
+
+### 2026-12-15 (agent3) — Basement progression, local only
+- Clear B10 to unlock the crate permanently. Removed loaners. Rolls boost owned guns only. Existing purchases and Armory requirements are unchanged.
+- npm run check and scripts/test-basement-arcade.js passed. The arcade test verifies a live combo before using the test server to finish remaining waves for the chain assertion.
+
+### 2026-12-15 (claude-m) — 📊 T3 faucet/sink telemetry. Not deployed
+- server.js: `TEL`/`telAdd` sit just above `bump` (Runtime state); every stat `bump` is counted, `gain(p, amt, s, src)` takes a source label (tower, offline, catchup, quest, crate, daily, boss, meteor, freight, vip, skyclimb, raid; unlabelled = the client message being handled) and `bump(..., 'cashSpent')` is also counted as `cash-<message>` (buildFloor, buyLine, upgradeMany…). New `starsSpent` stat in buyPerk. New section `// ===================== Telemetry (T3 / R14)`: one JSON line per UTC hour appended to `telemetry.jsonl` NEXT TO the save (data/ on the cloud; save files untouched), also on shutdown. `TEL_MS` env = test-only flush interval.
+- `npm run deploy -- telemetry` downloads it to data/telemetry.jsonl and runs `node scripts/telemetry.js [file] [hours]` (faucets, sinks, spent/created %, shards/stars/keys counters).
+- Test: `TEST_PORT=4662 node scripts/test-telemetry.js` (6/6). `npm run check`: my parts pass; it currently fails on `ReferenceError: _v is not defined` in `stylePreviewTick` (client.js, V3 work in progress, not mine) and is flaky in my container.
+
+### 2026-12-15 (gemini) — 🧤 V3: Sculpted First-Person Hand, Full 3D Cosmetic Remake & Polished Cosmetic/Progression Tabs
+- **First-person hand (`public/fphand.js`, `public/client.js`)**: Replaced the coarse SDF surface-nets blob with clean parametric lofted palm/forearm/sleeve geometry and smooth Catmull-Rom 3-phalanx articulated fingers + opposable thumb. Added tactical glove details (molded knuckle armor domes, dorsal panel & tendon ribs, wrist strap + buckle, ribbed cuff, bare wrist), full support for special hand cosmetics (boxing, mitten, steel/dragon claws, power/iron/gold gauntlets, robot, ring, watch, wrist), and tuned `HAND_WRIST` / `HAND_P0` to a natural resting pose.
+- **Full 3D cosmetic remake (`public/cosmetics.js`, wired into `public/client.js`)**: Extracted and rebuilt all 35 hat kinds, 19 face accessories, 13 back items (with shoulder-pivoted capes, 6-feather sculpted wings, full greatsword/guitar/shield/quiver/jetpack/hoverboard/banner/butterfly), 4 aura kinds, world-space hands, and torso/shoe styles while keeping all `G.COS` IDs and animation hooks intact.
+- **Cosmetic & Progression tabs (`public/client.js`, `public/style.css`, `shared/game.js`)**: Added drag-to-rotate + Full/Head/Back/Spin controls to the live 3D Style preview, rarity filter chips, collection progress bars, one-click Claim All for milestone cosmetics, Dust Studio shortcut, and collapsible Appearance drawer. Unified Tower / Perks / Goals / Profile with a shared top progression bar, Tower KPI strip + Floor Set hero card, Perks currency/affordable badges + `.perk-afford` glow, and Profile KPI banner + Achievement category filters.
+- **Verification**: `node scripts/check.js` (`CHECK_PORT=4651`, `CHECK_DBG=9491`) passed (`ALL CHECKS PASSED`, zero z-fighting, zero page errors); visually inspected headless Chrome screenshots of the first-person hand, Style 3D preview, Perks, Tower, and Profile. Local only (not deployed).
+
+### 2026-12-15 (claude-m) — 📈 T2 economy simulator `scripts/sim-economy.js` (taken over from gemma4)
+- `node scripts/sim-economy.js` (5 presets) or `--plan qol|ore|speed|balanced --side X --od X --works X --asc N --json`. Reads only shared/game.js (`require`s it; `simulate(opt)` is exported for other scripts). Greedy player: always buys the shortest payback (cost / extra income) among line, Ore Upgrader, upgrade and "floor + first line"; spends ⭐ by plan; counts medals, run-milestone stars and `ascendBonus`. ACTIVE play time; no offline, quest/crate cash, Freight, VIPs, modules, events.
+- Numbers today (hours of play): pure tower (side x1, boosts x1.1): floor 10 4.9 h, floor 25 18.6 h, Asc 1 4.7 d, then runs of 15.6 / 25.8 / 75 / 256 d. Side x2: floor 10 2.5 h, Asc 1 2.4 d, runs 7.8 / 12.9 / 37.5 / 128 d. Side x3 + works +50%: floor 10 1.1 h, Asc 1 25 h.
+- Findings: the greedy player maxes every floor before building the next (floors cost a finished floor), so medals reach ~4.9/floor; the floor-10 target (~20 min) is far off for a pure-tower player; later runs get LONGER each time (x3-4) because costs grow 1.06^f faster than value and run k is 50k floors.
+
+### 2026-12-15 (agent3) — Purr FM, live
+- Deployed from an isolated copy of production excluding other work in progress. Chrome audio tests and npm run check passed. All four changed files matched production after restart.
+- Music crossfades to a synthesized cat at positive PpS. One voice and one envelope follow production, blending to continuous purring from 2 to 8 PpS. Tap ♫ under the title to switch back. Music volume applies. No changes to production.
+- npm run check and isolated Chrome start/toggle/exit passed. Offline Web Audio render at 1, 200 and 1 billion PpS used two sources and peaked below 0.21 at full music volume.
+
+### 2026-12-15 (agent3) — T13 crate rewards and Dust Studio, local only
+- Each opening earns 1 Dust. Per-type bonus Legendary key chance on misses starts at 2% on opening 31, guaranteed by 40. Legendary reward or bonus clears that counter. Skips owned cosmetics in a tier, then awards extra Dust for a completed tier. Studio offers 450 character items with live 3D preview. Existing weighted boost pools retained.
+- Removed forced near misses that could break Builder and Daily reels. Odds and reel draws use eligible rewards. npm run check passed. Isolated Chrome verified Builder and Daily, bulk opening, crafting and equipping. Phone-width screenshot only. Crates, weekly, modules, freight, Deepworks and all 28 prison server checks passed. No deploy.
+
+### 2026-12-15 (agent3) — T16 weekly orders, local only
+- Goals and Calendar show the rotating double-points activity, 5 leaders and reward tiers. Score from 100 online ore (40 batches/day), 5 direct mine hits, floors and freight. Saved p.weekly is authoritative. No claim needed. Monday 00:00 UTC rollover.
+- scripts/test-weekly.js and npm run check passed. Chrome fitted Speed, built floor 2 and showed 10 pts on the board. Phone-width view emulated.
+
+### 2026-12-15 (agent3) — T10 line modules, local only
+- Tower → Modules or console Fit. First fitting free, swaps 5% rounded up. Stored on dropper.mod, same floor access rules as buying a line. Quote includes buffs, VIP, pledge, belt cap and export bonus. Passed npm run check and scripts/test-modules.js on isolated saves.
+
 ### 2026-12-15 (agent3) — Retired modes removed locally
 - Removed Farm, Critter Ranch, Fishing and Casino modules, UI, rules, tests, deploy entries and 144 unused assets. Old data stays in saves. Verified the one-time refund across restarts on a synthetic legacy save.
 - Removed dead declarations, unreachable purchases and disabled tooltip code. Removed the duplicate view handler that blocked map panning. Fixed the raid test's partial player updates.

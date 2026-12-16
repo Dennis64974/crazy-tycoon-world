@@ -10,8 +10,12 @@ const { WebSocketServer } = require('ws');
 const G = require('./shared/game.js');
 const makeParkour = require('./parkour-server.js');
 const makePurr = require('./purr-server.js');   // 🐱 Purr Tycoon (rules: shared/purr.js, design: PURR-DESIGN.md)   // 🏃 Parkour (rules: shared/parkour.js, design: PARKOUR-DESIGN.md)
+const makePads = require('./pads-server.js');   // 🏭 Tower Pad Prototype (PADS_PROTO=1; rules: shared/pads.js, design: TOWER-LOOP-DESIGN.md)
+const makeRobots = require('./robots-server.js');   // 🤖 Tower-Wide Robot Team & Lobby Conveyor (PADS_PROTO=1; rules: shared/robots.js)
+const makePadsLaunch = require('./pads-launch-server.js');   // 🚀 Tower Pad Launch: conversion & one-time Restart card (PADS_PROTO=1)
 const makeRaid = require('./raid-server.js');   /* ⚔️ base defence & PvP raiding (all of it lives in raid-server.js) */
 const { createSaveStore } = require('./save-store.js');   /* 💾 the save: one file per player (TASKS P2) */
+const makeSafety = require('./safety.js');   /* 🛡️ going public: per-IP limits, chat/name filter, mod commands, errors.log, events.log (TASKS P4/P5/P10/P13) */
 const makePrison = require('./prison-server.js');   // ⛓️ Prison 3.0: Momentum, Mana + Nuke, Tokens, Runes, polls
 
 const PORT = Number(process.env.PORT) || 3001;
@@ -25,6 +29,8 @@ const saveStore = createSaveStore({ file: SAVE_FILE, db });
 try { const from = saveStore.load(); if (from !== 'new') console.log(`💾 Loaded ${Object.keys(db.players).length} players from ${from === 'dir' ? saveStore.dir : SAVE_FILE}`); }
 catch (e) { console.error('Failed to load save, NOT starting (so an empty world can never overwrite it):', e); process.exit(1); }
 const W = db.world;
+W.mod ??= { ipBans: {} };   /* 🛡️ IP bans (safety.js) */
+const safety = makeSafety({ dir: path.dirname(SAVE_FILE) });
 W.works ??= {}; W.workBy ??= {}; for (const id of G.WORK_IDS) { W.works[id] ??= { pts: 0 }; W.workBy[id] ??= {}; }
 /* Floors Works (2026-11-24): stages now come from the server's total floors built. Stages already finished with points are kept
    (W.workKeep), so no buff goes away: a Work moves again once the floor total passes its kept stage. */
@@ -53,6 +59,7 @@ saveStore.start({ online: () => Array.from(sessions.values(), (s) => s.p), prep:
 let shuttingDown = false;
 function shutdown() {
   if (shuttingDown) return; shuttingDown = true;
+  try { telFlush(true); } catch {}   /* 📊 */
   try { broadcast({ t: 'restarting' }); } catch {}
   saveStore.close();   /* no more background saves; wait for the ones in flight, then write everything */
   saveStore.idle().then(() => { save(); setTimeout(() => { for (const s of sessions.values()) { try { s.ws.close(4001, 'restart'); } catch {} } process.exit(0); }, 150); });
@@ -61,12 +68,14 @@ for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, shutdown);
 process.on('message', (m) => { if (m && m.cmd === 'shutdown') shutdown(); });
 
 // ===================== Static files =====================
-const MIME = { '.ogg': 'audio/ogg', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream', '.txt': 'text/plain; charset=utf-8' };
+const MIME = { '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gltf': 'model/gltf+json', '.glb': 'model/gltf-binary', '.bin': 'application/octet-stream', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+const LONG_CACHE_EXT = new Set(['.glb', '.gltf', '.bin', '.mp3', '.ogg', '.wav', '.webp', '.png', '.jpg', '.woff2']);
 const ROUTES = [['/shared/', path.join(__dirname, 'shared')], ['/vendor/three/', path.join(__dirname, 'node_modules', 'three')], ['/', path.join(__dirname, 'public')]];
 const server = http.createServer((req, res) => {
   let url;
   try { url = decodeURIComponent(req.url.split('?')[0]); } catch { res.writeHead(400); return res.end(); }
   if (url === '/') url = '/index.html';
+  if (url === '/health') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' }); return res.end(JSON.stringify({ ok: true, players: sessions.size, up: Math.round(process.uptime()) })); }   /* uptime monitors ping this (TASKS P10) */
   /* 🖥️ desktop client downloads: data/downloads/<name>.exe, streamed; /download/info says what is there */
   if (url.startsWith('/download/')) {
     const dir = path.join(path.dirname(SAVE_FILE), 'downloads'), name = url.slice(10);   /* next to the save: data/downloads on the cloud */
@@ -82,8 +91,9 @@ const server = http.createServer((req, res) => {
   if (!fp.startsWith(base + path.sep)) { res.writeHead(403); return res.end(); }
   fs.readFile(fp, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
-    // textures never change in place (new texture = new file name), so browsers may keep them for a week
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(fp)] || 'application/octet-stream', 'Cache-Control': url.startsWith('/tex/') || url.startsWith('/models/') || url.startsWith('/music/') ? 'public, max-age=604800' : 'no-cache' });
+    // large media/model/texture/audio assets are immutable (30d cache); html/js/css stay no-cache for instant live updates
+    const ext = path.extname(fp).toLowerCase();
+    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': LONG_CACHE_EXT.has(ext) ? 'public, max-age=2592000' : 'no-cache' });
     res.end(data);
   });
 });
@@ -137,7 +147,10 @@ const EVENTS = {
 // events come every 8-14 minutes, last 90 s, and the same kind never runs twice in a row
 const EVENT_GAP = [6 * 60000, 11 * 60000], EVENT_LEN = 90000;   /* more events, more often (feedback) */
 // ---- player statistics: one counter object (p.stats.c), shown in Profile -> Stats ----
-const bump = (p, k, n = 1) => { if (!p || !(n > 0)) return; const c = p.stats.c || (p.stats.c = {}); c[k] = (c[k] || 0) + n; };
+/* 📊 T3 telemetry: every stat bump + cash in/out by source, summed per hour (flushed in the Telemetry section) */
+const TEL = { h: '', at: Date.now(), c: {}, ctx: '', peak: 0 };
+const telAdd = (k, n) => { if (n > 0 && isFinite(n)) TEL.c[k] = (TEL.c[k] || 0) + n; };
+const bump = (p, k, n = 1) => { if (!p || !(n > 0)) return; telAdd(k, n); if (k === 'cashSpent') telAdd('cash-' + (TEL.ctx || 'other'), n); const c = p.stats.c || (p.stats.c = {}); c[k] = (c[k] || 0) + n; };
 const bumpMax = (p, k, v) => { if (!p) return; const c = p.stats.c || (p.stats.c = {}); if (!(c[k] >= v)) c[k] = v; };
 // messages that are a stat just by being sent
 const timeBucket = (s) => s.inPkr ? 'secPkr' : s.inBsm ? 'secBsm' : s.inMine ? 'secMine'
@@ -302,7 +315,7 @@ function ensurePlayer(p) {
     if (p.workSrc) delete p.workSrc.lab;
     const c = p.stats && p.stats.c; if (c) for (const k of Object.keys(c)) if (/^(rush|isle|lab)[A-Z]/.test(k) || k === 'keys_lab' || k === 'keys_isle') delete c[k];
   }
-  prison.ensure(p); pkr.ensure(p); purr.ensure(p);
+  prison.ensure(p); pkr.ensure(p); purr.ensure(p); pads.ensure(p); robots.ensure(p); padsLaunch.ensure(p);
   p.bsm ??= {}; { const b = p.bsm;
     if (b.scrap !== undefined && !b.v2) {
       let back = 0; for (let i = 0; i < (b.rank || 0); i++) back += Math.round(250 * Math.pow(1.55, i));
@@ -484,6 +497,11 @@ function newLine(p, F, f, slot) {
 const boosted = (p, k) => (p.boosts[k] || 0) > Date.now();
 const bm = (p, stat) => G.boostMult(p.boosts, stat);   /* the strongest running boost on that stat (1 = none) */
 function giveKey(p, kind, n = 1) { p.keys[kind] = (p.keys[kind] || 0) + n; bump(p, 'keys_' + kind, n); }
+const weekly = G.weeklyOrder(db.players, (p,key) => {
+  giveKey(p,key);
+  const s = sessions.get(p.id);
+  if (s) toast(s,'📦 Weekly order complete! +1 '+G.CRATES[key].name+' key','good');
+});
 function unlockCosmetic(p, ref, s) {
   const [slot, id] = ref.split(':'), cid = slot + '_' + id, def = G.COS[cid]; if (!def || p.cos.own.includes(cid)) return false;
   p.cos.own.push(cid); toast(s, `🎁 Unlocked ${G.SLOT_INFO[def.slot][0]} ${def.name}! Wear it from the Style menu (G).`, 'good');
@@ -492,22 +510,6 @@ function unlockCosmetic(p, ref, s) {
 // a player's look as other players need it (sent on request, versioned by p.cos.v)
 function lookOf(p) { const c = p.cos || {}; return { sk: c.sk | 0, hs: c.hs | 0, hc: c.hc | 0, col: p.color, eq: c.eq || {} }; }
 const towerLookOf = (p) => (p.tcos && p.tcos.eq) || {};
-// a random cosmetic from a crate, by rarity; rarer crates roll rarer pools. Duplicates are skipped (null if you own the whole tier)
-const CRATE_ODDS_NEW = { titan: { common: 0, rare: 55, epic: 33, legendary: 10, mythic: 2 }, builder: { common: 40, rare: 42, epic: 14, legendary: 3.6, mythic: 0.4 },
-  daily: { common: 55, rare: 33, epic: 10, legendary: 1.8, mythic: 0.2 }, mythic: { common: 0, rare: 0, epic: 40, legendary: 45, mythic: 15 } };
-const CRATE_ODDS = { common: { common: 80, rare: 17, epic: 2.7, legendary: 0.28, mythic: 0.02 }, rare: { common: 0, rare: 62, epic: 30, legendary: 7.5, mythic: 0.5 }, legendary: { common: 0, rare: 0, epic: 45, legendary: 50, mythic: 5 } };
-function rollCosmetic(p, kind) {
-  const odds = CRATE_ODDS[kind] || CRATE_ODDS_NEW[kind] || CRATE_ODDS.common; let r = Math.random() * 100, rarity = 'common';
-  for (const k of G.RARITY_ORDER) { r -= odds[k] || 0; if (r < 0) { rarity = k; break; } }
-  for (let i = G.RARITY_ORDER.indexOf(rarity); i >= 0; i--) {   // fall back to a lower tier when you own everything at this one
-    const pool = G.CRATE_POOL.filter((c) => c.rarity === G.RARITY_ORDER[i] && !p.cos.own.includes(c.id) && !(p.tcos.own || []).includes(c.id) && (c.slot !== 'hand' || i >= 1) && (!c.exclusive || i >= 4));
-    // 🧤 hands are very rare (a twentieth of the weight), tower exclusives rare-ish too
-    const wt = (c) => (c.slot === 'hand' ? 0.05 : c.exclusive ? 0.5 : 1), tot = pool.reduce((t, c) => t + wt(c), 0); let x = Math.random() * tot;
-    for (const c of pool) { x -= wt(c); if (x < 0) return c; }
-    if (pool.length) return pool[pool.length - 1];
-  }
-  return null;
-}
 function gainXP(p, amt, s) {
   if (!(amt > 0)) return;
   p.xp += amt * bm(p, 'xp') * (1 + 0.1 * G.shopLv(p, 'study')) * (event && event.type === 'xpstorm' ? 2 : 1);
@@ -567,7 +569,7 @@ function chunkPayload(c, lite) {
   const b = baseOf(p), [cx, cy] = G.parseCk(c), home = p.home[0] === cx && p.home[1] === cy;
   return {
     t: 'chunk', k: c, machines: home && !lite ? p.machines : [], lite: !!lite,
-    owner: { id: p.id, name: p.name, color: p.color, online: sessions.has(p.id), asc: p.asc || 0, med: home ? medalStr(p) : '', tc: home ? towerLookOf(p) : {} },
+    owner: { id: p.id, name: p.name, color: p.color, online: sessions.has(p.id), asc: p.asc || 0, med: home ? medalStr(p) : '', tc: home ? towerLookOf(p) : {}, likes: p.likes || 0, wLikes: home ? weeklyLikesOf(p, socialNow()) : 0, star: home ? towerStarSummary(p).s : 0 },
     vault: home ? b.vault : null, floors: home ? p.floors : 0,
   };
 }
@@ -627,7 +629,10 @@ function syncBelts(p) {
 const pkr = makeParkour({ G, send, toast, err, meState: (...a) => meState(...a), sfxTo, bump, pledgePoints: (...a) => pledgePoints(...a), sysChat: (t, k) => sysChat(t, k), allPlayers: () => Object.values(db.players),
   goHome: (s) => { const { x, y } = homeSpawn(s.p); tpTo(s, x, y, 0); } });
 const purr = makePurr({ G, send, err, sessions });   /* 🐱 */
-const raid = makeRaid({ setPos: (s, x, y) => setPos(s, x, y), G, send, toast, err, meState, sfxTo, bump, sessions, db, gain, prodRate, giveKey, sysChat: (t) => sysChat(t), ownerOfTile,
+const robots = makeRobots({ G, send, err, toast });   /* 🤖 PADS_PROTO=1 */
+const pads = makePads({ G, send, err, toast, meState: (...a) => meState(...a), leavePkr: (s) => pkr.leave(s), getRobotMult: (p, themeId) => robots.multFor(p, themeId), onFloorsChanged: (s) => { pushPlayerChunks(s.p); send(s, meState(s)); }, gotoRealFloor: (s, f) => { const F = G.footOf(s.p.home); s.f = f; send(s, { t: 'tp', x: F.spawn.x, y: F.spawn.y, f }); send(s, meState(s)); } });   /* 🏭 PADS_PROTO=1 */
+const padsLaunch = makePadsLaunch({ send, err, toast, meState: (...a) => meState(...a), backupDir: path.join(path.dirname(SAVE_FILE), 'backups'), getOldIncome: (p) => prodRate(p), getRobotMult: (p, themeId) => robots.multFor(p, themeId), onReset: (s) => { const sim = sims.get(s.p.id); if (sim) sim.rebuild(); pushPlayerChunks(s.p); } });   /* 🚀 PADS_PROTO=1 */
+const raid = makeRaid({ setPos: (s, x, y) => setPos(s, x, y), G, send, toast, err, meState, sfxTo, bump, sessions, db, gain: (p, a, s) => gain(p, a, s, 'raid'), prodRate, giveKey, sysChat: (t) => sysChat(t), ownerOfTile,
   goHome: (s) => { const { x, y } = homeSpawn(s.p); tpTo(s, x, y, 0); }, nearby: (s) => (s.chunk ? nearbySessions(s).filter((o) => !o.inMine) : [s]) });
 const prison = makePrison({ G, send, toast, err, meState, sfxTo, bump, sessions, world: W, sysChat: (t, k) => sysChat(t, k), geo: () => ({ MW: MW_, MD: MD_, MI, exposed, H: G.MINE.H }) });
 class BaseSim {
@@ -642,10 +647,11 @@ class BaseSim {
     }
     // everything about a line that only changes when its machines change, worked out once here
     this.lines = [...byLine.values()].filter((L) => L.d && L.e).map((L) => {
-      const T = G.TOWER.tiers[Math.min(G.levelOf(L.d), G.TOWER.tiers.length - 1)], bt = G.BELT_TIERS[Math.min(L.belt === 99 ? 0 : L.belt, G.BELT_TIERS.length - 1)];
+      const bt = G.BELT_TIERS[Math.min(L.belt === 99 ? 0 : L.belt, G.BELT_TIERS.length - 1)];
       let upg = 1; for (let i = 0; i < L.ups.length && i < G.UPGRADER_MAX_PASSES; i++) upg *= G.upgraderMult(G.levelOf(L.ups[i]));
       const t = G.oreOfFloor(G.absF(p.asc, L.f));
-      return { t, f: L.f, slot: L.slot, af: G.absF(p.asc, L.f), rate: T.rate * (L.d.sh ? G.SHINY.rate : 1), gild: T.gild, cap: bt.speed * 3, mult: G.lineValueMult(L.slot, L.f) * upg, exp: G.exportBonus(G.levelOf(L.e)), ups: L.ups.length, wp: G.workPoints(t), base: G.ITEMS[t].price };
+      const spec = G.lineSpec(L.d), baseMult = G.lineValueMult(L.slot, L.f) * upg;
+      return { t, f: L.f, slot: L.slot, af: G.absF(p.asc, L.f), dropper: L.d, baseMult, rate: spec.rate, gild: spec.gild, cap: bt.speed * 3, mult: baseMult * spec.value, exp: G.exportBonus(G.levelOf(L.e)), ups: L.ups.length, wp: G.workPoints(t), base: G.ITEMS[t].price };
     });
   }
   step(dt) {
@@ -666,40 +672,53 @@ class BaseSim {
     }
     // rates (per second, without Overdrive) for the offline catch-up after a server restart and for "N seconds of production" rewards
     p.rates.exp = exp; p.rates.bonus = bonus / od;
+    const now = Date.now();
+    if (dt <= 0) { p.rateSince = p.lastSim = now; return; }
     const earn = cash * dt * (1 - share) * factor * bm(p, 'cash');
-    if (earn > 0) { if (online) gain(p, earn, s); else { p.lifetime += earn; p.vault = (p.vault || 0) + earn; p.awayEarned = (p.awayEarned || 0) + earn; } }
+    if (earn > 0) { if (online) gain(p, earn, s, 'tower'); else { telAdd('cash+offline', earn); p.lifetime += earn; p.vault = (p.vault || 0) + earn; p.awayEarned = (p.awayEarned || 0) + earn; } }
     if (pts > 0) pledgePoints(p, pts * dt * factor * bm(p, 'works'));
     if (online && xp > 0) { const cap = G.xpForLevel(p.level) / 300; gainXP(p, ((xp * cap) / (xp + cap)) * dt, s); }   /* soft cap: ore value grows x1.3 per floor, levels don't; production alone is at most ~1 level per 5 min */
     const job = p.freight, before = job && (p.stats.produced[job.ore] || 0);
+    const soldBefore = p.stats.sold;
     for (const [t, n] of Object.entries(this.frac)) if (n >= 1) { const w = Math.floor(n); this.frac[t] -= w; const b0 = p.stats.produced[t] || 0; p.stats.produced[t] = b0 + w; codexShip(p, t, b0, w); p.stats.sold += w; }
+    if (online && p.stats.sold > soldBefore) weekly.add(p,0,p.stats.sold-soldBefore,now);
     if (online && job && !job.result) {
-      const result = G.freightTick(job, Date.now(), (p.stats.produced[job.ore] || 0) - before, p.asc || 0);
+      const result = G.freightTick(job, now, (p.stats.produced[job.ore] || 0) - before, p.asc || 0);
       if (result === 'paid') {
-        gain(p, job.pay, s);
+        weekly.add(p,3,job.rush ? 2 : 1,now);
+        gain(p, job.pay, s, 'freight');
         toast(s, '🚂 Mountain Express delivered! +$' + G.fmt(job.pay), 'good');
       } else if (result) toast(s, '🚂 Train departed short of cargo. You kept all sales.');
     }
     p.stats.boosted = (p.stats.boosted || 0) + boostedOres * dt * factor;
-    p.rateSince = Date.now();
+    p.rateSince = p.lastSim = now;
   }
 }
 // An Export Dock sells what it receives on the spot, at the ore's fixed value
-function depositGoods(p, t, n, s, share = 0) { p.stats.sold += n; gain(p, sellPrice(t, p) * n * (1 - share), s); }
+function depositGoods(p, t, n, s, share = 0) { p.stats.sold += n; gain(p, sellPrice(t, p) * n * (1 - share), s, 'catchup'); }
 // Apply production that happened while this base was not simulated (offline: 15% base, +15% per Night Shift level)
-function settleOffline(p) {
-  const now = Date.now();
-  if (!p.rateSince) { p.rateSince = now; return 0; }
-  const secs = Math.min(now - p.rateSince, 24 * 3600 * 1000) / 1000; p.rateSince = now;
+function settleOffline(p, now = Date.now()) {
+  const since = p.lastSim || p.rateSince;
+  if (!since) { p.rateSince = p.lastSim = now; return 0; }
+  const secs = Math.min(now - since, 24 * 3600 * 1000) / 1000; p.rateSince = p.lastSim = now;
   if (secs < 1) return 0;
   const online = sessions.has(p.id), factor = online ? 1 : G.offlineRate(p), before = p.cash, share = p.workShare || 0;
-  if (p.rates.bonus > 0) gain(p, p.rates.bonus * secs * factor * (1 - share), null);
+  if (p.rates.bonus > 0) gain(p, p.rates.bonus * secs * factor * (1 - share), null, 'catchup');
   for (const [k, r] of Object.entries(p.rates.exp)) {
-    const n = Math.floor(r * secs * factor); if (n <= 0 || !G.ITEMS[k]) continue;
-    const b0 = p.stats.produced[k] || 0; p.stats.produced[k] = b0 + n; codexShip(p, k, b0, n); depositGoods(p, k, n, null, share); if (share > 0) pledgePoints(p, G.workPoints(k) * G.WORK_POINT_RATE * share * n);
+    if (!G.ITEMS[k] || !(r > 0)) continue;
+    const raw = r * secs * factor, n = Math.floor(raw);
+    gain(p, sellPrice(k, p) * raw * (1 - share), null, 'catchup');
+    if (share > 0) pledgePoints(p, G.workPoints(k) * G.WORK_POINT_RATE * share * raw);
+    if (n > 0) { const b0 = p.stats.produced[k] || 0; p.stats.produced[k] = b0 + n; codexShip(p, k, b0, n); p.stats.sold += n; }
   }
   const made = p.cash - before;
   if (!online && made > 0) { p.cash -= made; p.vault = (p.vault || 0) + made; p.awayEarned = (p.awayEarned || 0) + made; }   // waits in your Tower Core until you collect it (awayEarned: the login report, T4)
   return made;
+}
+// O(1) lazy offline catch-up: called on login, tower visit, or explicit refresh instead of simulating offline accounts every 333 ms
+function catchUpPlayer(p, now = Date.now()) {
+  if (!p || sessions.has(p.id)) return 0;
+  return settleOffline(p, now);
 }
 // Production per second (learned rates, so rewards don't feed on themselves). Cash rewards are "N seconds of your
 // production" with the listed amount as a floor, so a quest or crate is worth the same at floor 2 and floor 50.
@@ -708,7 +727,7 @@ function prodRate(p) { let v = p.rates.bonus || 0; for (const [k, r] of Object.e
 // right after an Ascension, when production starts again from scratch.
 const nextFloorPrice = (p) => (p.home && (p.floors || 1) < G.maxFloorsFor(p.asc) ? G.floorPrice(p, p.floors || 1) : 0);
 const rewardCash = (p, fixed, secs) => Math.round(Math.max(fixed, prodRate(p) * secs, nextFloorPrice(p) * secs / 2400));
-function gain(p, amt, s) { p.cash += amt; p.lifetime += amt; if (s && s.earn) s.earn[Math.floor(Date.now() / 1000) % 30] += amt; }
+function gain(p, amt, s, src) { telAdd('cash+' + (src || TEL.ctx || 'other'), amt); p.cash += amt; p.lifetime += amt; if (s && s.earn) s.earn[Math.floor(Date.now() / 1000) % 30] += amt; }
 const incomeRate = (s) => (s && s.earn ? s.earn.reduce((a, b) => a + b, 0) / 30 : 0);
 
 // ===================== Economy =====================
@@ -717,7 +736,26 @@ let stageCache = null;
 /* 🏗️ every floor any player has ever built (cached; buildFloor adds to it) */
 let floorsTotalCache = null;
 const serverFloors = () => floorsTotalCache ?? (floorsTotalCache = Object.values(db.players).reduce((a, p) => a + G.floorsBuiltOf(p), 0));
-const workStages = () => stageCache || (stageCache = Object.fromEntries(G.WORK_IDS.map((id) => [id, Math.max(W.workKeep[id] || 0, G.workFloorStage(id, serverFloors()))])));
+const workFl = (id) => serverFloors() * (W.workFocus === id ? G.WORK_VOTE.focus : 1);   /* T17: the voted focus counts floors x1.25 */
+const workStages = () => stageCache || (stageCache = Object.fromEntries(G.WORK_IDS.map((id) => [id, Math.max(W.workKeep[id] || 0, G.workFloorStage(id, workFl(id)))])));
+/* T17 Great Works vote: opens when a stage finishes (at most one an hour), lasts WORK_VOTE.ms; the winner becomes W.workFocus.
+   Switching focus first locks the old focus's stage into W.workKeep, so no buff ever goes away. */
+function workVoteOpen(now = Date.now()) {
+  if (W.workVote || now - (W.workVoteEnd || 0) < G.WORK_VOTE.gap) return;
+  W.workVote = { ends: now + G.WORK_VOTE.ms, votes: {} }; worksDirty = true;
+  sysChat(`🗳️ GREAT WORKS VOTE: which Work should the server focus on next? Open the Great Works (L) and vote within ${G.WORK_VOTE.ms / 60000} min. The winner counts every floor x${G.WORK_VOTE.focus}.`, 'event');
+}
+function workVoteTick(now) {
+  const V = W.workVote; if (!V || now < V.ends) return;
+  W.workVote = null; W.workVoteEnd = now; worksDirty = true;
+  const n = {}; for (const w of Object.values(V.votes)) if (G.WORK_IDS.includes(w)) n[w] = (n[w] || 0) + 1;
+  const best = Math.max(0, ...Object.values(n)); if (!best) { sysChat('🗳️ Nobody voted: the Great Works keep their focus.', 'event'); return; }
+  const tied = G.WORK_IDS.filter((id) => n[id] === best), win = tied.includes(W.workFocus) ? W.workFocus : tied[Math.floor(Math.random() * tied.length)], def = G.WORKS.find((w) => w.id === win);
+  const before = workStages(); if (W.workFocus) W.workKeep[W.workFocus] = Math.max(W.workKeep[W.workFocus] || 0, before[W.workFocus]);
+  W.workFocus = win; stageCache = null; const after = workStages();
+  sysChat(`🗳️ The server voted (${Object.values(n).reduce((a, b) => a + b, 0)} votes): focus on ${def.icon} ${def.name}! Every floor now counts x${G.WORK_VOTE.focus} for it.`, 'event');
+  for (const d of G.WORKS) if (after[d.id] > before[d.id]) workMilestone(d, before[d.id] + 1, after[d.id]);
+}
 /* after floors were built: announce every Work stage the new server total finished */
 function floorsBuiltWorld(n) {
   if (!(n > 0)) return; const before = workStages(); floorsTotalCache = serverFloors() + n; stageCache = null; const after = workStages(); worksDirty = true;
@@ -730,11 +768,9 @@ function effects() {
   return e;
 }
 // Fixed ore value x your multipliers x world buffs (Sky Spire) x Gold Rush event
-function sellPrice(item, p) {
-  let v = G.oreValue(item, p) * (1 + effects().sell + G.codexFamBonus(item, p));   /* 📖 Codex family bonus (F2), added to the Sky Spire's */
-  if (event && event.type === 'boom') v *= 1.5;
-  return v;
-}
+// 📊 T12: the multiplier categories live in shared/game.js (valueCats / valueMult); the server adds the world buffs
+const worldBuffs = () => ({ sell: effects().sell, boom: event && event.type === 'boom' ? 1.5 : 1 });
+function sellPrice(item, p) { return G.oreValue(item, p, worldBuffs()) * (p && (p.tipBoostUntil || 0) > socialNow() ? G.SOCIAL.tipBoostMult : 1); }   /* 📖 the Codex family bonus is in the Collection category; 💡 T18 tip boost */
 const inCapital = (s) => { if (s.f || s.inMine) return false; const [cx, cy] = G.chunkOf(s.x, s.y); return G.isHubChunk(cx, cy) && G.districtOfChunk(cx, cy).every((v) => v === 0); };
 
 // ===================== Payloads =====================
@@ -749,7 +785,7 @@ function refreshMedals(p, s, silent) {
     for (let k = was + 1; k <= t; k++) { const key = k >= 5 ? 'rare' : k >= 4 ? 'common' : null; if (key) giveKey(p, key); }
     const M = G.MEDALS[t - 1];
     if (s) { toast(s, `${M.icon} Floor ${f + 1} earned ${t - was > 1 ? 'up to ' : 'a '}${M.name} medal! +${G.MEDAL_BONUS * 100}% ore value forever per medal (${p.medalN} medals)`, 'good'); sfxTo(s, 'medal'); }
-    if (t >= 5) sysChat(`💎 ${p.name} finished floor ${f + 1} completely: a Diamond medal!`, 'rare');
+    if (t >= 5) { sysChat(`💎 ${p.name} finished floor ${f + 1} completely: a Diamond medal!`, 'rare'); if (s) send(s, { t: 'moment', k: 'diamond', text: `💎 DIAMOND MEDAL`, sub: `Floor ${f + 1} is complete` }); broadcast({ t: 'ascBeam', x: (F.x0 + F.x1) / 2, y: (F.y0 + F.y1) / 2, id: p.id, k: 0.45 }); }   /* T22 ceremony */
   }
   if (p.home) pushChunk(G.ck(p.home[0], p.home[1]));
 }
@@ -760,14 +796,15 @@ function meState(s) {
   const p = s.p, now = Date.now(), M = p.mine;
   return {
     t: 'me', name: p.name, cash: p.cash, income: incomeRate(s), prod: prodRate(p), prodOre: Object.entries(p.rates.exp || {}).reduce((a, [k, r]) => a + r * G.workPoints(k), 0), net: netWorth(p), stars: p.stars, shop: p.shop, workToday: p.workDay && p.workDay.d === today() ? Math.floor(p.workDay.pts) : 0, vault: Math.floor(p.vault || 0), coreIn: Math.max(0, (p.coreReady || 0) - now), pledge: p.pledge || pledgeDefault(), inCapital: inCapital(s),
-    contrib: Math.round(p.contrib || 0), contribRank: p.contribRank ?? -1, workShare: p.workShare ?? G.WORK_SHARE_DEFAULT, myWorks: Object.fromEntries(G.WORK_IDS.map((id) => [id, Math.round(W.workBy[id][p.id] || 0)])),
-    freight: freightView(p, now),
-    claims: p.claims, home: p.home, quest: p.quest, medals: runMedals(p), medalN: p.medalN || 0,
+    contrib: Math.round(p.contrib || 0), workVote: (W.workVote && W.workVote.votes[p.id]) || null, contribRank: p.contribRank ?? -1, workShare: p.workShare ?? G.WORK_SHARE_DEFAULT, myWorks: Object.fromEntries(G.WORK_IDS.map((id) => [id, Math.round(W.workBy[id][p.id] || 0)])),
+    freight: freightView(p, now), social: socialMe(p, socialNow()),
+    claims: p.claims, home: p.home, quest: p.quest, medals: runMedals(p), medalN: p.medalN || 0, towerStar: towerStarSummary(p),
     stunLeft: Math.max(0, s.stunUntil - now), raid: raid.meOf(s),
     counts: Object.fromEntries(G.MACHINE_ORDER.map((k) => [k, G.countOf(p.machines, k)])),
     topLines: G.topFloorLines(p),
-    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm, inBsm: !!s.inBsm, bsm: bsmView(s), inPkr: !!s.inPkr, pkr: pkr.view(s), floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0, run: p.run, rs: p.rs, runBest: p.runBest, vip: p.vip ? { q: p.vip.q, gf: p.vip.gf, ge: p.vip.ge } : null,
+    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm, inBsm: !!s.inBsm, bsm: bsmView(s), inPkr: !!s.inPkr, pkr: pkr.view(s), inPads: !!s.inPads, padsProto: pads.enabled, padLaunchPrompt: padsLaunch.needsPrompt(p) ? { erased: padsLaunch.RESET_ERASED_LIST, kept: padsLaunch.RESET_KEPT_LIST } : null, purrPl: (p.purr && p.purr.pl) || 0, floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0, run: p.run, rs: p.rs, runBest: p.runBest, vip: p.vip ? { q: p.vip.q, gf: p.vip.gf, ge: p.vip.ge } : null,
     level: p.level, xp: p.xp, xpNext: G.xpForLevel(p.level), pick: p.pick, keys: p.keys, cos: p.cos, tcos: p.tcos, ach: p.ach, daily: p.daily,
+    dust: p.dust || 0, pity: p.pity || {},
     boostInv: p.boostInv,
     boosts: Object.fromEntries(Object.entries(p.boosts).map(([k, v]) => [k, Math.max(0, v - now)]).filter(([, v]) => v > 0)),
     guild: p.guild && W.guilds[p.guild] ? { id: p.guild, name: W.guilds[p.guild].name, tag: W.guilds[p.guild].tag, leader: W.guilds[p.guild].leader === p.id } : null,
@@ -782,8 +819,9 @@ function worksState() {
   return { t: 'works', effects: G.worksEffects(st), works: G.WORKS.map((w) => {
     const d = W.works[w.id], by = W.workBy[w.id];
     const top = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, v]) => ({ n: db.players[id] ? db.players[id].name : '???', v: Math.round(v) }));
-    return { id: w.id, pts: Math.round(d.pts), stage: st[w.id], builders: Object.keys(by).length, top };
-  }), floors: serverFloors(),
+    return { id: w.id, pts: Math.round(d.pts), stage: st[w.id], builders: Object.keys(by).length, top, fl: Math.floor(workFl(w.id)) };
+  }), floors: serverFloors(), focus: W.workFocus || null,
+    vote: W.workVote ? { ends: W.workVote.ends, n: Object.values(W.workVote.votes).reduce((a, w) => ((a[w] = (a[w] || 0) + 1), a), {}) } : null,
     floorTop: Object.values(db.players).filter((p) => G.floorsBuiltOf(p) > 0).sort((a, b) => G.floorsBuiltOf(b) - G.floorsBuiltOf(a)).slice(0, 5).map((p) => ({ n: p.name, v: G.floorsBuiltOf(p) })) };
 }
 let worksDirty = false;
@@ -822,8 +860,9 @@ function workMilestone(def, from, to) {
   const helpers = new Set([...Object.entries(W.workBy[def.id]).filter(([, v]) => v > 0).map(([id]) => id), ...Object.values(db.players).filter((q) => G.floorsBuiltOf(q) > 0).map((q) => q.id)]);
   for (const id of helpers) {
     const p = db.players[id]; if (!p) continue; for (const [k, c] of Object.entries(keys)) if (c) giveKey(p, k, c); giveKey(p, 'builder', to - from + 1); n++;
-    const s = sessions.get(id); if (s) { toast(s, `${def.icon} ${def.name} reached stage ${to}! You helped build it: +${keyText}`, 'good'); send(s, { t: 'sfx', n: 'achievement' }); send(s, meState(s)); }
+    const s = sessions.get(id); if (s) { toast(s, `${def.icon} ${def.name} reached stage ${to}! You helped build it: +${keyText}`, 'good'); send(s, meState(s)); }   /* the stinger now comes with the T22 ceremony ('workStage') */
   }
+  workVoteOpen();
   sysChat(`${def.icon} GREAT WORK: ${def.name} reached stage ${to}/${G.WORK_STAGES}${to > from ? ` (${to - from + 1} stages at once!)` : ''}! Everyone now gets ${def.buffText(to)}. ${n} builder${n === 1 ? '' : 's'} got ${keyText}.`, 'event');
   broadcast({ t: 'workStage', id: def.id, stage: to });
 }
@@ -832,8 +871,36 @@ function eventState() {
   const e = EVENTS[event.type], desc = event.type === 'shortage' ? `${G.ITEMS[event.item].name} prices x3. Sell them now!` : e.desc;
   return { type: event.type, name: e.name, icon: e.icon, desc, left: Math.max(0, event.end - Date.now()) };
 }
+/* 🏆 Incremental leaderboard candidate pool: offline accounts don't change while unsimulated, so we only scan all
+   db.players every 30 s to collect top-150/300 offline candidates, then merge with online players on each rebuild. */
+let lbPool = null, lbPoolAt = 0, lbPoolN = 0;
+const LB_FULL_SCAN_MS = 30000, LB_REBUILD_MS = 5000;
+function lbCandidates(now) {
+  const keys = Object.keys(db.players), total = keys.length;
+  if (total <= 350) return { list: Object.values(db.players), total };
+  if (!lbPool || now - lbPoolAt >= LB_FULL_SCAN_MS || Math.abs(total - lbPoolN) >= 25) {
+    const all = Object.values(db.players), keep = new Set();
+    const take = (arr, n) => { for (let i = 0; i < arr.length && i < n; i++) keep.add(arr[i].id); };
+    const kills = (p) => Object.values((p.bsm && p.bsm.kills) || {}).reduce((a, n) => a + n, 0);
+    const climbsOf = (p) => (p.stats && p.stats.c && p.stats.c.skyClimbs) || 0, dToday = today(), bestToday = (p) => (p.pkBestD === dToday && p.pkBest) || 0;
+    take(all.slice().sort((a, b) => netWorth(b) - netWorth(a)), 300);
+    take(all.slice().sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0)), 300);
+    take(all.slice().sort((a, b) => (b.level || 1) - (a.level || 1)), 300);
+    take(all.filter((p) => p.mine.mined > 0).sort((a, b) => G.mineMastery(b.mine) - G.mineMastery(a.mine) || b.mine.mined - a.mine.mined), 120);
+    take(all.filter((p) => p.contrib > 0).sort((a, b) => b.contrib - a.contrib), 120);
+    take(all.filter((p) => p.bsm && p.bsm.best > 0).sort((a, b) => b.bsm.best - a.bsm.best || kills(b) - kills(a)), 120);
+    take(all.filter((p) => climbsOf(p) > 0).sort((a, b) => climbsOf(b) - climbsOf(a) || (bestToday(a) || 9e9) - (bestToday(b) || 9e9)), 120);
+    take(all.filter((p) => p.pkr && (p.pkr.stars > 0 || p.pkr.end > 0)).sort((a, b) => b.pkr.stars - a.pkr.stars || b.pkr.med - a.pkr.med || b.pkr.end - a.pkr.end), 120);
+    take(all.filter((p) => p.playtime > 0).sort((a, b) => b.playtime - a.playtime), 120);
+    lbPool = keep; lbPoolAt = now; lbPoolN = total;
+  }
+  const seen = new Set(), list = [];
+  for (const s of sessions.values()) { seen.add(s.p.id); list.push(s.p); }
+  for (const id of lbPool) { if (seen.has(id)) continue; const p = db.players[id]; if (p) list.push(p); }
+  return { list, total };
+}
 function leaderboard() {
-  const all = Object.values(db.players), row = (p) => ({ n: p.name, c: p.color, lv: p.level || 1, on: sessions.has(p.id), tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null });
+  const { list: all, total } = lbCandidates(Date.now()), row = (p) => ({ n: p.name, c: p.color, lv: p.level || 1, on: sessions.has(p.id), tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null });
   const miners = all.filter((p) => p.mine.mined > 0).sort((a, b) => G.mineMastery(b.mine) - G.mineMastery(a.mine) || b.mine.mined - a.mine.mined).slice(0, 100)
     .map((p) => ({ ...row(p), v: G.mineMastery(p.mine), x: G.masteryMult(p.mine), ml: G.skillLevel(p.mine.xp), r: G.RANKS[p.mine.rank] + (p.mine.prestige ? ` P${p.mine.prestige}` : ''), m: p.mine.mined }));
   const builders = all.filter((p) => p.contrib > 0).sort((a, b) => b.contrib - a.contrib).slice(0, 100).map((p) => ({ ...row(p), v: Math.round(p.contrib), ws: Object.fromEntries(Object.entries(p.workSrc || {}).map(([k, v]) => [k, Math.round(v)])), r: p.contribRank >= 0 ? G.CONTRIB_RANKS[p.contribRank].name : '' }));
@@ -856,27 +923,50 @@ function leaderboard() {
   const info = Object.fromEntries(all.slice().sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0)).slice(0, 300).map((p) => [p.name, [p.level || 1, p.floors || 1, p.asc || 0, Math.floor(p.cash || 0), Math.floor(p.lifetime || 0),
     G.RANKS[p.mine.rank] + (p.mine.prestige ? ' P' + p.mine.prestige : ''), G.skillLevel(p.mine.xp || 0), (p.bsm && p.bsm.best) || 0, G.combatLevel((p.bsm && p.bsm.xp) || 0), p.playtime || 0, where(sessions.get(p.id)), p.lastSeen || 0,
     p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : '', 0, 0, climbsOf(p), 0, (p.pkr && p.pkr.stars) || 0]]));
-  return { t: 'lb', online: sessions.size, total: all.length, districts: W.districts, miners, builders, delvers, runners, climbers, played, pkDay: G.PARKOUR.day, info,
-    top: all.map((p) => ({ n: p.name, c: p.color, v: netWorth(p), lv: p.level || 1, tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null, m: G.RANKS[p.mine.rank] + (p.mine.prestige ? `·P${p.mine.prestige}` : '') + ` ⛏${G.skillLevel(p.mine.xp)}`, on: sessions.has(p.id) })).sort((a, b) => b.v - a.v).slice(0, 300),
-    players: all.map((p) => { const ss = sessions.get(p.id); return { n: p.name, c: p.color, lv: p.level || 1, on: !!ss, tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null, w: ss ? (ss.inPkr ? '🏃 Parkour' : ss.inBsm ? '🔫 Basement' : ss.inMine ? '⛏️ Mine' : ss.f > 0 || ss.towerId ? '🏙️ Tower' : '🌍 World') : '', seen: p.lastSeen || 0 }; })
-      .sort((a, b) => b.on - a.on || b.lv - a.lv).slice(0, 300) };   /* 👥 everyone: online first */
+  return { t: 'lb', online: sessions.size, total, districts: W.districts, miners, builders, delvers, runners, climbers, played, pkDay: G.PARKOUR.day, info,
+    top: all.slice().sort((a, b) => netWorth(b) - netWorth(a)).slice(0, 300).map((p) => ({ n: p.name, c: p.color, v: netWorth(p), lv: p.level || 1, tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null, m: G.RANKS[p.mine.rank] + (p.mine.prestige ? `·P${p.mine.prestige}` : '') + ` ⛏${G.skillLevel(p.mine.xp)}`, on: sessions.has(p.id) })),
+    players: all.slice().sort((a, b) => (sessions.has(b.id) ? 1 : 0) - (sessions.has(a.id) ? 1 : 0) || (b.level || 1) - (a.level || 1)).slice(0, 300)
+      .map((p) => { const ss = sessions.get(p.id); return { n: p.name, c: p.color, lv: p.level || 1, on: !!ss, tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null, w: where(ss), seen: p.lastSeen || 0 }; }) };   /* 👥 everyone: online first */
 }
 
 /* 🏆 The HUD shows one board (top 10-12 + your own row); the full boards (top 100-300 + player info) go only to players who have
    the Ranks screen (Tab) or the Top Delvers tab open. The client says which with { t:'lbWant', tab, full }. Each player gets a
    message only when what they see changed. */
 /* the parts of a player in the world snapshot that rarely change, worked out once per snapshot tick */
-let wTickN = 0; const W_MAX = 40;
+let wTickN = 0, wOffSeq = 0; const W_MAX = 40, W_FAR_D2 = 45 * 45;
 function wStatic(o) {
   if (o.wStT === wTickN) return; o.wStT = wTickN;
-  const p = o.p, g = p.guild && W.guilds[p.guild]; o.wSt = { n: p.name, c: p.color, lv: p.level, lq: p.cos.v || 1, tr: p.cos.eq.trail || null, tg: g ? g.tag : null, pk: p.pick };
-  o.wStK = JSON.stringify(o.wSt);
+  const p = o.p, g = p.guild && W.guilds[p.guild];
+  const st = { n: p.name, c: p.color, lv: p.level, lq: p.cos.v || 1, tr: p.cos.eq.trail || null, tg: g ? g.tag : null, pk: p.pick };
+  const k = JSON.stringify(st);
+  if (k !== o.wStK) { o.wSt = st; o.wStK = k; o.wStInner = k.slice(1, -1); }
+}
+/* Pre-serialize each online player's snapshot JSON fragment once per tick (shared across all recipients in the Capital). */
+function wEntry(o, now, full) {
+  if (o.wDynT !== wTickN) {
+    o.wDynT = wTickN; wStatic(o);
+    if (!o.wIdStr) o.wIdStr = JSON.stringify(o.p.id);
+    const tail = `,"x":${+o.x.toFixed(2)},"y":${+o.y.toFixed(2)},"sn":${o.stunUntil > now ? 1 : 0},"f":${o.f || 0},"jn":${o.jumpN || 0}`
+      + (o.pz > 0 ? `,"pz":${+o.pz.toFixed(2)}` : '')
+      + (o.lookA !== undefined ? `,"a":${+o.lookA.toFixed(2)},"l":${+(o.lookL || 0).toFixed(2)}` : '')
+      + (now - (o.ragAt || 0) < 3000 ? `,"rg":${o.ragSeed},"rv":${JSON.stringify(o.ragV)}` : '') + '}';
+    o.wTail = tail; o.wDynStr = `{"id":${o.wIdStr}${tail}`; o.wFullStr = null;
+  }
+  if (!full) return o.wDynStr;
+  return o.wFullStr || (o.wFullStr = `{"id":${o.wIdStr},${o.wStInner}${o.wTail}`);
 }
 const LB_BOARDS = ['players', 'top', 'miners', 'builders', 'delvers', 'runners', 'climbers', 'played'], LB_HUD = 12;
-let lbNow = null;
-function lbTick() { const full = leaderboard(); lbNow = { full, fullStr: null, idx: {}, lite: {} }; for (const s of sessions.values()) lbSend(s); }
+let lbNow = null, lbBuiltAt = 0;
+function lbTick(force = false) {
+  if (!sessions.size) return;
+  const now = Date.now();
+  if (!force && lbNow && now - lbBuiltAt < LB_REBUILD_MS) return;
+  lbBuiltAt = now;
+  const full = leaderboard(); lbNow = { full, fullStr: null, idx: {}, lite: {} };
+  for (const s of sessions.values()) lbSend(s);
+}
 function lbSend(s) {
-  if (!lbNow) return;
+  if (!lbNow) { lbBuiltAt = Date.now(); lbNow = { full: leaderboard(), fullStr: null, idx: {}, lite: {} }; }
   let d;
   if (s.lbFull) d = lbNow.fullStr || (lbNow.fullStr = JSON.stringify(lbNow.full));
   else {
@@ -899,12 +989,12 @@ function setPos(s, x, y) {
   if (c === s.chunk) return;
   if (s.chunk) chunkPlayers.get(s.chunk)?.delete(s);
   if (!s.inMine) { if (!chunkPlayers.has(c)) chunkPlayers.set(c, new Set()); chunkPlayers.get(c).add(s); }
-  s.chunk = c;
+  s.chunk = c; s.cx = cx; s.cy = cy;
   if (!s.view) resub(s);
 }
 // Which chunks a client receives: full detail around the player (G.AOI, or VIEW_R in the World Map), and a much wider ring
 // of "lite" chunks (terrain + towers without machines) out to LITE_R / LITE_VIEW_R, so tall towers are visible from afar.
-const VIEW_R = 3, LITE_R = 6, LITE_VIEW_R = 8, LITE_MAX = 16;   // clients with a long View distance ask for more (farView), up to 16 chunks (~512 m)
+const VIEW_R = 3, LITE_R = 6, LITE_VIEW_R = 16, LITE_MAX = 24;   // clients in World Map or with a long View distance get a wide panorama of lite chunks (~512-768 m)
 function resub(s) {
   const [cx, cy] = s.view ? [s.view.cx, s.view.cy] : G.parseCk(s.chunk), R = s.view ? VIEW_R : G.AOI;
   const want = new Set();
@@ -935,6 +1025,7 @@ async function onAuth(ws, m) {
   if (ws.session || ws.authBusy) return;
   ws.authAttempts = (ws.authAttempts || 0) + 1;
   if (ws.authAttempts > 8) return ws.send(JSON.stringify({ t: 'authErr', text: 'Too many attempts. Refresh the page and try again.' }));
+  if (m.t !== 'resume') { const why = safety.authBlocked(ws, typeof m.user === 'string' ? m.user.trim().toLowerCase() : ''); if (why) return ws.send(JSON.stringify({ t: 'authErr', text: why })); }   /* 🛡️ wrong tries per IP / name survive reconnects */
   ws.authBusy = true;
   try {
     let p = null, token = null, code = null;
@@ -943,7 +1034,7 @@ async function onAuth(ws, m) {
       if (!/^[A-Za-z0-9_]{3,16}$/.test(user)) return ws.send(JSON.stringify({ t: 'authErr', text: 'Username: 3–16 letters, numbers or _' }));
       if (pass.length < 6 || pass.length > 64) return ws.send(JSON.stringify({ t: 'authErr', text: 'New password must be 6–64 characters.' }));
       if (recBlocked(lname)) return ws.send(JSON.stringify({ t: 'authErr', text: 'Too many wrong codes for this name. Try again in 15 minutes.' }));
-      const acct = db.accounts[lname], bad = () => { recFail(lname); return ws.send(JSON.stringify({ t: 'authErr', text: 'Wrong username or recovery code.' })); };
+      const acct = db.accounts[lname], bad = () => { recFail(lname); safety.authFail(ws, lname); return ws.send(JSON.stringify({ t: 'authErr', text: 'Wrong username or recovery code.' })); };
       if (!acct || !acct.rhash || rc.length !== 12) { await scryptAsync(rc || 'x', 'pad'); return bad(); }
       const h = await scryptAsync(rc, acct.rsalt);
       if (!crypto.timingSafeEqual(h, Buffer.from(acct.rhash, 'hex'))) return bad();
@@ -961,20 +1052,23 @@ async function onAuth(ws, m) {
       const lname = user.toLowerCase(), acct = db.accounts[lname];
       if (m.t === 'signup') {
         if (acct) return ws.send(JSON.stringify({ t: 'authErr', text: 'That username is taken.' }));
+        const why = safety.badName(user) || safety.signupBlocked(ws); if (why) return ws.send(JSON.stringify({ t: 'authErr', text: why }));   /* 🛡️ */
         const salt = crypto.randomBytes(16).toString('hex'), hash = (await scryptAsync(pass, salt)).toString('hex');
         if (db.accounts[lname]) return ws.send(JSON.stringify({ t: 'authErr', text: 'That username is taken.' }));
         p = newPlayer(user);
         db.accounts[lname] = { id: p.id, salt, hash }; code = { code: await newRecovery(db.accounts[lname]), why: 'signup' };
         saveStore.playerNow(p);   /* a new account is on disk right away */
+        safety.signupDone(ws); safety.event('signup', { id: p.id });
       } else {
         if (!acct) return ws.send(JSON.stringify({ t: 'authErr', text: 'Wrong username or password.' }));
         const hash = await scryptAsync(pass, acct.salt);
-        if (!crypto.timingSafeEqual(hash, Buffer.from(acct.hash, 'hex'))) return ws.send(JSON.stringify({ t: 'authErr', text: 'Wrong username or password.' }));
+        if (!crypto.timingSafeEqual(hash, Buffer.from(acct.hash, 'hex'))) return safety.authFail(ws, lname), ws.send(JSON.stringify({ t: 'authErr', text: 'Wrong username or password.' }));
         p = db.players[acct.id];
       }
       token = issueToken(p);
     }
     if (ws.readyState !== 1) return;
+    const ban = safety.banOf(p); if (ban) return ws.send(JSON.stringify({ t: 'authErr', text: `⛔ This account is banned${ban.until ? ' until ' + new Date(ban.until).toISOString().slice(0, 10) : ''}${ban.why ? ': ' + ban.why : '.'}` }));
     attach(ws, p, token); if (ws.session) ws.session.token = token;
     if (code && ws.session) send(ws.session, { t: 'recoveryCode', ...code, at: Date.now() });
   } finally { ws.authBusy = false; }
@@ -982,12 +1076,14 @@ async function onAuth(ws, m) {
 function attach(ws, p, token) {
   const old = sessions.get(p.id);
   if (old) { old.replaced = true; cleanupSession(old); try { old.ws.close(4000, 'Logged in elsewhere'); } catch {} }
-  ensurePlayer(p); ensureDaily(p);
-  const s = { ws, p, x: 0, y: 0, chunk: null, subs: new Set(), lastMove: Date.now(), lastChat: 0, earn: new Array(30).fill(0),
-    stunUntil: 0, inMine: false, mineNext: 0, lastHit: 0, f: 0, towerId: null };
-  settleOffline(p); purr.login(p); const offlineGain = p.awayEarned || 0; p.awayEarned = 0;   /* settleOffline adds its catch-up to awayEarned (also the one after a server restart) */
+  ensurePlayer(p); ensureDaily(p); unparkTower(p);   /* 🏚️ an idle account whose plot was freed gets one back (P6) */
+  const s = { ws, p, x: 0, y: 0, chunk: null, cx: 0, cy: 0, subs: new Set(), lastMove: Date.now(), lastChat: 0, earn: new Array(30).fill(0),
+    stunUntil: 0, inMine: false, mineNext: 0, lastHit: 0, f: 0, towerId: null, wOff: wOffSeq++ };
+  catchUpPlayer(p); purr.login(p); const offlineGain = p.awayEarned || 0; p.awayEarned = 0;   /* catchUpPlayer adds offline earnings to awayEarned (also after a server restart) */
   bump(p, 'logins'); bump(p, 'offlineCash', offlineGain);   // downtime catch-up + what the tower made while you were away
   ws.session = s; sessions.set(p.id, s);
+  if (!sims.has(p.id)) sims.set(p.id, new BaseSim(p));
+  s.ip = ws.ip; s.t0 = Date.now(); if (!ws.local) safety.lastIp.set(p.id, ws.ip); safety.event('login', { id: p.id, play: p.playtime || 0 });   /* 🛡️ P13 */
   const now = Date.now(), away = (now - (p.lastSeen || now)) / 1000;
   let daily = null;
   const d = today();
@@ -1022,7 +1118,7 @@ function attach(ws, p, token) {
     if (got.length) setTimeout(() => toast(s, `🪦 The Farm, Fishing and the Casino have closed. Your refund: ${got.join(', ')}.`, 'good'), 3500);
   }
   if (p.roadMoved) { delete p.roadMoved; setTimeout(() => toast(s, '🛣️ The city got streets! Your tower stood where a street now runs, so it moved to the closest free plot (everything came with it). Menu → Account → Move my tower to pick another spot.', 'good'), 3500); }
-  send(s, meState(s)); send(s, worksState()); send(s, leaderboard());
+  send(s, meState(s)); send(s, worksState()); lbSend(s);
   if (p.bsm && p.bsm.gunRefund4) { const v = p.bsm.gunRefund4 - 1; delete p.bsm.gunRefund4; setTimeout(() => toast(s, `🔫 Guns 4.0: new Rivet Carbine, Steam Spinner and Boom Tube grenade launcher, with their own upgrades${v > 0 ? `. Your gun upgrades were reset: 🔩 ${G.fmt(v)} Scrap back` : ''}. Check the Armory!`, 'good'), 6500); }
   if (p.bsm && p.bsm.gunRefund) { const v = p.bsm.gunRefund; delete p.bsm.gunRefund; setTimeout(() => toast(s, `🔫 Guns 3.0: every gun now plays differently, so gun upgrades were reset and you got 🔩 ${G.fmt(v)} Scrap back. Re-spend it in the Armory!`, 'good'), 6000); }
   if (p.sideScrapKeys || p.sideScrapLost) { const k = p.sideScrapKeys || 0, lost = p.sideScrapLost || 0; delete p.sideScrapKeys; delete p.sideScrapLost; setTimeout(() => toast(s, `🛠️ Sky Isles and Reactor Rush are gone for good${lost ? `, and so is the +${lost}% tower bonus they gave` : ''}. ${k ? `Your ${k} leftover mode keys became Common Crate keys. ` : ''}A brand-new side mode is on its way.`, 'info'), 7000); }
@@ -1067,9 +1163,13 @@ function cleanupSession(s) {
   leaveWorldGrid(s);
   for (const k of s.subs) chunkSubs.get(k)?.delete(s);
   for (const k of s.lite || []) chunkLite.get(k)?.delete(s);
+  const sim = sims.get(s.p.id); if (sim) sim.step(0);   /* flush fresh p.rates + p.lastSim before going offline */
   s.p.lastSeen = Date.now(); s.p.awaySnap = { sold: s.p.stats.sold || 0, works: s.p.contrib || 0, keys: Object.values(s.p.keys || {}).reduce((a, n) => a + (n || 0), 0) };   /* 👋 "While you were away" report (T4) compares against this */
-  if (sessions.get(s.p.id) === s) sessions.delete(s.p.id);
+  if (sessions.get(s.p.id) === s) { sessions.delete(s.p.id); sims.delete(s.p.id); }
+  if (lbPool) lbPool.add(s.p.id);
+  safety.event('end', { id: s.p.id, dur: Math.round((Date.now() - (s.t0 || Date.now())) / 1000), play: s.p.playtime || 0, lvl: s.p.level || 0, fl: s.p.floors || 1, q: s.p.quest || 0, at: s.inPkr ? 'parkour' : s.inBsm ? 'basement' : s.inMine ? 'mine' : s.f > 0 ? 'tower' : 'world' });   /* P13: where sessions end */
   purr.logout(s);   /* 🐱 settle Purr Tycoon at the online rate */
+  pads.leave(s, true);   /* 🏭 settle Pad prototype on disconnect */
   raid.leave(s);   /* crates on the pad go into the Tower Core vault */
   pushPlayerChunks(s.p);
   if (!s.replaced) sysChat(`${s.p.name} went offline. Their base keeps running.`);
@@ -1114,17 +1214,26 @@ function luckyBlock(s) {
 // Every crate rolls one entry from its reward table (G.CRATE_POOLS: many small varied rewards, rare big ones), sized to where
 // you are: tower cash = seconds of your production, Shards = part of your NEXT mine rank, Scrap = your best floor, XP = part of a level.
 function addBoost(p, id, mins) { const key = `${id}:${mins}`; p.boostInv[key] = (p.boostInv[key] || 0) + 1; const d = G.BOOSTS[id]; return `${d.icon} ${d.name} (${mins}m)`; }
-function rollCrate(p, kind, s, noCos = false) {
-  /* a mode's prestige currency only drops once you've prestiged in that mode (feedback: tokens for modes you don't play) */
-  const notYet = (id) => ((id === 'ptok' || id === 'ptok3') && !((p.mine && p.mine.prestige) > 0)) || ((id === 'core' || id === 'core3') && !((p.bsm && p.bsm.best) >= 10))
-    || ((id === 'star' || id === 'star3') && !((p.asc || 0) > 0));
-  let e = G.rollPool(kind), tries = 0; while (tries++ < 40 && ((noCos && e.id === 'cos') || notYet(e.id))) e = G.rollPool(kind);   /* you own every cosmetic of that kind: roll something else */
+function rollCrate(p,kind,s) {
+  const reward = crateReward(p,kind,s);
+  if (reward.rarity === 'legendary' && !p.firstLeg) {   /* T22: your first legendary pull gets a ceremony (after the reel) and a chat line */
+    p.firstLeg = 1; if (s) send(s, { t: 'moment', k: 'legendary', text: '👑 FIRST LEGENDARY!', sub: String(reward.label || '') });
+    if (reward.type !== 'cosmetic') sysChat(`👑 ${p.name} pulled their first Legendary: ${reward.label}!`, 'rare');
+  }
+  if (G.crateProgress(p,kind,reward.rarity)) {
+    giveKey(p,'legendary');
+    reward.bonus = true;
+  }
+  return reward;
+}
+function crateReward(p, kind, s) {
+  const e = G.rollPool(kind,Math.random,p);
   const C = G.CRATES[kind], tower = !C.mine && !C.bsm, mult = tower ? C.mult : 1, rnd = Math.random;
   const M = p.mine, rk = M.rank || 0, pr = M.prestige || 0, next = G.rankCost(rk, pr), b = p.bsm, sbase = G.bountyReward(Math.max(1, b.best || 0));
   const out = (type, label, extra = {}, rarity = e.r) => ({ type, label, rarity, ...extra });
   const dur = (id) => G.BOOSTS[id].mins * (kind === 'legendary' ? 3 : kind === 'rare' ? 2 : 1);
   const zone = kind === 'mine' ? 'mine' : kind === 'bsm' ? 'bsm' : 'tower', side = () => { const z = ['mine']; if ((b.best || 0) > 0) z.push('bsm'); return z[Math.floor(rnd() * z.length)]; };
-  const cash = (x) => { const c = Math.round(rewardCash(p, (50 + p.level * 20) * mult, 60 * mult) * x * (0.7 + rnd() * 0.6)); gain(p, c, s); return out('cash', `💵 $${G.fmt(c)}`, { amt: c }); };
+  const cash = (x) => { const c = Math.round(rewardCash(p, (50 + p.level * 20) * mult, 60 * mult) * x * (0.7 + rnd() * 0.6)); gain(p, c, s, 'crate'); return out('cash', `💵 $${G.fmt(c)}`, { amt: c }); };
   const xp = (f) => { const x = Math.max(10, Math.round(G.xpForLevel(p.level) * f)); gainXP(p, x, s); return out('xp', `✨ ${G.fmt(x)} XP`, { amt: x }); };
   const shards = (f) => { const t = Math.max(5, Math.round(next * f)); M.shards += t; bump(p, 'shardsEarned', t); return out('shards', `💠 ${G.fmt(t)} Shards`, { amt: t }); };
   const scrap = (f) => { const t = Math.max(5, Math.round(sbase * f)); b.scrap += t; b.earned += t; return out('scrap', `🔩 ${G.fmt(t)} Scrap`, { amt: t }); };
@@ -1177,7 +1286,11 @@ function rollCrate(p, kind, s, noCos = false) {
     case 'gunup3': return gunUps(3);
     case 'perk': { const ks = Object.keys(G.PERKS).filter((k) => (b.perks[k] || 0) < G.PERKS[k].max); if (!ks.length) return scrap(4); const k = ks[Math.floor(rnd() * ks.length)]; b.perks[k] = (b.perks[k] || 0) + 1; return out('perk', `🧰 Free perk: ${G.PERKS[k].icon} ${G.PERKS[k].name} ${b.perks[k]}`); }
     case 'cos': {
-      const c = rollCosmetic(p, kind); if (!c) return rollCrate(p, kind, s, true);
+      const c = G.crateCosmetic(p,kind);
+      if (c.dust) {
+        p.dust = (p.dust || 0) + c.dust;
+        return out('dust','✧ '+c.dust+' Dust · '+G.COS_RARITY[c.rarity].name+' set complete',{},c.rarity==='mythic'?'legendary':c.rarity);
+      }
       if (G.TOWER_SLOTS.includes(c.slot)) p.tcos.own.push(c.id); else p.cos.own.push(c.id); bump(p, 'cosUnboxed'); bump(p, 'cos_' + c.rarity);
       if (c.rarity === 'legendary' || c.rarity === 'mythic') sysChat(`${c.rarity === 'mythic' ? '🌈 MYTHIC' : '👑 Legendary'}: ${p.name} unboxed ${c.name}!`, 'rare');
       return out('cosmetic', `${G.SLOT_INFO[c.slot][0]} ${c.name}`, { slot: c.slot, id: c.id }, c.rarity === 'mythic' ? 'legendary' : c.rarity === 'epic' ? 'rare' : c.rarity);
@@ -1295,6 +1408,7 @@ const mineHandlers = {
     s.combo = now - (s.comboAt || 0) < G.COMBO.window(lv('frenzy')) * 1000 ? (s.combo || 0) + (event && event.type === 'frenzy' ? 2 : 1) : 1; s.comboAt = now; bumpMax(p, 'bestCombo', s.combo);
     const cm = G.comboMult(s.combo, lv('frenzy') + 0.5 * G.prisonLv(p, 'combo'));
     fx.art = prison.strike(s, b, broken, mo.onTarget, now);
+    weekly.add(p,1,1,now);
     const r = breakBlocks(s, b, broken, cm * mo.mult * (s.rushUntil > now ? G.RUSH.drops : 1), fx.art !== undefined);
     s.mineLast = now; prison.nextTarget(s, b, x, y, z);
     { const rich = broken.filter(([bx, by, bz]) => true).length; contractProg(s, 'blocks', rich); if (s.rushUntil > now) contractProg(s, 'rush', rich); contractProg(s, 'combo', s.combo, true); if (fx.proc || fx.pouch || fx.key) contractProg(s, 'procs', 1); if (r.lucky) contractProg(s, 'lucky', 1);
@@ -1471,13 +1585,13 @@ const findMachine = (p, m) => p.machines.find((q) => q.x === Math.floor(+m.x) &&
 const ENEMY_IDS = Object.keys(G.ENEMIES);
 const r2 = (v) => Math.round(v * 100) / 100;
 const bsmClampX = (r, v, m = 1) => Math.max(m, Math.min(r.W - m, v)), bsmClampY = (r, v, m = 1) => Math.max(m, Math.min(r.D - m, v));   /* r = the run: rooms differ in size */
-function bsmHasGun(s, id) { const b = s.p.bsm, r = s.bsm; return b.guns[id] !== undefined || !!(r && r.loans && r.loans[id]); }
-function bsmGunLv(s, id) { const b = s.p.bsm, r = s.bsm; return b.guns[id] !== undefined ? b.guns[id] : (r && r.loans && r.loans[id]) || { d: 0, r: 0, c: 0 }; }
+function bsmHasGun(s, id) { return Object.hasOwn(s.p.bsm.guns, id); }
+function bsmGunLv(s, id) { return s.p.bsm.guns[id]; }
 function bsmView(s) {
   const b = s.p.bsm, r = s.bsm;
   ensureBounties(s.p);
   return { scrap: Math.floor(b.scrap), cur: b.cur, xp: Math.floor(b.xp), best: b.best, guns: b.guns, gun: b.gun, perks: b.perks, cshop: b.cshop, cores: b.cores || 0, kills: b.kills, bt: b.bt, earned: Math.floor(b.earned),
-    gk: b.gk, gv: b.gv, vars: b.vars, bty: b.bty, loans: r && r.loans ? r.loans : {}, pap: r && r.pap ? r.pap : {},
+    gk: b.gk, gv: b.gv, vars: b.vars, bty: b.bty, pap: r && r.pap ? r.pap : {},
     run: r ? { depth: r.depth, hp: Math.ceil(r.hp), max: r.max, clear: r.clear, replay: !!r.replay, chain: !!r.chain, left: r.ents.length + r.waves.reduce((a, w) => a + w.length, 0) } : null };
 }
 function ensureBounties(p) {
@@ -1506,7 +1620,7 @@ function bsmStartFloor(s, d, replay = false, autoChain = false) {
   r.serial = (r.serial || 0) + 1; Object.assign(r, { z: 0, depth: d, ents: [], bolts: [], nades: [], pj: [], tels: [], rings: [], sweeps: [], pools: [], emit: [], later: [], spawnQ: [], drops: [], nextAt: 0,
     waves: plan.waves, waveAt: autoChain ? Date.now() + 900 : Date.now() + 45000, hold: !autoChain, clear: false, hitFloor: false,
     x: R.spawn[0], y: R.spawn[1], room: R, W: R.W, D: R.D, spawn: R.spawn, hatch: R.hatch, lay: R.lay ?? -1, obs: R.obs, haz: R.haz || [], spawnCells: far.length > 20 ? far : R.cells, hazAt: 0, mod: plan.mod || null, elite: !!plan.elite, zone: plan.zone || 0, boss: plan.boss || null, replay: !!replay, pullUntil: 0, pullStr: 0, ramp: null });
-  send(s, { t: 'bsmFloor', d, boss: plan.boss || null, room: { W: R.W, D: R.D, obs: R.obs, haz: R.haz, name: R.name, box: R.box, pap: R.pap }, mod: r.mod, x: r.x, y: r.y, zone: r.zone, replay: r.replay, back: b.cur || 1, auto: !!autoChain, chain: !!r.chain }); send(s, meState(s));
+  send(s, { t: 'bsmFloor', d, boss: plan.boss || null, room: { W: R.W, D: R.D, obs: R.obs, haz: R.haz, name: R.name, pap: R.pap }, mod: r.mod, x: r.x, y: r.y, zone: r.zone, replay: r.replay, back: b.cur || 1, auto: !!autoChain, chain: !!r.chain }); send(s, meState(s));
 }
 function bsmRelease(s) { const r = s.bsm; if (!r || !r.hold) return; r.hold = false; r.waveAt = Math.min(r.waveAt || Infinity, Date.now() + 1200); send(s, { t: 'bsmGo' }); }   /* the floor starts */
 function bsmSpawnWave(s) {
@@ -1922,7 +2036,7 @@ const bsmHandlers = {
   enterBsm(s) {
     if (s.inBsm) return; if (s.inMine) mineHandlers.leaveMine(s);
     const b = s.p.bsm; s.inBsm = true; s.inMine = true; s.view = null; leaveWorldGrid(s); s.chunk = null;
-    const max = G.bsmMaxHp(b); s.bsm = { nid: 0, nades: [], pj: [], tels: [], rings: [], sweeps: [], pools: [], emit: [], later: [], spawnQ: [], drops: [], loans: {}, pap: {}, pu: {}, combo: 0, comboUntil: 0, chain: !process.env.BSM_TEST, nextAt: 0, hp: max, max, last: Date.now(), lastShot: 0, lastMove: Date.now(), lastHit: 0 };
+    const max = G.bsmMaxHp(b); s.bsm = { nid: 0, nades: [], pj: [], tels: [], rings: [], sweeps: [], pools: [], emit: [], later: [], spawnQ: [], drops: [], pap: {}, pu: {}, combo: 0, comboUntil: 0, chain: !process.env.BSM_TEST, nextAt: 0, hp: max, max, last: Date.now(), lastShot: 0, lastMove: Date.now(), lastHit: 0 };
     bump(s.p, 'bsmVisits'); const rp = s.bsmReplay; s.bsmReplay = 0;
     if (rp && G.bsmBossFloor(rp) && rp <= b.best) bsmStartFloor(s, rp, true); else bsmStartFloor(s, Math.max(1, Math.min(b.cur || 1, G.bsmMaxFloor(b))));
   },
@@ -2008,26 +2122,6 @@ const bsmHandlers = {
     else if (r.clear && !r.replay && !G.bsmBossFloor(r.depth) && !r.nextAt) r.nextAt = Date.now() + 2500;
     send(s, { t: 'bsmChain', on: r.chain, nextIn: r.nextAt ? Math.max(0, r.nextAt - Date.now()) : 0 }); send(s, meState(s));
   },
-  bsmMystery(s) {
-    const r = s.bsm, b = s.p.bsm; if (!s.inBsm || !r || !r.room || !r.room.box) return;
-    if (Math.hypot(r.x - r.room.box[0], r.y - r.room.box[1]) > 3.2) return err(s, 'Walk up to the Mystery Crate first.');
-    const cost = G.bsmMysteryCost(r.depth); if (b.scrap < cost) return err(s, `Need 🔩 ${G.fmt(cost)} Scrap for the Mystery Crate.`);
-    b.scrap -= cost;
-    const pool = G.GUN_IDS.flatMap((id) => Array(bsmHasGun(s, id) ? 1 : 3).fill(id));
-    const id = pool[Math.floor(Math.random() * pool.length)], Gn = G.gunDef(id, b);
-    let kind = 'loan', lv = 0;
-    if (!bsmHasGun(s, id)) {
-      r.loans[id] = G.bsmLoanLv(r.depth); b.gun = id;
-      toast(s, `🎲 Mystery Crate: ${Gn.icon} ${Gn.name} (Run Loaner)!`, 'good');
-    } else if ((r.pap[id] || 0) < G.BSM_PAP_MAX) {
-      lv = r.pap[id] = (r.pap[id] || 0) + 1; b.gun = id; kind = 'pack';
-      toast(s, `🎲⚡ Mystery Crate packed ${Gn.icon} ${Gn.name} to Tier ${lv}!`, 'good');
-    } else {
-      b.gun = id; kind = 'overdrive'; r.pu.overdrive = Date.now() + G.BSM_DROPS.overdrive.ms;
-      toast(s, `🎲⚡ Mystery Crate: ${Gn.icon} ${Gn.name} + Overdrive!`, 'good');
-    }
-    send(s, { t: 'bsmBox', id, kind, lv }); send(s, meState(s));
-  },
   bsmPack(s) {
     const r = s.bsm, b = s.p.bsm; if (!s.inBsm || !r || !r.room || !r.room.pap) return;
     if (Math.hypot(r.x - r.room.pap[0], r.y - r.room.pap[1]) > 3.2) return err(s, 'Walk up to the Pack-a-Punch first.');
@@ -2106,26 +2200,43 @@ const acctHandlers = {
 };
 // ===== Mountain Express
 function freightView(p, now) {
-  const job = p.freight;
-  if (job && job.next > now) return { ...job, left: Math.ceil(((job.result ? job.next : job.end) - now) / 1000) };
+  const job = p.freight, sim = sims.get(p.id), lines = sim ? sim.lines : [];
+  const fOpts = {
+    worksDrill: G.worksEffects(workStages()).drill,
+    overclockEnd: event && event.type === 'overclock' ? (event.ends || 0) : 0,
+    turboMult: 1 + 0.05 * G.shopLv(p, 'drill'),
+    prodBoosts: p.boosts, cash: p.cash
+  };
+  if (job && job.next > now) {
+    const leftMs = Math.max(0, (job.result ? job.next : job.end) - now);
+    const out = { ...job, left: Math.ceil(leftMs / 1000), leftMs };
+    if (!job.result) out.forecast = G.freightForecast(lines, job, now, fOpts);
+    return out;
+  }
   const rates = p.rates.exp || {}, local = G.freightOffer(rates, now, false);
   if (!local) return null;
-  return { local, summit: G.freightOffer(rates, now, true), pay: Math.max(1, Math.round(prodRate(p) * 30)) };
+  const offer = { local, summit: G.freightOffer(rates, now, true), pay: Math.max(1, Math.round(prodRate(p) * 30)) };
+  offer.forecast = G.freightForecast(lines, offer, now, fOpts);
+  return offer;
 }
 const handlers = {
   freight(s, m) {
     const p = s.p, now = Date.now(), view = freightView(p, now);
     if (!view || !view.local || typeof m.rush !== 'boolean') return;
     const route = m.rush ? view.summit : view.local;
-    if (m.ore !== route.ore || m.target !== route.target) return err(s, 'Departure changed. Check Goals for the new load.');
+    if (m.ore !== route.ore || m.target !== route.target) { send(s, meState(s)); return err(s, 'Departure changed. Check Goals for the new load.'); }
     p.freight = { ...route, asc: p.asc || 0, count: 0, pay: view.pay * (m.rush ? 2 : 1), end: now + route.seconds * 1000, next: now + 600000 };
     toast(s, '🚂 Loading ' + G.ITEMS[route.ore].name + ' for Mountain Express!', 'good');
+    send(s, meState(s));
   },
   ...acctHandlers,
   ...mineHandlers,
   ...bsmHandlers,
   ...pkr.handlers,
   ...purr.handlers,
+  ...pads.handlers,
+  ...robots.handlers,
+  ...padsLaunch.handlers,
   ...raid.handlers,
   ...prison.handlers,
   // New players choose where their tower stands: { cx, cy } moves the starter plot there, { keep: true } keeps it.
@@ -2206,6 +2317,39 @@ const handlers = {
   },
   // ---- conveyor lines ----
   // { f, slot? }: buy a dropper -> conveyor -> export line in a free slot on floor f (the first free one if no slot given)
+  // ===== Module bench. Only a quote for the selected floor goes over the wire.
+  modules(s, m) {
+    const p = s.p, f = m.f, sim = sims.get(p.id);
+    if (!sim || !Number.isInteger(f) || f < 0 || f >= p.floors) return;
+    const lines = sim.lines.filter(L => L.f === f).sort((a,b) => a.slot - b.slot);
+    const allowed = remoteOk(s, f);
+    if (m.id !== undefined) {
+      if (!allowed) return err(s, REMOTE_ERR);
+      if (typeof m.id !== 'string' || !Object.hasOwn(G.MODULES, m.id) || m.asc !== (p.asc || 0)) return;
+      const L = lines.find(q => q.slot === m.slot);
+      if (!L || L.dropper.mod === m.id) return;
+      const cost = G.moduleFee(L.af, L.slot, L.dropper.mod);
+      if (cost !== m.fee) return err(s, 'Socket changed. Reopen Modules to check the fee.');
+      if (cost > p.cash) return err(s, 'Swapping costs $' + G.fmt(cost) + '.');
+      p.cash -= cost; if (cost) bump(p, 'cashSpent', cost);
+      L.dropper.mod = m.id;
+      baseChanged(p, p.claims); send(s, meState(s)); sfxTo(s, 'upgrade');
+    }
+    const eff = effects(), drill = (1 + eff.drill) * bm(p, 'prod') * (1 + .05 * G.shopLv(p, 'drill'));
+    const gildK = (1 + eff.gild) * (1 + .1 * G.shopLv(p, 'gild'));
+    const rows = lines.map(L => {
+      const price = sellPrice(L.t, p) * (1 - (p.workShare || 0)) * bm(p, 'cash');
+      function preview(id) {
+        const v = G.lineSpec(L.dropper, id), rate = Math.min(v.rate * drill, L.cap);
+        const gild = vipGild(p, f, Math.min(1, v.gild * gildK));
+        const ips = price * rate * (L.baseMult * v.value * (1 + gild * (G.GILD_MULT - 1)) + L.exp);
+        return { id, rate, gild, ips, limited: v.rate * drill > L.cap };
+      }
+      return { slot: L.slot, fee: G.moduleFee(L.af,L.slot,L.dropper.mod), current: preview(L.dropper.mod || null),
+        options: Object.keys(G.MODULES).map(preview) };
+    });
+    send(s, { t:'modules', f, allowed, rows, asc:p.asc || 0 });
+  },
   buyLine(s, m) {
     const p = s.p, f = m.f | 0; if (f < 0 || f >= p.floors) return err(s, 'You have not built that floor yet.');
     if (!remoteOk(s, f)) return err(s, REMOTE_ERR);
@@ -2270,7 +2414,7 @@ const handlers = {
     { const ms = Math.round(+(m && m.ms)), d0 = today(); if (p.pkBestD !== d0) { p.pkBest = 0; p.pkBestD = d0; }   /* ⏱️ best time is for today's course */
       if (!s.pkAssist && isFinite(ms) && ms >= 20000 && ms < 3600000) { const best = !p.pkBest || ms < p.pkBest; if (best) p.pkBest = ms; tm = ` ⏱️ ${(ms / 1000).toFixed(1)} s${best ? ' (new best!)' : ` (best ${(p.pkBest / 1000).toFixed(1)} s)`}.`; } }
     const d = today(); if (p.pkDay === d) return toast(s, `🧗 Top again!${tm} Today's reward is already taken: come back tomorrow.`, tm ? 'good' : 'info');
-    p.pkDay = d; bump(p, 'skyClimbs'); giveKey(p, 'rare'); const cash = rewardCash(p, 200 * p.level, 600); gain(p, cash, s); gainXP(p, G.xpForLevel(p.level) * 0.5, s);
+    p.pkDay = d; bump(p, 'skyClimbs'); giveKey(p, 'rare'); const cash = rewardCash(p, 200 * p.level, 600); gain(p, cash, s, 'skyclimb'); gainXP(p, G.xpForLevel(p.level) * 0.5, s);
     send(s, meState(s)); sfxTo(s, 'medal'); toast(s, `🧗 SKY CLIMB!${tm} +$${G.fmt(cash)}, half a level of XP and a 💎 Rare Crate key. Come back tomorrow for another.`, 'good');
     sysChat(`🧗 ${p.name} reached the top of the Sky Climb!`, 'rare');
   },
@@ -2321,6 +2465,7 @@ const handlers = {
     const cost = floorPrice(p, p.floors);
     if (p.cash < cost) return err(s, `Floor ${p.floors + 1} costs ${G.fmt(cost)}.`);
     p.cash -= cost; p.floors++; bump(p, 'floorsBuilt', 1); floorsBuiltWorld(1); bump(p, 'cashSpent', cost);
+    weekly.add(p,2,1,Date.now());
     gainXP(p, G.xpForLevel(p.level) * G.FLOOR_XP, s);   /* every floor = 40% of a level, so levels keep coming after an Ascension */
     const newOre = G.oreOfFloor(G.absF(p.asc, p.floors - 1)); if (G.oreOfFloor(G.absF(p.asc, p.floors - 2)) !== newOre) toast(s, `💎 New ore: floor ${p.floors} droppers drop ${G.ITEMS[newOre].name} (${G.fmt(G.orePriceAt(p.asc, p.floors - 1))} each)!`, 'good');
     baseChanged(p, p.claims); send(s, meState(s));
@@ -2366,7 +2511,17 @@ const handlers = {
     toast(s, `💰 Collected $${G.fmt(v)} from your Tower Core!`, 'good');
   },
   // 📅 Event calendar (T6)
+  weekly(s) {
+    const now = Date.now(); if (now-(s.weeklyAt||0)<1000) return;
+    s.weeklyAt=now; send(s,{t:'weekly',...weekly.view(s.p,now)});
+  },
   calendar(s) { const now = Date.now(); if (now - (s.calAt || 0) < 1000) return; s.calAt = now; send(s, calendarState()); },
+  incomeInfo(s) {   /* 📊 T12 "Why am I earning this?" (Tower panel) */
+    const now = Date.now(); if (now - (s.incAt || 0) < 1000) return; s.incAt = now;
+    const p = s.p, w = worldBuffs(), eff = effects(), t = G.oreOfFloor(G.absF(p.asc, (p.floors || 1) - 1));
+    send(s, { t: 'incomeInfo', ore: t, base: G.ITEMS[t].price * G.floorOreMult((p.floors || 1) - 1), total: G.valueMult(p, t, w), cats: G.valueCats(p, t, w), prod: prodRate(p), cash: bm(p, 'cash'),
+      speed: { turbo: 0.05 * G.shopLv(p, 'drill'), works: eff.drill, boost: bm(p, 'prod') }, shiny: (p.machines || []).filter((q) => q.k === 'dropper' && q.sh).length });
+  },
   codex(s) { const now = Date.now(); if (now - (s.codexAt || 0) < 800) return; s.codexAt = now; const m = codexState(s); codexFlush(s); send(s, m); },   /* 📖 Ore Codex (F2) */
   coreBoost(s) {
     const p = s.p, now = Date.now(); if (!atCore(s)) return err(s, 'Walk up to the Tower Core in the middle of your ground floor.');
@@ -2382,6 +2537,13 @@ const handlers = {
     const v = Math.round(Number(m && m.v)); if (!(v >= 0 && v <= 100)) return;
     s.p.workShare = v / 100; send(s, meState(s));
   },
+  workVote(s, m) {   /* T17: one vote per player per vote (you may change it); only players who have built a floor */
+    const V = W.workVote, w = m && m.work; if (!V || Date.now() >= V.ends) return err(s, 'No Great Works vote is open right now.');
+    if (!G.WORK_IDS.includes(w)) return; if (!(G.floorsBuiltOf(s.p) > 0)) return err(s, 'Build a tower floor first to vote on the Great Works.');
+    if (V.votes[s.p.id] === w) return; V.votes[s.p.id] = w; worksDirty = true; send(s, meState(s));
+    const def = G.WORKS.find((x) => x.id === w); toast(s, `🗳️ You voted for ${def.icon} ${def.name}.`, 'good');
+  },
+  worksDev(s, m) { if (!process.env.WORKS_TEST || !m) return; if (m.open) { W.workVoteEnd = 0; workVoteOpen(); } if (m.end && W.workVote) W.workVote.ends = 0; if (m.floors) { s.p.stats.c = s.p.stats.c || {}; s.p.stats.c.floorsBuilt = (s.p.stats.c.floorsBuilt || 0) + m.floors; } },   /* test-only (scripts/test-works-vote.js) */
   pledge(s, m) {
     if (!W.works[m.work]) return; s.p.pledge = m.work; s.p.pledgeChosen = true; const def = G.WORKS.find((w) => w.id === m.work);
     send(s, meState(s)); toast(s, `${def.icon} Your tower now builds ${def.name}. Use the slider to choose how much of your profit goes to it.`, 'good');
@@ -2391,7 +2553,7 @@ const handlers = {
     const p = s.p, def = G.PRESTIGE_SHOP.find((d) => d.id === m.id); if (!def) return;
     const lv = G.shopLv(p, def.id); if (lv >= def.max) return err(s, 'Already maxed!');
     const cost = def.cost(lv); if ((p.stars || 0) < cost) return err(s, `${def.name} costs ⭐ ${cost}. You have ⭐ ${p.stars || 0}.`);
-    p.stars -= cost; p.shop[def.id] = lv + 1;
+    p.stars -= cost; p.shop[def.id] = lv + 1; bump(p, 'starsSpent', cost);
     baseChanged(p, p.claims); send(s, meState(s)); sfxTo(s, 'upgrade');
     toast(s, `${def.icon} ${def.name}${def.max > 1 ? ` level ${lv + 1}` : ''} unlocked!`, 'good');
   },
@@ -2402,8 +2564,13 @@ const handlers = {
     else { if ((m.to | 0) !== 0) return; ({ x, y } = G.hubSites(0, 0).spawn); }   /* the Capital is the only hub now */
     tpTo(s, x, y, 0);
   },
+  craftStyle(s,m) {
+    const c = G.craftStyle(s.p,m.id);
+    if (!c) return err(s,'Check your Dust and choose an unowned Studio item.');
+    send(s,meState(s)); sfxTo(s,'achievement'); toast(s,'✧ Made '+c.name+'! Equip it in Style.','good');
+  },
   openCrate(s, m) {
-    const p = s.p, kind = m.kind; if (!G.CRATES[kind]) return;
+    const p = s.p, kind = m.kind; if (typeof kind!=='string' || !Object.hasOwn(G.CRATES,kind)) return;
     if (!(p.keys[kind] > 0)) return err(s, `You have no ${G.CRATES[kind].name} keys.`);
     p.keys[kind]--; p.stats.crates++; bump(p, 'crates_' + kind);
     const reward = rollCrate(p, kind, s);
@@ -2424,6 +2591,7 @@ const handlers = {
       const kind = order.find((k) => p.keys[k] > 0); if (!kind) break;
       p.keys[kind]--; p.stats.crates++; sum.opened++; bump(p, 'crates_' + kind);
       const r = rollCrate(p, kind, s);
+      if (r.bonus) sum.items.push({label:'👑 Bonus Legendary key (auto-opened if within limit)',rarity:'legendary'});
       if (r.rarity !== 'legendary' && ['cash', 'shards', 'mxp', 'scrap', 'xp', 'cxp'].includes(r.type)) sum[r.type] += r.amt;
       else if (r.type !== 'key') sum.items.push({ label: r.label, rarity: r.rarity });
     }
@@ -2472,6 +2640,7 @@ const handlers = {
     const name = typeof m.name === 'string' ? m.name.replace(/[^\w \-']/g, '').trim().slice(0, 20) : '', tag = typeof m.tag === 'string' ? m.tag.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) : '';
     if (name.length < 3) return err(s, 'Guild name needs at least 3 characters.');
     if (tag.length < 2) return err(s, 'Guild tag needs 2–4 letters or numbers.');
+    { const why = safety.badName(name) || safety.badName(tag); if (why) return err(s, why); }   /* 🛡️ */
     if (Object.values(W.guilds).some((g) => g.tag === tag || g.name.toLowerCase() === name.toLowerCase())) return err(s, 'That name or tag is taken.');
     if (p.cash < G.GUILD.cost) return err(s, `Founding a guild costs $${G.fmt(G.GUILD.cost)}.`);
     p.cash -= G.GUILD.cost;
@@ -2490,6 +2659,19 @@ const handlers = {
     if (!g.members.length) delete W.guilds[g.id];
     else { if (g.leader === p.id) g.leader = g.members[0]; guildSay(g, `${p.name} left the guild.`); }
     send(s, meState(s)); handlers.guildList(s);
+  },
+  bossDev(s, m) {   /* test-only (BOSS_TEST=1, scripts/test-titan-revive.js): calm the Titan, stand next to it, get knocked out */
+    if (!process.env.BOSS_TEST || !boss || !m) return; const now = Date.now();
+    if (m.calm) { boss.daze = now + 120000; boss.atk = null; }
+    if (m.dx !== undefined) { const x = boss.x + (+m.dx || 0), y = boss.y + (+m.dy || 0); send(s, { t: 'tp', x, y }); setPos(s, x, y); }
+    if (m.ko) { s.bhp = 1; s.dodgeUntil = 0; bossHurt(s, now, s.x, s.y, 'test', 'stomp'); }
+  },
+  bossRevive(s, m) {   /* T19: start (on) or stop holding F over a KO'd teammate; bossDownTick finishes it after B.reviveMs if you stay close */
+    const now = Date.now(), B = G.BOSS;
+    if (!m || !m.on) { if (s.bRev) { s.bRev = null; send(s, { t: 'bossRev', id: 0 }); } return; }
+    const t = sessions.get(String(m.id)) || sessions.get(m.id);
+    if (!boss || !t || t === s || !t.bDown || s.inMine || s.koUntil > now || s.bDown || (s.bRev && s.bRev.id === t.p.id) || dist(s.x, s.y, t.bDown.x, t.bDown.y) > B.reviveRange) return;
+    s.bRev = { id: t.p.id, at: now }; bossDownAny = true; send(s, { t: 'bossRev', id: t.p.id, ms: B.reviveMs }); toast(t, `💚 ${s.p.name} is reviving you...`, 'good');
   },
   hit(s, m) {
     const now = Date.now(), B = G.BOSS, k = m && ['heavy', 'air', 'throw'].includes(m.k) ? m.k : 'smash', A = B.atk[k];
@@ -2531,9 +2713,12 @@ const handlers = {
   },
   chat(s, m) {
     if (typeof m.text !== 'string') return;
-    const text = m.text.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200); if (!text) return;
+    let text = m.text.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200); if (!text) return;
     const now = Date.now(); if (now - s.lastChat < 800) return err(s, 'Slow down a little!');
     s.lastChat = now;
+    if (safety.command(s, text, { db, W, sessions, tokens, chatLog, err, toast })) return;   /* 🛡️ /report, /mute, /kick, /ban… */
+    const muted = safety.muteLeft(s.p); if (muted) return err(s, `🔇 You are muted for ${safety.mins(muted)}.`);
+    text = safety.cleanChat(text);
     if (/^\/g\s/i.test(text)) {
       const g = W.guilds[s.p.guild]; if (!g) return err(s, 'You are not in a guild.');
       return guildSay(g, text.slice(3).trim(), s.p);
@@ -2613,12 +2798,12 @@ function checkProgress(s) {
     if (q.done) continue;
     const def = G.DAILY_POOL.find((d) => d.id === q.id); if (!def) continue;
     if (def.stat(p) - q.base >= q.target) {
-      q.done = true; const cash = rewardCash(p, 40 * p.level, 300); gain(p, cash, s); giveKey(p, q.key); gainXP(p, 150 + p.level * 20, s);
+      q.done = true; const cash = rewardCash(p, 40 * p.level, 300); gain(p, cash, s, 'daily'); giveKey(p, q.key); gainXP(p, 150 + p.level * 20, s);
       toast(s, `📅 Daily quest done: ${def.text(q.target)}! +$${G.fmt(cash)} and a ${G.CRATES[q.key].name} key`, 'good'); send(s, { t: 'sfx', name: 'quest' }); bump(p, 'dailyDone');
     }
   }
   if (!p.daily.bonus && p.daily.quests.every((q) => q.done)) {   // all three: a bonus
-    p.daily.bonus = true; giveKey(p, 'rare'); giveKey(p, 'mine'); giveKey(p, 'daily'); const cash = rewardCash(p, 100 * p.level, 900); gain(p, cash, s);
+    p.daily.bonus = true; giveKey(p, 'rare'); giveKey(p, 'mine'); giveKey(p, 'daily'); const cash = rewardCash(p, 100 * p.level, 900); gain(p, cash, s, 'daily');
     toast(s, `🎉 All daily quests done! Bonus: +$${G.fmt(cash)}, a 💎 Rare key, a ⛏️ Miner's key and a 📅 Daily Crate key. New quests tomorrow.`, 'good'); send(s, { t: 'sfx', n: 'achievement' }); send(s, meState(s));
   }
   // tiered achievements: p.ach[track] = tiers reached. Several at once (e.g. right after an update) → one summary toast.
@@ -2668,7 +2853,7 @@ function checkRunGoals(s) {
 }
 
 // ===================== World Boss =====================
-let boss = null, nextBossAt = Date.now() + (process.env.BOSS_SOON ? 4000 : 4 * 60000);
+let bossDownAny = false, boss = null, nextBossAt = Date.now() + (process.env.BOSS_SOON ? 4000 : 4 * 60000);
 function bossSessions() {
   // only players near the Capital Hub receive boss updates
   const out = [], h = G.hubSites(0, 0).center;
@@ -2691,7 +2876,7 @@ function bossDefeated() {
   ranked.forEach(([id, d], i) => {
     const p = db.players[id]; if (!p) return; const s = sessions.get(id);
     const share = d / total, cash = Math.round(rewardCash(p, 300 + p.level * 100, 120) * (0.5 + share * 6));
-    gain(p, cash, s); gainXP(p, 200 + share * 3000, s); p.stats.bossKills++;
+    gain(p, cash, s, 'boss'); gainXP(p, 200 + share * 3000, s); p.stats.bossKills++;
     const key = i === 0 ? 'legendary' : i < 3 ? 'rare' : 'common'; giveKey(p, key); giveKey(p, 'titan');
     toast(s, `🤖 Titan defeated! You placed #${i + 1}: +$${G.fmt(cash)}, a ${G.CRATES[key].name} key and a 🤖 Titan Crate key`, 'good');
   });
@@ -2699,7 +2884,28 @@ function bossDefeated() {
   sysChat(`🤖 The ${G.BOSS.name} has fallen! ${ranked.length} heroes fought. ${top}`, 'event');
   broadcast({ t: 'boss', boss: null, defeated: true });
 }
+// T19 revives: a KO'd fighter lies where they fell (s.bDown); a teammate holding F next to them for B.reviveMs (s.bRev) stands them back up with half HP
+function bossDownTick(now) {
+  const B = G.BOSS;
+  for (const s of sessions.values()) {
+    if (s.bRev) {
+      const t = sessions.get(s.bRev.id);
+      if (!boss || !t || !t.bDown || s.inMine || s.koUntil > now || dist(s.x, s.y, t.bDown.x, t.bDown.y) > B.reviveRange + 0.4) { s.bRev = null; send(s, { t: 'bossRev', id: 0 }); }
+      else if (now - s.bRev.at >= B.reviveMs) {
+        s.bRev = null; t.bDown = null; t.koUntil = 0; t.bhp = Math.round(B.hp * B.reviveHp); t.stunUntil = now + 600; bossMe(t); send(t, meState(t));
+        bump(s.p, 'bossRevives'); gainXP(s.p, B.reviveXp, s); toast(s, `💚 You revived ${t.p.name}! +${B.reviveXp} XP`, 'good'); toast(t, `💚 ${s.p.name} revived you! Back in the fight.`, 'good');
+        bossCast({ t: 'bossUp', id: t.p.id, by: s.p.name, n: t.p.name }); send(s, { t: 'bossRev', id: 0 });
+      }
+    }
+    if (s.bDown && (!boss || !(s.koUntil > now))) {
+      s.bDown = null; for (const r of sessions.values()) if (r.bRev && r.bRev.id === s.p.id) { r.bRev = null; send(r, { t: 'bossRev', id: 0 }); }
+      if (boss) { const sp = G.hubSites(0, 0).spawn; send(s, { t: 'tp', x: sp.x, y: sp.y }); setPos(s, sp.x, sp.y); }
+      bossMe(s); bossCast({ t: 'bossUp', id: s.p.id });
+    }
+  }
+}
 function bossTick(now) {
+  if (boss || bossDownAny) { bossDownAny = false; for (const s of sessions.values()) if (s.bDown || s.bRev) { bossDownAny = true; break; } if (bossDownAny) bossDownTick(now); }
   if (!boss) { if (now >= nextBossAt && sessions.size > 0) spawnBoss(); return; }
   if (now >= boss.ends) {   /* time's up: the Titan WINS, nobody gets rewards */
     const fought = boss.dmg.size; boss = null; nextBossAt = now + G.BOSS.every[0];
@@ -2764,8 +2970,8 @@ function bossHurt(s, now, fx, fy, msg, kind) {
   const B = G.BOSS; s.bhp = (s.bhp ?? B.hp) - (B.hurt[kind] || 25) * (boss && boss.rage ? B.rageHurt : 1); s.lastBHurt = now;
   if (s.bhp <= 0 && boss) {   /* knocked out: benched for 10 s, the Titan heals, you're thrown back to the plaza edge */
     s.bhp = B.hp; s.koUntil = now + B.koMs; s.bScrap = 0; bump(s.p, 'bossKOs'); const heal = Math.round(boss.max * B.koHeal); boss.hp = Math.min(boss.max, boss.hp + heal);
-    const sp = G.hubSites(0, 0).spawn; send(s, { t: 'tp', x: sp.x, y: sp.y }); setPos(s, sp.x, sp.y); bossMe(s);
-    bossCast({ t: 'bossKO', n: s.p.name, heal }); toast(s, '💀 KNOCKED OUT! The Titan healed. You can fight again in 10 s.', 'err'); send(s, meState(s)); return;
+    s.bDown = { x: s.x, y: s.y }; s.bRev = null; bossMe(s);   /* T19: you stay down where you fell; a teammate can revive you, else you're thrown back to the plaza edge when the timer ends (bossDownTick) */
+    bossCast({ t: 'bossKO', n: s.p.name, heal, id: s.p.id, x: +s.x.toFixed(2), y: +s.y.toFixed(2), ms: B.koMs }); toast(s, `💀 KNOCKED OUT! The Titan healed. A teammate can revive you (hold F next to you for ${B.reviveMs / 1000} s), or you're back in ${B.koMs / 1000} s.`, 'err'); send(s, meState(s)); return;
   }
   bossMe(s);
   const d = dist(s.x, s.y, fx, fy), k = d < 0.3 ? 0 : 4 / d, a = Math.random() * Math.PI * 2, nx = s.x + (d < 0.3 ? Math.cos(a) * 4 : (s.x - fx) * k), ny = s.y + (d < 0.3 ? Math.sin(a) * 4 : (s.y - fy) * k);
@@ -2814,35 +3020,61 @@ setInterval(() => {
       const mt = meteors[k];
       if (now - mt.born > 1200 && dist(s.x, s.y, mt.x, mt.y) < 1.2) {
         if (event && event.type === 'keyfall') { const kind = Math.random() < 0.08 ? 'rare' : Math.random() < 0.3 ? 'mine' : 'common'; meteors.splice(k, 1); giveKey(s.p, kind); bump(s.p, 'keysCaught'); send(s, { t: 'fx', kind: 'pickup', x: mt.x, y: mt.y, text: `+1 ${G.CRATES[kind].icon} ${G.CRATES[kind].name} key` }); send(s, meState(s)); continue; }
-        const n = 1 + Math.floor(Math.random() * 3), cash = sellPrice('star_ore', s.p) * n * (1 + (s.p.floors || 1) / 10); meteors.splice(k, 1); gain(s.p, cash, s); bump(s.p, 'starOre', n); bump(s.p, 'meteorCash', cash);
+        const n = 1 + Math.floor(Math.random() * 3), cash = sellPrice('star_ore', s.p) * n * (1 + (s.p.floors || 1) / 10); meteors.splice(k, 1); gain(s.p, cash, s, 'meteor'); bump(s.p, 'starOre', n); bump(s.p, 'meteorCash', cash);
         send(s, { t: 'fx', kind: 'pickup', x: mt.x, y: mt.y, text: `+${n} Star Ore: $${G.fmt(cash)}` });
       }
     }
   }
-  // factory ticks: every tower, all the time (analytic, see BaseSim). A tower seen for the first time since a restart first
-  // catches up on the downtime at the offline rate.
+  // factory ticks: lazy offline simulation — only simulate online players + any tower with an online visitor.
+  // Offline accounts catch up in O(1) via catchUpPlayer() on login / visit instead of ticking every 333 ms.
   simAcc += dt;
   if (simAcc >= G.TICK) {
     simAcc -= G.TICK;
-    for (const p of Object.values(db.players)) {
-      let sim = sims.get(p.id); if (!sim) { settleOffline(p); sims.set(p.id, (sim = new BaseSim(p))); }
+    const active = new Set();
+    for (const s of sessions.values()) {
+      active.add(s.p.id);
+      if (s.towerId && db.players[s.towerId]) active.add(s.towerId);
+    }
+    for (const id of active) {
+      const p = db.players[id]; if (!p) continue;
+      let sim = sims.get(id); if (!sim) { catchUpPlayer(p, now); sims.set(id, (sim = new BaseSim(p))); }
       sim.step(G.TICK);
     }
+    for (const id of sims.keys()) if (!active.has(id)) sims.delete(id);
   }
-  // world snapshot: nearby players only
+  // world snapshot: nearby players only, pre-serialized once per tick, distance-throttled for far/isolated players
   wTickN++;
+  const meteorsStr = meteors.length ? JSON.stringify(meteors.map((m) => ({ id: m.id, x: m.x, y: m.y, age: now - m.born }))) : '[]';
   for (const s of sessions.values()) {
-    if (s.inMine) continue;
-    let near = nearbySessions(s).filter((o) => !o.inMine);
-    if (near.length > W_MAX) near = near.sort((a, b) => (a === s ? -1 : b === s ? 1 : dist(a.x, a.y, s.x, s.y) - dist(b.x, b.y, s.x, s.y))).slice(0, W_MAX);   /* 👥 big crowds: the nearest 40 (you first) */
-    const towers = []; { const [cx, cy] = G.parseCk(s.chunk); for (let dy = -G.AOI; dy <= G.AOI; dy++) for (let dx = -G.AOI; dx <= G.AOI; dx++) { const o = db.players[W.claims[G.ck(cx + dx, cy + dy)]]; if (o && o.home && o.home[0] === cx + dx && o.home[1] === cy + dy) towers.push(o); } }
-    const known = s.wKnown || (s.wKnown = new Map()), nearIds = new Set();   /* 📉 name/colour/look only when someone appears or changes (the client keeps them) */
-    send(s, { t: 'w', ...raid.snap(s, towers), players: near.map((o) => {
-      wStatic(o); nearIds.add(o.p.id); const full = o === s || known.get(o.p.id) !== o.wStK; if (o !== s) known.set(o.p.id, o.wStK);
-      return { id: o.p.id, ...(full ? o.wSt : null), x: +o.x.toFixed(2), y: +o.y.toFixed(2), sn: o.stunUntil > now ? 1 : 0, f: o.f, jn: o.jumpN || 0, ...(o.pz > 0 ? { pz: +o.pz.toFixed(2) } : {}), ...(o.lookA !== undefined ? { a: +o.lookA.toFixed(2), l: +(o.lookL || 0).toFixed(2) } : {}),
-        ...(now - (o.ragAt || 0) < 3000 ? { rg: o.ragSeed, rv: o.ragV } : {}) };
-    }),
-      meteors: s.chunk && G.parseCk(s.chunk).every((v) => Math.abs(v - 3.5) < 6) ? meteors.map((m) => ({ id: m.id, x: m.x, y: m.y, age: now - m.born })) : [], shields: {} });
+    if (s.inMine || !s.chunk) continue;
+    const rawNear = nearbySessions(s);
+    const near = [];
+    let hasClose = false;
+    for (let i = 0; i < rawNear.length; i++) {
+      const o = rawNear[i];
+      if (o === s || o.inMine) continue;
+      near.push(o);
+      if (!hasClose) { const dx = o.x - s.x, dy = o.y - s.y; if (dx * dx + dy * dy <= W_FAR_D2) hasClose = true; }
+    }
+    const meteorsNear = meteors.length > 0 && Math.abs(s.cx - 3.5) < 6 && Math.abs(s.cy - 3.5) < 6;
+    if (!hasClose && !meteorsNear) {
+      if (near.length === 0) { if (!s.wHadPlayers && (wTickN + s.wOff) % 3 !== 0) continue; }
+      else if ((wTickN + s.wOff) % 2 !== 0) continue;
+    }
+    let list = near;
+    if (list.length > W_MAX) list = list.sort((a, b) => ((a.x - s.x) ** 2 + (a.y - s.y) ** 2) - ((b.x - s.x) ** 2 + (b.y - s.y) ** 2)).slice(0, W_MAX);   /* 👥 big crowds: the nearest 40 */
+    const towers = [];
+    for (let dy = -G.AOI; dy <= G.AOI; dy++) for (let dx = -G.AOI; dx <= G.AOI; dx++) { const o = db.players[W.claims[G.ck(s.cx + dx, s.cy + dy)]]; if (o && o.home && o.home[0] === s.cx + dx && o.home[1] === s.cy + dy) towers.push(o); }
+    const known = s.wKnown || (s.wKnown = new Map()), nearIds = new Set(), pParts = [];   /* 📉 name/colour/look only when someone appears or changes (the client keeps them) */
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i], id = o.p.id;
+      wStatic(o); nearIds.add(id);
+      const full = known.get(id) !== o.wStK; if (full) known.set(id, o.wStK);
+      pParts.push(wEntry(o, now, full));
+    }
+    const rs = raid.snap(s, towers);
+    sendRaw(s, `{"t":"w",${JSON.stringify(rs).slice(1, -1)},"players":[${pParts.join(',')}],"meteors":${meteorsNear ? meteorsStr : '[]'},"shields":{}}`);
+    s.wHadPlayers = list.length > 0;
     for (const id of known.keys()) if (!nearIds.has(id)) known.delete(id);
   }
   // 1 Hz
@@ -2855,10 +3087,10 @@ setInterval(() => {
       if ((s.inMine || gm) && p.playtime % 5 === 0) autoRank(s); bump(p, timeBucket(s));
       s.earn[Math.floor(now / 1000 + 1) % 30] = 0;
       const q = G.QUESTS[p.quest];
-      if (q && q.check(p)) { const cash = rewardCash(p, q.reward, 120); p.quest++; gain(p, cash, s); gainXP(p, 60 + p.quest * 30, s); toast(s, `✅ Quest complete: +$${G.fmt(cash)}`, 'good'); send(s, meState(s)); }
+      if (q && q.check(p)) { const cash = rewardCash(p, q.reward, 120); p.quest++; gain(p, cash, s, 'quest'); gainXP(p, 60 + p.quest * 30, s); toast(s, `✅ Quest complete: +$${G.fmt(cash)}`, 'good'); send(s, meState(s)); }
       checkProgress(s);
     }
-    flushPledges(); lineRobot();
+    flushPledges(); lineRobot(); workVoteTick(Date.now());
     if (worksDirty) { worksDirty = false; broadcast(worksState()); }
   }
   settleAcc += dt;
@@ -2913,10 +3145,10 @@ handlers.vipClaim = (s, m) => {
   if (s.inMine || s.inBsm || (s.f || 0) !== v.f || (v.f > 0 && s.towerId !== p.id) || !G.inFoot(F, s.x, s.y) || dist(s.x, s.y, sp.x, sp.y) > G.VIP.reach) return err(s, `Walk up to the VIP on floor ${v.f + 1} first.`);
   V.q.splice(V.q.indexOf(v), 1);
   let text, big = false;
-  const tip = () => { const c = rewardCash(p, 50, 20); gain(p, c, s); return c; };
+  const tip = () => { const c = rewardCash(p, 50, 20); gain(p, c, s, 'vip'); return c; };
   if (v.k === 'spender') {
     const sim = sims.get(p.id), ips = sim ? sim.lines.reduce((a, L) => a + (L.f === v.f ? L.ips || 0 : 0), 0) : 0, c = Math.round(Math.max(ips * G.VIP.spendSecs, rewardCash(p, 100, 10)));
-    gain(p, c, s); text = `💼 Big Spender paid $${G.fmt(c)} (90 s of floor ${v.f + 1}'s income)!`; big = true;
+    gain(p, c, s, 'vip'); text = `💼 Big Spender paid $${G.fmt(c)} (90 s of floor ${v.f + 1}'s income)!`; big = true;
   } else if (v.k === 'prospector') {
     V.gf = v.f; V.ge = Date.now() + G.VIP.gildMs; text = `⛏️ Prospector: floor ${v.f + 1}'s ore is ×${G.VIP.gildMult} more likely to come out gilded for 60 s!`;
   } else if (v.k === 'inspector') {
@@ -2932,16 +3164,168 @@ handlers.vipClaim = (s, m) => {
   send(s, { t: 'vipGot', id: v.id, k: v.k, f: v.f, i: v.i, text, big }); send(s, meState(s));
 };
 
+// ===== T18: Social (likes, tips, Tower of the Week — R19) =====
+let socialTimeOffset = 0, totwCache = null;
+function socialNow() { return Date.now() + (process.env.SOCIAL_TEST ? socialTimeOffset : 0); }
+function socialDay(now) { return new Date(now).toISOString().slice(0, 10); }
+function weeklyLikesOf(p, now = socialNow()) {
+  return p && p.wLikes && p.wLikes.w === G.weekId(now) ? (p.wLikes.n | 0) : 0;
+}
+function socialMe(p, now = socialNow()) {
+  const w = G.weekId(now), d = socialDay(now);
+  const liked = p.likedW && p.likedW.w === w && Array.isArray(p.likedW.ids) ? p.likedW.ids : [];
+  const tipDay = p.tipDay && p.tipDay.d === d ? p.tipDay : null;
+  const tipped = tipDay && Array.isArray(tipDay.targets) ? tipDay.targets : [];
+  const tipsUsed = tipDay ? (tipDay.n | 0) : 0;
+  return {
+    likes: p.likes || 0,
+    wLikes: weeklyLikesOf(p, now),
+    liked,
+    tipped,
+    tipsLeft: Math.max(0, G.SOCIAL.dailyTips - tipsUsed),
+    tipBoostUntil: (p.tipBoostUntil || 0) > now ? p.tipBoostUntil : 0,
+  };
+}
+function totwState(now = socialNow()) {
+  const w = G.weekId(now);
+  if (totwCache && totwCache.week === w && Math.abs(now - totwCache.at) < 10000) return totwCache.data;
+  const rows = [];
+  for (const p of Object.values(db.players)) {
+    if (!p || !p.home) continue;
+    const wl = weeklyLikesOf(p, now), al = p.likes || 0;
+    if (wl > 0 || al > 0) rows.push({ p, wl, al });
+  }
+  const hasWeekly = rows.some((r) => r.wl > 0);
+  rows.sort((a, b) => (hasWeekly ? (b.wl - a.wl || b.al - a.al) : (b.al - a.al)) || (b.p.floors || 1) - (a.p.floors || 1) || a.p.name.localeCompare(b.p.name));
+  const fmtRow = (r) => ({ id: r.p.id, name: r.p.name, color: r.p.color, wLikes: r.wl, likes: r.al, floors: r.p.floors || 1, asc: r.p.asc || 0, star: towerStarSummary(r.p).s, online: sessions.has(r.p.id) });
+  const data = { t: 'totw', week: w, ends: G.weekEnd(w), hasWeekly, winner: rows.length ? fmtRow(rows[0]) : null, top: rows.slice(0, 5).map(fmtRow) };
+  totwCache = { week: w, at: now, data };
+  return data;
+}
+handlers.likeTower = (s, m) => {
+  const p = s.p, now = socialNow(), w = G.weekId(now), d = socialDay(now);
+  const ownerId = String((m && m.owner) || ''), target = db.players[ownerId];
+  if (!target || !target.home) return err(s, 'Tower not found.');
+  if (target.id === p.id) return err(s, "You can't like your own tower!");
+  if (!p.likedW || p.likedW.w !== w || !Array.isArray(p.likedW.ids)) p.likedW = { w, ids: [] };
+  if (p.likedW.ids.includes(target.id)) return err(s, `You already liked ${target.name}'s tower this week!`);
+  p.likedW.ids.push(target.id);
+  target.likes = (target.likes || 0) + 1;
+  if (!target.wLikes || target.wLikes.w !== w) target.wLikes = { w, n: 0 };
+  target.wLikes.n++;
+  totwCache = null;
+  if (!p.likeDay || p.likeDay.d !== d) p.likeDay = { d, n: 0 };
+  let xpNote = '';
+  if (p.likeDay.n < G.SOCIAL.dailyLikes) {
+    p.likeDay.n++;
+    gainXP(p, G.SOCIAL.likeXp, s);
+    xpNote = ` (+${G.SOCIAL.likeXp} XP)`;
+  }
+  pushChunk(G.ck(target.home[0], target.home[1]));
+  send(s, meState(s)); send(s, totwState(now)); sfxTo(s, 'achievement');
+  toast(s, `❤️ You liked ${target.name}'s tower!${xpNote}`, 'good');
+  const ts = sessions.get(target.id);
+  if (ts) { send(ts, meState(ts)); sfxTo(ts, 'coin'); toast(ts, `❤️ ${p.name} liked your tower! (${target.wLikes.n} this week · ${target.likes} total)`, 'good'); }
+};
+handlers.tipTower = (s, m) => {
+  const p = s.p, now = socialNow(), d = socialDay(now);
+  const ownerId = String((m && m.owner) || ''), target = db.players[ownerId];
+  if (!target || !target.home) return err(s, 'Tower not found.');
+  if (target.id === p.id) return err(s, "You can't tip your own tower!");
+  if (!p.tipDay || p.tipDay.d !== d || !Array.isArray(p.tipDay.targets)) p.tipDay = { d, n: 0, targets: [] };
+  if (p.tipDay.n >= G.SOCIAL.dailyTips) return err(s, `You've used all ${G.SOCIAL.dailyTips} tower tips for today! Come back tomorrow.`);
+  if (p.tipDay.targets.includes(target.id)) return err(s, `You already tipped ${target.name}'s tower today!`);
+  p.tipDay.n++; p.tipDay.targets.push(target.id);
+  const base = Math.max(now, target.tipBoostUntil || 0);
+  target.tipBoostUntil = Math.min(now + G.SOCIAL.tipBoostMaxMs, base + G.SOCIAL.tipBoostMs);
+  const ts = sessions.get(target.id);
+  const tipCash = rewardCash(target, 100, 15);
+  gain(target, tipCash, ts, 'tip');
+  gainXP(p, G.SOCIAL.tipXp, s);
+  send(s, meState(s)); sfxTo(s, 'coin');
+  toast(s, `💡 Tipped ${target.name}'s tower! +25% boost (5m) & +$${G.fmt(tipCash)} for them · +${G.SOCIAL.tipXp} XP for you`, 'good');
+  if (ts) { send(ts, meState(ts)); sfxTo(ts, 'coin'); toast(ts, `💡 ${p.name} tipped your tower! +25% tower value boost & +$${G.fmt(tipCash)}`, 'good'); }
+};
+handlers.getTotw = (s) => send(s, totwState(socialNow()));
+handlers.visitTotw = (s) => {
+  if (s.inMine && !s.inBsm) return err(s, 'Leave your mine first to visit Tower of the Week.');
+  if (s.inBsm) bsmHandlers.leaveBsm(s);
+  if (s.inPkr) pkr.leave(s);
+  const tw = totwState(socialNow());
+  if (!tw.winner) return err(s, 'No Tower of the Week yet — visit a tower and give it a ❤️ Like!');
+  const target = db.players[tw.winner.id];
+  if (!target || !target.home) return err(s, 'Tower of the Week could not be found.');
+  const sp = homeSpawn(target);
+  tpTo(s, sp.x, sp.y, 0);
+  toast(s, `🏆 Visiting Tower of the Week: ${target.name}'s tower!`, 'good');
+};
+handlers.socialDev = (s, m) => {
+  if (!process.env.SOCIAL_TEST || !m) return;
+  if (typeof m.addMs === 'number') { socialTimeOffset += m.addMs; totwCache = null; }
+  send(s, meState(s)); send(s, totwState(socialNow()));
+};
+
+// ===================== Tower Star Rating (B30) & Sky Delivery Drones (B25) =====================
+function towerStarSummary(p) {
+  if (!p) return { s: 1, score: 0, next: 20, parts: [0, 0, 0, 0, 0] };
+  const flPts = Math.min(25, Math.floor((p.floors || 1) * 1.25));
+  const medPts = Math.min(25, (p.medalN || 0) * 2);
+  const ascPts = Math.min(20, (p.asc || 0) * 10);
+  let mods = 0; for (const m of p.machines || []) if (m.k === 'dropper' && m.mod) mods++;
+  const tcosN = Object.values((p.tcos && p.tcos.eq) || {}).filter(Boolean).length;
+  const stylePts = Math.min(15, tcosN * 3 + Math.min(9, mods));
+  const likePts = Math.min(15, (p.likes || 0) * 3);
+  const score = Math.min(100, flPts + medPts + ascPts + stylePts + likePts);
+  const s = score >= 85 ? 5 : score >= 65 ? 4 : score >= 40 ? 3 : score >= 20 ? 2 : 1;
+  const next = s === 1 ? 20 : s === 2 ? 40 : s === 3 ? 65 : s === 4 ? 85 : 100;
+  return { s, score, next, parts: [flPts, medPts, ascPts, stylePts, likePts] };
+}
+const DRONE_CD_MS = process.env.DRONE_TEST ? 1000 : 45000;
+handlers.droneClaim = (s, m) => {
+  const p = s.p, now = Date.now();
+  if (!p || !p.home) return;
+  if (s.inMine || s.inBsm || s.inPkr) return;
+  if (now - (s.droneAt || 0) < DRONE_CD_MS) return;
+  s.droneAt = now;
+  const roll = Math.random();
+  let kind = 'cash', label = '';
+  if (roll < 0.70) {
+    const amt = rewardCash(p, 180, 22);
+    gain(p, amt, s, 'drone');
+    label = `💵 +$${G.fmt(amt)}`;
+  } else if (roll < 0.90) {
+    kind = 'shards';
+    const M = p.mine || (p.mine = { rank: 0, prestige: 0, shards: 0 });
+    const sh = Math.max(12, Math.round(G.rankCost(M.rank || 0, M.prestige || 0) * 0.03));
+    M.shards = (M.shards || 0) + sh;
+    label = `💠 +${G.fmt(sh)} Shards`;
+  } else {
+    kind = 'key';
+    giveKey(p, 'common', 1);
+    const amt = rewardCash(p, 120, 10);
+    gain(p, amt, s, 'drone');
+    label = `📦 +1 Common Key & $${G.fmt(amt)}`;
+  }
+  gainXP(p, 25, s);
+  send(s, meState(s));
+  send(s, { t: 'droneGot', id: (m && m.id) || 0, kind, label });
+  sfxTo(s, kind === 'key' ? 'lucky' : 'coin');
+  toast(s, `🛸 Sky Drone intercepted! ${label}`, 'good');
+};
+
 // ===================== WebSocket =====================
 const ANYWHERE = { buyBsmPerk: 1, buyPrisonPerk: 1 };
 const wss = new WebSocketServer({ server, maxPayload: 4096, perMessageDeflate: process.env.COMPRESS !== '1' ? false : {   /* off by default: ~3x less data but ~2x the CPU, and CPU is what the VM runs out of first (TASKS P16) */
   threshold: 512, serverNoContextTakeover: true, clientNoContextTakeover: true, serverMaxWindowBits: 11, zlibDeflateOptions: { level: 3, memLevel: 7 }, concurrencyLimit: 4 } });
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
   let n = 0, windowStart = Date.now();
+  Object.assign(ws, safety.clientIp(req));   /* 🛡️ ws.ip, ws.local (TASKS P4) */
+  if (safety.ipBanned(W, ws)) { ws.send(JSON.stringify({ t: 'authErr', text: '⛔ This network is banned for a while.' })); return ws.close(4003, 'This network is banned for a while.'); }
+  if (!safety.connOpen(ws)) return ws.close(4003, 'Too many connections from your network.');
   ws.on('message', (raw) => {
     const now = Date.now();
     if (now - windowStart > 1000) { windowStart = now; n = 0; }
-    if (++n > 90) return;
+    if (++n > 90) { if (n > safety.LIMITS.floodPerSec && !ws.local) ws.close(4003, 'Disconnected: too many messages.'); return; }
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m.t !== 'string') return;
     if (m.t === 'signup' || m.t === 'login' || m.t === 'resume' || m.t === 'recover') return onAuth(ws, m).catch((e) => console.error('auth error', e));
@@ -2949,14 +3333,35 @@ wss.on('connection', (ws) => {
     if (m.t === 'logout') { const i = (s.p.tokens || []).indexOf(m.token); if (i >= 0) { s.p.tokens.splice(i, 1); tokens.delete(m.token); } return ws.close(); }
     if (s.inBsm && (m.t === 'travel' || m.t === 'enterMine' || m.t === 'leaveMine')) { bsmHandlers.leaveBsm(s); if (m.t === 'leaveMine') return; }
     if (s.inPkr && (m.t === 'travel' || m.t === 'enterMine' || m.t === 'enterBsm')) pkr.leave(s);   /* 🏃 and the parkour trip */
+    if (s.inPads && (m.t === 'travel' || m.t === 'enterMine' || m.t === 'enterBsm' || m.t === 'pkrEnter')) pads.leave(s);   /* 🏭 leave Pad prototype when traveling elsewhere */
     if (s.inBsm && mineHandlers[m.t] && !ANYWHERE[m.t]) return;   /* perk shops (Perks menu, K) work from every mode */
     const h = handlers[m.t];
     if (h && COUNT_ACT[m.t]) bump(s.p, COUNT_ACT[m.t]);
-    if (h) { try { h(s, m); } catch (e) { console.error('handler error', m.t, e); } }
+    if (h) { TEL.ctx = m.t; try { h(s, m); } catch (e) { console.error('handler error', m.t, e); } TEL.ctx = ''; }   /* 📊 labels cash in/out by message */
   });
-  ws.on('close', () => { if (ws.session) cleanupSession(ws.session); });
+  ws.on('close', () => { safety.connClose(ws); if (ws.session) cleanupSession(ws.session); });
   ws.on('error', () => {});
 });
+// ===================== Telemetry (T3 / R14) =====================
+// One JSON line per hour, appended to telemetry.jsonl NEXT TO the save (data/ on the cloud; the save files are never touched):
+// { t: UTC hour, players, online (peak), cash / vault / stars held by everyone, c: { counter: amount } }. Counters: every stat
+// bump (shardsEarned, starsEarned, starsSpent, keys_rare, floorsBuilt…), 'cash+<src>' = cash created (tower, offline, catchup,
+// quest, crate, daily, boss, meteor, freight, vip, raid, or the client message that paid it) and 'cash-<msg>' = cash spent
+// (buildFloor, buyLine, upgradeMany…). Download: npm run deploy -- telemetry. Report: node scripts/telemetry.js [file] [hours].
+const TEL_FILE = path.join(path.dirname(SAVE_FILE), 'telemetry.jsonl'), TEL_MS = +process.env.TEL_MS || 0;   /* TEL_MS: test-only flush interval */
+const telHour = () => new Date().toISOString().slice(0, 13);
+TEL.h = telHour();
+function telFlush(sync) {
+  TEL.peak = Math.max(TEL.peak, sessions.size); const keys = Object.keys(TEL.c).sort();
+  if (keys.length) {
+    let cash = 0, vault = 0, stars = 0; const ps = Object.values(db.players); for (const p of ps) { cash += p.cash || 0; vault += p.vault || 0; stars += p.stars || 0; }
+    const c = {}; for (const k of keys) c[k] = +TEL.c[k].toPrecision(5);
+    const line = JSON.stringify({ t: TEL.h, players: ps.length, online: TEL.peak, cash: +cash.toPrecision(5), vault: +vault.toPrecision(5), stars, c }) + '\n';
+    if (sync) fs.appendFileSync(TEL_FILE, line); else fs.appendFile(TEL_FILE, line, (e) => e && console.error('telemetry', e.message));
+  }
+  TEL.c = {}; TEL.peak = sessions.size; TEL.h = telHour(); TEL.at = Date.now();
+}
+setInterval(() => { TEL.peak = Math.max(TEL.peak, sessions.size); if (TEL_MS ? Date.now() - TEL.at >= TEL_MS : telHour() !== TEL.h) telFlush(); }, TEL_MS ? Math.min(TEL_MS, 60000) : 60000).unref();
 if (process.env.PERF_LOG) {
   const { monitorEventLoopDelay } = require('perf_hooks'); const h = monitorEventLoopDelay({ resolution: 10 }); h.enable();
   let lastCpu = process.cpuUsage();
@@ -2967,6 +3372,32 @@ if (process.env.PERF_LOG) {
   }, 5000);
 }
 server.on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is in use. Set PORT to another value.` : e); process.exit(1); });
+// ===================== Idle plots (TASKS P6, @claude-l) =====================
+/* Accounts played for under 10 minutes that nobody logged into for 45 days give their plot back to the map, so it doesn't
+   fill with empty starter towers. NOTHING is deleted: the account, machines and progress stay; p.parked remembers the old
+   home and logging in puts the tower back there (or on the nearest free plot). Logged to the console and events.log. */
+const IDLE_PLOT = { play: 600, days: 45 };
+function parkIdleTowers() {
+  const now = Date.now(), cut = now - IDLE_PLOT.days * 86400e3, freed = [];
+  for (const p of Object.values(db.players)) {
+    if (p.parked || !p.home || sessions.has(p.id) || (p.playtime || 0) >= IDLE_PLOT.play || !p.lastSeen || p.lastSeen > cut || safety.isMod(p)) continue;
+    const keys = (p.claims || []).filter((k) => W.claims[k] === p.id); if (!keys.length) continue;
+    p.parked = { at: now, home: [...p.home] };
+    for (const k of keys) delete W.claims[k];
+    p.claims = [];   /* empty, or the save loader would hand the plot back (save-store.js rebuilds claims from p.claims) */
+    baseChanged(p, keys); freed.push(p.name);
+  }
+  if (freed.length) { console.log(`🏚️ Freed the plots of ${freed.length} idle account(s), data kept: ${freed.slice(0, 20).join(', ')}${freed.length > 20 ? '…' : ''}`); safety.event('parked', { n: freed.length }); }
+}
+function unparkTower(p) {
+  if (!p.parked) return;
+  const [cx, cy] = p.parked.home; delete p.parked;
+  if (claimable(cx, cy)) { p.claims = [G.ck(cx, cy)]; W.claims[p.claims[0]] = p.id; }
+  else { p.claims = []; relocateTower(p, nearestFreePlot(cx, cy)); }
+  baseChanged(p, p.claims); console.log(`🏡 ${p.name} came back: their tower stands again`);
+}
+setTimeout(parkIdleTowers, process.env.IDLE_TEST ? 2e3 : 60e3).unref(); setInterval(parkIdleTowers, 6 * 3600e3).unref();
+
 // ===================== World migrations (run once, flagged in the save) =====================
 function migrateWorld() {
   // Economy v2: new market model (old stock numbers meant something else), Great Works

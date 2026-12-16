@@ -1,5 +1,5 @@
 // node scripts/test-basement-arcade.js
-// Tests CoD-Zombies arcade loop features in The Basement: combos, power-up drops, Mystery Crate, Pack-a-Punch, Chain mode.
+// Tests CoD-Zombies arcade loop features in The Basement: combos, power-up drops, Pack-a-Punch, Chain mode.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
@@ -60,22 +60,26 @@ assert.ok(G.BSM_DROP_IDS.includes('instakill') && G.BSM_DROP_IDS.includes('nuke'
   await wait(400);
   send({ t: 'enterBsm' });
   await wait(600);
-  assert.ok(b.floor && b.floor.room.box && b.floor.room.pap, 'bsmFloor includes box and pap pedestal coords');
+  assert.ok(b.floor && !b.floor.room.box && b.floor.room.pap, 'only Pack-a-Punch at the start');
+  assert.deepEqual(Object.keys(b.me.bsm.guns), ['pistol']);
 
-  send({ t: 'bsmDev', god: true, scrap: 1e9, floor: 3, release: true });
+  send({ t: 'bsmDev', god: true, scrap: 1e9, best: 9, floor: 3 });
+  await wait(500);
+  send({ t: 'bsmGun', id: 'voidray' });
+  send({ t: 'bsmBuyGun', id: 'shotgun' });
+  send({ t: 'bsmDev', best: 10, floor: 3, release: true });
   await wait(1600);
-
-  // Move to Mystery Crate and roll it
-  const box = b.floor.room.box;
-  for (let i = 0; i < 8; i++) { send({ t: 'bsmMove', x: box[0], y: box[1], z: 0 }); await wait(80); }
-  b.msgs = [];
-  send({ t: 'bsmMystery' });
+  assert.equal(b.me.bsm.scrap, 1e9);
+  assert.equal(b.me.bsm.gun, 'pistol');
+  assert.ok(!('box' in b.floor.room) && b.floor.room.pap, 'only Pack-a-Punch after B10');
+  send({ t: 'bsmBuyGun', id: 'smg' });
   await wait(400);
-  assert.ok(b.msgs.some((m) => m.t === 'bsmBox'), 'Mystery Crate granted a gun or upgrade');
+  assert.deepEqual(Object.keys(b.me.bsm.guns), ['pistol', 'smg']);
+  assert.equal(b.me.bsm.gun, 'smg');
 
   // Move to Pack-a-Punch and upgrade equipped gun to Tier I -> III
   const pap = b.floor.room.pap;
-  let px = box[0], py = box[1];
+  let px = b.floor.x, py = b.floor.y;
   for (let i = 0; i < 45; i++) {
     const dx = pap[0] - px, dy = pap[1] - py, d = Math.hypot(dx, dy);
     if (d > 0.2) { px += dx / d * Math.min(d, 0.5); py += dy / d * Math.min(d, 0.5); }
@@ -83,11 +87,13 @@ assert.ok(G.BSM_DROP_IDS.includes('instakill') && G.BSM_DROP_IDS.includes('nuke'
     await wait(90);
   }
   b.msgs = [];
-  for (let t = 1; t <= 3; t++) { send({ t: 'bsmPack' }); await wait(250); }
+  for (let t = 1; t <= 4; t++) { send({ t: 'bsmPack' }); await wait(250); }
   const packs = b.msgs.filter((m) => m.t === 'bsmPack').map((m) => m.lv);
   assert.deepEqual(packs, [1, 2, 3], 'Pack-a-Punch upgrades gun Tiers 1 -> 2 -> 3');
 
   // Test real shooting -> kill combo streak + Chain round transition
+  assert.equal(b.me.bsm.pap.smg, 3);
+  assert.ok(!b.me.bsm.pap.pistol);
   send({ t: 'bsmChain', on: true });
   await wait(200);
   assert.ok(b.msgs.some((m) => m.t === 'bsmChain' && m.on === true), 'bsmChain toggled ON');
@@ -100,23 +106,28 @@ assert.ok(G.BSM_DROP_IDS.includes('instakill') && G.BSM_DROP_IDS.includes('nuke'
   let maxCombo = 0;
   b.msgs = [];
   const d0 = b.floor.d;
-  for (let i = 0; i < 40 && !b.msgs.some((m) => m.t === 'bsmClear'); i++) {
+  for (let i = 0; i < 40 && !maxCombo && !b.msgs.some((m) => m.t === 'bsmClear'); i++) {
     const e = b.bt && b.bt.e.find((x) => !(x[7] & 96));
     if (e) shootAt(e);
     if (b.bt && b.bt.cb > maxCombo) maxCombo = b.bt.cb;
     await wait(220);
   }
+  assert.ok(maxCombo >= 1, 'bt reports live kill combo streak');
+  // Once combat is verified, finish any remaining waves with the test server hook.
+  for (let i = 0; i < 8 && !b.msgs.some((m) => m.t === 'bsmClear'); i++) {
+    send({ t: 'bsmDev', kill: 'all' });
+    await wait(1200);
+  }
   const clearM = b.msgs.find((m) => m.t === 'bsmClear');
   assert.ok(clearM && clearM.nextIn > 0, 'bsmClear schedules next chained round');
-  assert.ok(maxCombo >= 1, 'bt reports live kill combo streak');
   await wait(5200);
   assert.equal(b.floor.d, d0 + 1, 'auto-chained into the next floor');
   assert.equal(b.floor.auto, true, 'auto-chained floor marked auto=true');
 
-  // Leaving clears loaner if unowned
+  // Permanent unlocks survive leaving.
   send({ t: 'leaveBsm' });
   await wait(400);
-  assert.ok(b.me.bsm.guns[b.me.bsm.gun] !== undefined, 'leaveBsm reverts unowned loaner to owned gun');
+  assert.deepEqual(Object.keys(b.me.bsm.guns), ['pistol', 'smg']);
 
   ws.close();
   console.log('Basement Arcade tests passed');

@@ -1,0 +1,43 @@
+// node scripts/test-weekly.js
+const assert = require('node:assert/strict');
+const G = require('../shared/game');
+const monday = Date.UTC(2026,11,14), day = 86400000;
+assert.equal(G.weekEnd(G.weekId(monday)),monday+7*day);
+assert.notEqual(G.weekId(monday-1),G.weekId(monday));
+const people = Object.fromEntries(['Ada','Bea','Cai','Dan','Eve','Fay','Gus'].map(name=>[name,{name,keys:[]}]));
+const give = (p,key)=>p.keys.push(key);
+const {Ada:a,Bea:b,Cai:c,Dan:d} = people;
+let order = G.weeklyOrder(people,give);
+const score=(p,t=monday)=>order.view(p,t).score;
+const mult=i=>G.weekId(monday)%4===i?2:1;
+order.add(a,0,99,monday); assert.equal(score(a),0);
+order.add(a,0,1,monday); assert.equal(score(a),mult(0));
+order.add(a,0,99999,monday); assert.equal(score(a),40*mult(0));
+order.add(a,0,100,monday+day); assert.equal(score(a,monday+day),41*mult(0));
+const now=monday+day;
+order.add(b,1,4,now); assert.equal(score(b,now),0);
+order.add(b,1,1,now); assert.equal(score(b,now),mult(1));
+order.add(b,2,4,now); assert.equal(score(b,now),mult(1)+40*mult(2));
+assert.deepEqual(a.keys,['common']); assert.deepEqual(b.keys,a.keys);
+order.add(c,3,2,now); assert.equal(score(c,now),30*mult(3));
+assert.deepEqual(c.keys,a.keys);
+order.add(b,2,150,now);
+assert.deepEqual(a.keys,['common','builder','legendary']);
+assert.deepEqual(c.keys,a.keys); assert.deepEqual(d.keys,[]);
+const prior=order.view(b,now);
+order=G.weeklyOrder(people,give);
+assert.deepEqual(order.view(b,now),prior);
+assert.equal(b.keys.length,3);
+for(const p of Object.values(people)) order.add(p,1,5,now);
+assert.deepEqual(d.keys,a.keys);
+assert.equal(order.view(d,now).top.length,5);
+assert.equal(order.view(d,now).top[0][0],'Bea');
+assert.equal(order.view(a,monday+7*day).count,0);
+assert.equal(score(a,monday+7*day),0);
+assert.equal(a.keys.length,3);
+for(let i=1;i<=4;i++) {
+  const t=monday+7*day*i;
+  order.add(a,3,1,t);
+  assert.equal(score(a,t),G.weekId(t)%4===3?30:15);
+}
+console.log('Weekly rotation, caps, contributions, leaderboard, payouts and reload passed');

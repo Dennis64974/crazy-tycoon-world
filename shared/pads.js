@@ -1,0 +1,989 @@
+// 🏭 TOWER PAD REWORK RULES (shared by server and client; global PADS).
+// Source of truth: TOWER-LOOP-DESIGN.md + TOWER-BUILD-INSTRUCTIONS.md (Phase 1 + Phase 2).
+// Pure data & pure math: every pad's `effect` is data (never code), and `income()` / `totalIncome()`
+// are used by both server settlement and client HUD so displayed income always matches server payouts.
+(function (root) {
+  'use strict';
+
+  const ROOM = { W: 24, D: 22, H: 6.4, spawn: [0, 8.2], elevator: [0, 10.1] };
+  const START_CASH = 100;   // covers starter dropper ($25) + belt ($35) + collector ($40) -> first sale
+  const BASE_ORE = 10;      // $10 per base unit on Floor 1
+  const BUY_RADIUS = 2.6;   // server-authoritative max distance (m) from pad center
+  const PRESTIGE_FLOORS = 50;     // each prestige raises max tower height by +50 floors (50 -> 100 -> 150...)
+  const PRESTIGE_MIN_FLOORS = 6;  // must complete 1 full 6-theme cycle (unlockedFloors > 6) to prestige
+  const AUTOBUILD_COST = 250000;  // expensive one-time upgrade; survives prestige & cascades remembered pads
+
+  function prestigeMult(prestige) {
+    const p = Math.max(0, Math.floor(Number(prestige) || 0));
+    return Math.round((1 + p * 0.5) * 100) / 100;
+  }
+
+  // =========================================================================
+  // THEME 1: 🏭 THE FOUNDRY (24 pads — Phase 1 baseline, preserved intact)
+  // Choice: more droppers vs Smelting Furnace; Set piece: Molten Casting Bay
+  // =========================================================================
+  const FOUNDRY_PADS = [
+    // --- Opening sequence to first sale ($100 total) ---
+    { id: 'dropper1', label: 'Starter Dropper', kind: 'dropper', cost: 25, requires: [],
+      effect: { rate: 1 }, pos: [-7.5, 3.2],
+      desc: 'Drops raw iron chunks onto the line',
+      build: { at: [-7.2, 0.0], kind: 'dropper', prop: 'kHopper', color: '#64748b' } },
+    { id: 'belt1', label: 'Main Conveyor', kind: 'belt', cost: 35, requires: ['dropper1'],
+      effect: { belt: 1 }, pos: [-1.5, 3.2],
+      desc: 'Carries ore across the Foundry floor',
+      build: { at: [0.0, 0.0], kind: 'belt', len: 15.2 } },
+    { id: 'collector', label: 'Stamp Collector', kind: 'collector', cost: 40, requires: ['belt1'],
+      effect: { collect: 1 }, pos: [5.0, 3.2],
+      desc: 'Stamps & sells every ore that arrives',
+      build: { at: [7.6, 0.0], kind: 'collector', prop: 'kMachineF', color: '#22c55e' } },
+
+    // --- THE CHOICE (group: 'opening') — both stay buyable ---
+    { id: 'dropper2', label: 'Iron Dropper #2', kind: 'dropper', cost: 120, requires: ['collector'],
+      group: 'opening', effect: { rate: 1 }, pos: [-4.5, 3.2],
+      desc: 'Doubles early ore volume (+1 ore/s)',
+      build: { at: [-4.4, 0.0], kind: 'dropper', prop: 'kHopper', color: '#94a3b8' } },
+    { id: 'furnace', label: 'Smelting Furnace', kind: 'furnace', cost: 165, requires: ['collector'],
+      group: 'opening', effect: { valueMult: 1.75 }, pos: [1.5, 3.2],
+      desc: 'Melts chunks into glowing ingots (x1.75 value)',
+      build: { at: [0.2, 0.0], kind: 'furnace', prop: 'kMachineW', color: '#f97316' } },
+
+    // --- Mid-floor production & upgraders ---
+    { id: 'dropper3', label: 'Heavy Dropper #3', kind: 'dropper', cost: 260, requires: ['dropper2'],
+      effect: { rate: 1 }, pos: [-7.6, -3.4],
+      desc: 'Feeds a third stream of raw iron (+1 ore/s)',
+      build: { at: [-1.8, 0.0], kind: 'dropper', prop: 'kSilo', color: '#cbd5e1' } },
+    { id: 'polisher', label: 'Slag Polisher', kind: 'upgrader', cost: 380, requires: ['furnace'],
+      effect: { valueMult: 1.45 }, pos: [8.0, 3.2],
+      desc: 'Buffs ingots to mirror grade (x1.45 value)',
+      build: { at: [2.6, 0.0], kind: 'upgrader', prop: 'kMachine', color: '#38bdf8' } },
+    { id: 'belt2', label: 'Turbo Rollers', kind: 'belt', cost: 460, requires: ['dropper3'],
+      effect: { rate: 0.6 }, pos: [-1.6, -3.4],
+      desc: 'High-speed belt drive (+0.6 ore/s)',
+      build: { at: [0.0, 0.0], kind: 'turboBelt', prop: 'kCog' } },
+    { id: 'press', label: 'Forging Press', kind: 'upgrader', cost: 580, requires: ['polisher'],
+      effect: { valueMult: 1.4 }, pos: [-4.6, -3.4],
+      desc: 'Compresses glowing ingots (x1.4 value)',
+      build: { at: [4.4, 0.0], kind: 'upgrader', prop: 'kMachineF', color: '#eab308' } },
+    { id: 'dropper4', label: 'Alloy Dropper #4', kind: 'dropper', cost: 720, requires: ['belt2'],
+      effect: { rate: 1.4 }, pos: [4.8, -3.4],
+      desc: 'High-grade alloy feed (+1.4 ore/s)',
+      build: { at: [-5.8, -1.55], kind: 'dropperSide', prop: 'kHopper', color: '#f59e0b' } },
+    { id: 'quench', label: 'Oil Quench Bath', kind: 'upgrader', cost: 850, requires: ['press'],
+      effect: { valueMult: 1.35 }, pos: [1.6, -3.4],
+      desc: 'Tempers steel for premium buyers (x1.35 value)',
+      build: { at: [5.9, 0.0], kind: 'upgrader', prop: 'kTank', color: '#06b6d4' } },
+    { id: 'stamping', label: 'Hydraulic Stamper', kind: 'upgrader', cost: 1250, requires: ['quench'],
+      effect: { valueMult: 1.35 }, pos: [8.0, -3.4],
+      desc: 'Hallmarks bars for export (x1.35 value)',
+      build: { at: [6.7, -1.55], kind: 'upgraderSide', prop: 'kMachineW', color: '#a855f7' } },
+    { id: 'dropper5', label: 'Molten Hopper #5', kind: 'dropper', cost: 1600, requires: ['dropper4'],
+      effect: { rate: 2.0 }, pos: [-5.8, -6.4],
+      desc: 'Heavy industrial ore hopper (+2.0 ore/s)',
+      build: { at: [-3.2, -1.55], kind: 'dropperSide', prop: 'kSilo', color: '#ef4444' } },
+    { id: 'overclock', label: 'Induction Core', kind: 'upgrader', cost: 2400, requires: ['stamping', 'dropper5'],
+      effect: { valueMult: 1.4 }, pos: [5.8, -6.4],
+      desc: 'Superheats the entire belt (x1.4 value)',
+      build: { at: [1.4, -1.55], kind: 'upgraderSide', prop: 'generator', color: '#fb7185' } },
+
+    // --- Room wakes up (9 cheap decor/atmosphere pads, small Foundry bonus each) ---
+    { id: 'walls_n', label: 'Steel Bulkheads', kind: 'decor', cost: 180, requires: ['furnace'],
+      effect: { decorMult: 0.07 }, pos: [-9.8, 1.4],
+      desc: 'Riveted foundry wall plating (+7% floor value)',
+      build: { at: [-11.4, 0.0], kind: 'wallsN' } },
+    { id: 'walls_side', label: 'Foundry Framing', kind: 'decor', cost: 220, requires: ['walls_n'],
+      effect: { decorMult: 0.07 }, pos: [9.8, 1.4],
+      desc: 'Reinforced girders & safety rails (+7% floor value)',
+      build: { at: [11.4, 0.0], kind: 'wallsSide' } },
+    { id: 'overhead_lights', label: 'Sodium Floodlights', kind: 'decor', cost: 260, requires: ['walls_n'],
+      effect: { decorMult: 0.07 }, pos: [-9.4, 5.8],
+      desc: 'Warms the whole foundry hall (+7% floor value)',
+      build: { at: [0.0, 0.0], kind: 'lights' } },
+    { id: 'floor_markings', label: 'Hazard Stripes', kind: 'decor', cost: 300, requires: ['collector'],
+      effect: { decorMult: 0.06 }, pos: [3.2, 6.2],
+      desc: 'Painted safety lanes & bay stencils (+6% floor value)',
+      build: { at: [0.0, 0.0], kind: 'markings' } },
+    { id: 'exhaust_stacks', label: 'Exhaust Stacks', kind: 'decor', cost: 340, requires: ['furnace'],
+      effect: { decorMult: 0.08 }, pos: [-6.0, 6.2],
+      desc: 'Spinning vents & warm steam rhythm (+8% floor value)',
+      build: { at: [-9.2, -8.5], kind: 'exhaust' } },
+    { id: 'steam_pipes', label: 'Overhead Pipes', kind: 'decor', cost: 420, requires: ['exhaust_stacks'],
+      effect: { decorMult: 0.07 }, pos: [-2.8, 6.2],
+      desc: 'Copper steam manifolds across the ceiling (+7% floor value)',
+      build: { at: [0.0, -4.5], kind: 'pipes' } },
+    { id: 'tool_bay', label: 'Blacksmith Bay', kind: 'decor', cost: 480, requires: ['polisher'],
+      effect: { decorMult: 0.08 }, pos: [6.4, 6.2],
+      desc: 'Anvil, grindstone & tool chest (+8% floor value)',
+      build: { at: [9.5, 6.8], kind: 'toolBay', prop: 'sAnvil' } },
+    { id: 'ingot_racks', label: 'Ingot Pallets', kind: 'decor', cost: 640, requires: ['press'],
+      effect: { decorMult: 0.08 }, pos: [9.4, 5.8],
+      desc: 'Stacked iron & gold export pallets (+8% floor value)',
+      build: { at: [9.6, -2.0], kind: 'ingotRacks', prop: 'rGoldBig' } },
+    { id: 'control_desk', label: 'Control Console', kind: 'decor', cost: 950, requires: ['quench'],
+      effect: { decorMult: 0.09 }, pos: [9.4, -6.4],
+      desc: 'Foundry telemetry screens & switches (+9% floor value)',
+      build: { at: [-9.2, 6.8], kind: 'controlDesk', prop: 'kScreen' } },
+
+    // --- Final pad: the big Set Piece (first molten pour + lights up elevator) ---
+    { id: 'casting_bay', label: 'Molten Casting Bay', kind: 'setpiece', cost: 4500,
+      requires: ['overclock', 'exhaust_stacks', 'ingot_racks'],
+      effect: { setpieceMult: 2.0 }, pos: [0.0, -6.4],
+      desc: 'Triggers the first molten pour & doubles floor output (x2)',
+      build: { at: [0.0, -9.2], kind: 'castingBay' } },
+  ];
+
+  // =========================================================================
+  // THEME 2: 💎 CRYSTAL LAB (22 pads)
+  // Choice: rapid small crystal shards vs slow giant harmonic harvest
+  // Set piece: Prismatic Resonator Chamber
+  // =========================================================================
+  const CRYSTAL_PADS = [
+    // Opening ($100 total)
+    { id: 'seed_emitter', label: 'Seed Emitter', kind: 'dropper', cost: 25, requires: [],
+      effect: { rate: 1 }, pos: [-7.5, 3.2],
+      desc: 'Seeds raw amethyst shards onto the track',
+      build: { at: [-7.2, 0.0], kind: 'dropper', prop: 'pkDiamond', color: '#7c3aed' } },
+    { id: 'quartz_track', label: 'Quartz Conveyor', kind: 'belt', cost: 35, requires: ['seed_emitter'],
+      effect: { belt: 1 }, pos: [-1.5, 3.2],
+      desc: 'Carries crystal clusters through the lab',
+      build: { at: [0.0, 0.0], kind: 'belt', len: 15.2 } },
+    { id: 'prism_collector', label: 'Prism Collector', kind: 'collector', cost: 40, requires: ['quartz_track'],
+      effect: { collect: 1 }, pos: [5.0, 3.2],
+      desc: 'Assays & sells every harvested crystal',
+      build: { at: [7.6, 0.0], kind: 'collector', prop: 'kMachineW', color: '#a855f7' } },
+
+    // THE CHOICE (group: 'opening')
+    { id: 'shard_spitter', label: 'Rapid Shard Spitter', kind: 'dropper', cost: 115, requires: ['prism_collector'],
+      group: 'opening', effect: { rate: 1.2 }, pos: [-4.5, 3.2],
+      desc: 'Rapid small crystal shards (+1.2 shards/s)',
+      build: { at: [-4.4, 0.0], kind: 'dropper', prop: 'kHopper', color: '#c084fc' } },
+    { id: 'harmonic_tuner', label: 'Harmonic Harvester', kind: 'furnace', cost: 170, requires: ['prism_collector'],
+      group: 'opening', effect: { valueMult: 1.85 }, pos: [1.5, 3.2],
+      desc: 'Grows giant resonant crystals (x1.85 value)',
+      build: { at: [0.2, 0.0], kind: 'furnace', prop: 'kMachineW', color: '#a855f7' } },
+
+    // Mid-floor production & upgraders
+    { id: 'amethyst_feeder', label: 'Geode Feeder', kind: 'dropper', cost: 270, requires: ['shard_spitter'],
+      effect: { rate: 1.1 }, pos: [-7.6, -3.4],
+      desc: 'Splits raw geodes into crystal streams (+1.1/s)',
+      build: { at: [-1.8, 0.0], kind: 'dropper', prop: 'kSilo', color: '#9333ea' } },
+    { id: 'laser_cleaver', label: 'Laser Faceter', kind: 'upgrader', cost: 390, requires: ['harmonic_tuner'],
+      effect: { valueMult: 1.45 }, pos: [8.0, 3.2],
+      desc: 'Cuts precision optical facets (x1.45 value)',
+      build: { at: [2.6, 0.0], kind: 'upgrader', prop: 'kMachine', color: '#38bdf8' } },
+    { id: 'crystal_accel', label: 'Pulse Drive', kind: 'belt', cost: 480, requires: ['amethyst_feeder'],
+      effect: { rate: 0.7 }, pos: [-1.6, -3.4],
+      desc: 'Accelerates crystal transport (+0.7/s)',
+      build: { at: [0.0, 0.0], kind: 'turboBelt', prop: 'kCog' } },
+    { id: 'uv_curing', label: 'UV Curing Arch', kind: 'upgrader', cost: 620, requires: ['laser_cleaver'],
+      effect: { valueMult: 1.4 }, pos: [-4.6, -3.4],
+      desc: 'Locks luminescent clarity (x1.4 value)',
+      build: { at: [4.4, 0.0], kind: 'upgrader', prop: 'kMachineF', color: '#e879f9' } },
+    { id: 'geode_dropper', label: 'Deep Vein Emitter', kind: 'dropper', cost: 760, requires: ['crystal_accel'],
+      effect: { rate: 1.5 }, pos: [4.8, -3.4],
+      desc: 'Extracts high-purity violet quartz (+1.5/s)',
+      build: { at: [-5.8, -1.55], kind: 'dropperSide', prop: 'pkDiamond', color: '#818cf8' } },
+    { id: 'resonance_amp', label: 'Harmonic Amplifier', kind: 'upgrader', cost: 920, requires: ['uv_curing'],
+      effect: { valueMult: 1.38 }, pos: [1.6, -3.4],
+      desc: 'Tunes crystal lattice resonance (x1.38 value)',
+      build: { at: [5.9, 0.0], kind: 'upgrader', prop: 'kTank', color: '#22d3ee' } },
+    { id: 'diamond_emitter', label: 'Prismatic Hopper', kind: 'dropper', cost: 1550, requires: ['geode_dropper'],
+      effect: { rate: 2.0 }, pos: [-5.8, -6.4],
+      desc: 'High-volume synthetic diamond feed (+2.0/s)',
+      build: { at: [-3.2, -1.55], kind: 'dropperSide', prop: 'kSilo', color: '#f0abfc' } },
+    { id: 'quantum_prism', label: 'Refraction Matrix', kind: 'upgrader', cost: 2350, requires: ['resonance_amp', 'diamond_emitter'],
+      effect: { valueMult: 1.42 }, pos: [5.8, -6.4],
+      desc: 'Splits light into rainbow spectra (x1.42 value)',
+      build: { at: [1.4, -1.55], kind: 'upgraderSide', prop: 'generator', color: '#c084fc' } },
+
+    // Decor / room wakes up (8 pads)
+    { id: 'glass_bulkheads', label: 'Quartz Bulkheads', kind: 'decor', cost: 185, requires: ['harmonic_tuner'],
+      effect: { decorMult: 0.08 }, pos: [-9.8, 1.4],
+      desc: 'Cleanroom crystal lab panels (+8% floor value)',
+      build: { at: [-11.4, 0.0], kind: 'wallsN' } },
+    { id: 'lab_pillars', label: 'Prism Framing', kind: 'decor', cost: 230, requires: ['glass_bulkheads'],
+      effect: { decorMult: 0.08 }, pos: [9.8, 1.4],
+      desc: 'Glowing fiber-optic wall ribs (+8% floor value)',
+      build: { at: [11.4, 0.0], kind: 'wallsSide' } },
+    { id: 'uv_floodlights', label: 'UV Ceiling Array', kind: 'decor', cost: 270, requires: ['glass_bulkheads'],
+      effect: { decorMult: 0.08 }, pos: [-9.4, 5.8],
+      desc: 'Bathes the lab in violet light (+8% floor value)',
+      build: { at: [0.0, 0.0], kind: 'lights' } },
+    { id: 'prism_lanes', label: 'Refraction Lanes', kind: 'decor', cost: 310, requires: ['prism_collector'],
+      effect: { decorMult: 0.07 }, pos: [3.2, 6.2],
+      desc: 'Luminous floor alignment guides (+7% floor value)',
+      build: { at: [0.0, 0.0], kind: 'markings' } },
+    { id: 'crystal_vats', label: 'Growth Towers', kind: 'decor', cost: 360, requires: ['harmonic_tuner'],
+      effect: { decorMult: 0.09 }, pos: [-6.0, 6.2],
+      desc: 'Spinning solution agitators (+9% floor value)',
+      build: { at: [-9.2, -8.5], kind: 'exhaust' } },
+    { id: 'conduit_arches', label: 'Photon Conduits', kind: 'decor', cost: 440, requires: ['crystal_vats'],
+      effect: { decorMult: 0.08 }, pos: [-2.8, 6.2],
+      desc: 'Overhead optical energy pipes (+8% floor value)',
+      build: { at: [0.0, -4.5], kind: 'pipes' } },
+    { id: 'specimen_bench', label: 'Assay Console', kind: 'decor', cost: 680, requires: ['laser_cleaver'],
+      effect: { decorMult: 0.09 }, pos: [9.4, 5.8],
+      desc: 'Spectrometer & gem catalog desk (+9% floor value)',
+      build: { at: [-9.2, 6.8], kind: 'controlDesk', prop: 'kScreen' } },
+    { id: 'crystal_racks', label: 'Vault Specimens', kind: 'decor', cost: 880, requires: ['uv_curing'],
+      effect: { decorMult: 0.09 }, pos: [9.4, -6.4],
+      desc: 'Display racks of prized crystals (+9% floor value)',
+      build: { at: [9.6, -2.0], kind: 'ingotRacks', prop: 'pkDiamond' } },
+
+    // Set piece
+    { id: 'resonator_chamber', label: 'Prismatic Resonator', kind: 'setpiece', cost: 4800,
+      requires: ['quantum_prism', 'crystal_vats', 'crystal_racks'],
+      effect: { setpieceMult: 2.0 }, pos: [0.0, -6.4],
+      desc: 'Grows a giant harmonic spire & doubles floor output (x2)',
+      build: { at: [0.0, -9.2], kind: 'resonatorChamber' } },
+  ];
+
+  // =========================================================================
+  // THEME 3: 🕹️ NEON ARCADE (22 pads)
+  // Choice: finish cabinet bank A for set bonus vs open bank B early
+  // Set piece: Holo-Stage Equalizer
+  // =========================================================================
+  const ARCADE_PADS = [
+    // Opening ($100 total)
+    { id: 'cab_a1', label: 'Cabinet A1: Blaster', kind: 'dropper', cost: 25, requires: [],
+      effect: { rate: 1 }, pos: [-7.5, 3.2],
+      desc: 'First arcade cabinet pumping out neon tokens',
+      build: { at: [-7.2, 0.0], kind: 'dropper', prop: 'kScreen', color: '#ec4899' } },
+    { id: 'token_track', label: 'Neon Token Track', kind: 'belt', cost: 35, requires: ['cab_a1'],
+      effect: { belt: 1 }, pos: [-1.5, 3.2],
+      desc: 'Slides glowing arcade tokens to the counter',
+      build: { at: [0.0, 0.0], kind: 'belt', len: 15.2 } },
+    { id: 'prize_counter', label: 'Prize Counter', kind: 'collector', cost: 40, requires: ['token_track'],
+      effect: { collect: 1 }, pos: [5.0, 3.2],
+      desc: 'Cashes in every arcade token stream',
+      build: { at: [7.6, 0.0], kind: 'collector', prop: 'kMachineF', color: '#22d3ee' } },
+
+    // THE CHOICE (group: 'opening'): finish Bank A set bonus vs open Bank B early
+    { id: 'cab_b1', label: 'Open Bank B Early', kind: 'dropper', cost: 115, requires: ['prize_counter'],
+      group: 'opening', effect: { rate: 1.25 }, pos: [-4.5, 3.2],
+      desc: 'Opens second cabinet row early (+1.25 tokens/s)',
+      build: { at: [-4.4, 0.0], kind: 'dropper', prop: 'kMachine', color: '#06b6d4' } },
+    { id: 'cab_a_set', label: 'Bank A Set Bonus', kind: 'furnace', cost: 170, requires: ['prize_counter'],
+      group: 'opening', effect: { valueMult: 1.85 }, pos: [1.5, 3.2],
+      desc: 'Completes Bank A linked bonus (x1.85 token value)',
+      build: { at: [0.2, 0.0], kind: 'furnace', prop: 'kScreen', color: '#ec4899' } },
+
+    // Mid-floor production & upgraders
+    { id: 'cab_b2', label: 'Bank B: Drift Racer', kind: 'dropper', cost: 265, requires: ['cab_b1'],
+      effect: { rate: 1.15 }, pos: [-7.6, -3.4],
+      desc: 'Adds twin racing cabinets (+1.15/s)',
+      build: { at: [-1.8, 0.0], kind: 'dropper', prop: 'kMachineW', color: '#38bdf8' } },
+    { id: 'jackpot_boost', label: 'Jackpot Gate', kind: 'upgrader', cost: 390, requires: ['cab_a_set'],
+      effect: { valueMult: 1.45 }, pos: [8.0, 3.2],
+      desc: 'Multiplies passing token streaks (x1.45 value)',
+      build: { at: [2.6, 0.0], kind: 'upgrader', prop: 'pkStar', color: '#facc15' } },
+    { id: 'turbo_tokens', label: 'Hyper Rail', kind: 'belt', cost: 470, requires: ['cab_b2'],
+      effect: { rate: 0.7 }, pos: [-1.6, -3.4],
+      desc: 'Overdrives token conveyor (+0.7/s)',
+      build: { at: [0.0, 0.0], kind: 'turboBelt', prop: 'kCog' } },
+    { id: 'pinball_row', label: 'Combo Bumper Gate', kind: 'upgrader', cost: 610, requires: ['jackpot_boost'],
+      effect: { valueMult: 1.4 }, pos: [-4.6, -3.4],
+      desc: 'Stacks pinball combo bonuses (x1.4 value)',
+      build: { at: [4.4, 0.0], kind: 'upgrader', prop: 'kMachineF', color: '#f472b6' } },
+    { id: 'vr_pod', label: 'Bank C: VR Pods', kind: 'dropper', cost: 750, requires: ['turbo_tokens'],
+      effect: { rate: 1.5 }, pos: [4.8, -3.4],
+      desc: 'Next-gen VR arena pods (+1.5/s)',
+      build: { at: [-5.8, -1.55], kind: 'dropperSide', prop: 'sfCrate', color: '#a855f7' } },
+    { id: 'combo_mult', label: 'High-Score Link', kind: 'upgrader', cost: 910, requires: ['pinball_row'],
+      effect: { valueMult: 1.38 }, pos: [1.6, -3.4],
+      desc: 'Links leaderboards across rows (x1.38 value)',
+      build: { at: [5.9, 0.0], kind: 'upgrader', prop: 'kScreen', color: '#22d3ee' } },
+    { id: 'rhythm_deck', label: 'Rhythm Dance Deck', kind: 'dropper', cost: 1580, requires: ['vr_pod'],
+      effect: { rate: 2.0 }, pos: [-5.8, -6.4],
+      desc: 'Packed dance floor token generator (+2.0/s)',
+      build: { at: [-3.2, -1.55], kind: 'dropperSide', prop: 'pkPower', color: '#fb7185' } },
+    { id: 'fever_mode', label: 'Fever Overdrive', kind: 'upgrader', cost: 2380, requires: ['combo_mult', 'rhythm_deck'],
+      effect: { valueMult: 1.42 }, pos: [5.8, -6.4],
+      desc: 'Triggers floor-wide fever bonus (x1.42 value)',
+      build: { at: [1.4, -1.55], kind: 'upgraderSide', prop: 'generator', color: '#facc15' } },
+
+    // Decor (8 pads)
+    { id: 'neon_walls', label: 'Synthwave Panels', kind: 'decor', cost: 180, requires: ['cab_a_set'],
+      effect: { decorMult: 0.08 }, pos: [-9.8, 1.4],
+      desc: 'Hot-pink neon wall strips (+8% floor value)',
+      build: { at: [-11.4, 0.0], kind: 'wallsN' } },
+    { id: 'arcade_trim', label: 'Cyan Side Rails', kind: 'decor', cost: 225, requires: ['neon_walls'],
+      effect: { decorMult: 0.08 }, pos: [9.8, 1.4],
+      desc: 'Electric blue arcade framing (+8% floor value)',
+      build: { at: [11.4, 0.0], kind: 'wallsSide' } },
+    { id: 'blacklight_rig', label: 'Blacklight Rig', kind: 'decor', cost: 265, requires: ['neon_walls'],
+      effect: { decorMult: 0.08 }, pos: [-9.4, 5.8],
+      desc: 'Neon ceiling strobes & glow (+8% floor value)',
+      build: { at: [0.0, 0.0], kind: 'lights' } },
+    { id: 'glow_lanes', label: 'Laser Floor Grid', kind: 'decor', cost: 305, requires: ['prize_counter'],
+      effect: { decorMult: 0.07 }, pos: [3.2, 6.2],
+      desc: 'Retro synth floor stripes (+7% floor value)',
+      build: { at: [0.0, 0.0], kind: 'markings' } },
+    { id: 'speaker_towers', label: 'Subwoofer Towers', kind: 'decor', cost: 355, requires: ['cab_a_set'],
+      effect: { decorMult: 0.09 }, pos: [-6.0, 6.2],
+      desc: 'Spinning disco lights & bass stacks (+9% floor value)',
+      build: { at: [-9.2, -8.5], kind: 'exhaust' } },
+    { id: 'cable_truss', label: 'Neon Truss', kind: 'decor', cost: 430, requires: ['speaker_towers'],
+      effect: { decorMult: 0.08 }, pos: [-2.8, 6.2],
+      desc: 'Overhead light rigging pipes (+8% floor value)',
+      build: { at: [0.0, -4.5], kind: 'pipes' } },
+    { id: 'dj_booth', label: 'DJ Control Booth', kind: 'decor', cost: 670, requires: ['jackpot_boost'],
+      effect: { decorMult: 0.09 }, pos: [9.4, 5.8],
+      desc: 'Chiptune synth deck & screens (+9% floor value)',
+      build: { at: [-9.2, 6.8], kind: 'controlDesk', prop: 'kScreen' } },
+    { id: 'prize_wall', label: 'Trophy Showcase', kind: 'decor', cost: 870, requires: ['pinball_row'],
+      effect: { decorMult: 0.09 }, pos: [9.4, -6.4],
+      desc: 'Stacked golden prize trophies (+9% floor value)',
+      build: { at: [9.6, -2.0], kind: 'ingotRacks', prop: 'pkStar' } },
+
+    // Set piece
+    { id: 'holo_stage', label: 'Holo-Stage Equalizer', kind: 'setpiece', cost: 4800,
+      requires: ['fever_mode', 'speaker_towers', 'prize_wall'],
+      effect: { setpieceMult: 2.0 }, pos: [0.0, -6.4],
+      desc: 'Launches the live neon holo-stage & doubles output (x2)',
+      build: { at: [0.0, -9.2], kind: 'holoStage' } },
+  ];
+
+  // =========================================================================
+  // THEME 4: 🌿 SKY GARDEN (22 pads)
+  // Choice: sprinkler speed vs botanical grafting value
+  // Set piece: Floating Glass Conservatory
+  // =========================================================================
+  const GARDEN_PADS = [
+    // Opening ($100 total)
+    { id: 'planter1', label: 'Seedling Bed', kind: 'dropper', cost: 25, requires: [],
+      effect: { rate: 1 }, pos: [-7.5, 3.2],
+      desc: 'Sprouts fresh botanical blooms onto the flume',
+      build: { at: [-7.2, 0.0], kind: 'dropper', prop: 'hPlanter', color: '#22c55e' } },
+    { id: 'moss_conveyor', label: 'Garden Water Flume', kind: 'belt', cost: 35, requires: ['planter1'],
+      effect: { belt: 1 }, pos: [-1.5, 3.2],
+      desc: 'Gently floats blossoms across the terrace',
+      build: { at: [0.0, 0.0], kind: 'belt', len: 15.2 } },
+    { id: 'harvest_basket', label: 'Botanical Packer', kind: 'collector', cost: 40, requires: ['moss_conveyor'],
+      effect: { collect: 1 }, pos: [5.0, 3.2],
+      desc: 'Bundles & sells every bloom that arrives',
+      build: { at: [7.6, 0.0], kind: 'collector', prop: 'ccBush', color: '#16a34a' } },
+
+    // THE CHOICE (group: 'opening')
+    { id: 'sprinkler_rig', label: 'Mist Sprinklers', kind: 'dropper', cost: 115, requires: ['harvest_basket'],
+      group: 'opening', effect: { rate: 1.25 }, pos: [-4.5, 3.2],
+      desc: 'Boosts sprout speed (+1.25 blooms/s)',
+      build: { at: [-4.4, 0.0], kind: 'dropper', prop: 'hPlanter', color: '#4ade80' } },
+    { id: 'grafting_station', label: 'Botanical Grafting', kind: 'furnace', cost: 170, requires: ['harvest_basket'],
+      group: 'opening', effect: { valueMult: 1.85 }, pos: [1.5, 3.2],
+      desc: 'Grafts rare golden hybrids (x1.85 value)',
+      build: { at: [0.2, 0.0], kind: 'furnace', prop: 'hTreeS', color: '#84cc16' } },
+
+    // Mid-floor
+    { id: 'orchid_bed', label: 'Orchid Terrace', kind: 'dropper', cost: 265, requires: ['sprinkler_rig'],
+      effect: { rate: 1.15 }, pos: [-7.6, -3.4],
+      desc: 'Cultivates exotic sky orchids (+1.15/s)',
+      build: { at: [-1.8, 0.0], kind: 'dropper', prop: 'ccBush', color: '#10b981' } },
+    { id: 'sun_prism', label: 'Sunlight Lens', kind: 'upgrader', cost: 390, requires: ['grafting_station'],
+      effect: { valueMult: 1.45 }, pos: [8.0, 3.2],
+      desc: 'Focuses golden sunlight on blooms (x1.45 value)',
+      build: { at: [2.6, 0.0], kind: 'upgrader', prop: 'kSolar', color: '#facc15' } },
+    { id: 'stream_boost', label: 'Hydro Wheel', kind: 'belt', cost: 475, requires: ['orchid_bed'],
+      effect: { rate: 0.7 }, pos: [-1.6, -3.4],
+      desc: 'Quickens the garden flume (+0.7/s)',
+      build: { at: [0.0, 0.0], kind: 'turboBelt', prop: 'kCog' } },
+    { id: 'nectar_press', label: 'Nectar Infuser', kind: 'upgrader', cost: 615, requires: ['sun_prism'],
+      effect: { valueMult: 1.4 }, pos: [-4.6, -3.4],
+      desc: 'Enriches blossoms with pure nectar (x1.4 value)',
+      build: { at: [4.4, 0.0], kind: 'upgrader', prop: 'kTank', color: '#f59e0b' } },
+    { id: 'bonsai_tier', label: 'Bonsai Nursery', kind: 'dropper', cost: 755, requires: ['stream_boost'],
+      effect: { rate: 1.5 }, pos: [4.8, -3.4],
+      desc: 'Produces prized miniature trees (+1.5/s)',
+      build: { at: [-5.8, -1.55], kind: 'dropperSide', prop: 'hTreeS', color: '#22c55e' } },
+    { id: 'pollen_infuser', label: 'Pollen Chamber', kind: 'upgrader', cost: 915, requires: ['nectar_press'],
+      effect: { valueMult: 1.38 }, pos: [1.6, -3.4],
+      desc: 'Cross-pollinates rare strains (x1.38 value)',
+      build: { at: [5.9, 0.0], kind: 'upgrader', prop: 'kMachineW', color: '#a3e635' } },
+    { id: 'golden_vine', label: 'Canopy Trellis', kind: 'dropper', cost: 1560, requires: ['bonsai_tier'],
+      effect: { rate: 2.0 }, pos: [-5.8, -6.4],
+      desc: 'Drops abundant sun-ripened fruit (+2.0/s)',
+      build: { at: [-3.2, -1.55], kind: 'dropperSide', prop: 'hTree', color: '#eab308' } },
+    { id: 'biolum_bloom', label: 'Biolum Dew Arch', kind: 'upgrader', cost: 2360, requires: ['pollen_infuser', 'golden_vine'],
+      effect: { valueMult: 1.42 }, pos: [5.8, -6.4],
+      desc: 'Infuses twilight glow essence (x1.42 value)',
+      build: { at: [1.4, -1.55], kind: 'upgraderSide', prop: 'kSolar', color: '#34d399' } },
+
+    // Decor (8 pads)
+    { id: 'trellis_walls', label: 'Living Trellis', kind: 'decor', cost: 180, requires: ['grafting_station'],
+      effect: { decorMult: 0.08 }, pos: [-9.8, 1.4],
+      desc: 'Vine-draped botanical walls (+8% floor value)',
+      build: { at: [-11.4, 0.0], kind: 'wallsN' } },
+    { id: 'timber_arches', label: 'Cedar Framing', kind: 'decor', cost: 225, requires: ['trellis_walls'],
+      effect: { decorMult: 0.08 }, pos: [9.8, 1.4],
+      desc: 'Warm timber conservatory ribs (+8% floor value)',
+      build: { at: [11.4, 0.0], kind: 'wallsSide' } },
+    { id: 'sun_skylights', label: 'Sunlit Skylights', kind: 'decor', cost: 265, requires: ['trellis_walls'],
+      effect: { decorMult: 0.08 }, pos: [-9.4, 5.8],
+      desc: 'Floods the terrace with warm sun (+8% floor value)',
+      build: { at: [0.0, 0.0], kind: 'lights' } },
+    { id: 'stone_paths', label: 'Garden Pathways', kind: 'decor', cost: 305, requires: ['harvest_basket'],
+      effect: { decorMult: 0.07 }, pos: [3.2, 6.2],
+      desc: 'Sunlit moss-edged walkways (+7% floor value)',
+      build: { at: [0.0, 0.0], kind: 'markings' } },
+    { id: 'koi_fountains', label: 'Windmill Aerators', kind: 'decor', cost: 355, requires: ['grafting_station'],
+      effect: { decorMult: 0.09 }, pos: [-6.0, 6.2],
+      desc: 'Gentle breeze turbines (+9% floor value)',
+      build: { at: [-9.2, -8.5], kind: 'exhaust' } },
+    { id: 'vine_canopy', label: 'Irrigation Arches', kind: 'decor', cost: 430, requires: ['koi_fountains'],
+      effect: { decorMult: 0.08 }, pos: [-2.8, 6.2],
+      desc: 'Overhead misting copper rails (+8% floor value)',
+      build: { at: [0.0, -4.5], kind: 'pipes' } },
+    { id: 'potting_bench', label: 'Botanist Desk', kind: 'decor', cost: 675, requires: ['sun_prism'],
+      effect: { decorMult: 0.09 }, pos: [9.4, 5.8],
+      desc: 'Seed ledger & climate monitor (+9% floor value)',
+      build: { at: [-9.2, 6.8], kind: 'controlDesk', prop: 'sBench' } },
+    { id: 'bloom_crates', label: 'Harvest Planters', kind: 'decor', cost: 875, requires: ['nectar_press'],
+      effect: { decorMult: 0.09 }, pos: [9.4, -6.4],
+      desc: 'Lush export flower crates (+9% floor value)',
+      build: { at: [9.6, -2.0], kind: 'ingotRacks', prop: 'hPlanter' } },
+
+    // Set piece
+    { id: 'glass_conservatory', label: 'Glass Conservatory', kind: 'setpiece', cost: 4800,
+      requires: ['biolum_bloom', 'koi_fountains', 'bloom_crates'],
+      effect: { setpieceMult: 2.0 }, pos: [0.0, -6.4],
+      desc: 'Raises a floating glass dome & doubles output (x2)',
+      build: { at: [0.0, -9.2], kind: 'glassConservatory' } },
+  ];
+
+  // =========================================================================
+  // THEME 5: ❄️ ICE VAULT (22 pads)
+  // Choice: cryo-compressor throughput vs permafrost purity
+  // Set piece: Aurora Cryo-Core
+  // =========================================================================
+  const ICE_PADS = [
+    // Opening ($100 total)
+    { id: 'frost_dropper', label: 'Glacier Extractor', kind: 'dropper', cost: 25, requires: [],
+      effect: { rate: 1 }, pos: [-7.5, 3.2],
+      desc: 'Cuts raw glacier blocks onto the ice slide',
+      build: { at: [-7.2, 0.0], kind: 'dropper', prop: 'kHopper', color: '#38bdf8' } },
+    { id: 'ice_chute', label: 'Frictionless Slide', kind: 'belt', cost: 35, requires: ['frost_dropper'],
+      effect: { belt: 1 }, pos: [-1.5, 3.2],
+      desc: 'Glides ice blocks across the cryo floor',
+      build: { at: [0.0, 0.0], kind: 'belt', len: 15.2 } },
+    { id: 'cryo_vault', label: 'Sub-Zero Sealer', kind: 'collector', cost: 40, requires: ['ice_chute'],
+      effect: { collect: 1 }, pos: [5.0, 3.2],
+      desc: 'Vacuum-seals & ships cryo cores',
+      build: { at: [7.6, 0.0], kind: 'collector', prop: 'kMachineF', color: '#0ea5e9' } },
+
+    // THE CHOICE (group: 'opening')
+    { id: 'cryo_compressor', label: 'Cryo-Compressor', kind: 'dropper', cost: 120, requires: ['cryo_vault'],
+      group: 'opening', effect: { rate: 1.2 }, pos: [-4.5, 3.2],
+      desc: 'Boosts cryo throughput (+1.2 blocks/s)',
+      build: { at: [-4.4, 0.0], kind: 'dropper', prop: 'kTank', color: '#7dd3fc' } },
+    { id: 'permafrost_refiner', label: 'Permafrost Purifier', kind: 'furnace', cost: 165, requires: ['cryo_vault'],
+      group: 'opening', effect: { valueMult: 1.8 }, pos: [1.5, 3.2],
+      desc: 'Refines pure diamond-clear ice (x1.8 value)',
+      build: { at: [0.2, 0.0], kind: 'furnace', prop: 'kMachineW', color: '#06b6d4' } },
+
+    // Mid-floor
+    { id: 'hail_injector', label: 'Hail Injector', kind: 'dropper', cost: 270, requires: ['cryo_compressor'],
+      effect: { rate: 1.15 }, pos: [-7.6, -3.4],
+      desc: 'Feeds dense compressed frost (+1.15/s)',
+      build: { at: [-1.8, 0.0], kind: 'dropper', prop: 'kSilo', color: '#bae6fd' } },
+    { id: 'frost_laser', label: 'Cryo-Sculptor', kind: 'upgrader', cost: 390, requires: ['permafrost_refiner'],
+      effect: { valueMult: 1.45 }, pos: [8.0, 3.2],
+      desc: 'Carves pristine cryo-prisms (x1.45 value)',
+      build: { at: [2.6, 0.0], kind: 'upgrader', prop: 'kMachine', color: '#67e8f9' } },
+    { id: 'glacier_boost', label: 'Liquid N2 Jets', kind: 'belt', cost: 480, requires: ['hail_injector'],
+      effect: { rate: 0.7 }, pos: [-1.6, -3.4],
+      desc: 'Super-chills the slide track (+0.7/s)',
+      build: { at: [0.0, 0.0], kind: 'turboBelt', prop: 'kCog' } },
+    { id: 'crystal_temper', label: 'Deep-Freeze Arch', kind: 'upgrader', cost: 620, requires: ['frost_laser'],
+      effect: { valueMult: 1.4 }, pos: [-4.6, -3.4],
+      desc: 'Hardens ice to steel strength (x1.4 value)',
+      build: { at: [4.4, 0.0], kind: 'upgrader', prop: 'kMachineF', color: '#38bdf8' } },
+    { id: 'blizzard_hopper', label: 'Blizzard Hopper', kind: 'dropper', cost: 760, requires: ['glacier_boost'],
+      effect: { rate: 1.5 }, pos: [4.8, -3.4],
+      desc: 'High-pressure arctic feed (+1.5/s)',
+      build: { at: [-5.8, -1.55], kind: 'dropperSide', prop: 'kHopper', color: '#0284c7' } },
+    { id: 'zero_chamber', label: 'Kelvin Chamber', kind: 'upgrader', cost: 920, requires: ['crystal_temper'],
+      effect: { valueMult: 1.38 }, pos: [1.6, -3.4],
+      desc: 'Drops cores near absolute zero (x1.38 value)',
+      build: { at: [5.9, 0.0], kind: 'upgrader', prop: 'kTank', color: '#2dd4bf' } },
+    { id: 'arctic_silo', label: 'Polar Core Silo', kind: 'dropper', cost: 1580, requires: ['blizzard_hopper'],
+      effect: { rate: 2.0 }, pos: [-5.8, -6.4],
+      desc: 'Massive permafrost core dispenser (+2.0/s)',
+      build: { at: [-3.2, -1.55], kind: 'dropperSide', prop: 'kSilo', color: '#e0f2fe' } },
+    { id: 'absolute_zero', label: 'Aurora Condenser', kind: 'upgrader', cost: 2380, requires: ['zero_chamber', 'arctic_silo'],
+      effect: { valueMult: 1.42 }, pos: [5.8, -6.4],
+      desc: 'Captures northern lights in ice (x1.42 value)',
+      build: { at: [1.4, -1.55], kind: 'upgraderSide', prop: 'generator', color: '#34d399' } },
+
+    // Decor (8 pads)
+    { id: 'ice_bulkheads', label: 'Glacier Bulkheads', kind: 'decor', cost: 185, requires: ['permafrost_refiner'],
+      effect: { decorMult: 0.08 }, pos: [-9.8, 1.4],
+      desc: 'Insulated arctic vault walls (+8% floor value)',
+      build: { at: [-11.4, 0.0], kind: 'wallsN' } },
+    { id: 'frost_pillars', label: 'Cryo Ribbing', kind: 'decor', cost: 230, requires: ['ice_bulkheads'],
+      effect: { decorMult: 0.08 }, pos: [9.8, 1.4],
+      desc: 'Frosted titanium wall struts (+8% floor value)',
+      build: { at: [11.4, 0.0], kind: 'wallsSide' } },
+    { id: 'aurora_lamps', label: 'Polar Ceiling Bars', kind: 'decor', cost: 270, requires: ['ice_bulkheads'],
+      effect: { decorMult: 0.08 }, pos: [-9.4, 5.8],
+      desc: 'Crisp glacial overhead lighting (+8% floor value)',
+      build: { at: [0.0, 0.0], kind: 'lights' } },
+    { id: 'frost_lanes', label: 'Cryo Safety Lanes', kind: 'decor', cost: 310, requires: ['cryo_vault'],
+      effect: { decorMult: 0.07 }, pos: [3.2, 6.2],
+      desc: 'Icy cyan thermal floor markings (+7% floor value)',
+      build: { at: [0.0, 0.0], kind: 'markings' } },
+    { id: 'cryo_vents', label: 'Chiller Turbines', kind: 'decor', cost: 360, requires: ['permafrost_refiner'],
+      effect: { decorMult: 0.09 }, pos: [-6.0, 6.2],
+      desc: 'Spinning frost-mist vents (+9% floor value)',
+      build: { at: [-9.2, -8.5], kind: 'exhaust' } },
+    { id: 'coolant_pipes', label: 'Coolant Manifolds', kind: 'decor', cost: 440, requires: ['cryo_vents'],
+      effect: { decorMult: 0.08 }, pos: [-2.8, 6.2],
+      desc: 'Frosted overhead coolant pipes (+8% floor value)',
+      build: { at: [0.0, -4.5], kind: 'pipes' } },
+    { id: 'thermal_console', label: 'Thermal Telemetry', kind: 'decor', cost: 680, requires: ['frost_laser'],
+      effect: { decorMult: 0.09 }, pos: [9.4, 5.8],
+      desc: 'Sub-zero vault monitor desk (+9% floor value)',
+      build: { at: [-9.2, 6.8], kind: 'controlDesk', prop: 'kScreen' } },
+    { id: 'ice_crates', label: 'Cryo Canisters', kind: 'decor', cost: 880, requires: ['crystal_temper'],
+      effect: { decorMult: 0.09 }, pos: [9.4, -6.4],
+      desc: 'Pressurized nitrogen storage (+9% floor value)',
+      build: { at: [9.6, -2.0], kind: 'ingotRacks', prop: 'rFuel' } },
+
+    // Set piece
+    { id: 'aurora_core', label: 'Aurora Cryo-Core', kind: 'setpiece', cost: 4800,
+      requires: ['absolute_zero', 'cryo_vents', 'ice_crates'],
+      effect: { setpieceMult: 2.0 }, pos: [0.0, -6.4],
+      desc: 'Ignites aurora beams & doubles floor output (x2)',
+      build: { at: [0.0, -9.2], kind: 'auroraCore' } },
+  ];
+
+  // =========================================================================
+  // THEME 6: ⚡ QUANTUM REACTOR (22 pads)
+  // Choice: parallel particle injectors vs containment amplification
+  // Set piece: Singularity Containment Ring
+  // =========================================================================
+  const QUANTUM_PADS = [
+    // Opening ($100 total)
+    { id: 'quark_emitter', label: 'Quark Emitter', kind: 'dropper', cost: 25, requires: [],
+      effect: { rate: 1 }, pos: [-7.5, 3.2],
+      desc: 'Fires ionized energy orbs onto the flux rail',
+      build: { at: [-7.2, 0.0], kind: 'dropper', prop: 'kMachine', color: '#facc15' } },
+    { id: 'maglev_rail', label: 'Maglev Flux Rail', kind: 'belt', cost: 35, requires: ['quark_emitter'],
+      effect: { belt: 1 }, pos: [-1.5, 3.2],
+      desc: 'Suspends plasma orbs in a magnetic beam',
+      build: { at: [0.0, 0.0], kind: 'belt', len: 15.2 } },
+    { id: 'photon_sink', label: 'Photon Collector', kind: 'collector', cost: 40, requires: ['maglev_rail'],
+      effect: { collect: 1 }, pos: [5.0, 3.2],
+      desc: 'Harvests & monetizes quantum charge',
+      build: { at: [7.6, 0.0], kind: 'collector', prop: 'kMachineF', color: '#38bdf8' } },
+
+    // THE CHOICE (group: 'opening')
+    { id: 'particle_injector', label: 'Parallel Injector', kind: 'dropper', cost: 120, requires: ['photon_sink'],
+      group: 'opening', effect: { rate: 1.25 }, pos: [-4.5, 3.2],
+      desc: 'Adds parallel particle stream (+1.25 orbs/s)',
+      build: { at: [-4.4, 0.0], kind: 'dropper', prop: 'kHopper', color: '#fde047' } },
+    { id: 'containment_amp', label: 'Containment Amp', kind: 'furnace', cost: 170, requires: ['photon_sink'],
+      group: 'opening', effect: { valueMult: 1.85 }, pos: [1.5, 3.2],
+      desc: 'Amplifies every orb in flight (x1.85 value)',
+      build: { at: [0.2, 0.0], kind: 'furnace', prop: 'kMachineW', color: '#f59e0b' } },
+
+    // Mid-floor
+    { id: 'muon_feeder', label: 'Muon Accelerator', kind: 'dropper', cost: 275, requires: ['particle_injector'],
+      effect: { rate: 1.2 }, pos: [-7.6, -3.4],
+      desc: 'Injects high-energy muons (+1.2/s)',
+      build: { at: [-1.8, 0.0], kind: 'dropper', prop: 'kSilo', color: '#60a5fa' } },
+    { id: 'phase_shifter', label: 'Phase Shifter', kind: 'upgrader', cost: 400, requires: ['containment_amp'],
+      effect: { valueMult: 1.45 }, pos: [8.0, 3.2],
+      desc: 'Aligns quantum phase states (x1.45 value)',
+      build: { at: [2.6, 0.0], kind: 'upgrader', prop: 'kMachine', color: '#a855f7' } },
+    { id: 'tachyon_rail', label: 'Tachyon Boosters', kind: 'belt', cost: 490, requires: ['muon_feeder'],
+      effect: { rate: 0.75 }, pos: [-1.6, -3.4],
+      desc: 'Pushes flux rail near light speed (+0.75/s)',
+      build: { at: [0.0, 0.0], kind: 'turboBelt', prop: 'kCog' } },
+    { id: 'boson_lens', label: 'Boson Focusing Lens', kind: 'upgrader', cost: 630, requires: ['phase_shifter'],
+      effect: { valueMult: 1.4 }, pos: [-4.6, -3.4],
+      desc: 'Concentrates particle density (x1.4 value)',
+      build: { at: [4.4, 0.0], kind: 'upgrader', prop: 'kMachineF', color: '#fbbf24' } },
+    { id: 'antimatter_pod', label: 'Antimatter Pod', kind: 'dropper', cost: 780, requires: ['tachyon_rail'],
+      effect: { rate: 1.55 }, pos: [4.8, -3.4],
+      desc: 'Synthesizes stable positrons (+1.55/s)',
+      build: { at: [-5.8, -1.55], kind: 'dropperSide', prop: 'sfChest', color: '#f43f5e' } },
+    { id: 'entangler', label: 'Entanglement Gate', kind: 'upgrader', cost: 940, requires: ['boson_lens'],
+      effect: { valueMult: 1.4 }, pos: [1.6, -3.4],
+      desc: 'Doubles paired quantum spins (x1.4 value)',
+      build: { at: [5.9, 0.0], kind: 'upgrader', prop: 'kTank', color: '#22d3ee' } },
+    { id: 'neutron_silo', label: 'Neutron Core Silo', kind: 'dropper', cost: 1620, requires: ['antimatter_pod'],
+      effect: { rate: 2.1 }, pos: [-5.8, -6.4],
+      desc: 'Ultra-dense particle dispenser (+2.1/s)',
+      build: { at: [-3.2, -1.55], kind: 'dropperSide', prop: 'kSilo', color: '#facc15' } },
+    { id: 'zero_point_amp', label: 'Zero-Point Coupler', kind: 'upgrader', cost: 2450, requires: ['entangler', 'neutron_silo'],
+      effect: { valueMult: 1.45 }, pos: [5.8, -6.4],
+      desc: 'Taps vacuum energy across the belt (x1.45 value)',
+      build: { at: [1.4, -1.55], kind: 'upgraderSide', prop: 'generator', color: '#38bdf8' } },
+
+    // Decor (8 pads)
+    { id: 'shield_walls', label: 'Faraday Bulkheads', kind: 'decor', cost: 190, requires: ['containment_amp'],
+      effect: { decorMult: 0.08 }, pos: [-9.8, 1.4],
+      desc: 'Magnetic shielding wall plates (+8% floor value)',
+      build: { at: [-11.4, 0.0], kind: 'wallsN' } },
+    { id: 'reactor_ribs', label: 'Reactor Ribs', kind: 'decor', cost: 235, requires: ['shield_walls'],
+      effect: { decorMult: 0.08 }, pos: [9.8, 1.4],
+      desc: 'Gold-trimmed containment ribs (+8% floor value)',
+      build: { at: [11.4, 0.0], kind: 'wallsSide' } },
+    { id: 'plasma_lights', label: 'Plasma Arc Lamps', kind: 'decor', cost: 275, requires: ['shield_walls'],
+      effect: { decorMult: 0.08 }, pos: [-9.4, 5.8],
+      desc: 'High-energy ceiling illumination (+8% floor value)',
+      build: { at: [0.0, 0.0], kind: 'lights' } },
+    { id: 'flux_lanes', label: 'Flux Grid Lines', kind: 'decor', cost: 315, requires: ['photon_sink'],
+      effect: { decorMult: 0.07 }, pos: [3.2, 6.2],
+      desc: 'Luminous gold containment guides (+7% floor value)',
+      build: { at: [0.0, 0.0], kind: 'markings' } },
+    { id: 'cooling_coils', label: 'Gyro Coolers', kind: 'decor', cost: 365, requires: ['containment_amp'],
+      effect: { decorMult: 0.09 }, pos: [-6.0, 6.2],
+      desc: 'Spinning magnetic heat sinks (+9% floor value)',
+      build: { at: [-9.2, -8.5], kind: 'exhaust' } },
+    { id: 'power_bus', label: 'Superconductor Bus', kind: 'decor', cost: 445, requires: ['cooling_coils'],
+      effect: { decorMult: 0.08 }, pos: [-2.8, 6.2],
+      desc: 'Overhead gold power conduits (+8% floor value)',
+      build: { at: [0.0, -4.5], kind: 'pipes' } },
+    { id: 'telemetry_hub', label: 'Reactor Telemetry', kind: 'decor', cost: 690, requires: ['phase_shifter'],
+      effect: { decorMult: 0.09 }, pos: [9.4, 5.8],
+      desc: 'Quantum waveform control desk (+9% floor value)',
+      build: { at: [-9.2, 6.8], kind: 'controlDesk', prop: 'kScreen' } },
+    { id: 'capacitor_banks', label: 'Capacitor Banks', kind: 'decor', cost: 890, requires: ['boson_lens'],
+      effect: { decorMult: 0.09 }, pos: [9.4, -6.4],
+      desc: 'High-voltage storage cells (+9% floor value)',
+      build: { at: [9.6, -2.0], kind: 'ingotRacks', prop: 'sfCrate' } },
+
+    // Set piece
+    { id: 'singularity_ring', label: 'Singularity Ring', kind: 'setpiece', cost: 5000,
+      requires: ['zero_point_amp', 'cooling_coils', 'capacitor_banks'],
+      effect: { setpieceMult: 2.0 }, pos: [0.0, -6.4],
+      desc: 'Spins up the singularity ring & doubles output (x2)',
+      build: { at: [0.0, -9.2], kind: 'singularityRing' } },
+  ];
+
+  // Ordered cycle of the 6 distinct floor themes (Floor 7+ enters Tier 2!)
+  const THEME_ORDER = ['foundry', 'crystal', 'arcade', 'garden', 'ice', 'quantum'];
+
+  const TIER_STYLES = [
+    { name: 'Tier 1', trim: null, bonus: 1.0 },
+    { name: 'Tier 2 · Gold', trim: '#fbbf24', bonus: 1.25 },
+    { name: 'Tier 3 · Prismatic', trim: '#c084fc', bonus: 1.6 },
+    { name: 'Tier 4 · Solar', trim: '#fb7185', bonus: 2.0 },
+    { name: 'Tier 5 · Cosmic', trim: '#22d3ee', bonus: 2.5 },
+  ];
+
+  const THEMES = {
+    foundry: {
+      id: 'foundry',
+      name: 'The Foundry',
+      icon: '🏭',
+      accent: '#f97316',
+      startCash: START_CASH,
+      baseOre: BASE_ORE,
+      room: ROOM,
+      pads: FOUNDRY_PADS,
+      palette: {
+        floor: '#334155', wall: '#1e293b', ceil: '#0f172a',
+        rail: '#f59e0b', stripe: '#f97316', sideRail: '#fb923c', lamp: '#fed7aa',
+        pipe: '#b45309', marking: '#eab308',
+        lightBase: '#cbd5e1', lightWarm: '#fdba74', furnaceGlow: '#ff6a00',
+        oreRaw: '#64748b', oreStage1: '#ff7a00', oreStage2: '#38bdf8', oreShape: 'rock',
+        hudBorder: 'rgba(249,115,22,.50)',
+        setpieceToast: '🔥 MOLTEN CASTING BAY ONLINE! First pour started — Elevator is now lit!',
+      },
+    },
+    crystal: {
+      id: 'crystal',
+      name: 'Crystal Lab',
+      icon: '💎',
+      accent: '#a855f7',
+      startCash: START_CASH,
+      baseOre: BASE_ORE,
+      room: ROOM,
+      pads: CRYSTAL_PADS,
+      palette: {
+        floor: '#2e1f47', wall: '#1a1230', ceil: '#0f0a1f',
+        rail: '#c084fc', stripe: '#a855f7', sideRail: '#38bdf8', lamp: '#e9d5ff',
+        pipe: '#7c3aed', marking: '#c084fc',
+        lightBase: '#d8b4fe', lightWarm: '#c084fc', furnaceGlow: '#c026d3',
+        oreRaw: '#a78bfa', oreStage1: '#e879f9', oreStage2: '#22d3ee', oreShape: 'crystal',
+        hudBorder: 'rgba(168,85,247,.55)',
+        setpieceToast: '💎 PRISMATIC RESONATOR ONLINE! Harmonic spire pulsing — Elevator is now lit!',
+      },
+    },
+    arcade: {
+      id: 'arcade',
+      name: 'Neon Arcade',
+      icon: '🕹️',
+      accent: '#ec4899',
+      startCash: START_CASH,
+      baseOre: BASE_ORE,
+      room: ROOM,
+      pads: ARCADE_PADS,
+      palette: {
+        floor: '#171c36', wall: '#0f1228', ceil: '#070917',
+        rail: '#ec4899', stripe: '#f43f5e', sideRail: '#22d3ee', lamp: '#fbcfe8',
+        pipe: '#06b6d4', marking: '#ec4899',
+        lightBase: '#93c5fd', lightWarm: '#f472b6', furnaceGlow: '#ec4899',
+        oreRaw: '#f472b6', oreStage1: '#facc15', oreStage2: '#22d3ee', oreShape: 'token',
+        hudBorder: 'rgba(236,72,153,.55)',
+        setpieceToast: '🕹️ HOLO-STAGE EQUALIZER ONLINE! Beat dropped — Elevator is now lit!',
+      },
+    },
+    garden: {
+      id: 'garden',
+      name: 'Sky Garden',
+      icon: '🌿',
+      accent: '#22c55e',
+      startCash: START_CASH,
+      baseOre: BASE_ORE,
+      room: ROOM,
+      pads: GARDEN_PADS,
+      palette: {
+        floor: '#334a3c', wall: '#1f3328', ceil: '#163547',
+        rail: '#84cc16', stripe: '#22c55e', sideRail: '#a3e635', lamp: '#fef08a',
+        pipe: '#ca8a04', marking: '#84cc16',
+        lightBase: '#dcfce7', lightWarm: '#fef08a', furnaceGlow: '#84cc16',
+        oreRaw: '#4ade80', oreStage1: '#facc15', oreStage2: '#34d399', oreShape: 'bloom',
+        hudBorder: 'rgba(34,197,94,.55)',
+        setpieceToast: '🌿 FLOATING GLASS CONSERVATORY ONLINE! Sunlit canopy blooming — Elevator is now lit!',
+      },
+    },
+    ice: {
+      id: 'ice',
+      name: 'Ice Vault',
+      icon: '❄️',
+      accent: '#38bdf8',
+      startCash: START_CASH,
+      baseOre: BASE_ORE,
+      room: ROOM,
+      pads: ICE_PADS,
+      palette: {
+        floor: '#1e3a52', wall: '#10253a', ceil: '#081829',
+        rail: '#38bdf8', stripe: '#0ea5e9', sideRail: '#2dd4bf', lamp: '#e0f2fe',
+        pipe: '#0284c7', marking: '#67e8f9',
+        lightBase: '#bae6fd', lightWarm: '#67e8f9', furnaceGlow: '#06b6d4',
+        oreRaw: '#bae6fd', oreStage1: '#38bdf8', oreStage2: '#2dd4bf', oreShape: 'ice',
+        hudBorder: 'rgba(56,189,248,.55)',
+        setpieceToast: '❄️ AURORA CRYO-CORE ONLINE! Northern lights ignited — Elevator is now lit!',
+      },
+    },
+    quantum: {
+      id: 'quantum',
+      name: 'Quantum Reactor',
+      icon: '⚡',
+      accent: '#facc15',
+      startCash: START_CASH,
+      baseOre: BASE_ORE,
+      room: ROOM,
+      pads: QUANTUM_PADS,
+      palette: {
+        floor: '#1e1b2e', wall: '#110f20', ceil: '#080712',
+        rail: '#facc15', stripe: '#eab308', sideRail: '#38bdf8', lamp: '#fef9c3',
+        pipe: '#d97706', marking: '#facc15',
+        lightBase: '#fde68a', lightWarm: '#fbbf24', furnaceGlow: '#f59e0b',
+        oreRaw: '#fde047', oreStage1: '#f59e0b', oreStage2: '#38bdf8', oreShape: 'orb',
+        hudBorder: 'rgba(250,204,21,.55)',
+        setpieceToast: '⚡ SINGULARITY CONTAINMENT RING ONLINE! Core stabilized — Elevator is now lit!',
+      },
+    },
+  };
+
+  // Floor metadata: cycles through the 6 themes and escalates into Tier 2+ on Floor 7+ (index 6+).
+  // Supports +50 floors / prestige seamlessly.
+  function floorMeta(floorIdx) {
+    const floor = Math.max(0, Math.floor(Number(floorIdx) || 0));
+    const themeId = THEME_ORDER[floor % THEME_ORDER.length];
+    const tier = Math.floor(floor / THEME_ORDER.length) + 1;
+    const th = THEMES[themeId] || THEMES.foundry;
+    const tierStyle = TIER_STYLES[Math.min(tier - 1, TIER_STYLES.length - 1)];
+    const costScale = floor === 0 ? 1 : Math.round(Math.pow(2.5, floor) * 100) / 100;
+    const incomeScale = floor === 0 ? 1 : Math.round(Math.pow(2.5, floor) * tierStyle.bonus * 100) / 100;
+    const tint = tierStyle.trim || th.accent;
+    const label = tier > 1
+      ? `Floor ${floor + 1} · ${th.name} (Tier ${tier})`
+      : `Floor ${floor + 1} · ${th.name}`;
+    return { floor, themeId, tier, costScale, incomeScale, tint, label };
+  }
+
+  function padById(id, themeId) {
+    const th = THEMES[themeId || 'foundry'];
+    return th ? th.pads.find((p) => p.id === id) || null : null;
+  }
+
+  function setpieceId(themeId) {
+    const th = THEMES[themeId || 'foundry'] || THEMES.foundry;
+    const sp = th.pads.find((p) => p.kind === 'setpiece');
+    return sp ? sp.id : 'casting_bay';
+  }
+
+  function padCost(pad, floorIdx) {
+    if (!pad) return 0;
+    const fi = Math.max(0, Math.floor(Number(floorIdx) || 0));
+    if (fi === 0) return pad.cost;
+    return Math.round(pad.cost * floorMeta(fi).costScale);
+  }
+
+  function ownedSet(owned) {
+    return owned instanceof Set ? owned : new Set(Array.isArray(owned) ? owned : []);
+  }
+
+  function reqsMet(pad, owned) {
+    const set = ownedSet(owned);
+    for (let i = 0; i < pad.requires.length; i++) if (!set.has(pad.requires[i])) return false;
+    return true;
+  }
+
+  // Exact income breakdown used by BOTH server settlement and client HUD/labels.
+  // Production only pays once starter dropper + belt + collector are all owned.
+  // Backwards-compatible: 1-arg / 2-arg calls default to floorIdx = 0, extraMult = 1.
+  function incomeBreakdown(owned, themeId, floorIdx, extraMult) {
+    const th = THEMES[themeId || 'foundry'] || THEMES.foundry;
+    const fi = Math.max(0, Math.floor(Number(floorIdx) || 0));
+    const scale = fi === 0 ? 1 : floorMeta(fi).incomeScale;
+    const rMult = (typeof extraMult === 'number' && Number.isFinite(extraMult) && extraMult > 0) ? extraMult : 1;
+    const set = ownedSet(owned);
+    let rate = 0, belt = false, collect = false, mult = 1, decorBonus = 0, setpieceMult = 1;
+    for (let i = 0; i < th.pads.length; i++) {
+      const pad = th.pads[i];
+      if (!set.has(pad.id)) continue;
+      const e = pad.effect || {};
+      if (e.rate) rate += e.rate;
+      if (e.belt) belt = true;
+      if (e.collect) collect = true;
+      if (e.valueMult) mult *= e.valueMult;
+      if (e.decorMult) decorBonus += e.decorMult;
+      if (e.setpieceMult) setpieceMult *= e.setpieceMult;
+    }
+    const active = rate > 0 && belt && collect;
+    const oreValue = th.baseOre * mult * (1 + decorBonus) * setpieceMult * scale * rMult;
+    const perSec = active ? Math.round(rate * oreValue * 100) / 100 : 0;
+    return { rate, belt, collect, mult, decorBonus, setpieceMult, scale, extraMult: rMult, active, oreValue, perSec };
+  }
+
+  function income(owned, themeId, floorIdx, extraMult) {
+    return incomeBreakdown(owned, themeId, floorIdx, extraMult).perSec;
+  }
+
+  // Combined income across all built floors in a multi-floor padProto save.
+  // Optional getMult(themeId, floorIdx) supports Phase 3 Robot Team multipliers.
+  // Includes permanent prestigeMult(pr.prestige || 0) (1.0 when prestige is 0/undefined).
+  function totalIncome(pr, getMult) {
+    if (!pr) return 0;
+    const pMult = prestigeMult(pr.prestige || 0);
+    if (pr.floors && typeof pr.floors === 'object') {
+      let sum = 0;
+      const keys = Object.keys(pr.floors);
+      for (let i = 0; i < keys.length; i++) {
+        const fi = Number(keys[i]);
+        if (!Number.isInteger(fi) || fi < 0) continue;
+        const fl = pr.floors[keys[i]];
+        if (!fl || !Array.isArray(fl.owned) || !fl.owned.length) continue;
+        const meta = floorMeta(fi);
+        const em = (typeof getMult === 'function' ? getMult(meta.themeId, fi) : 1) * pMult;
+        sum += income(fl.owned, meta.themeId, fi, em);
+      }
+      return Math.round(sum * 100) / 100;
+    }
+    // Phase 1 single-floor fallback
+    const em = (typeof getMult === 'function' ? getMult(pr.theme || 'foundry', 0) : 1) * pMult;
+    return income(pr.owned, pr.theme, 0, em);
+  }
+
+  // Phase 5 Auto-Build pure helper:
+  // Given pr.prevOwned (map of floorIdx -> pad IDs owned before prestige) and current pr.floors,
+  // returns the next { floor, id, cost } pad that was previously owned, is not yet owned this run,
+  // sits on an unlocked floor, has all `requires` met, and is affordable (pr.cash >= cost) — or null.
+  function nextAutoBuildTarget(pr) {
+    if (!pr || !pr.prevOwned || typeof pr.prevOwned !== 'object') return null;
+    const unlocked = Math.max(1, Math.floor(Number(pr.unlockedFloors) || 1));
+    const cash = Number(pr.cash) || 0;
+    for (let fi = 0; fi < unlocked; fi++) {
+      const prevList = pr.prevOwned[fi] || pr.prevOwned[String(fi)];
+      if (!Array.isArray(prevList) || !prevList.length) continue;
+      const prevSet = new Set(prevList);
+      const meta = floorMeta(fi);
+      const th = THEMES[meta.themeId] || THEMES.foundry;
+      const curList = (pr.floors && pr.floors[fi] && pr.floors[fi].owned) || [];
+      const curSet = ownedSet(curList);
+      for (let i = 0; i < th.pads.length; i++) {
+        const pad = th.pads[i];
+        if (!prevSet.has(pad.id) || curSet.has(pad.id)) continue;
+        if (!reqsMet(pad, curSet)) continue;
+        const cost = padCost(pad, fi);
+        if (cash + 1e-6 >= cost) {
+          return { floor: fi, id: pad.id, cost };
+        }
+      }
+    }
+    return null;
+  }
+
+  // Exact marginal gain of buying `padId` from current `owned` state.
+  function padDelta(owned, padId, themeId, floorIdx, extraMult) {
+    const pad = padById(padId, themeId);
+    if (!pad) return { dPerSec: 0, pct: 0, payback: Infinity };
+    const cost = padCost(pad, floorIdx);
+    const before = income(owned, themeId, floorIdx, extraMult);
+    const next = new Set(ownedSet(owned));
+    next.add(padId);
+    const after = income(next, themeId, floorIdx, extraMult);
+    const dPerSec = Math.round((after - before) * 100) / 100;
+    const pct = before > 0 ? Math.round(((after - before) / before) * 100) : 0;
+    const payback = dPerSec > 0 ? Math.round((cost / dPerSec) * 100) / 100 : Infinity;
+    return { before, after, dPerSec, pct, payback, cost };
+  }
+
+  function availablePads(owned, themeId) {
+    const th = THEMES[themeId || 'foundry'] || THEMES.foundry;
+    const set = ownedSet(owned);
+    return th.pads.filter((p) => !set.has(p.id) && reqsMet(p, set));
+  }
+
+  function newProto(now) {
+    const owned0 = [];
+    return {
+      floor: 0,
+      unlockedFloors: 1,
+      floors: { 0: { owned: owned0 } },
+      theme: 'foundry',
+      cash: START_CASH,
+      owned: owned0,
+      earned: 0,
+      t: now || Date.now(),
+      complete: false,
+      prestige: 0,
+      maxFloors: PRESTIGE_FLOORS,
+      autoBuild: false,
+      autoBuildOn: false,
+      prevOwned: {},
+    };
+  }
+
+  function settle(pr, now, getMult) {
+    if (!pr) return 0;
+    const tNow = now || Date.now();
+    const dt = Math.max(0, Math.min(86400, (tNow - (pr.t || tNow)) / 1000));
+    pr.t = tNow;
+    if (dt <= 0) return 0;
+    const rate = totalIncome(pr, getMult);
+    if (rate <= 0) return 0;
+    const gain = rate * dt;
+    pr.cash = (pr.cash || 0) + gain;
+    pr.earned = (pr.earned || 0) + gain;
+    return gain;
+  }
+
+  const PADS = {
+    ROOM, START_CASH, BASE_ORE, BUY_RADIUS,
+    PRESTIGE_FLOORS, PRESTIGE_MIN_FLOORS, AUTOBUILD_COST,
+    THEME_ORDER, THEMES,
+    prestigeMult, nextAutoBuildTarget,
+    floorMeta, padById, setpieceId, padCost, reqsMet,
+    incomeBreakdown, income, totalIncome, padDelta, availablePads,
+    newProto, settle,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = PADS;
+  else root.PADS = PADS;
+})(typeof globalThis !== 'undefined' ? globalThis : window);

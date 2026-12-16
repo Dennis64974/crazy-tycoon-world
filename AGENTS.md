@@ -10,7 +10,8 @@ start; it takes two minutes and prevents lost work.
 3. `CLAUDE.md`: how the project works + rules that bit us (they apply to every agent, not only Claude).
 4. `CODEMAP.md`: where things live in the big files (use it instead of reading whole files).
 5. `NOTES.md`: recent changes and handoff notes. Older history is in `NOTES-ARCHIVE.md` (read only if needed).
-6. `GAMEPLAY-RESEARCH.txt`: improvement ideas (R1, R2…) that tasks refer to. `DESIGN.md`: what the game is.
+6. Design decisions the user made: `TOWER-LOOP-DESIGN.md` (tower rework), `PURR-DESIGN.md`; shared research + master to-do list: `TYCOON-RESEARCH.md`.
+7. `GAMEPLAY-RESEARCH.txt`: improvement ideas (R1, R2…) that tasks refer to. `DESIGN.md`: what the game is.
 
 ## Your name
 Use one fixed name in every note: `claude`, `opencode`, or `agent3`. Write it exactly like that in TASKS.md and NOTES.md.
@@ -49,6 +50,16 @@ Each agent has its own ports. Never use another agent's ports, and never use 399
 | claude   | `CHECK_PORT=4511 CHECK_DBG=9351 npm run check` | 4512–4519           |
 | opencode | `CHECK_PORT=4521 CHECK_DBG=9361 npm run check` | 4522–4529           |
 | agent3   | `CHECK_PORT=4531 CHECK_DBG=9371 npm run check` | 4532–4539           |
+| claude-a | `CHECK_PORT=4541 CHECK_DBG=9381 npm run check` | 4542–4549           |
+| claude-b | `CHECK_PORT=4551 CHECK_DBG=9391 npm run check` | 4552–4559           |
+| claude-c | `CHECK_PORT=4561 CHECK_DBG=9401 npm run check` | 4562–4569           |
+| claude-d | `CHECK_PORT=4571 CHECK_DBG=9411 npm run check` | 4572–4579           |
+| claude-e | `CHECK_PORT=4581 CHECK_DBG=9421 npm run check` | 4582–4589           |
+| claude-f | `CHECK_PORT=4591 CHECK_DBG=9431 npm run check` | 4592–4599           |
+| claude-g | `CHECK_PORT=4601 CHECK_DBG=9441 npm run check` | 4602–4609           |
+| antigravity | `CHECK_PORT=4681 CHECK_DBG=9521 npm run check` | 4682–4689           |
+
+claude-a … claude-g: parallel Opus agents started by the main `claude` session (2026-12-14); they use these names in TASKS/NOTES.
 
 PowerShell: `$env:CHECK_PORT=4521; $env:CHECK_DBG=9361; npm run check`.
 Manual servers: `PORT=4522 SAVE_FILE=<your temp dir>/test.json DEV_CASH=1e9 node server.js`. Kill your own test

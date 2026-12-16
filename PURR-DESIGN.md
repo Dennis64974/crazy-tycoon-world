@@ -102,3 +102,5 @@ Build systems generic enough (unit tiers, tiered upgrades, synergies, buffs, pre
 - S4 Research Lab + Catpocalypse stages, Red Laser Dots, Hairball Gremlins, Catnip Spray / Cone of Shame.
 - S5 Golden Tuna Cans (real-time), unit levels, minigames one by one: Spellbook, Litterbox Pantheon, Catnip Garden, Meow-ket.
 - S6 Seasons via Calendar Scratcher, Fortune Whiskers news ticker, shadow achievements.
+
+STATUS 2026-12-15: S1 (claude-j), S2 (gemini), S3-S6 (claude-k) are built; exact numbers in TASKS.md Done and NOTES.md Log.

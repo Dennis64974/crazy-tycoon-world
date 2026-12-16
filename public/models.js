@@ -234,40 +234,67 @@ export async function loadBlasters(map) {
   }));
   return out;
 }
-/* 👁️ distance culling: props further than the range from the camera aren't drawn at all. Small ones (SMALL) vanish at
-   SMALL_K x the range. cullProps(camPos, range) runs a few times a second from the client's main loop. */
+/* 👁️ distance culling & lazy loading: props further than the range from the camera aren't drawn at all, and props in
+   hidden mode roots (Mine, Basement) or before the first rendered frame don't even fetch their .glb/.gltf until visible. */
 const SMALL = new Set(['sWood', 'sStone', 'sFire', 'sBedroll', 'hPlanter', 'kCone', 'dStones', 'dPot', 'manhole', 'trashbag', 'oiltin', 'kBoxS', 'jerrycan', 'wetsign', 'pcrate', 'extinguisher', 'lantern', 'hammer', 'ammo', 'kCog',
   'ccHydrant', 'kdCoinsM', 'pkHeart']), SMALL_K = 0.55;
 const holders = new Set();
-export function cullProps(cam, range) {
-  for (const h of holders) {
-    if (!h.parent) { holders.delete(h); continue; } if (h.userData.noCull) continue;
-    if (!h.userData.wp) { h.updateWorldMatrix(true, false); h.userData.wp = new THREE.Vector3().setFromMatrixPosition(h.matrixWorld); }   /* props never move: measure once */
-    const r = SMALL.has(h.userData.prop) ? range * SMALL_K : range;
-    h.visible = h.userData.wp.distanceToSquared(cam) < r * r;
-  }
+let _gateOpen = true;
+const _gateWaiters = [];
+export function deferPropLoads(on) {
+  _gateOpen = !on;
+  if (_gateOpen) { while (_gateWaiters.length) _gateWaiters.shift()(); }
 }
-export function prop(parent, key, x, y, z, o = {}) {
-  const holder = new THREE.Group(); holder.position.set(x, y, z); holder.rotation.y = o.ry || 0; holder.userData.prop = key; parent.add(holder); holders.add(holder);
+function ancestorsVisible(o) {
+  for (let p = o.parent; p; p = p.parent) if (!p.visible) return false;
+  return true;
+}
+function fillProp(holder) {
+  const pend = holder.userData._pending; if (!pend) return;
+  delete holder.userData._pending;
+  const { key, o } = pend;
   load(key).then((t) => {
     if (!t || !holder.parent) return;
     const k = scaleOf(key, t, o), c = t.root.clone(true);
     c.traverse((q) => { q.userData.prop = true; }); c.scale.setScalar(k); c.position.copy(_v.copy(t.base).multiplyScalar(-k));   /* bottom centre on the holder */
     holder.add(c);
   });
+}
+export function cullProps(cam, range) {
+  for (const h of holders) {
+    if (!h.parent) { holders.delete(h); continue; }
+    if (h.userData.noCull) {
+      if (_gateOpen && h.userData._pending && h.visible && ancestorsVisible(h)) fillProp(h);
+      continue;
+    }
+    if (!h.userData.wp) { h.updateWorldMatrix(true, false); h.userData.wp = new THREE.Vector3().setFromMatrixPosition(h.matrixWorld); }   /* props never move: measure once */
+    const r = SMALL.has(h.userData.prop) ? range * SMALL_K : range;
+    h.visible = h.userData.wp.distanceToSquared(cam) < r * r;
+    if (_gateOpen && h.userData._pending && h.visible && ancestorsVisible(h)) fillProp(h);
+  }
+}
+export function prop(parent, key, x, y, z, o = {}) {
+  const holder = new THREE.Group(); holder.position.set(x, y, z); holder.rotation.y = o.ry || 0; holder.userData.prop = key; parent.add(holder); holders.add(holder);
+  holder.userData._pending = { key, o };
+  if (_gateOpen && holder.visible && ancestorsVisible(holder)) fillProp(holder);
   return holder;
 }
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _M = new THREE.Matrix4(), _B = new THREE.Matrix4(), _P = new THREE.Matrix4();
 export function createPropBatch(parent, opts = {}) {
-  const sets = new Map(), meshes = new Map(); let dirty = false; const cam = new THREE.Vector3(1e9, 0, 0), at = new THREE.Vector3(1e9, 0, 0); let range = Infinity, rangeAt = -1;
+  const sets = new Map(), meshes = new Map(), queued = new Set(); let dirty = false, waitingGate = false; const cam = new THREE.Vector3(1e9, 0, 0), at = new THREE.Vector3(1e9, 0, 0); let range = Infinity, rangeAt = -1;
   const rebuild = () => {
     const byKey = new Map(), r2 = range * range, s2 = r2 * SMALL_K * SMALL_K; at.copy(cam); rangeAt = range;
     for (const list of sets.values()) for (const p of list) { const dx = p.x - cam.x, dy = (p.y || 0) - cam.y, dz = p.z - cam.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 > (SMALL.has(p.key) ? s2 : r2)) continue;
       let a = byKey.get(p.key); if (!a) byKey.set(p.key, (a = [])); a.push(p); }
     for (const [key, ms] of meshes) if (!byKey.has(key)) { for (const m of ms.list) { parent.remove(m); m.dispose(); } meshes.delete(key); }
     for (const [key, list] of byKey) {
-      const t = ready.get(key); if (!t) continue;
+      const t = ready.get(key);
+      if (!t) {
+        if (!_gateOpen) { if (!waitingGate) { waitingGate = true; _gateWaiters.push(() => { waitingGate = false; dirty = true; }); } }
+        else if (!queued.has(key)) { queued.add(key); load(key).then((res) => { if (res) dirty = true; }); }
+        continue;
+      }
       let ms = meshes.get(key);
       if (!ms || ms.cap < list.length) {
         if (ms) for (const m of ms.list) { parent.remove(m); m.dispose(); }
@@ -285,7 +312,7 @@ export function createPropBatch(parent, opts = {}) {
     }
   };
   return {
-    set(id, list) { sets.set(id, list); dirty = true; for (const p of list) if (!ready.has(p.key)) load(p.key).then(() => { dirty = true; }); },
+    set(id, list) { sets.set(id, list); dirty = true; },
     delete(id) { if (sets.delete(id)) dirty = true; },
     has: (id) => sets.has(id),
     update(camPos, r) { if (camPos) { cam.copy(camPos); range = r; if (cam.distanceToSquared(at) > 16 || range !== rangeAt) dirty = true; } if (dirty) { dirty = false; rebuild(); } },
