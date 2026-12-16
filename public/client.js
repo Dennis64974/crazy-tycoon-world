@@ -1644,10 +1644,17 @@ class ChunkView {
     // how high it has climbed from the outside, and every new family feels like a new place inside.
     const H = FH - 0.2, trim = glow(owner.color, 1.6), frame = TOWER_MATS.frame;
     const setOf = () => Math.min(G.ERA_SETS.length - 1, owner.asc || 0);
-    const themeOf = (f) => G.ITEMS[G.oreOfFloor(G.absF(owner.asc, Math.floor(f / 5) * 5))].color;
+    const padTint = !!(S.me && S.me.padsProto && window.PADS && window.PADS.floorMeta && window.PADS.THEMES);
+    const themeOf = (f) => {
+      if (padTint) {
+        const th = window.PADS.THEMES[window.PADS.floorMeta(f).themeId];
+        if (th && th.accent) return th.accent;
+      }
+      return G.ITEMS[G.oreOfFloor(G.absF(owner.asc, Math.floor(f / 5) * 5))].color;
+    };
     // tower cosmetics (Style menu): glass / neon trim / floor colours override the floor-set theme
     const tc = owner.tc || {}, TC = (s) => (tc[s] && G.COS[tc[s]]) || null, cG = TC('glass'), cT = TC('trim'), cF = TC('floor');
-    const glassCol = (f) => (cG ? tcPatCol(cG, f, floors, _c).lerp(THEME_GLASS, 0.12) : _c.set(themeOf(f)).lerp(THEME_GLASS, 0.6)), trimCol = (f) => (cT ? tcPatCol(cT, f, floors, _c) : _c.set(themeOf(f))), floorCol = (f) => (cF ? tcPatCol(cF, f, floors, _c).lerp(THEME_WHITE, cF.shine ? 0.25 : 0.45) : _c.set(themeOf(f)).lerp(THEME_WHITE, 0.72));
+    const glassCol = (f) => (cG ? tcPatCol(cG, f, floors, _c).lerp(THEME_GLASS, 0.12) : _c.set(themeOf(f)).lerp(THEME_GLASS, padTint ? 0.45 : 0.6)), trimCol = (f) => (cT ? tcPatCol(cT, f, floors, _c) : _c.set(themeOf(f))), floorCol = (f) => (cF ? tcPatCol(cF, f, floors, _c).lerp(THEME_WHITE, cF.shine ? 0.25 : 0.45) : _c.set(themeOf(f)).lerp(THEME_WHITE, 0.72));
     this.tcAnim = [cG && cG.anim && { names: ['wallN', 'wallS', 'wallEW'], c: cG, lerp: THEME_GLASS, k: 0.12 }, cT && cT.anim && { names: ['bandX', 'bandZ'], c: cT }, cF && cF.anim && { names: ['slab'], c: cF, lerp: THEME_WHITE, k: 0.3 }].filter(Boolean);
     const medTier = (f) => +((owner.med || '')[f] || 0), medalCol = (f) => _c.set(G.MEDALS[Math.max(0, medTier(f) - 1)].col);
     this.decorAnim = [];
@@ -1705,7 +1712,7 @@ class ChunkView {
     const shaft = new THREE.Mesh(cyl(1.05, 1.05, floors * FH, 20, 1), std('#67e8f9', { emissive: '#22d3ee', ei: 0.4, opacity: 0.12 })); shaft.position.set(ex, (floors * FH) / 2, ez); this.detailGroup.add(shaft);
     const roofG = new THREE.Group(); this.roof = roofG; this.dyn.add(roofG);
     const roof = new THREE.Mesh(box(N + 0.6, 0.35, N + 0.6), frame); roof.position.set(cx, floors * FH + 0.1, cz); roof.castShadow = true; roofG.add(roof);
-    const topCol = G.ERA_SETS[setOf(floors - 1)].trim || owner.color;
+    const topCol = padTint ? themeOf(floors - 1) : (G.ERA_SETS[setOf(floors - 1)].trim || owner.color);
     const cB = TC('beacon'), cR = TC('roof'), cBn = TC('banner');
     const beacon = makeBeacon(cB, (0.5 + Math.min(8, owner.asc || 0) * 0.25) * (cB ? cB.size || 1 : 1), cB ? cB.col : topCol); beacon.position.set(cx, floors * FH + 1.2, cz); beacon.userData.pulse = !(cB && cB.kind === 'skybeam'); roofG.add(beacon);
     if (cR) { roofG.add(makeRoof(cR, cx, floors * FH + 0.27, cz)); beacon.position.y += cR.kind === 3 ? 0 : 0.2; if (cR.kind !== 3 && cR.kind !== 6) beacon.position.x += 9; }
@@ -5482,9 +5489,9 @@ function rebuildButtons(home, f) {
   const place = (S0, buttons, header, opts = {}) => { const w = consoleWidth(buttons.length); return makeConsole({ x: F.x0 + S0.x0 + 0.1 + w / 2, z: F.y0 + S0.row + 1.45, y: y0, header, buttons, ...opts }); };
   for (let slot = 0; slot < G.LINES.PER_FLOOR; slot++) {
     const L = lineInfo(all, F, f, slot); if (!L) continue;
-    const S0 = G.LINE_SLOTS[slot], d = L.dropper, dl = G.levelOf(d), dMax = dl >= G.maxLevel('dropper'), dc = dMax ? 0 : nextCost(d), buttons = [];
-    buttons.push({ kind: 'dropper', label: `🏭 ${priceTag(dc)}`, cost: dc, machine: d, title: 'Dropper', stat: dMax ? '' : `${G.TOWER.tiers[dl].rate} → ${G.TOWER.tiers[dl + 1].rate} ore/s`, action: () => upgradeTarget(d, 1),
-      info: upInfo(`Dropper ${G.tierName('dropper', dl)}${dMax ? '' : ' → ' + G.tierName('dropper', dl + 1)}`, G.tierStat('dropper', dl), dMax ? '' : G.tierStat('dropper', dl + 1), dMax) });
+    const S0 = G.LINE_SLOTS[slot], d = L.dropper, sh = !!d.sh, dl = G.levelOf(d), dMax = dl >= G.maxLevel('dropper'), dc = dMax ? 0 : nextCost(d), buttons = [];
+    buttons.push({ kind: 'dropper', label: `🏭 ${priceTag(dc)}`, cost: dc, machine: d, title: sh ? '✨ SHINY Dropper' : 'Dropper', stat: dMax ? '' : `${G.TOWER.tiers[dl].rate} → ${G.TOWER.tiers[dl + 1].rate} ore/s`, action: () => upgradeTarget(d, 1),
+      info: upInfo(`${sh ? '✨ SHINY ' : ''}Dropper ${G.tierName('dropper', dl)}${dMax ? '' : ' → ' + G.tierName('dropper', dl + 1)}`, G.tierStat('dropper', dl), dMax ? '' : G.tierStat('dropper', dl + 1), dMax) + (sh ? `<br><span class="up">✨ SHINY dropper · ×${G.SHINY.rate} speed!</span>` : '') });
     for (const u of L.ups) {
       const ul = G.levelOf(u), uMax = ul >= G.maxLevel('upgrader'), uc = uMax ? 0 : nextCost(u);
       buttons.push({ kind: 'upgrader', label: `✨ ${priceTag(uc)}`, cost: uc, machine: u, title: 'Ore Upgrader', stat: `×${G.upgraderMult(ul)} → ×${G.upgraderMult(ul + 1)}`, action: () => upgradeTarget(u, 1), info: upInfo('Ore Upgrader', `ore value ×${G.upgraderMult(ul)}`, `×${G.upgraderMult(ul + 1)}`, uMax) });
@@ -5493,8 +5500,8 @@ function rebuildButtons(home, f) {
     if (L.exp) { const el_ = G.levelOf(L.exp), eMax = el_ >= G.maxLevel('export'), ec = eMax ? 0 : nextCost(L.exp); buttons.push({ kind: 'export', label: `📦 ${priceTag(ec)}`, cost: ec, machine: L.exp, title: 'Export Dock', stat: `+${Math.round(G.exportBonus(el_) * 100)}% → +${Math.round(G.exportBonus(el_ + 1) * 100)}%`, action: () => upgradeTarget(L.exp, 1), info: upInfo('Export Dock', G.tierStat('export', el_) || '+0% bonus cash per item', G.tierStat('export', el_ + 1), eMax) }); }
     buttons.push({ kind:'addon', socket:true, cost:0, label:G.MODULES[d.mod]?.name || 'Fit', title:'Line modules', info:'◆ Compare Speed, Value and Luck', action:()=>openModules(f,slot) });
     const LP = G.lineProgress(all, F, f, slot), lpct = Math.round((LP.pts / LP.max) * 100), todo = lpct >= 100 ? '✅ maxed' : `· ${lpct}% upgraded`;
-    const it = G.ITEMS[G.oreOfFloor(G.absF(S.me.asc, d.f))], text = (v) => `${G.tierName('dropper', dl)} · ${it.name} ${fmt(it.price * G.lineValueMult(slot, d.f))} · ${v == null ? '$…' : '$' + fmt(v)}/s ${todo}`, txt = text(lineIps(f, slot));
-    const cg = place(S0, buttons, txt, { headerColor: lpct >= 100 ? '#86efac' : undefined, lamp: lpct >= 100 ? 'green' : 'amber' });
+    const it = G.ITEMS[G.oreOfFloor(G.absF(S.me.asc, d.f))], text = (v) => `${sh ? '✨ SHINY · ' : ''}${G.tierName('dropper', dl)} · ${it.name} ${fmt(it.price * G.lineValueMult(slot, d.f))} · ${v == null ? '$…' : '$' + fmt(v)}/s ${todo}`, txt = text(lineIps(f, slot));
+    const cg = place(S0, buttons, txt, { headerColor: sh ? '#f0abfc' : (lpct >= 100 ? '#86efac' : undefined), lamp: lpct >= 100 ? 'green' : 'amber' });
     if (cg.userData.head) BTN.heads.push({ ...cg.userData.head, f, slot, text, txt });   /* 💵 income per second, kept live by updateButtons */
   }
   // 🛒 the next free line slot: a ghost outline on the floor and a console to buy it
@@ -5667,13 +5674,13 @@ function buildLines(body, f) {
   const list = el('div', { class: 'lm-list' });
   for (let slot = 0; slot < cap; slot++) {
     const r = { slot, d: null, row: null };
-    r.name = el('span', { class: 'lm-nm' }); r.ips = el('div', { class: 'lm-ips' }); r.info = el('div', { class: 'lm-info small muted' });
+    r.name = el('span', { class: 'lm-nm' }); r.shiny = el('span', { class: 'shiny-tag hidden', title: `Shiny dropper · ×${G.SHINY.rate} speed!` }, '✨ SHINY'); r.ips = el('div', { class: 'lm-ips' }); r.info = el('div', { class: 'lm-info small muted' });
     r.fill = el('i'); r.pct = el('span', { class: 'lm-pct small' });
     r.drop = lmBtn('', "Upgrade this line's dropper (right-click: as far as you can afford)", () => r.d && upgradeTarget(r.d, 1), () => r.d && upgradeTarget(r.d, 99));
     r.add = lmBtn('', 'Swap a conveyor of this line for an Ore Upgrader', () => send({ t: 'buyAddon', f: LM.f, slot }));
     r.max = lmBtn('primary', 'Max this line: dropper, Ore Upgraders and Export Dock, as far as your cash goes', () => (r.d ? send({ t: 'upgradeMany', scope: 'slot', f: LM.f, slot }) : send({ t: 'buyLine', f: LM.f, slot })));
     r.row = el('div', { class: 'lm-row' },
-      el('div', { class: 'lm-c1' }, el('div', { class: 'lm-t' }, el('b', {}, `${slot + 1}`), swatch(ore), r.name), r.info),
+      el('div', { class: 'lm-c1' }, el('div', { class: 'lm-t' }, el('b', {}, `${slot + 1}`), swatch(ore), r.name, r.shiny), r.info),
       r.ips, el('div', { class: 'lm-prog' }, el('div', { class: 'lm-bar' }, r.fill), r.pct), r.drop, r.add, r.max);
     LM.rows.push(r); list.append(r.row);
   }
@@ -5683,7 +5690,7 @@ function buildLines(body, f) {
     el('div', { class: 'lm-head' }, H.prev, H.pick, H.next, el('div', { class: 'lm-htext' }, H.title, H.sub)),
     el('div', { class: 'lm-bar big' }, H.fill),
     H.tpSlot,
-    el('div', { class: 'lm-actions' }, H.buy, H.buyAll, H.maxAll, el('button',{class:'btn',onclick:()=>openModules(f)},'◆ Modules'), el('span', { class: 'small muted' }, '← → change floor · right-click ⬆ Dropper to max it')),
+    el('div', { class: 'lm-actions' }, H.buy, H.buyAll, H.maxAll, el('button',{class:'btn',onclick:()=>openModules(f)},'◆ Modules'), el('span', { class: 'small muted' }, TOUCH ? 'Use ◀ ▶ or floor picker · tap ⏫ Max to upgrade a line' : '← → change floor · right-click ⬆ Dropper to max it')),
     list);
   body.append(LM.root);
 }
@@ -5703,15 +5710,17 @@ function updateLines() {
       el('button', { class: 'btn primary fr-back-btn', onclick: () => openModal('goals') }, '← Return to Forecast')));
   } else H.frBack.replaceChildren();
   const mine = all.filter((q) => (q.f || 0) === f), pr = G.floorProgress(mine, F, f), tier = Math.max(G.medalOfProgress(pr), (me.medals && me.medals[f]) | 0);
-  let tot = 0, known = false, floorCheap = Infinity;
+  let tot = 0, known = false, floorCheap = Infinity, shinyN = 0;
   for (const q of mine) if (G.canUpgrade(q.k) && G.levelOf(q) < G.maxLevel(q.k)) floorCheap = Math.min(floorCheap, nextCost(q));
   for (const r of LM.rows) {
     const L = lineInfo(all, F, f, r.slot); r.row.classList.toggle('empty', !L);
     if (!L) {
-      r.d = null; lmSet(r.name, 'textContent', 'empty slot'); lmSet(r.info, 'textContent', ''); lmSet(r.ips, 'textContent', ''); lmVis(r.drop, false); lmVis(r.add, false); r.fill.style.width = '0%'; lmSet(r.pct, 'textContent', '');
+      r.d = null; r.row.classList.remove('is-shiny'); r.shiny.classList.add('hidden'); lmSet(r.name, 'textContent', 'empty slot'); lmSet(r.info, 'textContent', ''); lmSet(r.ips, 'textContent', ''); lmVis(r.drop, false); lmVis(r.add, false); r.fill.style.width = '0%'; lmSet(r.pct, 'textContent', '');
       const can = used.size < cap; lmVis(r.max, can); lmSet(r.max, 'textContent', `🛒 $${fmt(next)}`); lmSet(r.max, 'disabled', !can || cash < next); continue;
     }
-    const d = L.dropper, dl = G.levelOf(d), bl = L.belts.length ? Math.min(...L.belts.map(G.levelOf)) : 0, v = lineIps(f, r.slot); r.d = d;
+    const d = L.dropper, sh = !!d.sh, dl = G.levelOf(d), bl = L.belts.length ? Math.min(...L.belts.map(G.levelOf)) : 0, v = lineIps(f, r.slot); r.d = d;
+    if (sh) shinyN++;
+    r.row.classList.toggle('is-shiny', sh); r.shiny.classList.toggle('hidden', !sh);
     const tp = G.lineThroughput(d, bl, drill);
     floorTpLines.push({ dropper: d, beltLv: bl });
     if (v !== null) { tot += v; known = true; }
@@ -5729,7 +5738,7 @@ function updateLines() {
   }
   if (floorTpLines.length) H.tpSlot.replaceChildren(throughputMeter(G.floorThroughput(floorTpLines, drill), `Floor ${f + 1} throughput vs belt cap`));
   else H.tpSlot.replaceChildren();
-  lmSet(H.sub, 'textContent', `${used.size}/${cap} lines · 💵 ${known ? '$' + fmt(tot) + '/s' : '…'} · ${tier ? G.MEDALS[tier - 1].icon + ' ' : ''}${medalNeedText({ pr, tier, next: G.MEDALS[tier] || null })}`);
+  lmSet(H.sub, 'textContent', `${used.size}/${cap} lines${shinyN ? ` · ✨ ${shinyN} Shiny` : ''} · 💵 ${known ? '$' + fmt(tot) + '/s' : '…'} · ${tier ? G.MEDALS[tier - 1].icon + ' ' : ''}${medalNeedText({ pr, tier, next: G.MEDALS[tier] || null })}`);
   H.fill.style.width = Math.round(pr.frac * 100) + '%';
   if (used.size < cap) { lmSet(H.buy, 'textContent', `🛒 Buy line ${used.size + 1}: $${fmt(next)}`); lmSet(H.buy, 'disabled', cash < next); } else { lmSet(H.buy, 'textContent', '✅ Floor full'); lmSet(H.buy, 'disabled', true); }
   { const left = cap - used.size; let all = 0; for (let i = 0; i < left; i++) all += G.lineCost(af, used.size + i);
@@ -6198,6 +6207,11 @@ function renderModal() {
         el('div', { class: 'perk-cur' }, `${T.cur} ${fmt(T.have)}`, el('span', { class: 'small muted' }, ` ${T.curName}`))),
       el('div', { class: 'bar' }, el('div', { style: `width:${Math.round((maxedN / Math.max(1, T.list.length)) * 100)}%;background:linear-gradient(90deg,#fbbf24,#4ade80)` })),
       el('div', { class: 'small muted' }, `${maxedN} / ${T.list.length} perks maxed`)),
+      howFold('prestige', [
+        'Permanent upgrades that survive every Ascension and prestige reset.',
+        'Tower Perks spend ⭐ Prestige Stars (from Ascending your tower), Mine Perks spend 🔶 Prison Tokens (from Mine Prestige at rank Z), and Basement Perks spend 🔥 Boss Cores (every 5-floor Basement record).',
+        'Green-highlighted cards are ready to buy now — switch tabs above to spend each currency.'
+      ]),
       perkGrid(T.list, T.have, T.cur, T.buy));
   } else if (K === 'lines') {
     if (!G.shopLv(me, 'linesMenu')) { body.append(el('h2', {}, '📋 Lines Menu'), el('div', { class: 'notice' }, `Run your lines with the consoles on each floor of your tower. The 📋 Lines Menu perk (⭐ ${G.PRESTIGE_SHOP.find((d) => d.id === 'linesMenu').cost(0)} in Perks, K) lets you manage every line from anywhere.`), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => openModal('prestige') }, '🌟 Open Perks'))); }
@@ -6458,7 +6472,11 @@ function renderModal() {
       el('div', { class: 'bar' }, el('div', { style: `width:${pct}%;background:linear-gradient(90deg,${set.trim || '#38bdf8'},#a78bfa)` })));
     { const top = G.oreOfFloor(G.absF(asc, me.floors - 1)), nf = me.floors, nx = me.floors < cap ? G.oreOfFloor(G.absF(asc, me.floors)) : null;
       hero.append(el('div', { class: 'small' }, `💎 Top floor ore: ${G.ITEMS[top].name} ($${fmt(G.orePriceAt(asc, nf - 1))})${nx ? ` · next: ${G.ITEMS[nx].name} at floor ${nf + 1} ($${fmt(G.orePriceAt(asc, nf))})` : ''}`)); }
-    body.append(hero, incomeCard());
+    body.append(hero, howFold('tower', [
+      `Each floor holds up to ${G.LINES.PER_FLOOR} conveyor lines (Dropper → belts → Ore Upgraders → Export Dock) and drops ${G.ORE_STEP}× richer ore than the floor below.`,
+      'Max out lines on a floor to earn Bronze → Diamond Floor Medals (+0.5% permanent ore value each).',
+      'Reach the top of your floor set to Ascend for ⭐ Prestige Stars, unlocking permanent Perks and the next richer ore set.'
+    ]), incomeCard());
     if (asc < G.TOWER.MAX_ASC) body.append(ascPayoutCard(me));   /* ⭐ F1 live payout */
     if (me.floors >= cap && asc < G.TOWER.MAX_ASC) {
       const nx = G.ERA_SETS[asc + 1];
@@ -6488,18 +6506,32 @@ function renderModal() {
     body.append(upgradeOverview());
   } else if (K === 'elevator') {
     const tc = configTarget, n = tc ? tc.floors : 1;
-    body.append(el('h2', {}, `⇅ Elevator: ${tc && tc.owner ? tc.owner.name + "'s Tower" : 'Tower'}`), el('div', { class: 'small muted' }, `You're on floor ${S.f + 1}.`));
+    const isMyTower = !!(me && me.home && tc && tc.cx === me.home[0] && tc.cy === me.home[1]);
+    const vipFloors = new Map();
+    if (isMyTower && me.vip && Array.isArray(me.vip.q)) for (const v of me.vip.q) vipFloors.set(v.f, (vipFloors.get(v.f) || 0) + 1);
+    const vipTot = Array.from(vipFloors.values()).reduce((a, b) => a + b, 0);
+    body.append(el('h2', {}, `⇅ Elevator: ${tc && tc.owner ? tc.owner.name + "'s Tower" : 'Tower'}`),
+      el('div', { class: 'small muted' }, `You're on floor ${S.f + 1}.${vipTot ? ` · 🎩 ${vipTot} VIP${vipTot > 1 ? 's' : ''} waiting in your tower` : ''}`));
     const go = (f) => { send({ t: 'elevator', f }); closeModal(); };
     body.append(el('div', { class: 'btnrow' }, el('button', { class: 'btn', disabled: S.f === 0, onclick: () => go(0) }, '🚪 Ground'), el('button', { class: 'btn', disabled: S.f === n - 1, onclick: () => go(n - 1) }, `🔝 Top (${n})`),
       el('button', { class: 'btn', disabled: S.f <= 0, onclick: () => go(Math.max(0, S.f - 1)) }, '⬇️ Down one'), el('button', { class: 'btn', disabled: S.f >= n - 1, onclick: () => go(Math.min(n - 1, S.f + 1)) }, '⬆️ Up one')));
     for (let set = Math.floor((n - 1) / G.TOWER.SET); set >= 0; set--) {
       const es = G.ERA_SETS[Math.min((tc && tc.owner && tc.owner.asc) || 0, G.ERA_SETS.length - 1)], grid = el('div', { class: 'floorgrid' });
-      for (let f = Math.min(n, (set + 1) * G.TOWER.SET) - 1; f >= set * G.TOWER.SET; f--) grid.append(el('button', { class: 'btn' + (f === S.f ? ' primary' : ''), disabled: f === S.f, onclick: () => go(f) }, f === 0 ? '🚪 1' : String(f + 1)));
+      for (let f = Math.min(n, (set + 1) * G.TOWER.SET) - 1; f >= set * G.TOWER.SET; f--) {
+        const vc = vipFloors.get(f) || 0, lbl = f === 0 ? '🚪 1' : String(f + 1);
+        grid.append(el('button', { class: 'btn' + (f === S.f ? ' primary' : '') + (vc ? ' has-vip' : ''), disabled: f === S.f, title: vc ? `Floor ${f + 1} · 🎩 ${vc} waiting VIP${vc > 1 ? 's' : ''}` : `Floor ${f + 1}`, onclick: () => go(f) },
+          el('span', {}, lbl), vc ? el('span', { class: 'vip-tag' }, vc > 1 ? `🎩 VIP ×${vc}` : '🎩 VIP') : null));
+      }
       body.append(el('h3', { style: `color:${es.trim || '#a5d8ff'}` }, `${es.name}: floors ${set * G.TOWER.SET + 1}–${Math.min(n, (set + 1) * G.TOWER.SET)}`), grid);
     }  } else if (K === 'goals') {
     const q = G.QUESTS[me.quest], dq = (me.daily && me.daily.quests) || [];
     S.goalKey = me.quest + ':' + dq.map((x) => x.done ? 1 : 0).join(''); store.set('ct3_goalSeen', String(me.quest)); $('goalDot').classList.add('hidden');
-    body.append(navTabs('goals', [['tower', '🏙️ Tower'], ['prestige', '🌟 Perks'], ['goals', '📜 Goals'], ['profile', '⭐ Profile']]), el('h2', {}, '📜 Goals & Orders'));
+    body.append(navTabs('goals', [['tower', '🏙️ Tower'], ['prestige', '🌟 Perks'], ['goals', '📜 Goals'], ['profile', '⭐ Profile']]), el('h2', {}, '📜 Goals & Orders'),
+      howFold('goals', [
+        'Objectives guide your next milestone and complete automatically for cash + XP.',
+        'Freight Contracts ask for specific tower ores within a timer — fulfill them for cash, keys, and streak bonuses.',
+        'Daily Quests refresh at 00:00 UTC and Weekly Challenges reward big crate keys & Stars across all modes.'
+      ]));
     if (q) {
       body.append(el('div', { class: 'goal-now' }, el('div', { class: 'gl' }, `Objective ${me.quest + 1} of ${G.QUESTS.length}`), el('div', { class: 'gt' }, q.text),
         el('div', { class: 'gr small' }, `Reward: $${fmt(Math.max(q.reward, (me.prod || 0) * 120))} + XP · completes by itself when you do it`)));
@@ -6694,7 +6726,7 @@ function renderModal() {
       el('button', { id: 'gfxStudio', class: 'btn', onclick: graphics.open }, 'Graphics studio · Preview & benchmark'),
       el('div', { class: 'gfx-presets' }, ...presets.map(([id, l]) => el('button', { class: 'gfx-pre' + (mode === id ? ' on' : ''), onclick: () => usePreset(id) }, l))),
       el('div', { class: 'gfx-status' }, status, el('br'), el('span', { class: 'muted' }, 'Changing any option below switches to Custom.')),
-      el('div', { class: 'gfx-live' + (GPU_WEAK ? ' warn' : '') }, `${Math.round(perf.fps)} FPS · rendering ${px(renderer.getPixelRatio() / dpr)} · ${GPU_NAME}`, GPU_WEAK ? el('div', { class: 'small' }, '⚠️ That isn’t a gaming graphics card. Windows Settings → Display → Graphics → your browser → High performance, and turn on hardware acceleration in the browser.') : null),
+      el('div', { class: 'gfx-live' + (GPU_WEAK ? ' warn' : '') }, `${Math.round(perf.fps)} FPS · rendering ${px(renderer.getPixelRatio() / dpr)} · ${GPU_NAME}`, GPU_WEAK ? el('div', { class: 'small' }, TOUCH ? '⚠️ Low-power mobile GPU detected. Lower Quality or Resolution below for smoother FPS, and close background tabs.' : '⚠️ That isn’t a gaming graphics card. Windows Settings → Display → Graphics → your browser → High performance, and turn on hardware acceleration in the browser.') : null),
       el('div', { class: 'set-sub' }, 'Resolution'),
       rng('Render resolution', 'res', 0.5, 3, 0.05, (x) => `${pctF(x)} · ${px(x)}`, 'How many pixels are drawn, compared with your screen. Over 100% is supersampling (sharper, much heavier).', effRes(g)),
       tog('Dynamic resolution', 'dyn', 'Lower it while slow', 'Drops the resolution (down to 60%) while the game runs slow, and brings it back when it is smooth.'),
@@ -6788,6 +6820,7 @@ function renderModal() {
     if (G.canUpgrade(target.k)) body.append(upgradePanel(target));
     if (target.k === 'dropper') {
       const o = G.oreOfFloor(G.absF(S.me.asc, target.f));
+      if (target.sh) body.append(el('div', { class: 'small', style: 'margin-top:6px' }, el('span', { class: 'shiny-tag' }, '✨ SHINY'), ` Rare Shiny dropper: ×${G.SHINY.rate} production speed!`));
       body.append(el('div', { class: 'small', style: 'margin-top:8px' }, swatch(o), ` Drops ${G.ITEMS[o].name} ($${fmt(G.ITEMS[o].price)} base each): every dropper on floor ${(target.f || 0) + 1} drops this floor's ore.`));
     } else if (target.k === 'upgrader') body.append(el('div', { class: 'small muted', style: 'margin-top:8px' }, `Ore riding through gets its value multiplied. Each ore can be boosted by up to ${G.UPGRADER_MAX_PASSES} upgraders. Boosted ore glows gold.`));
     else if (target.k === 'belt') body.append(el('div', { class: 'small muted', style: 'margin-top:8px' }, 'Conveyors speed up by themselves: whenever you upgrade this line\'s dropper, its belts get as fast as it needs.'));
@@ -6807,6 +6840,14 @@ function refreshBaseText() {
 function ascPreview(me) {
   const earned = Math.max(0, (me.net || 0) - ((me.rs && me.rs.l) || 0)), medals = (me.medals || []).reduce((a, t) => a + Math.min(5, t), 0);
   return { ...G.ascendBonus(me.asc || 0, earned, medals), earned, medals };
+}
+/* ℹ️ B48: compact collapsible "How this works" explainer (remembers open state across live re-renders) */
+function howFold(key, items) {
+  const openMap = (S.howOpen ||= {});
+  const at = { class: 'how-fold', ontoggle: (e) => { openMap[key] = e.target.open; } };
+  if (openMap[key]) at.open = '';
+  return el('details', at, el('summary', {}, 'ℹ️ How this works'),
+    el('ul', {}, ...items.map((txt) => el('li', {}, txt))));
 }
 /* 📊 T12 "Why am I earning this?": the server's multiplier categories (incomeInfo), asked for again every 5 s while the Tower panel is open */
 function incomeCard() {
@@ -7374,6 +7415,7 @@ function toggleMap(force) {
     camera.far = Math.max(1600, FOG_FAR + 150); camera.updateProjectionMatrix();
   }
   $('hud').classList.toggle('map-open', on);
+  if (on && TOUCH) { const sp = $('mapHint')?.querySelector('span'); if (sp) sp.textContent = 'Tap a tower to focus · drag to pan · pinch to zoom · tap ⟲ ⟳ to orbit'; }
   $('mapHint').classList.toggle('hidden', !on); document.querySelector('#toolbar [data-act=map]')?.classList.toggle('active', on);
 }
 function mapPan(dx, dy) {   // drag in screen pixels: the ground follows the mouse

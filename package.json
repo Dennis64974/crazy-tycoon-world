@@ -16,7 +16,10 @@
     "test:basement": "node scripts/test-basement-server.js",
     "test:pads": "node scripts/test-pads.js",
     "test:robots": "node scripts/test-robots.js",
-    "test:pads-launch": "node scripts/test-pads-launch.js"
+    "test:pads-launch": "node scripts/test-pads-launch.js",
+    "test:bsm-augments": "node scripts/test-bsm-augments.js",
+    "test:liveops": "node scripts/test-liveops.js",
+    "test:empire": "node scripts/test-empire.js"
   },
   "dependencies": {
     "three": "^0.170.0",

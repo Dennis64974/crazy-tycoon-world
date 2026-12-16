@@ -1,0 +1,95 @@
+# Crazy Tycoon World — Master Unfinished To-Do List
+
+> Generated 2026-12-16 by `@antigravity`. Consolidates **every single unfinished task** across `TASKS.md`, `TYCOON-RESEARCH.md`, `GAMEPLAY-RESEARCH.txt`, `TOWER-LOOP-DESIGN.md`, `MINE-DESIGN.md`, and `TOWER-BUILD-INSTRUCTIONS.md`. Completed items (Wave 1 `B12/B20/B22/B25–B28/B30/B38–B40`, Tower Pad Rework Phases 1–6, Studio Graphics/Hand/3D Robots, Go-Public `P1/P2/P4/P6/P8/P13/P16`, etc.) are excluded so every line below is genuinely **still to do**.
+
+---
+
+## 1. Tower Pad Rework — Polish, Balance & Missing Connections (`U11`)
+- [ ] **Unify Pad Tower wallet (`p.padProto.cash`) with main `p.cash` (or finalize dual-wallet rule)** `[ASK]` — decide whether Pad Tower spends/earns main player cash so Crates, Mine, Basement, Parkour, and Purr feed directly into buying pads.
+- [x] **In-world Prestige & Auto-Build access (now that the top bar is removed)** — wired cleanly into Tab 2 (`🏛️ Tower & Prestige`) of the physical Robot Conveyor Kiosk drawer (`#padsRobots`) with zero top-bar clutter.
+- [ ] **`[U11-3]` Simulate & lock 50-floor/prestige pad economy curve** — run `scripts/sim-economy.js` / `scripts/research-pads.cjs --paths` across 50–250 floors, tune carried balances between themes (so Floor 2+ has real pacing, not zero-wait carryover), and lock the final theme order with owner OK.
+- [x] **Expand beyond 6 themes (Themes 7–10)** — added `magma` (🌋 Magma Forge), `biolume` (🍄 Biolume Grotto), `clockwork` (⚙️ Clockwork Spire), and `cyber` (🌐 Cyber Vault) with unique opening choices & animated 3D centerpieces (Tier 2+ now starts on Floor 11).
+- [ ] **Per-theme music / ambient audio beds** — hook `public/music.js` and `public/sfx.js` so Foundry, Crystal Lab, Neon Arcade, Sky Garden, Ice Vault, and Quantum Reactor each have distinct subtle ambience/rhythm as the room wakes up.
+- [x] **Visible multi-floor exterior theme sync** — `ChunkView.buildBuilding` now tints exterior tower floor glass/trim by Pad Theme across all 10 themes on the World Map & skyline.
+- [ ] **Full legacy console/lines code retirement (Phase 6 cleanup)** `[ASK]` — once Pad Tower is 100% settled, decide whether to permanently retire the old `Lines` modal / `buyLine` / `upgrade` console code (and update `scripts/check.js` to test pad buying instead).
+
+---
+
+## 2. Mine Rebuild — S&Miner Blueprint (`U10` / `B42`, design in `MINE-DESIGN.md`)
+*(All code awaits owner approval of the 5 `[ASK]` questions in `MINE-DESIGN.md`: private vs. shared shaft, hazard penalty tuning, veteran migration vs. fresh Mine start, Deepworks lantern pets, optional Robot synergy.)*
+- [ ] **`[U10-P1]` Phase 1 Vertical Slice (`MINE_V2=1`)** — isolated `shared/mine.js`, `mine-server.js`, `public/mine.js`: Surface Outpost (`y = 0` Refinery Chute, Gear Forge, Shaft Elevator, Contract Board), vertical `20×20` seeded voxel shaft, Strata 1–3 (`0–150 m`: Topsoil & Quarry, Copper Cavern, Basalt Shelf + Geode Vaults), Cargo Pack (+25% Bulk Haul at ≥90%), deterministic delta-only save (<4 KB/player), ±12-layer client streaming reusing `mineVoxelMat` POM shader.
+- [ ] **`[U10-P2]` Phase 2 Full 8 Strata, Gear & Talents** — Strata 4–8 (`150–400 m` + endless Deep Abyss: Frostbite Seam, Biolume Grotto, Obsidian Rift, Magma Mantle, Abyssal Core), 8+ digging tool tiers (Iron-Tipped Pick → Rotary Bore `1×2` → Plasma Cutter → Dual-Beam `2×2` → Core Resonator → Prestige Drills), Headlamp, Ore Scanner (`Q`), Recall Tether (`R`), Jump Thrusters, Satchel Charges (`G`), 3-branch Core Talent Tree (Excavation / Logistics / Spelunking), physical Auto-Drills at Elevator landings, Core Prestige at 400 m (`🔶 Core Tokens`).
+- [ ] **`[U10-P3]` Phase 3 Veteran Migration & Switchover** — lossless `sideMult(p)` Mastery floor migration, retire Prison Ranks A–Z / `rankQuota` / 5-currency soup (`🎟️ Tokens`, `✳️ Infuser XP`, `🔮 Mana`, Runes/Tomes/Charms), clean legacy Mine cleanup.
+
+---
+
+## 3. *Time Warpers*-Inspired Mechanics (`R49`–`R53`)
+- [x] **`[R49]` Milestone Team Perk Card Drafts** — 6 stacking Robot Squad perk cards drafted every 3 unlocked floors, persisting across prestige and wired into `teamMult`, conveyor pricing, and Lucky Scanner odds.
+- [x] **`[R50]` Spend-Without-Regret Lifetime Prestige Multiplier** — tracks lifetime Prestige Stars & Core Tokens in `shared/liveops.js` / `liveops-server.js` (up to `×3.5` permanent baseline boost even after spending).
+- [x] **`[R51]` Starting-Floor Skip Prestige Perk** — purchasable `padBuyFloorSkip` upgrade in the Kiosk's `🏛️ Tower & Prestige` tab that auto-completes early floors on Prestige.
+- [x] **`[R52]` Deep-Basement Behavior-Changing Gun Augments & Tactical Strike** — `shared/bsm-augments.js` + `bsm-augments-server.js`: 6 behavior-changing augments (`pierce`, `ricochet`, `chain`, `homing`, `cryo`, `splash`), 2-slot cap, and Orbital Tactical Strike (25 kills / 45 s CD).
+- [x] **`[R53]` Seamless Active ↔ Idle Basement Combat Assist** — 5-tier Deployable Auto-Turret unlocked and managed in `shared/bsm-augments.js` + `bsm-augments-server.js` alongside active aiming.
+
+---
+
+## 4. Core Tower Depth, Economy & Progression (`B` / `T` Backlog)
+- [ ] **`[B1]` / `[T12-tune]` First-hour pacing & late-run curve** `[ASK]` — tune early curve so Floor 10 takes ~20–30 active minutes (not 2.5–4.9 h) and decide whether later prestiges should get shorter in real time & longer in floors.
+- [ ] **`[B2]` Per-floor upgrade breakpoints** — milestone multipliers (`×2` / `×3` / `×5`) when all droppers/pads on a floor hit key tiers.
+- [ ] **`[B3]` Floor Traits** `[ASK]` — distinct per-floor modifiers (*Rich Vein*, *Magnetic*, *Lucky Seam*, *Overcharged*, *Echo*) previewed before climbing.
+- [ ] **`[B5]` / `[T15]` Adjacency / Ore-Family Synergies** `[ASK]` — pick A (module adjacency links), B (family set bonus), or C (cross-grade selection) and adapt to the new pad floors.
+- [ ] **`[B6]` New rule per Prestige/Ascension set** `[ASK]` — unlock a fresh mechanic at Prestige 1, 2, 3, 5, 8 so every reset introduces a new toy.
+- [ ] **`[B7]` / `[T36]` Opt-in Prestige Challenge Runs** — 6 rule-changing mutator runs (*No Boosts*, *Half Speed*, *Minimalist*, etc.) awarding permanent badges, cosmetics, and +Star bonuses.
+- [ ] **`[B8]` / `[T27]` Floor Blueprints** — save/apply/share floor module or layout setups in 1 click.
+- [ ] **`[B9]` 3-Branch Prestige Skill Tree + Keeper Slot** — reorganize Prestige Shop (`K`) into a visual 3-branch tree plus a Keeper slot that preserves one favorite upgrade through resets.
+- [ ] **`[B10]` Second Prestige Layer ("Skyline" / Relics)** `[ASK]` — high-end meta layer once Prestige 1–5 pacing is proven.
+- [x] **`[B11]` Achievement "Polish" Multiplier** — capped `+35%` Achievement Polish multiplier in `shared/empire.js` / `empire-server.js`, wired into server `getRobotMult`.
+- [ ] **`[B13]` / `[T33]` Active Robot / Manager Cooldown Abilities** — give equipped robots active burst skills (*Overclock*, *Appraise*, *Bargain*) on cooldowns.
+- [x] **`[B14]` / `[T28]` "🔥 Hot Ores" Rotating Server Market Trends** — `+40%` sell value on 2 rotating themes every 30 minutes in `shared/liveops.js` / `liveops-server.js`, wired into server `getRobotMult`.
+- [x] **`[B15]` / `[T32]` Optional Floor Mini-Emergencies** — positive opt-in bursts (*⚡ Power Surge* 45 s ×3 output, *🎩 VIP Rush*) in `shared/liveops.js` / `liveops-server.js`.
+- [x] **`[B16]` / `[T38]` R&D Tech Tree (Ore Codex Sample Research)** — 10-node Ore Codex R&D Tech Tree in `shared/empire.js` / `empire-server.js`.
+- [ ] **`[B17]` / `[T35]` Tower Specialization Archetypes** — pick a Prestige 1+ build identity (*Speed Syndicate*, *Gilded Guild*, *Vault Baron*).
+- [ ] **`[B18]` / `[T25]` Bulk Buy (`×1 / ×10 / ×Max / Next`)** — quantity toggles on upgrade UIs/menus where applicable.
+- [ ] **`[B19]` Stacking Ore Mutations** — rare visual & value variants beyond Gilded (*Frozen*, *Molten*, *Prismatic*) that can stack.
+- [ ] **`[B21]` Part 2 — Physical "One Shipment" Lobby Case & Ore Replay** — optional display case in the lobby showing trophy ores/shipments.
+- [x] **`[B23]` & `[B24]` Shiny & VIP Markers** — `✨ SHINY` markers across menus/inspect and `🎩 VIP` floor badges inside the Elevator modal (`public/client.js`, `public/codex.js`, `public/style.css`).
+
+---
+
+## 5. Social, Retention & Live Ops
+- [x] **`[B29]` / `[T37]` Small-Group Co-Op Tower Contracts (2–4 players)** — 24 h shared goals with solo path & anti-duplicate claims in `shared/empire.js` / `empire-server.js`.
+- [ ] **`[B31]` Monthly Limited-Time Event Floor** `[ASK]` — seasonal fast-track themed floor with unique cosmetics.
+- [x] **`[B32]` Timed Exotic Biome Expeditions** — 4-biome timed Robot Expeditions (15 m / 1 h / 4 h) in `shared/empire.js` / `empire-server.js`.
+- [ ] **`[B33]` / `[U4]` Seasons with Leaderboard Resets** `[ASK]` — optional seasonal ladders with permanent trophies.
+- [x] **`[B34]` Daily Login Streak Protection** — grace/freeze shields (max 3) in `shared/liveops.js` / `liveops-server.js`, wired into `onLogin`.
+- [x] **`[B35]` Asymmetric Check-In Clocks** — staggered 1 h / 4 h / 12 h claimable bonuses in `shared/liveops.js` / `liveops-server.js`.
+- [ ] **`[B36]` Raid Rules Audit** — ensure theft stays short, visible, interruptible, and refundable (zero permanent griefing).
+- [ ] **`[B37]` Login "What's New" Polish** — crisp weekly changelog cadence surfaced cleanly on login.
+
+---
+
+## 6. Other Side Modes & Audio/Visual Polish
+- [ ] **`[B43]` Basement Full Depth Pass** — after Mine Rebuild (`U10`), give The Basement a matching depth/progression pass (ties into `R52`/`R53`).
+- [ ] **`[B41]` Real CC0 Cat Purr / Meow Recordings** *(needs audio files from user)* — replace synthesized Purr Tycoon cat sounds.
+- [ ] **`[B44]` Fully Delete Retired Farm / Fishing / Casino Code** `[ASK]` — remove remaining inert legacy code once confirmed safe.
+- [ ] **`[B45]` Parkour Value vs. Upkeep Review** `[ASK]` — confirm whether to expand Parkour further or keep it compact.
+- [ ] **`[U8]` Real Live Portal Previews (Back Burner)** — render real Sky Run scene inside portal door instead of stand-in diorama when requested.
+
+---
+
+## 7. Onboarding, UX, Mobile & Code Health
+- [ ] **`[P7]` / `[B46]` First-5-Minutes Guided Tutorial** — now that the Pad Tower loop is in the real tower, build a crisp non-intrusive first-5-min flow teaching pads → first sale → Robot Kiosk → Elevator → Mine/Basement portals.
+- [ ] **`[P12]` / `[B47]` Guest Play** — let web visitors play immediately without creating an account and seamlessly claim a username later without losing progress.
+- [x] **`[B48]` In-Game "How It Works" Tooltips for Every System** — collapsible `<details class="how-fold">` explainers added across Tower, Perks, Goals, and Codex screens.
+- [x] **`[P15]` / `[B49]` Remaining Mobile & Real-Device Polish** — landscape/notch safe-area CSS, modal tab-bar `✕` clearance, and touch-wording updates shipped *(real iOS Safari / Android Chrome smoke-test after deploy)*.
+- [ ] **`[P5]` / `[B50]` / `[B51]` Moderator UI & Forced Rename Flow** — simple in-game Mod panel (instead of chat-only commands) + forced account rename flow for existing bad usernames.
+- [ ] **`[T23]` / `[B52]` Split `public/client.js` (~8,000 lines) into ES Modules** — break out render helpers, Mine, Basement, network, HUD, modals, and input into clean modules (pure refactor, run `check.js` after each split).
+
+---
+
+## 8. Go-Public Ops, Scaling, Legal & Telemetry
+- [ ] **`[P3]` / `[B53]` Move to Oracle Always Free Ampere A1 (4 cores / 24 GB RAM)** *(needs user Oracle console)* — required to hold 500 concurrent players smoothly; update `deploy/setup-server.sh` for `arm64`.
+- [ ] **`[P11]` / `[B54]` Staging Service on VM** — second port/subdomain so deploys test on staging before going public.
+- [ ] **`[P10]` / `[B55]` Uptime Monitor on `/health`** *(needs user email)* — set up free UptimeRobot alert for `https://crazy-tycoon.duckdns.org/health`.
+- [ ] **`[P14]` / `[B56]` Custom Domain + Landing Page** *(needs user)* — dedicated domain + screenshots/trailer landing page.
+- [ ] **`[P9]` / `[B57]` Icon Licence Audit** *(needs user)* — verify SunGraphica (`g-*`, `o-*`) and Tycoon UI Icons v1 (`t-*`) store licences allow use in a free online game, or swap them for CC0 icons.
+- [ ] **`[B58]` 7-Day Telemetry Rebalance Review** — run `node scripts/deploy.js analytics` and `telemetry` after 1 week of live traffic and rebalance drop-off points from real data.

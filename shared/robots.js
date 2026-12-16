@@ -11,6 +11,78 @@
   const MERGE_COUNT = 3;
   const CONVEYOR_SIZE = 4;
   const CONVEYOR_TTL_MS = 45000;
+  const DRAFT_EVERY_FLOORS = 3;
+  const DRAFT_CHOICES = 3;
+
+  // R49 Milestone Team Perk Cards (earned every 3 unlocked floors: Floors 3, 6, 9, …; stackable; survive prestige)
+  const PERK_CARDS = [
+    { id: 'overclocked_servos', name: 'Overclocked Servos', icon: '⚡', color: '#38bdf8',
+      desc: '+15% Belt Speed across all floors', effect: { beltSpeed: 0.15 } },
+    { id: 'golden_chassis', name: 'Golden Chassis', icon: '🏆', color: '#facc15',
+      desc: '+20% All Floor Value', effect: { allValue: 0.20 } },
+    { id: 'bargain_circuits', name: 'Bargain Circuits', icon: '🏷️', color: '#4ade80',
+      desc: '−10% Robot Cost (up to −50%)', effect: { costDiscount: 0.10 } },
+    { id: 'quantum_link', name: 'Quantum Link', icon: '🔗', color: '#a855f7',
+      desc: '+25% Robot Synergy power', effect: { robotSynergy: 0.25 } },
+    { id: 'lucky_scanner', name: 'Lucky Scanner', icon: '🍀', color: '#ec4899',
+      desc: '+20% Rare/Epic Conveyor Odds', effect: { rareOdds: 0.20 } },
+    { id: 'hyper_capacitors', name: 'Hyper Capacitors', icon: '🔋', color: '#f97316',
+      desc: '+12% Prestige Mult bonus', effect: { prestigeBonus: 0.12 } },
+  ];
+  const PERK_BY_ID = {};
+  for (let i = 0; i < PERK_CARDS.length; i++) PERK_BY_ID[PERK_CARDS[i].id] = PERK_CARDS[i];
+
+  function perkById(id) {
+    return (typeof id === 'string' && Object.prototype.hasOwnProperty.call(PERK_BY_ID, id)) ? PERK_BY_ID[id] : null;
+  }
+
+  function cardTotals(cards) {
+    const counts = {};
+    let beltSpeed = 0, allValue = 0, costDiscount = 0, robotSynergy = 0, rareOdds = 0, prestigeBonus = 0, total = 0;
+    if (Array.isArray(cards)) {
+      for (let i = 0; i < cards.length; i++) {
+        const def = perkById(cards[i]);
+        if (!def) continue;
+        counts[def.id] = (counts[def.id] || 0) + 1;
+        total++;
+        const e = def.effect || {};
+        if (e.beltSpeed) beltSpeed += e.beltSpeed;
+        if (e.allValue) allValue += e.allValue;
+        if (e.costDiscount) costDiscount += e.costDiscount;
+        if (e.robotSynergy) robotSynergy += e.robotSynergy;
+        if (e.rareOdds) rareOdds += e.rareOdds;
+        if (e.prestigeBonus) prestigeBonus += e.prestigeBonus;
+      }
+    }
+    return {
+      beltSpeed: Math.round(beltSpeed * 10000) / 10000,
+      allValue: Math.round(allValue * 10000) / 10000,
+      costDiscount: Math.min(0.5, Math.round(costDiscount * 10000) / 10000),
+      robotSynergy: Math.round(robotSynergy * 10000) / 10000,
+      rareOdds: Math.round(rareOdds * 10000) / 10000,
+      prestigeBonus: Math.round(prestigeBonus * 10000) / 10000,
+      counts,
+      total,
+    };
+  }
+
+  function conveyorCostFor(baseCost, cards) {
+    const base = Math.max(0, Number(baseCost) || 0);
+    const disc = cardTotals(cards).costDiscount;
+    return Math.max(1, Math.round(base * (1 - disc)));
+  }
+
+  function rollDraftChoices(rng) {
+    const rand = typeof rng === 'function' ? rng : Math.random;
+    const pool = PERK_CARDS.map((c) => c.id);
+    const out = [];
+    const n = Math.min(DRAFT_CHOICES, pool.length);
+    for (let i = 0; i < n; i++) {
+      const idx = Math.min(pool.length - 1, Math.floor(rand() * pool.length));
+      out.push(pool.splice(idx, 1)[0]);
+    }
+    return out;
+  }
 
   // Costs to unlock slots 4 through 12 (index = currentSlots - 3).
   const SLOT_COSTS = [
@@ -28,7 +100,10 @@
   // Tier scaling via 3-of-a-kind merging: Tier 1 = x1, Tier 2 = x1.8, Tier 3 = x3.2.
   const TIER_MULTS = { 1: 1.0, 2: 1.8, 3: 3.2 };
 
-  const THEME_IDS = ['foundry', 'crystal', 'arcade', 'garden', 'ice', 'quantum'];
+  const THEME_IDS = [
+    'foundry', 'crystal', 'arcade', 'garden', 'ice',
+    'quantum', 'magma', 'biolume', 'clockwork', 'cyber',
+  ];
 
   // 5 Rarities with drop weights summing to 100 (55% / 27% / 12% / 5% / 1%).
   const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary', 'mythic'];
@@ -143,8 +218,8 @@
     return [];
   }
 
-  // Total income multiplier contributed by equipped team to a given themeId (or tower-wide 'all' when omitted).
-  // Returns >= 1 (e.g. 1.0 with no matching robots, 1.16 with +16%, 4.6 with +360%).
+  // Total income multiplier contributed by equipped team (+ R49 perk cards) to a given themeId.
+  // Returns >= 1 (e.g. 1.0 with no matching robots/cards, 1.16 with +16%, 4.6 with +360%).
   function teamMult(team, themeId) {
     const list = resolveTeamInstances(team);
     const target = typeof themeId === 'string' && themeId ? themeId : 'all';
@@ -157,7 +232,14 @@
         bonus += powerOf(inst);
       }
     }
-    return Math.round((1 + bonus) * 10000) / 10000;
+    const cards = (team && !Array.isArray(team) && Array.isArray(team.cards)) ? team.cards : null;
+    if (!cards || !cards.length) {
+      return Math.round((1 + bonus) * 10000) / 10000;
+    }
+    const ct = cardTotals(cards);
+    const boostedBonus = bonus * (1 + ct.robotSynergy);
+    const mult = (1 + boostedBonus) * (1 + ct.allValue) * (1 + ct.beltSpeed) * (1 + ct.prestigeBonus);
+    return Math.round(mult * 10000) / 10000;
   }
 
   // Picks the optimal `maxSlots` robot instance UIDs sorted by highest power (zero inventory chores).
@@ -234,12 +316,24 @@
     return groups;
   }
 
-  function rollRarity(rng) {
-    const r = (typeof rng === 'function' ? rng : Math.random)() * TOTAL_WEIGHT;
+  function rollRarity(rng, rareOddsBonus) {
+    const bonus = (typeof rareOddsBonus === 'number' && Number.isFinite(rareOddsBonus) && rareOddsBonus > 0) ? rareOddsBonus : 0;
+    let totalW = TOTAL_WEIGHT;
+    const weights = {};
+    if (bonus > 0) {
+      totalW = 0;
+      for (let i = 0; i < RARITY_ORDER.length; i++) {
+        const k = RARITY_ORDER[i];
+        const w = (k === 'rare' || k === 'epic') ? RARITIES[k].weight * (1 + bonus) : RARITIES[k].weight;
+        weights[k] = w;
+        totalW += w;
+      }
+    }
+    const r = (typeof rng === 'function' ? rng : Math.random)() * totalW;
     let acc = 0;
     for (let i = 0; i < RARITY_ORDER.length; i++) {
       const key = RARITY_ORDER[i];
-      acc += RARITIES[key].weight;
+      acc += bonus > 0 ? weights[key] : RARITIES[key].weight;
       if (r < acc) return key;
     }
     return RARITY_ORDER[RARITY_ORDER.length - 1];
@@ -248,10 +342,10 @@
   let _conveyorSeq = 0;
 
   // Generates a live Lobby Robot Conveyor offer { cid, id, rarity, cost, expiresAt, ... }.
-  function rollConveyor(rng, now) {
+  function rollConveyor(rng, now, rareOddsBonus) {
     const rand = typeof rng === 'function' ? rng : Math.random;
     const tNow = typeof now === 'number' && Number.isFinite(now) ? now : Date.now();
-    const rarity = rollRarity(rand);
+    const rarity = rollRarity(rand, rareOddsBonus);
     const pool = BY_RARITY[rarity] && BY_RARITY[rarity].length ? BY_RARITY[rarity] : CATALOG;
     const idx = Math.min(pool.length - 1, Math.floor(rand() * pool.length));
     const def = pool[idx];
@@ -271,16 +365,19 @@
   }
 
   function newRobots() {
-    return { slots: MIN_SLOTS, inv: [], equipped: [] };
+    return { slots: MIN_SLOTS, inv: [], equipped: [], cards: [], pendingDraft: null, draftsClaimed: 0 };
   }
 
   const ROBOTS = {
     MIN_SLOTS, MAX_SLOTS, MAX_TIER, MERGE_COUNT,
     CONVEYOR_SIZE, CONVEYOR_TTL_MS,
+    DRAFT_EVERY_FLOORS, DRAFT_CHOICES,
+    PERK_CARDS, PERK_BY_ID,
     SLOT_COSTS, THEME_IDS,
     RARITY_ORDER, RARITIES, CATALOG, BY_ID, BY_RARITY,
-    robotById, nextSlotCost, powerOf, teamMult, equipBest, findMergeable,
-    rollConveyor, newRobots,
+    robotById, perkById, cardTotals, conveyorCostFor, rollDraftChoices,
+    nextSlotCost, powerOf, teamMult, equipBest, findMergeable,
+    rollRarity, rollConveyor, newRobots,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = ROBOTS;

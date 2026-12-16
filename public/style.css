@@ -712,7 +712,7 @@ body.touch kbd { display: none; }
 body.touch .modal-hint { display: none; }
 /* menus fill the screen on phones; bigger tap targets */
 @media (max-width: 900px), (max-height: 520px) {
-  body.touch .modal-box { width: 100vw !important; max-width: 100vw !important; height: 100dvh !important; max-height: 100dvh !important; border-radius: 0 !important; padding: max(12px, env(safe-area-inset-top)) 12px 24px !important; }
+  body.touch .modal-box { width: 100vw !important; max-width: 100vw !important; height: 100dvh !important; max-height: 100dvh !important; border-radius: 0 !important; box-sizing: border-box !important; padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)) !important; }
   body.touch .modal-box .close { width: 44px; height: 44px; font-size: 22px; }
   body.touch .btn { min-height: 40px; }
   body.touch .lbtabs { overflow-x: auto; flex-wrap: nowrap !important; } body.touch .lbtab { flex: none !important; white-space: nowrap; }
@@ -1222,4 +1222,34 @@ body.touch #dronePill { top: auto; bottom: 142px; }
 @media (prefers-reduced-motion: reduce) {
   #dronePill { animation: none; }
   #newsTicker .nt-text, .reveal-pop, .reel { transition: none; }
+}
+
+/* ===== B23/B24/B48/B49: VIP & Shiny badges, How-It-Works folds, Mobile & Landscape Polish ===== */
+.floorgrid .btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 38px; }
+.floorgrid .btn.has-vip { border-color: rgba(251, 191, 36, .75); background: linear-gradient(180deg, rgba(251, 191, 36, .20), rgba(245, 158, 11, .08)); box-shadow: 0 0 10px rgba(251, 191, 36, .22); }
+.vip-tag { display: inline-block; font-size: 9.5px; font-weight: 800; line-height: 1.1; padding: 1px 5px; border-radius: 999px; background: linear-gradient(90deg, #fde047, #f59e0b); color: #1c1300; letter-spacing: .02em; white-space: nowrap; }
+.shiny-tag { display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: .03em; color: #1e1b4b; background: linear-gradient(90deg, #f0abfc, #fde047, #67e8f9); box-shadow: 0 0 10px rgba(240, 171, 252, .45); vertical-align: middle; white-space: nowrap; }
+.shiny-tag.hidden { display: none; }
+.lm-row.is-shiny { border-color: rgba(240, 171, 252, .55) !important; background: linear-gradient(90deg, rgba(240, 171, 252, .12), rgba(103, 232, 249, .06)) !important; }
+.how-fold { margin: 8px 0 10px; padding: 7px 11px; border-radius: 12px; background: rgba(56, 189, 248, .07); border: 1px solid rgba(56, 189, 248, .24); font-size: 12.5px; color: #cbd5e1; }
+.how-fold > summary { cursor: pointer; font-weight: 700; color: #bae6fd; list-style: none; display: flex; align-items: center; gap: 6px; user-select: none; }
+.how-fold > summary::-webkit-details-marker { display: none; }
+.how-fold > summary::after { content: '▸'; margin-left: auto; font-size: 11px; opacity: .75; transition: transform .15s ease; }
+.how-fold[open] > summary::after { transform: rotate(90deg); }
+.how-fold ul { margin: 6px 0 2px; padding-left: 18px; line-height: 1.45; }
+.how-fold li { margin: 2px 0; }
+.modal-box #modalBody > .lbtabs:first-child { margin-right: 52px; }
+@media (max-width: 640px) {
+  .modal-box .lbtabs { margin-right: 50px; padding-right: 10px; }
+}
+@media (max-width: 900px), (max-height: 520px) {
+  body.touch .modal-box .lbtabs { margin-right: 54px; padding-right: 10px; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  body.touch #modeBar { max-width: calc((100vw - 178px) / .76); transform: scale(.76); }
+  body.touch #minePanel, body.touch #bsmPanel { --pt: 54px; --pb: 148px; transform: scale(.64) !important; max-height: calc((100dvh - var(--pt) - var(--pb)) / .64); }
+  body.touch #bsmBar { bottom: max(10px, env(safe-area-inset-bottom)); left: 36% !important; transform: translateX(-50%) scale(.82); transform-origin: bottom center; max-width: calc(100vw - 260px); }
+  body.touch #bsmBar .bbhp { width: min(190px, 34vw); }
+  body.touch #moHud { top: 52px; left: 46%; transform: translateX(-50%) scale(.74); transform-origin: top center; min-width: 190px; }
+  body.touch #moHud .mo-mana { width: 180px; }
 }

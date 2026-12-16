@@ -58,6 +58,40 @@ module.exports = function makeRobots(ctx) {
       }
     }
     r.equipped = cleanEq;
+
+    // R49 Milestone Team Perk Cards (survive prestige)
+    const cleanCards = [];
+    if (Array.isArray(r.cards)) {
+      for (let i = 0; i < r.cards.length; i++) {
+        if (ROBOTS.perkById(r.cards[i])) cleanCards.push(r.cards[i]);
+      }
+    }
+    r.cards = cleanCards;
+
+    if (Array.isArray(r.pendingDraft) && r.pendingDraft.length > 0) {
+      const seenDraft = new Set();
+      const cleanDraft = r.pendingDraft.filter((id) => ROBOTS.perkById(id) && !seenDraft.has(id) && seenDraft.add(id));
+      r.pendingDraft = cleanDraft.length === ROBOTS.DRAFT_CHOICES ? cleanDraft : null;
+    } else {
+      r.pendingDraft = null;
+    }
+
+    const rawClaimed = Number(r.draftsClaimed);
+    r.draftsClaimed = (Number.isInteger(rawClaimed) && rawClaimed >= r.cards.length) ? rawClaimed : r.cards.length;
+  }
+
+  function earnedDraftCount(p) {
+    const unlocked = (p && p.padProto && Number.isInteger(p.padProto.unlockedFloors)) ? p.padProto.unlockedFloors : 1;
+    return Math.floor(unlocked / ROBOTS.DRAFT_EVERY_FLOORS);
+  }
+
+  function draftsAvailable(p) {
+    if (!p || !p.robots) return 0;
+    const r = p.robots;
+    const earned = earnedDraftCount(p);
+    const claimed = Math.max(r.draftsClaimed || 0, (r.cards || []).length);
+    const pendingCount = (Array.isArray(r.pendingDraft) && r.pendingDraft.length === ROBOTS.DRAFT_CHOICES) ? 1 : 0;
+    return Math.max(pendingCount, earned - claimed);
   }
 
   function ensureCashWallet(p) {
@@ -127,7 +161,12 @@ module.exports = function makeRobots(ctx) {
     ensure(p);
     const pr = ensureCashWallet(p);
     const r = p.robots;
-    const offers = getConveyor();
+    const offers = getConveyor().map((o) => ({
+      ...o,
+      baseCost: o.cost,
+      cost: ROBOTS.conveyorCostFor(o.cost, r.cards),
+    }));
+    const claimed = Math.max(r.draftsClaimed || 0, r.cards.length);
     return {
       t: 'roboState',
       enabled,
@@ -136,6 +175,11 @@ module.exports = function makeRobots(ctx) {
       nextSlotCost: ROBOTS.nextSlotCost(r.slots),
       inv: r.inv.map((it) => ({ ...it })),
       equipped: r.equipped.slice(),
+      cards: r.cards.slice(),
+      cardTotals: ROBOTS.cardTotals(r.cards),
+      pendingDraft: r.pendingDraft ? r.pendingDraft.slice() : null,
+      draftsAvailable: draftsAvailable(p),
+      nextDraftFloor: (claimed + 1) * ROBOTS.DRAFT_EVERY_FLOORS,
       conveyor: offers,
       mergeable: ROBOTS.findMergeable(r.inv),
       mults: allMults(p),
@@ -200,15 +244,17 @@ module.exports = function makeRobots(ctx) {
       const idx = conveyor.findIndex((o) => o.cid === cid);
       if (idx < 0) return err(s, 'That robot is no longer on the conveyor.');
       const offer = conveyor[idx];
+      const finalCost = ROBOTS.conveyorCostFor(offer.cost, s.p.robots.cards);
 
-      if (pr.cash + 1e-6 < offer.cost) {
-        return err(s, `Need $${offer.cost} (you have $${Math.floor(pr.cash)}).`);
+      if (pr.cash + 1e-6 < finalCost) {
+        return err(s, `Need $${finalCost} (you have $${Math.floor(pr.cash)}).`);
       }
 
-      pr.cash = Math.max(0, pr.cash - offer.cost);
+      pr.cash = Math.max(0, pr.cash - finalCost);
       conveyor.splice(idx, 1);
-      // Roll a fresh replacement offer onto the lobby conveyor immediately.
-      conveyor.push(ROBOTS.rollConveyor(rng, now()));
+      // Roll a fresh replacement offer onto the lobby conveyor immediately (boosted by Lucky Scanner).
+      const rareOdds = ROBOTS.cardTotals(s.p.robots.cards).rareOdds;
+      conveyor.push(ROBOTS.rollConveyor(rng, now(), rareOdds));
 
       const r = s.p.robots;
       const inst = { uid: nextUid(), id: offer.id, tier: 1 };
@@ -286,6 +332,49 @@ module.exports = function makeRobots(ctx) {
       r.slots += 1;
       if (toast) toast(s, `🤖 Unlocked Robot Team Slot #${r.slots}!`, 'good');
       send(s, statePayload(s, { action: 'unlockSlot', unlockedSlot: r.slots }));
+    },
+
+    // R49: Open/roll a 1-of-3 Team Perk Card Draft earned every 3 unlocked floors (Floors 3, 6, 9, …)
+    roboDraft(s) {
+      if (!enabled) return err(s, 'Robot team is disabled on this server.');
+      ensure(s.p);
+      const r = s.p.robots;
+      if (Array.isArray(r.pendingDraft) && r.pendingDraft.length === ROBOTS.DRAFT_CHOICES) {
+        send(s, statePayload(s, { action: 'draft' }));
+        return;
+      }
+      if (draftsAvailable(s.p) <= 0) {
+        const nextF = (Math.max(r.draftsClaimed || 0, r.cards.length) + 1) * ROBOTS.DRAFT_EVERY_FLOORS;
+        return err(s, `Unlock Floor ${nextF} to earn your next Team Perk Card Draft.`);
+      }
+      r.pendingDraft = ROBOTS.rollDraftChoices(rng);
+      send(s, statePayload(s, { action: 'draft' }));
+    },
+
+    // R49: Pick 1 of the 3 pending Team Perk Cards (stacks permanently, survives prestige!)
+    roboPickCard(s, m) {
+      if (!enabled) return err(s, 'Robot team is disabled on this server.');
+      ensure(s.p);
+      const r = s.p.robots;
+      const cardId = m && typeof m.cardId === 'string' ? m.cardId : '';
+      if (!Array.isArray(r.pendingDraft) || r.pendingDraft.length !== ROBOTS.DRAFT_CHOICES) {
+        return err(s, 'No active perk draft. Open a Team Perk Draft first.');
+      }
+      if (!r.pendingDraft.includes(cardId)) {
+        return err(s, 'Invalid perk card choice for this draft.');
+      }
+      const card = ROBOTS.perkById(cardId);
+      if (!card) return err(s, 'Unknown perk card.');
+
+      // Settle elapsed income at previous multiplier before applying the new perk card.
+      ensureCashWallet(s.p);
+
+      r.cards.push(cardId);
+      r.draftsClaimed = Math.max(r.draftsClaimed || 0, r.cards.length - 1) + 1;
+      r.pendingDraft = null;
+
+      if (toast) toast(s, `${card.icon} Team Perk Unlocked: ${card.name} (${card.desc})!`, 'good');
+      send(s, statePayload(s, { action: 'pickCard', pickedCard: cardId }));
     },
   };
 

@@ -9,7 +9,7 @@ const FRESH_MS = 1600;
 
 export function createCodexUI(ctx) {
   const { send, el, fmt, sfx, toast } = ctx;
-  let data = null, got = 0, asked = -1e9, page = null, prevFound = -1, prevHave = -1, barFlash = 0, pageFlash = 0;
+  let data = null, got = 0, asked = -1e9, page = null, prevFound = -1, prevHave = -1, barFlash = 0, pageFlash = 0, howOpen = false;
   const fresh = new Map();   // 'o12' / 'g12' -> time it was found (colour-in animation)
   const starBump = {};       // idx -> stars from events newer than the last full codex
   injectStyle();
@@ -54,7 +54,14 @@ export function createCodexUI(ctx) {
   function renderModal(body, me, navTabs) {
     const now = performance.now();
     if ((!data || now - got > 15000) && now - asked > 3000) { asked = now; send({ t: 'codex' }); }
-    body.append(navTabs('codex', [['tower', '🏙️ Tower'], ['medals', '🏅 Medals'], ['codex', '📖 Codex']]), el('h2', {}, '📖 Ore Codex'));
+    const howAt = { class: 'how-fold', ontoggle: (ev) => { howOpen = ev.target.open; } };
+    if (howOpen) howAt.open = '';
+    body.append(navTabs('codex', [['tower', '🏙️ Tower'], ['medals', '🏅 Medals'], ['codex', '📖 Codex']]), el('h2', {}, '📖 Ore Codex'),
+      el('details', howAt, el('summary', {}, 'ℹ️ How this works'),
+        el('ul', {},
+          el('li', {}, 'Every ore your tower ships is recorded here permanently, along with its ✨ Gilded variant.'),
+          el('li', {}, `Reach ★${G.CODEX.FAM_STAR} Mastery on all 5 grades of an ore family for a permanent +${Math.round(G.CODEX.FAM_BONUS * 100)}% ore value bonus.`),
+          el('li', {}, 'Fill each era page to hit checkpoints for free Crate Keys & ⭐ Prestige Stars — progress stays forever through Ascensions.'))));
     if (!data) { body.append(el('div', { class: 'small muted' }, 'Opening the Codex…')); return; }
     const C = G.CODEX, top = Math.min(C.SETS - 1, Math.max(data.top, me.asc || 0)), all = C.SETS * C.PAGE;
     let found = 0; for (let e = 0; e <= top; e++) found += pageCount(e);

@@ -47,6 +47,10 @@ export function createPads(ctx) {
     canPrestige: false,
     autoBuild: false,
     autoBuildOn: false,
+    skipFloors: 0,
+    maxSkipFloors: PADS.FLOOR_SKIP_MAX || 10,
+    nextSkipCost: PADS.floorSkipCost ? PADS.floorSkipCost(0) : 500000,
+    kioskTab: 'robots',
     lastAutoStepAt: 0,
     themeId: 'foundry',
     themeMeta: PADS.floorMeta(0),
@@ -152,6 +156,18 @@ export function createPads(ctx) {
       #padsRobots .rb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px}
       #padsRobots .rb-chip{background:rgba(30,41,59,.85);border:1.5px solid #475569;border-radius:10px;padding:6px 8px;font-size:11px}
       #padsRobots .rb-chip.eq{box-shadow:0 0 0 1px #4ade80 inset;background:rgba(20,83,45,.45)}
+      #padsRobots .rb-tabs{display:flex;gap:6px;margin-bottom:10px}
+      #padsRobots .rb-tab{flex:1;min-height:38px;border-radius:10px;border:1px solid rgba(148,163,184,.28);background:rgba(30,41,59,.75);color:#cbd5e1;font:700 12px Inter,system-ui,sans-serif;cursor:pointer}
+      #padsRobots .rb-tab.active{background:linear-gradient(135deg,#0284c7,#0ea5e9);border-color:#7dd3fc;color:#082f49}
+      #padsRobots .rb-draft{background:rgba(30,27,75,.72);border:1.5px solid rgba(168,85,247,.55);border-radius:12px;padding:10px;margin-bottom:10px}
+      #padsRobots .rb-perk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(136px,1fr));gap:8px;margin-top:8px}
+      #padsRobots .rb-perk-card{background:rgba(15,23,42,.92);border:2px solid #a855f7;border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:4px}
+      #padsRobots .rb-badges{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+      #padsRobots .rb-badge{background:rgba(30,41,59,.92);border:1px solid rgba(148,163,184,.35);border-radius:999px;padding:3px 8px;font-size:11px;color:#e2e8f0}
+      #padsRobots .rb-upg-card{background:rgba(30,41,59,.88);border:1.5px solid rgba(148,163,184,.28);border-radius:12px;padding:10px;margin-bottom:8px;display:flex;flex-direction:column;gap:6px}
+      #padsRobots .rb-upg-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+      #padsRobots .rb-stat-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:10px}
+      #padsRobots .rb-stat{background:rgba(30,41,59,.75);border:1px solid rgba(148,163,184,.22);border-radius:10px;padding:7px 9px;font-size:12px}
       @media (max-width:640px){.ph-btn{padding:0 10px;font-size:12px}#padsTip{bottom:172px}}
     `;
     document.head.appendChild(s);
@@ -189,12 +205,161 @@ export function createPads(ctx) {
     }
     boxEl.innerHTML = '';
     const closeBtn = el('button', { class: 'ph-btn', style: 'min-height:36px;padding:0 10px', onclick: () => toggleRobots(false) }, '✕');
-    const slotsTxt = rb ? `${rb.equipped.length}/${rb.slots} equipped (max ${RMOD.MAX_SLOTS})` : 'Loading…';
+    const slotsTxt = rb ? `${rb.equipped.length}/${rb.slots} robots · Prestige ${st.prestige} (×${st.prestigeMult})` : 'Loading…';
     boxEl.append(el('div', { class: 'rb-hdr' },
-      el('div', {}, el('b', { style: 'font-size:15px' }, '🤖 Tower-Wide Robot Team'), el('div', { class: 'rb-meta' }, `${slotsTxt} · Survives Prestige`)),
+      el('div', {}, el('b', { style: 'font-size:15px' }, '🤖 Robot & Tower Kiosk'), el('div', { class: 'rb-meta' }, `${slotsTxt} · Survives Prestige`)),
       closeBtn
     ));
+
+    // Clean 2-tab navigation inside the in-world kiosk drawer (no #padsHud top bar!)
+    const draftReady = rb && ((rb.pendingDraft && rb.pendingDraft.length) || rb.draftsAvailable > 0);
+    const tabRobo = el('button', {
+      class: 'rb-tab' + (st.kioskTab !== 'tower' ? ' active' : ''),
+      onclick: () => { st.kioskTab = 'robots'; renderRobots(); },
+    }, draftReady ? '🤖 Robots & Perks 🎴' : '🤖 Robots & Perks');
+    const tabTower = el('button', {
+      class: 'rb-tab' + (st.kioskTab === 'tower' ? ' active' : ''),
+      onclick: () => { st.kioskTab = 'tower'; renderRobots(); },
+    }, st.canPrestige ? '🏛️ Tower & Prestige ★' : '🏛️ Tower & Prestige');
+    boxEl.append(el('div', { class: 'rb-tabs' }, tabRobo, tabTower));
+
+    if (st.kioskTab === 'tower') {
+      // ---- TAB 2: Tower Upgrades, Prestige (+50 Floors), Auto-Build & Starting-Floor Skip (R51) ----
+      const statBar = el('div', { class: 'rb-stat-bar' },
+        el('div', { class: 'rb-stat' }, el('div', { class: 'rb-meta' }, 'Floors Unlocked'), el('b', {}, `${st.unlockedFloors} / ${st.maxFloors}`)),
+        el('div', { class: 'rb-stat' }, el('div', { class: 'rb-meta' }, 'Prestige Bonus'), el('b', { style: 'color:#fde047' }, `P${st.prestige} · ×${st.prestigeMult}`)),
+        el('div', { class: 'rb-stat' }, el('div', { class: 'rb-meta' }, 'Tower Cash'), el('b', { style: 'color:#4ade80' }, `$${fmt(st.cash)}`)),
+        el('div', { class: 'rb-stat' }, el('div', { class: 'rb-meta' }, 'Total Income'), el('b', { style: 'color:#38bdf8' }, `+$${fmt(st.income)}/s`))
+      );
+      boxEl.append(statBar);
+
+      // 1. Prestige (+50 Floors)
+      const nextPMult = PADS.prestigeMult(st.prestige + 1);
+      const nextMaxF = st.maxFloors + PADS.PRESTIGE_FLOORS;
+      const skipNote = st.skipFloors > 0
+        ? `Starts next run at Floor ${1 + st.skipFloors} (Floors 1–${st.skipFloors} auto-completed!).`
+        : 'Keeps Robots, Perk Cards, Auto-Build & Starting-Floor Skip.';
+      const pBtn = el('button', {
+        class: 'ph-btn elev',
+        disabled: !st.canPrestige,
+        onclick: () => send({ t: 'padPrestige' }),
+      }, st.canPrestige ? `🌟 Prestige Now (→ ×${nextPMult})` : `Complete ${PADS.PRESTIGE_MIN_FLOORS} Floors to Prestige`);
+      boxEl.append(el('div', { class: 'rb-upg-card', style: 'border-color:rgba(250,204,21,.45)' },
+        el('div', { class: 'rb-upg-row' },
+          el('div', {},
+            el('div', { class: 'rb-name', style: 'font-size:13px;color:#fde047' }, `🌟 Prestige (+${PADS.PRESTIGE_FLOORS} Max Floors)`),
+            el('div', { class: 'rb-meta' }, `Raises cap to ${nextMaxF} floors & ×${nextPMult} permanent income. ${skipNote}`)
+          ),
+          pBtn
+        )
+      ));
+
+      // 2. Auto-Build
+      const canAuto = st.cash + 1e-6 >= PADS.AUTOBUILD_COST;
+      const autoBtn = st.autoBuild
+        ? el('button', {
+            class: st.autoBuildOn ? 'ph-btn buy' : 'ph-btn',
+            onclick: () => send({ t: 'padToggleAutoBuild' }),
+          }, st.autoBuildOn ? '⚡ Auto-Build: ON' : '⚡ Auto-Build: OFF')
+        : el('button', {
+            class: 'ph-btn buy',
+            disabled: !canAuto,
+            onclick: () => send({ t: 'padBuyAutoBuild' }),
+          }, `Buy Auto-Build · $${fmt(PADS.AUTOBUILD_COST)}`);
+      boxEl.append(el('div', { class: 'rb-upg-card', style: 'border-color:rgba(56,189,248,.45)' },
+        el('div', { class: 'rb-upg-row' },
+          el('div', {},
+            el('div', { class: 'rb-name', style: 'font-size:13px;color:#38bdf8' }, '⚡ Auto-Build'),
+            el('div', { class: 'rb-meta' }, st.autoBuild
+              ? 'Owned (survives Prestige) · Cascades remembered pads automatically.'
+              : 'One-time upgrade that survives Prestige & cascades remembered pads.')
+          ),
+          autoBtn
+        )
+      ));
+
+      // 3. Starting-Floor Skip (R51)
+      const skipCost = st.nextSkipCost;
+      const canSkip = skipCost != null && st.cash + 1e-6 >= skipCost;
+      const skipBtn = skipCost != null
+        ? el('button', {
+            class: 'ph-btn buy',
+            disabled: !canSkip,
+            onclick: () => send({ t: 'padBuyFloorSkip' }),
+          }, `⏩ Buy Skip Lv.${st.skipFloors + 1} · $${fmt(skipCost)}`)
+        : el('button', { class: 'ph-btn', disabled: true }, `✓ MAX (Lv.${st.maxSkipFloors})`);
+      boxEl.append(el('div', { class: 'rb-upg-card', style: 'border-color:rgba(168,85,247,.45)' },
+        el('div', { class: 'rb-upg-row' },
+          el('div', {},
+            el('div', { class: 'rb-name', style: 'font-size:13px;color:#c084fc' }, `⏩ Starting-Floor Skip (Lv.${st.skipFloors}/${st.maxSkipFloors})`),
+            el('div', { class: 'rb-meta' }, st.skipFloors > 0
+              ? `Future prestiges start on Floor ${1 + st.skipFloors} with Floors 1–${st.skipFloors} auto-completed!`
+              : 'Start future prestiges at higher floors with earlier floors auto-completed!')
+          ),
+          skipBtn
+        )
+      ));
+
+      boxEl.classList.remove('hidden');
+      return;
+    }
+
     if (!rb) { boxEl.classList.remove('hidden'); return; }
+
+    // ---- TAB 1: Milestone Team Perk Card Drafts (R49) + Live Conveyor + Robot Squad ----
+    const draftBox = el('div', { class: 'rb-draft' });
+    const pending = Array.isArray(rb.pendingDraft) && rb.pendingDraft.length ? rb.pendingDraft : null;
+    if (pending) {
+      draftBox.append(
+        el('div', { class: 'rb-name', style: 'font-size:13px;color:#e9d5ff' }, '🎴 Team Perk Card Draft — Pick 1 of 3 (Stacks & Survives Prestige!)'),
+        el('div', { class: 'rb-meta' }, 'Choose a permanent team-wide perk card:')
+      );
+      const pGrid = el('div', { class: 'rb-perk-grid' });
+      for (const cid of pending) {
+        const cdef = RMOD.perkById && RMOD.perkById(cid);
+        if (!cdef) continue;
+        const pickB = el('button', {
+          class: 'ph-btn buy',
+          style: 'min-height:36px;margin-top:auto;font-size:12px',
+          onclick: () => send({ t: 'roboPickCard', cardId: cdef.id }),
+        }, 'Pick Card');
+        pGrid.append(el('div', { class: 'rb-perk-card', style: `border-color:${cdef.color}` },
+          el('div', { class: 'rb-name', style: `color:${cdef.color}` }, `${cdef.icon} ${cdef.name}`),
+          el('div', { class: 'rb-meta' }, cdef.desc),
+          pickB
+        ));
+      }
+      draftBox.append(pGrid);
+    } else if (rb.draftsAvailable > 0) {
+      draftBox.append(el('div', { class: 'rb-upg-row' },
+        el('div', {},
+          el('div', { class: 'rb-name', style: 'font-size:13px;color:#e9d5ff' }, `🎴 Milestone Team Perk Draft Ready (${rb.draftsAvailable})`),
+          el('div', { class: 'rb-meta' }, 'Pick 1 of 3 permanent stacking perk cards!')
+        ),
+        el('button', {
+          class: 'ph-btn elev',
+          onclick: () => send({ t: 'roboDraft' }),
+        }, '🎴 Open Draft')
+      ));
+    } else {
+      draftBox.append(el('div', { class: 'rb-meta' },
+        `🎴 Team Perk Drafts: earned every ${RMOD.DRAFT_EVERY_FLOORS || 3} floors · Next draft at Floor ${rb.nextDraftFloor || 3}`
+      ));
+    }
+    const counts = (rb.cardTotals && rb.cardTotals.counts) || {};
+    const ownedCardIds = Object.keys(counts);
+    if (ownedCardIds.length) {
+      const badges = el('div', { class: 'rb-badges' });
+      for (const cid of ownedCardIds) {
+        const cdef = RMOD.perkById && RMOD.perkById(cid);
+        if (!cdef) continue;
+        badges.append(el('span', { class: 'rb-badge', style: `border-color:${cdef.color}` },
+          `${cdef.icon} ${cdef.name} ×${counts[cid]}`
+        ));
+      }
+      draftBox.append(badges);
+    }
+    boxEl.append(draftBox);
 
     // Live Lobby Robot Conveyor
     boxEl.append(el('div', { class: 'rb-sec' }, '🏭 Live Lobby Robot Conveyor'));
@@ -207,12 +372,13 @@ export function createPads(ctx) {
       const pwrPct = Math.round((typeof o.power === 'number' ? o.power : def.basePower) * 100);
       const scopeName = def.theme === 'all' ? 'All Floors' : ((PADS.THEMES[def.theme] && PADS.THEMES[def.theme].name) || def.theme);
       const boostTxt = `+${pwrPct}% ${scopeName}`;
+      const priceLabel = (o.baseCost && o.cost < o.baseCost) ? `$${fmt(o.cost)} (↓)` : `$${fmt(o.cost)}`;
       const buyB = el('button', {
         class: 'ph-btn buy',
         style: 'min-height:38px;margin-top:auto;font-size:12px',
         disabled: !can,
         onclick: () => send({ t: 'roboBuy', cid: o.cid }),
-      }, `$${fmt(o.cost)}`);
+      }, priceLabel);
       conv.append(el('div', { class: 'rb-card', style: `border-color:${rar.color}` },
         el('div', { class: 'rb-name', style: `color:${rar.color}` }, `${def.icon || rar.icon} ${def.name}`),
         el('div', { class: 'rb-meta' }, `${rar.name} · ${boostTxt}`),
@@ -1200,6 +1366,168 @@ export function createPads(ctx) {
         break;
       }
 
+      case 'volcanicConduit': {
+        // 🌋 Theme 7: Magma Forge — glowing magma pillar & rising lava rings
+        const bx = ax, bz = az;
+        const foot = cyl(3.0, 3.25, 0.24, M('#1c0d0c', 0.5, 0.4), 8); foot.position.set(bx, 0.12, bz);
+        const plinth = cyl(2.6, 2.85, 0.42, M('#2b1412', 0.42, 0.52), 8); plinth.position.set(bx, 0.44, bz);
+        const rim = cyl(2.68, 2.68, 0.09, G('#ef4444', 1.2), 16); rim.position.set(bx, 0.68, bz);
+        const pillar = cyl(0.68, 0.85, 4.4, G('#f97316', 1.8), 16); pillar.position.set(bx, 2.88, bz);
+        const core = cyl(0.38, 0.48, 4.6, G('#fef08a', 2.0), 12); core.position.set(bx, 2.92, bz);
+        const rings = [];
+        for (let i = 0; i < 3; i++) {
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55 + i * 0.25, 0.11, 10, 28), G(i % 2 ? '#facc15' : '#ef4444', 1.55));
+          ring.rotation.x = Math.PI / 2;
+          ring.position.set(bx, 1.4 + i * 1.2, bz);
+          g.add(ring);
+          rings.push({ mesh: ring, phase: i * 2.1, baseY: 1.4 + i * 1.2 });
+        }
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+          const pylon = box(0.42, 4.5, 0.42, M('#1f2937', 0.4, 0.65));
+          pylon.position.set(bx + Math.cos(a) * 2.35, 2.55, bz + Math.sin(a) * 2.35);
+          const tip = box(0.28, 0.35, 0.28, G('#f97316', 1.4));
+          tip.position.set(bx + Math.cos(a) * 2.35, 4.95, bz + Math.sin(a) * 2.35);
+          g.add(pylon, tip);
+        }
+        g.add(foot, plinth, rim, pillar, core);
+        if (!isGhost) {
+          const pl = new THREE.PointLight('#f97316', 3.8, 25);
+          pl.position.set(bx, 3.0, bz + 0.9);
+          g.add(pl);
+          st.setpieceAnim = { kind: 'magma', pillar, rings, light: pl };
+        }
+        break;
+      }
+
+      case 'biolumeCanopy': {
+        // 🍄 Theme 8: Biolume Grotto — giant glowing mushroom tree & floating spores
+        const bx = ax, bz = az;
+        const foot = cyl(3.0, 3.2, 0.22, M('#0b2022', 0.65, 0.2), 14); foot.position.set(bx, 0.11, bz);
+        const moss = cyl(2.7, 2.9, 0.34, M('#115e59', 0.72, 0.15), 14); moss.position.set(bx, 0.38, bz);
+        const stalk = cyl(0.42, 0.68, 2.8, M('#99f6e4', 0.45, 0.25), 14); stalk.position.set(bx, 1.85, bz);
+        const gills = cyl(2.15, 0.48, 0.45, G('#2dd4bf', 1.45), 18); gills.position.set(bx, 3.25, bz);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(2.35, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), M('#0d9488', 0.4, 0.3));
+        cap.scale.set(1, 0.68, 1);
+        cap.position.set(bx, 3.35, bz);
+        // Glowing spots on the giant mushroom cap
+        const capGroup = new THREE.Group();
+        capGroup.position.set(bx, 3.35, bz);
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          const spot = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), G(i % 2 ? '#c084fc' : '#5eead4', 1.65));
+          spot.position.set(Math.cos(a) * 1.45, 0.95, Math.sin(a) * 1.45);
+          capGroup.add(spot);
+        }
+        const spores = new THREE.Group();
+        spores.position.set(bx, 2.6, bz);
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2;
+          const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), G(i % 2 ? '#5eead4' : '#e879f9', 1.85));
+          sp.position.set(Math.cos(a) * (1.4 + (i % 3) * 0.45), (i % 4 - 1.5) * 0.6, Math.sin(a) * (1.4 + (i % 3) * 0.45));
+          spores.add(sp);
+        }
+        g.add(foot, moss, stalk, gills, cap, capGroup, spores);
+        if (!isGhost) {
+          const pl = new THREE.PointLight('#2dd4bf', 3.6, 25);
+          pl.position.set(bx, 3.2, bz + 0.9);
+          g.add(pl);
+          st.setpieceAnim = { kind: 'biolume', capGroup, spores, light: pl };
+        }
+        break;
+      }
+
+      case 'grandOrrery': {
+        // ⚙️ Theme 9: Clockwork Spire — giant meshing brass gears & orbiting planets
+        const bx = ax, bz = az;
+        const foot = cyl(3.05, 3.22, 0.22, M('#1c130b', 0.45, 0.5), 16); foot.position.set(bx, 0.11, bz);
+        const plinth = cyl(2.7, 2.9, 0.40, M('#451a03', 0.38, 0.6), 16); plinth.position.set(bx, 0.42, bz);
+        const brassRim = cyl(2.78, 2.78, 0.10, B('#f59e0b'), 16); brassRim.position.set(bx, 0.65, bz);
+        const gears = [];
+        const mkGear = (rad, x, y, z, col, speed) => {
+          const gg = new THREE.Group();
+          gg.position.set(x, y, z);
+          const disc = cyl(rad, rad, 0.16, B(col), 16);
+          const hub = cyl(rad * 0.3, rad * 0.3, 0.24, G('#fef08a', 1.2), 12);
+          gg.add(disc, hub);
+          for (let t = 0; t < 8; t++) {
+            const a = (t / 8) * Math.PI * 2;
+            const tooth = box(0.24, 0.16, 0.24, B(col));
+            tooth.position.set(Math.cos(a) * (rad + 0.08), 0, Math.sin(a) * (rad + 0.08));
+            tooth.rotation.y = -a;
+            gg.add(tooth);
+          }
+          g.add(gg);
+          gears.push({ mesh: gg, speed });
+        };
+        mkGear(1.15, bx - 1.15, 0.85, bz + 0.15, '#d97706', 1.2);
+        mkGear(0.95, bx + 1.05, 0.85, bz - 0.15, '#f59e0b', -1.45);
+        mkGear(0.75, bx, 1.15, bz - 0.85, '#b45309', 1.8);
+
+        const spire = cyl(0.18, 0.28, 2.4, B('#d97706'), 12); spire.position.set(bx, 1.85, bz);
+        const sun = new THREE.Mesh(new THREE.SphereGeometry(0.58, 16, 14), G('#fbbf24', 1.9)); sun.position.set(bx, 3.25, bz);
+        const orrery = new THREE.Group();
+        orrery.position.set(bx, 3.25, bz);
+        const pCols = ['#38bdf8', '#f43f5e', '#4ade80'];
+        for (let i = 0; i < 3; i++) {
+          const rad = 1.15 + i * 0.55;
+          const track = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.035, 8, 32), B('#f59e0b'));
+          track.rotation.x = Math.PI / 2;
+          const arm = new THREE.Group();
+          const planet = new THREE.Mesh(new THREE.SphereGeometry(0.20 + i * 0.04, 12, 10), G(pCols[i], 1.45));
+          planet.position.set(rad, (i - 1) * 0.22, 0);
+          arm.add(planet);
+          orrery.add(track, arm);
+          gears.push({ mesh: arm, speed: (1.5 - i * 0.35) * (i % 2 ? -1 : 1) });
+        }
+        g.add(foot, plinth, brassRim, spire, sun, orrery);
+        if (!isGhost) {
+          const pl = new THREE.PointLight('#fbbf24', 3.6, 25);
+          pl.position.set(bx, 3.4, bz + 0.9);
+          g.add(pl);
+          st.setpieceAnim = { kind: 'clockwork', gears, sun, light: pl };
+        }
+        break;
+      }
+
+      case 'mainframeCore': {
+        // 🌐 Theme 10: Cyber Vault — hovering holographic cube matrix & rising data streams
+        const bx = ax, bz = az;
+        const foot = box(6.3, 0.20, 3.1, M('#050b14', 0.38, 0.65)); foot.position.set(bx, 0.10, bz);
+        const plinth = box(5.9, 0.36, 2.75, M('#0c192c', 0.30, 0.72)); plinth.position.set(bx, 0.38, bz);
+        const rim = box(6.0, 0.08, 2.85, G('#06b6d4', 1.35)); rim.position.set(bx, 0.59, bz);
+        const outerMat = isGhost ? ghostMat : new THREE.MeshBasicMaterial({ color: '#22d3ee', wireframe: true });
+        const outerCube = new THREE.Mesh(new THREE.BoxGeometry(1.95, 1.95, 1.95), outerMat);
+        outerCube.position.set(bx, 2.85, bz);
+        const innerCube = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.95), G('#a855f7', 1.75));
+        innerCube.position.set(bx, 2.85, bz);
+        const subCubes = new THREE.Group();
+        subCubes.position.set(bx, 2.85, bz);
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          const sc = box(0.32, 0.32, 0.32, G(i % 2 ? '#22d3ee' : '#4ade80', 1.55));
+          sc.position.set(Math.cos(a) * 1.95, Math.sin(i * 1.5) * 0.75, Math.sin(a) * 1.95);
+          subCubes.add(sc);
+        }
+        const streams = [];
+        for (let i = 0; i < 4; i++) {
+          const sx = bx + (i < 2 ? -2.45 : 2.45);
+          const sz = bz + (i % 2 === 0 ? -0.85 : 0.85);
+          const col = box(0.24, 4.4, 0.24, M('#0f172a', 0.3, 0.7)); col.position.set(sx, 2.55, sz);
+          const pulse = box(0.30, 0.65, 0.30, G(i % 2 ? '#06b6d4' : '#4ade80', 1.8)); pulse.position.set(sx, 1.2, sz);
+          g.add(col, pulse);
+          streams.push({ mesh: pulse, phase: i * 1.5 });
+        }
+        g.add(foot, plinth, rim, outerCube, innerCube, subCubes);
+        if (!isGhost) {
+          const pl = new THREE.PointLight('#06b6d4', 3.8, 26);
+          pl.position.set(bx, 3.0, bz + 1.0);
+          g.add(pl);
+          st.setpieceAnim = { kind: 'cyber', outerCube, innerCube, subCubes, streams, light: pl };
+        }
+        break;
+      }
+
       default: {
         const b0 = box(1.2, 1.2, 1.2, M('#64748b')); b0.position.set(ax, 0.6, az); g.add(b0);
       }
@@ -1337,8 +1665,9 @@ export function createPads(ctx) {
     // Touch / proximity action button
     if (st.nearKiosk) {
       const rb = st.robots;
+      const draftTag = rb && ((rb.pendingDraft && rb.pendingDraft.length) || rb.draftsAvailable > 0) ? ' · 🎴 Perk Draft!' : '';
       const eqTxt = rb ? ` (${rb.equipped.length}/${rb.slots})` : '';
-      st.hud.actBtn.textContent = `🤖 Robot Conveyor${eqTxt}`;
+      st.hud.actBtn.textContent = `🤖 Robot & Tower Kiosk${eqTxt}${draftTag}`;
       st.hud.actBtn.className = 'ph-btn robo';
       st.hud.actBtn.disabled = false;
       st.hud.tip.classList.remove('hidden');
@@ -1388,6 +1717,10 @@ export function createPads(ctx) {
     bloom: new THREE.DodecahedronGeometry(0.21, 1),
     ice: new THREE.IcosahedronGeometry(0.23, 0),
     orb: new THREE.SphereGeometry(0.20, 10, 8),
+    lava: new THREE.DodecahedronGeometry(0.23, 0),
+    spore: new THREE.SphereGeometry(0.21, 10, 8),
+    gear: new THREE.CylinderGeometry(0.22, 0.22, 0.10, 8),
+    cube: new THREE.BoxGeometry(0.30, 0.30, 0.30),
   };
   const STAGE1_GEO = new THREE.BoxGeometry(0.42, 0.16, 0.24);
   const oreMatsCache = new Map();
@@ -1509,6 +1842,9 @@ export function createPads(ctx) {
       st.canPrestige = !!m.canPrestige;
       st.autoBuild = !!m.autoBuild;
       st.autoBuildOn = !!m.autoBuildOn;
+      if (Number.isInteger(m.skipFloors)) st.skipFloors = m.skipFloors;
+      if (Number.isInteger(m.maxSkipFloors)) st.maxSkipFloors = m.maxSkipFloors;
+      if (m.nextSkipCost !== undefined) st.nextSkipCost = m.nextSkipCost;
       st.themeId = m.theme || PADS.floorMeta(st.floor).themeId;
       st.themeMeta = m.themeMeta || PADS.floorMeta(st.floor);
       if (Array.isArray(m.floorSummaries)) st.floorSummaries = m.floorSummaries;
@@ -1544,7 +1880,7 @@ export function createPads(ctx) {
           toast(`${th.icon} Arrived at ${st.themeMeta.label}!`, 'good');
         }
       }
-      if (m.autoBuildBought) sfx('achievement');
+      if (m.autoBuildBought || m.floorSkipBought) sfx('achievement');
       if (m.embedded) {
         root.visible = true;
         syncScene();
@@ -1553,6 +1889,7 @@ export function createPads(ctx) {
       } else {
         syncScene();
       }
+      if (st.roboOpen) renderRobots();
 
       for (const pad of PADS.availablePads(st.owned, st.themeId)) {
         if (st.cash + 1e-6 >= PADS.padCost(pad, st.floor)) st.prevAffordable.add(pad.id);
@@ -1566,6 +1903,9 @@ export function createPads(ctx) {
       if (typeof m.canPrestige === 'boolean') st.canPrestige = m.canPrestige;
       if (typeof m.autoBuild === 'boolean') st.autoBuild = m.autoBuild;
       if (typeof m.autoBuildOn === 'boolean') st.autoBuildOn = m.autoBuildOn;
+      if (Number.isInteger(m.skipFloors)) st.skipFloors = m.skipFloors;
+      if (Number.isInteger(m.maxSkipFloors)) st.maxSkipFloors = m.maxSkipFloors;
+      if (m.nextSkipCost !== undefined) st.nextSkipCost = m.nextSkipCost;
       if (m.theme) st.themeId = m.theme;
       if (m.themeMeta) st.themeMeta = m.themeMeta;
       if (Array.isArray(m.floorSummaries)) st.floorSummaries = m.floorSummaries;
@@ -1599,9 +1939,11 @@ export function createPads(ctx) {
           ? `${pal.setpieceToast} Ride the Elevator up to ${nextTh.icon} Floor ${builtF + 2}!`
           : pal.setpieceToast;
         toast(msg, 'good');
+        if (m.unlockedNext) send({ t: 'roboState' });
       } else {
         sfx('buy');
       }
+      if (st.roboOpen) renderRobots();
     } else if (m.t === 'roboState') {
       st.robots = m;
       if (typeof m.cash === 'number') st.cash = m.cash;
@@ -1717,6 +2059,29 @@ export function createPads(ctx) {
         a.r2.rotation.y -= dt * 1.6; a.r2.rotation.z += dt * 1.4;
         a.r3.rotation.z -= dt * 1.3; a.r3.rotation.x += dt * 0.9;
         a.orb.scale.setScalar(1 + Math.sin(t * 5.0) * 0.12);
+      } else if (a.kind === 'magma') {
+        const pulse = 1 + Math.sin(t * 4.2) * 0.08;
+        a.pillar.scale.set(pulse, 1, pulse);
+        for (const r of a.rings) {
+          r.mesh.position.y = r.baseY + Math.sin(t * 2.6 + r.phase) * 0.25;
+          r.mesh.rotation.z += dt * 1.1;
+        }
+      } else if (a.kind === 'biolume') {
+        a.capGroup.rotation.y += dt * 0.35;
+        a.spores.rotation.y -= dt * 0.65;
+        a.spores.position.y = 2.6 + Math.sin(t * 1.8) * 0.22;
+      } else if (a.kind === 'clockwork') {
+        for (const gr of a.gears) gr.mesh.rotation.y += dt * gr.speed;
+        a.sun.scale.setScalar(1 + Math.sin(t * 3.2) * 0.07);
+      } else if (a.kind === 'cyber') {
+        a.outerCube.rotation.x += dt * 0.65;
+        a.outerCube.rotation.y += dt * 0.9;
+        a.innerCube.rotation.y -= dt * 1.5;
+        a.innerCube.rotation.z += dt * 1.1;
+        a.subCubes.rotation.y += dt * 0.85;
+        for (const strm of a.streams) {
+          strm.mesh.position.y = 0.9 + ((t * 1.6 + strm.phase) % 3.6);
+        }
       }
     }
 

@@ -10,8 +10,16 @@
   const BASE_ORE = 10;      // $10 per base unit on Floor 1
   const BUY_RADIUS = 2.6;   // server-authoritative max distance (m) from pad center
   const PRESTIGE_FLOORS = 50;     // each prestige raises max tower height by +50 floors (50 -> 100 -> 150...)
-  const PRESTIGE_MIN_FLOORS = 6;  // must complete 1 full 6-theme cycle (unlockedFloors > 6) to prestige
+  const PRESTIGE_MIN_FLOORS = 6;  // must complete 6 floors to prestige
   const AUTOBUILD_COST = 250000;  // expensive one-time upgrade; survives prestige & cascades remembered pads
+  const FLOOR_SKIP_BASE_COST = 500000; // R51: expensive prestige upgrade to start future prestiges higher
+  const FLOOR_SKIP_MAX = 10;           // max 10 auto-completed starting floors (start on Floor 11)
+
+  function floorSkipCost(currentSkip) {
+    const lvl = Math.max(0, Math.floor(Number(currentSkip) || 0));
+    if (lvl >= FLOOR_SKIP_MAX) return null;
+    return Math.round(FLOOR_SKIP_BASE_COST * Math.pow(4, lvl));
+  }
 
   function prestigeMult(prestige) {
     const p = Math.max(0, Math.floor(Number(prestige) || 0));
@@ -661,8 +669,435 @@
       build: { at: [0.0, -9.2], kind: 'singularityRing' } },
   ];
 
-  // Ordered cycle of the 6 distinct floor themes (Floor 7+ enters Tier 2!)
-  const THEME_ORDER = ['foundry', 'crystal', 'arcade', 'garden', 'ice', 'quantum'];
+  // =========================================================================
+  // THEME 7: 🌋 MAGMA FORGE (22 pads)
+  // Choice: dual lava vents throughput vs superheated crucible value
+  // Set piece: Volcanic Conduit
+  // =========================================================================
+  const MAGMA_PADS = [
+    // Opening ($100 total)
+    { id: 'magma_tap', label: 'Magma Tap', kind: 'dropper', cost: 25, requires: [],
+      effect: { rate: 1 }, pos: [-7.5, 3.2],
+      desc: 'Taps raw volcanic magma slugs onto the basalt channel',
+      build: { at: [-7.2, 0.0], kind: 'dropper', prop: 'kHopper', color: '#ef4444' } },
+    { id: 'basalt_trough', label: 'Basalt Conveyor', kind: 'belt', cost: 35, requires: ['magma_tap'],
+      effect: { belt: 1 }, pos: [-1.5, 3.2],
+      desc: 'Channels molten slag across the forge floor',
+      build: { at: [0.0, 0.0], kind: 'belt', len: 15.2 } },
+    { id: 'obsidian_press', label: 'Obsidian Collector', kind: 'collector', cost: 40, requires: ['basalt_trough'],
+      effect: { collect: 1 }, pos: [5.0, 3.2],
+      desc: 'Casts & ships volcanic obsidian cores',
+      build: { at: [7.6, 0.0], kind: 'collector', prop: 'kMachineF', color: '#f97316' } },
+
+    // THE CHOICE (group: 'opening')
+    { id: 'vent_booster', label: 'Dual Lava Vents', kind: 'dropper', cost: 120, requires: ['obsidian_press'],
+      group: 'opening', effect: { rate: 1.25 }, pos: [-4.5, 3.2],
+      desc: 'Opens pressurized lava vents (+1.25 slugs/s)',
+      build: { at: [-4.4, 0.0], kind: 'dropper', prop: 'kSilo', color: '#fb7185' } },
+    { id: 'crucible_kiln', label: 'Crucible Kiln', kind: 'furnace', cost: 170, requires: ['obsidian_press'],
+      group: 'opening', effect: { valueMult: 1.85 }, pos: [1.5, 3.2],
+      desc: 'Superheats magma into pure fire-glass (x1.85 value)',
+      build: { at: [0.2, 0.0], kind: 'furnace', prop: 'kMachineW', color: '#dc2626' } },
+
+    // Mid-floor production & upgraders
+    { id: 'fissure_injector', label: 'Fissure Injector', kind: 'dropper', cost: 275, requires: ['vent_booster'],
+      effect: { rate: 1.2 }, pos: [-7.6, -3.4],
+      desc: 'Pumps deep mantle ore streams (+1.2/s)',
+      build: { at: [-1.8, 0.0], kind: 'dropper', prop: 'kTank', color: '#f97316' } },
+    { id: 'obsidian_cutter', label: 'Obsidian Cutter', kind: 'upgrader', cost: 400, requires: ['crucible_kiln'],
+      effect: { valueMult: 1.45 }, pos: [8.0, 3.2],
+      desc: 'Carves razor-edged volcanic shards (x1.45 value)',
+      build: { at: [2.6, 0.0], kind: 'upgrader', prop: 'kMachine', color: '#fb923c' } },
+    { id: 'pyro_rollers', label: 'Pyro Drive Rollers', kind: 'belt', cost: 490, requires: ['fissure_injector'],
+      effect: { rate: 0.75 }, pos: [-1.6, -3.4],
+      desc: 'Thermal-jet conveyor acceleration (+0.75/s)',
+      build: { at: [0.0, 0.0], kind: 'turboBelt', prop: 'kCog' } },
+    { id: 'magma_temper', label: 'Brimstone Temper', kind: 'upgrader', cost: 635, requires: ['obsidian_cutter'],
+      effect: { valueMult: 1.4 }, pos: [-4.6, -3.4],
+      desc: 'Tempers volcanic alloys in flame (x1.4 value)',
+      build: { at: [4.4, 0.0], kind: 'upgrader', prop: 'kMachineF', color: '#f59e0b' } },
+    { id: 'caldera_hopper', label: 'Caldera Hopper', kind: 'dropper', cost: 790, requires: ['pyro_rollers'],
+      effect: { rate: 1.55 }, pos: [4.8, -3.4],
+      desc: 'High-pressure caldera ore feed (+1.55/s)',
+      build: { at: [-5.8, -1.55], kind: 'dropperSide', prop: 'kHopper', color: '#ef4444' } },
+    { id: 'sulfur_bath', label: 'Sulfur Quench Arch', kind: 'upgrader', cost: 950, requires: ['magma_temper'],
+      effect: { valueMult: 1.4 }, pos: [1.6, -3.4],
+      desc: 'Infuses crystalline brimstone glaze (x1.4 value)',
+      build: { at: [5.9, 0.0], kind: 'upgrader', prop: 'kTank', color: '#facc15' } },
+    { id: 'lava_silo', label: 'Mantle Core Silo', kind: 'dropper', cost: 1640, requires: ['caldera_hopper'],
+      effect: { rate: 2.1 }, pos: [-5.8, -6.4],
+      desc: 'Colossal subterranean magma hopper (+2.1/s)',
+      build: { at: [-3.2, -1.55], kind: 'dropperSide', prop: 'kSilo', color: '#b91c1c' } },
+    { id: 'core_overheat', label: 'Solar-Core Kiln', kind: 'upgrader', cost: 2480, requires: ['sulfur_bath', 'lava_silo'],
+      effect: { valueMult: 1.45 }, pos: [5.8, -6.4],
+      desc: 'Ignites white-hot geothermal surge (x1.45 value)',
+      build: { at: [1.4, -1.55], kind: 'upgraderSide', prop: 'generator', color: '#fb7185' } },
+
+    // Decor (8 pads)
+    { id: 'basalt_walls', label: 'Basalt Bulkheads', kind: 'decor', cost: 190, requires: ['crucible_kiln'],
+      effect: { decorMult: 0.08 }, pos: [-9.8, 1.4],
+      desc: 'Heat-shielded volcanic wall armor (+8% floor value · wakes up room)',
+      build: { at: [-11.4, 0.0], kind: 'wallsN' } },
+    { id: 'forge_girders', label: 'Obsidian Girders', kind: 'decor', cost: 235, requires: ['basalt_walls'],
+      effect: { decorMult: 0.08 }, pos: [9.8, 1.4],
+      desc: 'Glowing ember-veined side struts (+8% floor value · wakes up room)',
+      build: { at: [11.4, 0.0], kind: 'wallsSide' } },
+    { id: 'ember_lamps', label: 'Ember Floodlights', kind: 'decor', cost: 275, requires: ['basalt_walls'],
+      effect: { decorMult: 0.09 }, pos: [-9.4, 5.8],
+      desc: 'Radiant volcanic ceiling lamps (+9% floor value · wakes up room)',
+      build: { at: [0.0, 0.0], kind: 'lights' } },
+    { id: 'lava_lanes', label: 'Thermal Safety Lanes', kind: 'decor', cost: 315, requires: ['obsidian_press'],
+      effect: { decorMult: 0.07, speedMult: 0.08 }, pos: [3.2, 6.2],
+      desc: 'Glowing magma guide tracks (+7% value & +8% belt speed)',
+      build: { at: [0.0, 0.0], kind: 'markings' } },
+    { id: 'thermal_vents', label: 'Geothermal Vents', kind: 'decor', cost: 370, requires: ['crucible_kiln'],
+      effect: { decorMult: 0.09, speedMult: 0.06 }, pos: [-6.0, 6.2],
+      desc: 'Spinning volcanic draft turbines (+9% value & +6% belt speed)',
+      build: { at: [-9.2, -8.5], kind: 'exhaust' } },
+    { id: 'magma_pipes', label: 'Lava Manifolds', kind: 'decor', cost: 450, requires: ['thermal_vents'],
+      effect: { decorMult: 0.08, speedMult: 0.06 }, pos: [-2.8, 6.2],
+      desc: 'Overhead pressurized magma pipes (+8% value & +6% belt speed)',
+      build: { at: [0.0, -4.5], kind: 'pipes' } },
+    { id: 'seismic_console', label: 'Seismic Console', kind: 'decor', cost: 700, requires: ['obsidian_cutter'],
+      effect: { decorMult: 0.09, robotSynergy: 0.14 }, pos: [9.4, 5.8],
+      desc: 'Volcanic pressure telemetry desk (+9% value & +14% Robot synergy)',
+      build: { at: [-9.2, 6.8], kind: 'controlDesk', prop: 'kScreen' } },
+    { id: 'slag_racks', label: 'Obsidian Vaults', kind: 'decor', cost: 900, requires: ['magma_temper'],
+      effect: { decorMult: 0.10, robotSynergy: 0.14 }, pos: [9.4, -6.4],
+      desc: 'Refined volcanic ingot stacks (+10% value & +14% Robot synergy)',
+      build: { at: [9.6, -2.0], kind: 'ingotRacks', prop: 'kBox' } },
+
+    // Set piece
+    { id: 'volcanic_conduit', label: 'Volcanic Conduit', kind: 'setpiece', cost: 5100,
+      requires: ['core_overheat', 'thermal_vents', 'slag_racks'],
+      effect: { setpieceMult: 2.0 }, pos: [0.0, -6.4],
+      desc: 'Ignites a glowing magma pillar & lava rings (x2 floor output)',
+      build: { at: [0.0, -9.2], kind: 'volcanicConduit' } },
+  ];
+
+  // =========================================================================
+  // THEME 8: 🍄 BIOLUME GROTTO (22 pads)
+  // Choice: rapid spore clusters vs bioluminescent fermenter value
+  // Set piece: Biolume Canopy
+  // =========================================================================
+  const BIOLUME_PADS = [
+    // Opening ($100 total)
+    { id: 'spore_cap', label: 'Spore Cap Emitter', kind: 'dropper', cost: 25, requires: [],
+      effect: { rate: 1 }, pos: [-7.5, 3.2],
+      desc: 'Drops glowing cavern spores onto the mycelium line',
+      build: { at: [-7.2, 0.0], kind: 'dropper', prop: 'kHopper', color: '#14b8a6' } },
+    { id: 'mycelium_track', label: 'Mycelium Flume', kind: 'belt', cost: 35, requires: ['spore_cap'],
+      effect: { belt: 1 }, pos: [-1.5, 3.2],
+      desc: 'Carries luminous fungi pods through the grotto',
+      build: { at: [0.0, 0.0], kind: 'belt', len: 15.2 } },
+    { id: 'nectar_siphon', label: 'Spore Siphon', kind: 'collector', cost: 40, requires: ['mycelium_track'],
+      effect: { collect: 1 }, pos: [5.0, 3.2],
+      desc: 'Extracts & sells pure bioluminescent nectar',
+      build: { at: [7.6, 0.0], kind: 'collector', prop: 'kMachineW', color: '#2dd4bf' } },
+
+    // THE CHOICE (group: 'opening')
+    { id: 'spore_cluster', label: 'Spore Cluster Bed', kind: 'dropper', cost: 115, requires: ['nectar_siphon'],
+      group: 'opening', effect: { rate: 1.25 }, pos: [-4.5, 3.2],
+      desc: 'Sprouts dense twin spore clusters (+1.25 spores/s)',
+      build: { at: [-4.4, 0.0], kind: 'dropper', prop: 'kTank', color: '#2dd4bf' } },
+    { id: 'lumen_fermenter', label: 'Lumen Fermenter', kind: 'furnace', cost: 170, requires: ['nectar_siphon'],
+      group: 'opening', effect: { valueMult: 1.85 }, pos: [1.5, 3.2],
+      desc: 'Cultures glowing rare truffle strains (x1.85 value)',
+      build: { at: [0.2, 0.0], kind: 'furnace', prop: 'kMachineW', color: '#0d9488' } },
+
+    // Mid-floor production & upgraders
+    { id: 'glow_fungi', label: 'Cavern Toadstools', kind: 'dropper', cost: 270, requires: ['spore_cluster'],
+      effect: { rate: 1.2 }, pos: [-7.6, -3.4],
+      desc: 'Harvests giant glowing cavern caps (+1.2/s)',
+      build: { at: [-1.8, 0.0], kind: 'dropper', prop: 'kSilo', color: '#34d399' } },
+    { id: 'enzyme_arch', label: 'Enzyme Mist Arch', kind: 'upgrader', cost: 395, requires: ['lumen_fermenter'],
+      effect: { valueMult: 1.45 }, pos: [8.0, 3.2],
+      desc: 'Catalyzes neon bio-luminescence (x1.45 value)',
+      build: { at: [2.6, 0.0], kind: 'upgrader', prop: 'kMachine', color: '#38bdf8' } },
+    { id: 'drift_current', label: 'Spore Current Drive', kind: 'belt', cost: 485, requires: ['glow_fungi'],
+      effect: { rate: 0.75 }, pos: [-1.6, -3.4],
+      desc: 'Accelerates cavern mist flow (+0.75/s)',
+      build: { at: [0.0, 0.0], kind: 'turboBelt', prop: 'kCog' } },
+    { id: 'phosphor_mist', label: 'Phosphor Chamber', kind: 'upgrader', cost: 630, requires: ['enzyme_arch'],
+      effect: { valueMult: 1.4 }, pos: [-4.6, -3.4],
+      desc: 'Coats pods in radiant phosphor dew (x1.4 value)',
+      build: { at: [4.4, 0.0], kind: 'upgrader', prop: 'kMachineF', color: '#a855f7' } },
+    { id: 'deep_mycelium', label: 'Deep Mycelium Pod', kind: 'dropper', cost: 785, requires: ['drift_current'],
+      effect: { rate: 1.55 }, pos: [4.8, -3.4],
+      desc: 'Taps ancient underground fungal veins (+1.55/s)',
+      build: { at: [-5.8, -1.55], kind: 'dropperSide', prop: 'kHopper', color: '#06b6d4' } },
+    { id: 'biolum_distiller', label: 'Biolum Distiller', kind: 'upgrader', cost: 945, requires: ['phosphor_mist'],
+      effect: { valueMult: 1.4 }, pos: [1.6, -3.4],
+      desc: 'Concentrates glowing elixir essence (x1.4 value)',
+      build: { at: [5.9, 0.0], kind: 'upgrader', prop: 'kTank', color: '#22d3ee' } },
+    { id: 'canopy_pod', label: 'Giant Spore Silo', kind: 'dropper', cost: 1630, requires: ['deep_mycelium'],
+      effect: { rate: 2.1 }, pos: [-5.8, -6.4],
+      desc: 'Rains high-yield luminescent spores (+2.1/s)',
+      build: { at: [-3.2, -1.55], kind: 'dropperSide', prop: 'kSilo', color: '#10b981' } },
+    { id: 'aurora_bloom_amp', label: 'Twilight Bloom Gate', kind: 'upgrader', cost: 2470, requires: ['biolum_distiller', 'canopy_pod'],
+      effect: { valueMult: 1.45 }, pos: [5.8, -6.4],
+      desc: 'Triggers full-grotto biolum bloom (x1.45 value)',
+      build: { at: [1.4, -1.55], kind: 'upgraderSide', prop: 'generator', color: '#c084fc' } },
+
+    // Decor (8 pads)
+    { id: 'cavern_walls', label: 'Grotto Stone Walls', kind: 'decor', cost: 190, requires: ['lumen_fermenter'],
+      effect: { decorMult: 0.08 }, pos: [-9.8, 1.4],
+      desc: 'Luminous moss-veined cavern walls (+8% floor value · wakes up room)',
+      build: { at: [-11.4, 0.0], kind: 'wallsN' } },
+    { id: 'moss_ribs', label: 'Fungal Arches', kind: 'decor', cost: 235, requires: ['cavern_walls'],
+      effect: { decorMult: 0.08 }, pos: [9.8, 1.4],
+      desc: 'Bioluminescent side ribs (+8% floor value · wakes up room)',
+      build: { at: [11.4, 0.0], kind: 'wallsSide' } },
+    { id: 'spore_lanterns', label: 'Spore Lanterns', kind: 'decor', cost: 275, requires: ['cavern_walls'],
+      effect: { decorMult: 0.09 }, pos: [-9.4, 5.8],
+      desc: 'Bathes the grotto in teal twilight (+9% floor value · wakes up room)',
+      build: { at: [0.0, 0.0], kind: 'lights' } },
+    { id: 'glow_trails', label: 'Mycelium Trails', kind: 'decor', cost: 315, requires: ['nectar_siphon'],
+      effect: { decorMult: 0.07, speedMult: 0.08 }, pos: [3.2, 6.2],
+      desc: 'Glowing floor root pathways (+7% value & +8% belt speed)',
+      build: { at: [0.0, 0.0], kind: 'markings' } },
+    { id: 'gill_fans', label: 'Spore Aerators', kind: 'decor', cost: 365, requires: ['lumen_fermenter'],
+      effect: { decorMult: 0.09, speedMult: 0.06 }, pos: [-6.0, 6.2],
+      desc: 'Spinning spore-draft fans (+9% value & +6% belt speed)',
+      build: { at: [-9.2, -8.5], kind: 'exhaust' } },
+    { id: 'root_conduits', label: 'Nectar Conduits', kind: 'decor', cost: 445, requires: ['gill_fans'],
+      effect: { decorMult: 0.08, speedMult: 0.06 }, pos: [-2.8, 6.2],
+      desc: 'Overhead glowing sap conduits (+8% value & +6% belt speed)',
+      build: { at: [0.0, -4.5], kind: 'pipes' } },
+    { id: 'mycology_desk', label: 'Mycology Desk', kind: 'decor', cost: 695, requires: ['enzyme_arch'],
+      effect: { decorMult: 0.09, robotSynergy: 0.14 }, pos: [9.4, 5.8],
+      desc: 'Spore lab telemetry terminal (+9% value & +14% Robot synergy)',
+      build: { at: [-9.2, 6.8], kind: 'controlDesk', prop: 'kScreen' } },
+    { id: 'spore_jars', label: 'Elixir Specimen Racks', kind: 'decor', cost: 895, requires: ['phosphor_mist'],
+      effect: { decorMult: 0.10, robotSynergy: 0.14 }, pos: [9.4, -6.4],
+      desc: 'Prized glowing spore canisters (+10% value & +14% Robot synergy)',
+      build: { at: [9.6, -2.0], kind: 'ingotRacks', prop: 'kBox' } },
+
+    // Set piece
+    { id: 'biolume_canopy', label: 'Biolume Canopy', kind: 'setpiece', cost: 5200,
+      requires: ['aurora_bloom_amp', 'gill_fans', 'spore_jars'],
+      effect: { setpieceMult: 2.0 }, pos: [0.0, -6.4],
+      desc: 'Blooms a giant glowing mushroom tree & floating spores (x2 output)',
+      build: { at: [0.0, -9.2], kind: 'biolumeCanopy' } },
+  ];
+
+  // =========================================================================
+  // THEME 9: ⚙️ CLOCKWORK SPIRE (22 pads)
+  // Choice: escapement speed vs tourbillon precision value
+  // Set piece: Grand Orrery
+  // =========================================================================
+  const CLOCKWORK_PADS = [
+    // Opening ($100 total)
+    { id: 'spring_hopper', label: 'Mainspring Hopper', kind: 'dropper', cost: 25, requires: [],
+      effect: { rate: 1 }, pos: [-7.5, 3.2],
+      desc: 'Dispenses stamped brass gears onto the track',
+      build: { at: [-7.2, 0.0], kind: 'dropper', prop: 'kHopper', color: '#d97706' } },
+    { id: 'gear_belt', label: 'Cogwheel Track', kind: 'belt', cost: 35, requires: ['spring_hopper'],
+      effect: { belt: 1 }, pos: [-1.5, 3.2],
+      desc: 'Drives precision clockwork across the spire',
+      build: { at: [0.0, 0.0], kind: 'belt', len: 15.2 } },
+    { id: 'chronometer_bin', label: 'Chronometer Vault', kind: 'collector', cost: 40, requires: ['gear_belt'],
+      effect: { collect: 1 }, pos: [5.0, 3.2],
+      desc: 'Assembles & sells fine brass timepieces',
+      build: { at: [7.6, 0.0], kind: 'collector', prop: 'kMachineF', color: '#f59e0b' } },
+
+    // THE CHOICE (group: 'opening')
+    { id: 'escapement_feed', label: 'Escapement Feeder', kind: 'dropper', cost: 120, requires: ['chronometer_bin'],
+      group: 'opening', effect: { rate: 1.25 }, pos: [-4.5, 3.2],
+      desc: 'Ticks out rapid twin cog streams (+1.25 cogs/s)',
+      build: { at: [-4.4, 0.0], kind: 'dropper', prop: 'kCog', color: '#fbbf24' } },
+    { id: 'tourbillon_press', label: 'Tourbillon Press', kind: 'furnace', cost: 170, requires: ['chronometer_bin'],
+      group: 'opening', effect: { valueMult: 1.85 }, pos: [1.5, 3.2],
+      desc: 'Crafts masterwork golden movements (x1.85 value)',
+      build: { at: [0.2, 0.0], kind: 'furnace', prop: 'kMachineW', color: '#b45309' } },
+
+    // Mid-floor production & upgraders
+    { id: 'pendulum_dropper', label: 'Pendulum Dispenser', kind: 'dropper', cost: 280, requires: ['escapement_feed'],
+      effect: { rate: 1.2 }, pos: [-7.6, -3.4],
+      desc: 'Swings precision brass springs onto the line (+1.2/s)',
+      build: { at: [-1.8, 0.0], kind: 'dropper', prop: 'kSilo', color: '#f59e0b' } },
+    { id: 'brass_polisher', label: 'Filigree Polisher', kind: 'upgrader', cost: 405, requires: ['tourbillon_press'],
+      effect: { valueMult: 1.45 }, pos: [8.0, 3.2],
+      desc: 'Engraves ornate watchmaker filigree (x1.45 value)',
+      build: { at: [2.6, 0.0], kind: 'upgrader', prop: 'kMachine', color: '#fde047' } },
+    { id: 'mainspring_drive', label: 'Flywheel Overdrive', kind: 'belt', cost: 495, requires: ['pendulum_dropper'],
+      effect: { rate: 0.75 }, pos: [-1.6, -3.4],
+      desc: 'Spins brass flywheels at high torque (+0.75/s)',
+      build: { at: [0.0, 0.0], kind: 'turboBelt', prop: 'kCog' } },
+    { id: 'jewel_setter', label: 'Ruby Jewel Setter', kind: 'upgrader', cost: 640, requires: ['brass_polisher'],
+      effect: { valueMult: 1.4 }, pos: [-4.6, -3.4],
+      desc: 'Mounts frictionless ruby bearings (x1.4 value)',
+      build: { at: [4.4, 0.0], kind: 'upgrader', prop: 'kMachineF', color: '#f43f5e' } },
+    { id: 'automaton_chute', label: 'Automaton Chute', kind: 'dropper', cost: 800, requires: ['mainspring_drive'],
+      effect: { rate: 1.55 }, pos: [4.8, -3.4],
+      desc: 'Drops intricate clockwork cores (+1.55/s)',
+      build: { at: [-5.8, -1.55], kind: 'dropperSide', prop: 'kHopper', color: '#ca8a04' } },
+    { id: 'balance_wheel', label: 'Balance Wheel Arch', kind: 'upgrader', cost: 960, requires: ['jewel_setter'],
+      effect: { valueMult: 1.4 }, pos: [1.6, -3.4],
+      desc: 'Calibrates atomic-grade tick accuracy (x1.4 value)',
+      build: { at: [5.9, 0.0], kind: 'upgrader', prop: 'kTank', color: '#38bdf8' } },
+    { id: 'grand_hopper', label: 'Belfry Gear Silo', kind: 'dropper', cost: 1660, requires: ['automaton_chute'],
+      effect: { rate: 2.1 }, pos: [-5.8, -6.4],
+      desc: 'Towering cathedral clockwork hopper (+2.1/s)',
+      build: { at: [-3.2, -1.55], kind: 'dropperSide', prop: 'kSilo', color: '#eab308' } },
+    { id: 'chrono_resonator', label: 'Chrono Synchronizer', kind: 'upgrader', cost: 2520, requires: ['balance_wheel', 'grand_hopper'],
+      effect: { valueMult: 1.45 }, pos: [5.8, -6.4],
+      desc: 'Harmonizes every gear in the spire (x1.45 value)',
+      build: { at: [1.4, -1.55], kind: 'upgraderSide', prop: 'generator', color: '#fbbf24' } },
+
+    // Decor (8 pads)
+    { id: 'brass_bulkheads', label: 'Brass Bulkheads', kind: 'decor', cost: 195, requires: ['tourbillon_press'],
+      effect: { decorMult: 0.08 }, pos: [-9.8, 1.4],
+      desc: 'Riveted bronze clocktower paneling (+8% floor value · wakes up room)',
+      build: { at: [-11.4, 0.0], kind: 'wallsN' } },
+    { id: 'cog_framing', label: 'Watchtower Arches', kind: 'decor', cost: 240, requires: ['brass_bulkheads'],
+      effect: { decorMult: 0.08 }, pos: [9.8, 1.4],
+      desc: 'Gilded brass side ribs (+8% floor value · wakes up room)',
+      build: { at: [11.4, 0.0], kind: 'wallsSide' } },
+    { id: 'gaslight_lamps', label: 'Amber Gaslights', kind: 'decor', cost: 280, requires: ['brass_bulkheads'],
+      effect: { decorMult: 0.09 }, pos: [-9.4, 5.8],
+      desc: 'Warm golden workshop lanterns (+9% floor value · wakes up room)',
+      build: { at: [0.0, 0.0], kind: 'lights' } },
+    { id: 'gear_lanes', label: 'Brass Inlay Lanes', kind: 'decor', cost: 320, requires: ['chronometer_bin'],
+      effect: { decorMult: 0.07, speedMult: 0.08 }, pos: [3.2, 6.2],
+      desc: 'Precision gilded floor tracks (+7% value & +8% belt speed)',
+      build: { at: [0.0, 0.0], kind: 'markings' } },
+    { id: 'bellows_stacks', label: 'Steam Bellows', kind: 'decor', cost: 375, requires: ['tourbillon_press'],
+      effect: { decorMult: 0.09, speedMult: 0.06 }, pos: [-6.0, 6.2],
+      desc: 'Spinning brass turbine vents (+9% value & +6% belt speed)',
+      build: { at: [-9.2, -8.5], kind: 'exhaust' } },
+    { id: 'copper_tubes', label: 'Pneumatic Tubes', kind: 'decor', cost: 455, requires: ['bellows_stacks'],
+      effect: { decorMult: 0.08, speedMult: 0.06 }, pos: [-2.8, 6.2],
+      desc: 'Overhead copper steam conduits (+8% value & +6% belt speed)',
+      build: { at: [0.0, -4.5], kind: 'pipes' } },
+    { id: 'horology_desk', label: 'Horology Console', kind: 'decor', cost: 710, requires: ['brass_polisher'],
+      effect: { decorMult: 0.09, robotSynergy: 0.14 }, pos: [9.4, 5.8],
+      desc: 'Master clockmaker tuning bench (+9% value & +14% Robot synergy)',
+      build: { at: [-9.2, 6.8], kind: 'controlDesk', prop: 'kScreen' } },
+    { id: 'chronometer_racks', label: 'Timepiece Vaults', kind: 'decor', cost: 910, requires: ['jewel_setter'],
+      effect: { decorMult: 0.10, robotSynergy: 0.14 }, pos: [9.4, -6.4],
+      desc: 'Cased golden chronometers (+10% value & +14% Robot synergy)',
+      build: { at: [9.6, -2.0], kind: 'ingotRacks', prop: 'kBox' } },
+
+    // Set piece
+    { id: 'grand_orrery', label: 'Grand Orrery', kind: 'setpiece', cost: 5400,
+      requires: ['chrono_resonator', 'bellows_stacks', 'chronometer_racks'],
+      effect: { setpieceMult: 2.0 }, pos: [0.0, -6.4],
+      desc: 'Meshes giant brass gears & orbiting planets (x2 floor output)',
+      build: { at: [0.0, -9.2], kind: 'grandOrrery' } },
+  ];
+
+  // =========================================================================
+  // THEME 10: 🌐 CYBER VAULT (22 pads)
+  // Choice: parallel thread spawners vs cipher compiler value
+  // Set piece: Mainframe Core
+  // =========================================================================
+  const CYBER_PADS = [
+    // Opening ($100 total)
+    { id: 'packet_emitter', label: 'Packet Emitter', kind: 'dropper', cost: 25, requires: [],
+      effect: { rate: 1 }, pos: [-7.5, 3.2],
+      desc: 'Streams raw encrypted data cubes onto the bus',
+      build: { at: [-7.2, 0.0], kind: 'dropper', prop: 'kScreen', color: '#06b6d4' } },
+    { id: 'fiber_bus', label: 'Fiber-Optic Bus', kind: 'belt', cost: 35, requires: ['packet_emitter'],
+      effect: { belt: 1 }, pos: [-1.5, 3.2],
+      desc: 'Routes glowing packets across the cyber vault',
+      build: { at: [0.0, 0.0], kind: 'belt', len: 15.2 } },
+    { id: 'data_sink', label: 'Vault Uplink', kind: 'collector', cost: 40, requires: ['fiber_bus'],
+      effect: { collect: 1 }, pos: [5.0, 3.2],
+      desc: 'Decrypts & monetizes every incoming data block',
+      build: { at: [7.6, 0.0], kind: 'collector', prop: 'kMachineF', color: '#22d3ee' } },
+
+    // THE CHOICE (group: 'opening')
+    { id: 'thread_spawner', label: 'Thread Spawner', kind: 'dropper', cost: 120, requires: ['data_sink'],
+      group: 'opening', effect: { rate: 1.25 }, pos: [-4.5, 3.2],
+      desc: 'Spawns parallel packet threads (+1.25 packets/s)',
+      build: { at: [-4.4, 0.0], kind: 'dropper', prop: 'kMachine', color: '#38bdf8' } },
+    { id: 'cipher_compiler', label: 'Cipher Compiler', kind: 'furnace', cost: 170, requires: ['data_sink'],
+      group: 'opening', effect: { valueMult: 1.85 }, pos: [1.5, 3.2],
+      desc: 'Compiles premium encrypted blocks (x1.85 value)',
+      build: { at: [0.2, 0.0], kind: 'furnace', prop: 'kMachineW', color: '#0891b2' } },
+
+    // Mid-floor production & upgraders
+    { id: 'node_injector', label: 'Edge Node Feed', kind: 'dropper', cost: 285, requires: ['thread_spawner'],
+      effect: { rate: 1.2 }, pos: [-7.6, -3.4],
+      desc: 'Streams high-bandwidth edge nodes (+1.2/s)',
+      build: { at: [-1.8, 0.0], kind: 'dropper', prop: 'kSilo', color: '#06b6d4' } },
+    { id: 'hash_accelerator', label: 'Hash Accelerator', kind: 'upgrader', cost: 410, requires: ['cipher_compiler'],
+      effect: { valueMult: 1.45 }, pos: [8.0, 3.2],
+      desc: 'Boosts cryptographic block value (x1.45 value)',
+      build: { at: [2.6, 0.0], kind: 'upgrader', prop: 'kMachine', color: '#a855f7' } },
+    { id: 'overclock_bus', label: 'Optical Overclock', kind: 'belt', cost: 500, requires: ['node_injector'],
+      effect: { rate: 0.75 }, pos: [-1.6, -3.4],
+      desc: 'Pushes fiber bus to terabit speed (+0.75/s)',
+      build: { at: [0.0, 0.0], kind: 'turboBelt', prop: 'kCog' } },
+    { id: 'neural_router', label: 'Neural Router Arch', kind: 'upgrader', cost: 650, requires: ['hash_accelerator'],
+      effect: { valueMult: 1.4 }, pos: [-4.6, -3.4],
+      desc: 'Optimizes packet routing weights (x1.4 value)',
+      build: { at: [4.4, 0.0], kind: 'upgrader', prop: 'kMachineF', color: '#22d3ee' } },
+    { id: 'shard_cluster', label: 'Data Shard Cluster', kind: 'dropper', cost: 810, requires: ['overclock_bus'],
+      effect: { rate: 1.55 }, pos: [4.8, -3.4],
+      desc: 'Generates sharded ledger blocks (+1.55/s)',
+      build: { at: [-5.8, -1.55], kind: 'dropperSide', prop: 'kHopper', color: '#10b981' } },
+    { id: 'crypto_vault_gate', label: 'Zero-Knowledge Gate', kind: 'upgrader', cost: 980, requires: ['neural_router'],
+      effect: { valueMult: 1.4 }, pos: [1.6, -3.4],
+      desc: 'Seals blocks with pristine proofs (x1.4 value)',
+      build: { at: [5.9, 0.0], kind: 'upgrader', prop: 'kTank', color: '#ec4899' } },
+    { id: 'quantum_cache', label: 'Quantum Cache Silo', kind: 'dropper', cost: 1690, requires: ['shard_cluster'],
+      effect: { rate: 2.1 }, pos: [-5.8, -6.4],
+      desc: 'Floods the bus with hyper-dense shards (+2.1/s)',
+      build: { at: [-3.2, -1.55], kind: 'dropperSide', prop: 'kSilo', color: '#38bdf8' } },
+    { id: 'hyper_compiler', label: 'Hyper-Net Compiler', kind: 'upgrader', cost: 2580, requires: ['crypto_vault_gate', 'quantum_cache'],
+      effect: { valueMult: 1.45 }, pos: [5.8, -6.4],
+      desc: 'Overclocks the entire cyber vault (x1.45 value)',
+      build: { at: [1.4, -1.55], kind: 'upgraderSide', prop: 'generator', color: '#22d3ee' } },
+
+    // Decor (8 pads)
+    { id: 'server_walls', label: 'Server Rack Walls', kind: 'decor', cost: 195, requires: ['cipher_compiler'],
+      effect: { decorMult: 0.08 }, pos: [-9.8, 1.4],
+      desc: 'LED-lit server rack bulkheads (+8% floor value · wakes up room)',
+      build: { at: [-11.4, 0.0], kind: 'wallsN' } },
+    { id: 'fiber_ribs', label: 'Holo Wall Rails', kind: 'decor', cost: 240, requires: ['server_walls'],
+      effect: { decorMult: 0.08 }, pos: [9.8, 1.4],
+      desc: 'Cyan fiber-optic framing (+8% floor value · wakes up room)',
+      build: { at: [11.4, 0.0], kind: 'wallsSide' } },
+    { id: 'holo_ceiling', label: 'Matrix Grid Lamps', kind: 'decor', cost: 280, requires: ['server_walls'],
+      effect: { decorMult: 0.09 }, pos: [-9.4, 5.8],
+      desc: 'Crisp cybernetic ceiling arrays (+9% floor value · wakes up room)',
+      build: { at: [0.0, 0.0], kind: 'lights' } },
+    { id: 'circuit_lanes', label: 'Circuit Trace Lanes', kind: 'decor', cost: 320, requires: ['data_sink'],
+      effect: { decorMult: 0.07, speedMult: 0.08 }, pos: [3.2, 6.2],
+      desc: 'Glowing PCB floor traces (+7% value & +8% belt speed)',
+      build: { at: [0.0, 0.0], kind: 'markings' } },
+    { id: 'liquid_coolers', label: 'Cryo Blade Coolers', kind: 'decor', cost: 375, requires: ['cipher_compiler'],
+      effect: { decorMult: 0.09, speedMult: 0.06 }, pos: [-6.0, 6.2],
+      desc: 'Spinning server cooling towers (+9% value & +6% belt speed)',
+      build: { at: [-9.2, -8.5], kind: 'exhaust' } },
+    { id: 'optic_trunks', label: 'Fiber Optic Trunks', kind: 'decor', cost: 455, requires: ['liquid_coolers'],
+      effect: { decorMult: 0.08, speedMult: 0.06 }, pos: [-2.8, 6.2],
+      desc: 'Overhead high-speed data trunks (+8% value & +6% belt speed)',
+      build: { at: [0.0, -4.5], kind: 'pipes' } },
+    { id: 'sysadmin_desk', label: 'Mainframe Console', kind: 'decor', cost: 720, requires: ['hash_accelerator'],
+      effect: { decorMult: 0.09, robotSynergy: 0.14 }, pos: [9.4, 5.8],
+      desc: 'Holographic command desk (+9% value & +14% Robot synergy)',
+      build: { at: [-9.2, 6.8], kind: 'controlDesk', prop: 'kScreen' } },
+    { id: 'drive_racks', label: 'Cold-Storage Arrays', kind: 'decor', cost: 920, requires: ['neural_router'],
+      effect: { decorMult: 0.10, robotSynergy: 0.14 }, pos: [9.4, -6.4],
+      desc: 'Encrypted vault blade arrays (+10% value & +14% Robot synergy)',
+      build: { at: [9.6, -2.0], kind: 'ingotRacks', prop: 'kBox' } },
+
+    // Set piece
+    { id: 'mainframe_core', label: 'Mainframe Core', kind: 'setpiece', cost: 5600,
+      requires: ['hyper_compiler', 'liquid_coolers', 'drive_racks'],
+      effect: { setpieceMult: 2.0 }, pos: [0.0, -6.4],
+      desc: 'Activates holographic cube matrix & data streams (x2 output)',
+      build: { at: [0.0, -9.2], kind: 'mainframeCore' } },
+  ];
+
+  // Ordered cycle of the 10 distinct floor themes (Floor 11 / floorIdx = 10 enters Tier 2!)
+  const THEME_ORDER = [
+    'foundry', 'crystal', 'arcade', 'garden', 'ice',
+    'quantum', 'magma', 'biolume', 'clockwork', 'cyber',
+  ];
 
   const TIER_STYLES = [
     { name: 'Tier 1', trim: null, bonus: 1.0 },
@@ -787,9 +1222,85 @@
         setpieceToast: '⚡ SINGULARITY CONTAINMENT RING ONLINE! Core stabilized — Elevator is now lit!',
       },
     },
+    magma: {
+      id: 'magma',
+      name: 'Magma Forge',
+      icon: '🌋',
+      accent: '#ef4444',
+      startCash: START_CASH,
+      baseOre: BASE_ORE,
+      room: ROOM,
+      pads: MAGMA_PADS,
+      palette: {
+        floor: '#2b1816', wall: '#1a0e0d', ceil: '#0e0706',
+        rail: '#f97316', stripe: '#ef4444', sideRail: '#fb923c', lamp: '#fecaca',
+        pipe: '#b91c1c', marking: '#f97316',
+        lightBase: '#fca5a5', lightWarm: '#fb923c', furnaceGlow: '#dc2626',
+        oreRaw: '#7f1d1d', oreStage1: '#f97316', oreStage2: '#facc15', oreShape: 'lava',
+        hudBorder: 'rgba(239,68,68,.55)',
+        setpieceToast: '🌋 VOLCANIC CONDUIT ONLINE! Magma pillar ignited — Elevator is now lit!',
+      },
+    },
+    biolume: {
+      id: 'biolume',
+      name: 'Biolume Grotto',
+      icon: '🍄',
+      accent: '#14b8a6',
+      startCash: START_CASH,
+      baseOre: BASE_ORE,
+      room: ROOM,
+      pads: BIOLUME_PADS,
+      palette: {
+        floor: '#132a2c', wall: '#0a1b1e', ceil: '#061114',
+        rail: '#2dd4bf', stripe: '#14b8a6', sideRail: '#a855f7', lamp: '#ccfbf1',
+        pipe: '#0d9488', marking: '#2dd4bf',
+        lightBase: '#99f6e4', lightWarm: '#5eead4', furnaceGlow: '#14b8a6',
+        oreRaw: '#2dd4bf', oreStage1: '#a855f7', oreStage2: '#34d399', oreShape: 'spore',
+        hudBorder: 'rgba(20,184,166,.55)',
+        setpieceToast: '🍄 BIOLUME CANOPY ONLINE! Giant glowing mushroom tree blooming — Elevator is now lit!',
+      },
+    },
+    clockwork: {
+      id: 'clockwork',
+      name: 'Clockwork Spire',
+      icon: '⚙️',
+      accent: '#d97706',
+      startCash: START_CASH,
+      baseOre: BASE_ORE,
+      room: ROOM,
+      pads: CLOCKWORK_PADS,
+      palette: {
+        floor: '#2c2216', wall: '#1b140c', ceil: '#100c07',
+        rail: '#f59e0b', stripe: '#d97706', sideRail: '#fbbf24', lamp: '#fef3c7',
+        pipe: '#b45309', marking: '#f59e0b',
+        lightBase: '#fde68a', lightWarm: '#fbbf24', furnaceGlow: '#d97706',
+        oreRaw: '#b45309', oreStage1: '#fbbf24', oreStage2: '#38bdf8', oreShape: 'gear',
+        hudBorder: 'rgba(217,119,6,.55)',
+        setpieceToast: '⚙️ GRAND ORRERY ONLINE! Brass planets in motion — Elevator is now lit!',
+      },
+    },
+    cyber: {
+      id: 'cyber',
+      name: 'Cyber Vault',
+      icon: '🌐',
+      accent: '#06b6d4',
+      startCash: START_CASH,
+      baseOre: BASE_ORE,
+      room: ROOM,
+      pads: CYBER_PADS,
+      palette: {
+        floor: '#0e1b29', wall: '#07101c', ceil: '#030810',
+        rail: '#06b6d4', stripe: '#22d3ee', sideRail: '#a855f7', lamp: '#cffafe',
+        pipe: '#0891b2', marking: '#22d3ee',
+        lightBase: '#a5f3fc', lightWarm: '#38bdf8', furnaceGlow: '#06b6d4',
+        oreRaw: '#06b6d4', oreStage1: '#a855f7', oreStage2: '#4ade80', oreShape: 'cube',
+        hudBorder: 'rgba(6,182,212,.55)',
+        setpieceToast: '🌐 MAINFRAME CORE ONLINE! Holographic matrix streaming — Elevator is now lit!',
+      },
+    },
   };
 
-  // Floor metadata: cycles through the 6 themes and escalates into Tier 2+ on Floor 7+ (index 6+).
+  // Floor metadata: cycles through the 10 themes and escalates into Tier 2+ on Floor 11 (index 10+).
   // Supports +50 floors / prestige seamlessly.
   function floorMeta(floorIdx) {
     const floor = Math.max(0, Math.floor(Number(floorIdx) || 0));
@@ -964,6 +1475,7 @@
       autoBuild: false,
       autoBuildOn: false,
       prevOwned: {},
+      skipFloors: 0,
     };
   }
 
@@ -984,8 +1496,9 @@
   const PADS = {
     ROOM, START_CASH, BASE_ORE, BUY_RADIUS,
     PRESTIGE_FLOORS, PRESTIGE_MIN_FLOORS, AUTOBUILD_COST,
+    FLOOR_SKIP_BASE_COST, FLOOR_SKIP_MAX,
     THEME_ORDER, THEMES,
-    prestigeMult, nextAutoBuildTarget,
+    prestigeMult, floorSkipCost, nextAutoBuildTarget,
     floorMeta, padById, setpieceId, padCost, reqsMet,
     incomeBreakdown, income, totalIncome, padDelta, availablePads,
     newProto, settle,

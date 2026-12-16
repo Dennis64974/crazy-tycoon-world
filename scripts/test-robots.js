@@ -402,7 +402,7 @@ check('Old-save compatibility: missing & corrupted p.robots sanitize cleanly in 
   // 1. Old save with no p.robots field at all
   const oldPlayer = { user: 'veteran', cash: 5000 };
   srv.ensure(oldPlayer);
-  assert.deepStrictEqual(oldPlayer.robots, { slots: 3, inv: [], equipped: [] });
+  assert.deepStrictEqual(oldPlayer.robots, { slots: 3, inv: [], equipped: [], cards: [], pendingDraft: null, draftsClaimed: 0 });
 
   // 2. Corrupted p.robots (bad slots, unknown robot id, out-of-range tier, duplicate/stale equipped)
   const badPlayer = {
@@ -450,6 +450,103 @@ check('Prestige survival: resetting p.padProto preserves p.robots slots, inv, eq
   assert.strictEqual(p.robots.inv.length, 2);
   assert.deepStrictEqual(p.robots.equipped, ['m1', 'f1']);
   assert.strictEqual(srv.multFor(p, 'foundry'), multBefore);
+});
+
+console.log('\n=== 3. R49 Milestone Team Perk Card Drafts tests ===');
+
+check('R49 pure math: 6 perk cards, cardTotals, conveyorCostFor (-50% cap), rollDraftChoices & teamMult stacking', () => {
+  assert.strictEqual(ROBOTS.DRAFT_EVERY_FLOORS, 3);
+  assert.strictEqual(ROBOTS.PERK_CARDS.length, 6);
+  for (const c of ROBOTS.PERK_CARDS) {
+    assert(c.id && c.name && c.icon && c.color && c.desc && c.effect);
+    assert.strictEqual(ROBOTS.perkById(c.id), c);
+  }
+
+  const pick3 = ROBOTS.rollDraftChoices();
+  assert.strictEqual(pick3.length, 3);
+  assert.strictEqual(new Set(pick3).size, 3, 'draft choices must be 3 distinct cards');
+  for (const id of pick3) assert(ROBOTS.perkById(id));
+
+  // Bargain Circuits stacks -10% each, capped at -50%
+  assert.strictEqual(ROBOTS.conveyorCostFor(1000, []), 1000);
+  assert.strictEqual(ROBOTS.conveyorCostFor(1000, ['bargain_circuits']), 900);
+  assert.strictEqual(ROBOTS.conveyorCostFor(1000, ['bargain_circuits', 'bargain_circuits']), 800);
+  assert.strictEqual(ROBOTS.conveyorCostFor(1000, Array(8).fill('bargain_circuits')), 500);
+
+  // teamMult applies Golden Chassis (+20%), Overclocked Servos (+15%), Hyper Capacitors (+12%), Quantum Link (+25% robot synergy)
+  const baseTeam = {
+    inv: [{ uid: 'r1', id: 'forge_titan', tier: 1 }], // foundry +1.75
+    equipped: ['r1'],
+    cards: [],
+  };
+  assert.strictEqual(ROBOTS.teamMult(baseTeam, 'foundry'), 2.75);
+  const boostedTeam = {
+    ...baseTeam,
+    cards: ['golden_chassis', 'overclocked_servos', 'quantum_link', 'hyper_capacitors'],
+  };
+  // robotBonus = 1.75 * 1.25 = 2.1875 -> 3.1875 * 1.20 * 1.15 * 1.12 = 4.9266
+  const expected = Math.round((1 + 1.75 * 1.25) * 1.20 * 1.15 * 1.12 * 10000) / 10000;
+  assert.strictEqual(ROBOTS.teamMult(boostedTeam, 'foundry'), expected);
+});
+
+check('R49 server: roboDraft & roboPickCard enforce floor milestones (3, 6, 9…), discount conveyor & survive prestige', () => {
+  const mock = makeMockCtx({ enabled: true });
+  const srv = makeRobots(mock.ctx);
+  const s = { p: { padProto: PADS.newProto(mock.ctx.now()) } };
+  s.p.padProto.cash = 50000;
+
+  // Floor 1 (unlockedFloors=1) -> cannot draft yet
+  srv.handlers.roboDraft(s);
+  assert(mock.lastErr().includes('Floor 3'), `expected Floor 3 requirement, got: ${mock.lastErr()}`);
+
+  // Unlock Floor 3 -> 1 draft available!
+  s.p.padProto.unlockedFloors = 3;
+  mock.clear();
+  srv.handlers.roboDraft(s);
+  const stDraft = mock.lastSent();
+  assert.strictEqual(stDraft.action, 'draft');
+  assert(Array.isArray(stDraft.pendingDraft) && stDraft.pendingDraft.length === 3);
+  assert.strictEqual(stDraft.draftsAvailable, 1);
+
+  // Invalid card choice rejected
+  mock.clear();
+  srv.handlers.roboPickCard(s, { cardId: 'not_a_real_card' });
+  assert(mock.lastErr().toLowerCase().includes('invalid'));
+
+  // Pick a valid card from pendingDraft
+  const chosenId = stDraft.pendingDraft[0];
+  mock.clear();
+  srv.handlers.roboPickCard(s, { cardId: chosenId });
+  const stPicked = mock.lastSent();
+  assert.strictEqual(stPicked.action, 'pickCard');
+  assert.strictEqual(stPicked.pickedCard, chosenId);
+  assert.deepStrictEqual(stPicked.cards, [chosenId]);
+  assert.strictEqual(stPicked.pendingDraft, null);
+  assert.strictEqual(stPicked.draftsAvailable, 0);
+  assert.strictEqual(stPicked.nextDraftFloor, 6);
+
+  // Cannot draft again until Floor 6
+  mock.clear();
+  srv.handlers.roboDraft(s);
+  assert(mock.lastErr().includes('Floor 6'));
+
+  // Test Bargain Circuits conveyor discount in roboBuy
+  s.p.robots.cards.push('bargain_circuits', 'bargain_circuits'); // -20% robot cost
+  const offersBefore = srv.getConveyor();
+  const targetOffer = offersBefore[0];
+  const expectedCost = Math.round(targetOffer.cost * 0.8);
+  const cashBefore = s.p.padProto.cash;
+  mock.clear();
+  srv.handlers.roboBuy(s, { cid: targetOffer.cid });
+  assert.strictEqual(mock.errs.length, 0);
+  assert.strictEqual(s.p.padProto.cash, cashBefore - expectedCost, 'roboBuy must apply Bargain Circuits discount');
+
+  // Prestige survival: resetting padProto preserves p.robots.cards & draftsClaimed
+  const cardsBefore = s.p.robots.cards.slice();
+  s.p.padProto = PADS.newProto(mock.ctx.now() + 5000);
+  srv.ensure(s.p);
+  assert.deepStrictEqual(s.p.robots.cards, cardsBefore);
+  assert(srv.multFor(s.p, 'magma') >= 1, 'multFor supports new 10th-cycle themes');
 });
 
 console.log(`\nRobot team tests: ${passed} passed, ${failed} failed`);

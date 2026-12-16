@@ -13,6 +13,9 @@ const makePurr = require('./purr-server.js');   // 🐱 Purr Tycoon (rules: shar
 const makePads = require('./pads-server.js');   // 🏭 Tower Pad Prototype (PADS_PROTO=1; rules: shared/pads.js, design: TOWER-LOOP-DESIGN.md)
 const makeRobots = require('./robots-server.js');   // 🤖 Tower-Wide Robot Team & Lobby Conveyor (PADS_PROTO=1; rules: shared/robots.js)
 const makePadsLaunch = require('./pads-launch-server.js');   // 🚀 Tower Pad Launch: conversion & one-time Restart card (PADS_PROTO=1)
+const makeBsmAugments = require('./bsm-augments-server.js');   // 🔫 Basement Augments, Tactical Strike & Auto-Turret (R52/R53)
+const makeLiveOps = require('./liveops-server.js');   // 🔥 Hot Ores, Mini-Emergencies, Streak Protection, Check-In Clocks & R50
+const makeEmpire = require('./empire-server.js');   // 🧪 R&D Tech Tree, Robot Expeditions, Co-Op Contracts & Achievement Polish
 const makeRaid = require('./raid-server.js');   /* ⚔️ base defence & PvP raiding (all of it lives in raid-server.js) */
 const { createSaveStore } = require('./save-store.js');   /* 💾 the save: one file per player (TASKS P2) */
 const makeSafety = require('./safety.js');   /* 🛡️ going public: per-IP limits, chat/name filter, mod commands, errors.log, events.log (TASKS P4/P5/P10/P13) */
@@ -315,7 +318,7 @@ function ensurePlayer(p) {
     if (p.workSrc) delete p.workSrc.lab;
     const c = p.stats && p.stats.c; if (c) for (const k of Object.keys(c)) if (/^(rush|isle|lab)[A-Z]/.test(k) || k === 'keys_lab' || k === 'keys_isle') delete c[k];
   }
-  prison.ensure(p); pkr.ensure(p); purr.ensure(p); pads.ensure(p); robots.ensure(p); padsLaunch.ensure(p);
+  prison.ensure(p); pkr.ensure(p); purr.ensure(p); pads.ensure(p); robots.ensure(p); padsLaunch.ensure(p); bsmAug.ensure(p); liveOps.ensure(p); empire.ensure(p);
   p.bsm ??= {}; { const b = p.bsm;
     if (b.scrap !== undefined && !b.v2) {
       let back = 0; for (let i = 0; i < (b.rank || 0); i++) back += Math.round(250 * Math.pow(1.55, i));
@@ -630,7 +633,10 @@ const pkr = makeParkour({ G, send, toast, err, meState: (...a) => meState(...a),
   goHome: (s) => { const { x, y } = homeSpawn(s.p); tpTo(s, x, y, 0); } });
 const purr = makePurr({ G, send, err, sessions });   /* 🐱 */
 const robots = makeRobots({ G, send, err, toast });   /* 🤖 PADS_PROTO=1 */
-const pads = makePads({ G, send, err, toast, meState: (...a) => meState(...a), leavePkr: (s) => pkr.leave(s), getRobotMult: (p, themeId) => robots.multFor(p, themeId), onFloorsChanged: (s) => { pushPlayerChunks(s.p); send(s, meState(s)); }, gotoRealFloor: (s, f) => { const F = G.footOf(s.p.home); s.f = f; send(s, { t: 'tp', x: F.spawn.x, y: F.spawn.y, f }); send(s, meState(s)); } });   /* 🏭 PADS_PROTO=1 */
+const bsmAug = makeBsmAugments({ send, err, toast });   /* 🔫 R52/R53 */
+const liveOps = makeLiveOps({ send, err, toast });   /* 🔥 B14/B15/B34/B35/R50 */
+const empire = makeEmpire({ send, err, toast });   /* 🧪 B11/B16/B29/B32 */
+const pads = makePads({ G, send, err, toast, meState: (...a) => meState(...a), leavePkr: (s) => pkr.leave(s), getRobotMult: (p, themeId) => robots.multFor(p, themeId) * liveOps.activeMult(p, themeId) * empire.polishMult(p), onFloorsChanged: (s) => { pushPlayerChunks(s.p); send(s, meState(s)); }, gotoRealFloor: (s, f) => { const F = G.footOf(s.p.home); s.f = f; send(s, { t: 'tp', x: F.spawn.x, y: F.spawn.y, f }); send(s, meState(s)); } });   /* 🏭 PADS_PROTO=1 */
 const padsLaunch = makePadsLaunch({ send, err, toast, meState: (...a) => meState(...a), backupDir: path.join(path.dirname(SAVE_FILE), 'backups'), getOldIncome: (p) => prodRate(p), getRobotMult: (p, themeId) => robots.multFor(p, themeId), onReset: (s) => { const sim = sims.get(s.p.id); if (sim) sim.rebuild(); pushPlayerChunks(s.p); } });   /* 🚀 PADS_PROTO=1 */
 const raid = makeRaid({ setPos: (s, x, y) => setPos(s, x, y), G, send, toast, err, meState, sfxTo, bump, sessions, db, gain: (p, a, s) => gain(p, a, s, 'raid'), prodRate, giveKey, sysChat: (t) => sysChat(t), ownerOfTile,
   goHome: (s) => { const { x, y } = homeSpawn(s.p); tpTo(s, x, y, 0); }, nearby: (s) => (s.chunk ? nearbySessions(s).filter((o) => !o.inMine) : [s]) });
@@ -1076,7 +1082,7 @@ function attach(ws, p, token) {
   ensurePlayer(p); ensureDaily(p); unparkTower(p);   /* 🏚️ an idle account whose plot was freed gets one back (P6) */
   const s = { ws, p, x: 0, y: 0, chunk: null, cx: 0, cy: 0, subs: new Set(), lastMove: Date.now(), lastChat: 0, earn: new Array(30).fill(0),
     stunUntil: 0, inMine: false, mineNext: 0, lastHit: 0, f: 0, towerId: null, wOff: wOffSeq++ };
-  catchUpPlayer(p); purr.login(p); const offlineGain = p.awayEarned || 0; p.awayEarned = 0;   /* catchUpPlayer adds offline earnings to awayEarned (also after a server restart) */
+  catchUpPlayer(p); purr.login(p); liveOps.onLogin(p, s); const offlineGain = p.awayEarned || 0; p.awayEarned = 0;   /* catchUpPlayer adds offline earnings to awayEarned (also after a server restart) */
   bump(p, 'logins'); bump(p, 'offlineCash', offlineGain);   // downtime catch-up + what the tower made while you were away
   ws.session = s; sessions.set(p.id, s);
   if (!sims.has(p.id)) sims.set(p.id, new BaseSim(p));
@@ -2234,6 +2240,9 @@ const handlers = {
   ...pads.handlers,
   ...robots.handlers,
   ...padsLaunch.handlers,
+  ...bsmAug.handlers,
+  ...liveOps.handlers,
+  ...empire.handlers,
   ...raid.handlers,
   ...prison.handlers,
   // New players choose where their tower stands: { cx, cy } moves the starter plot there, { keep: true } keeps it.

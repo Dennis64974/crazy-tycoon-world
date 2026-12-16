@@ -30,7 +30,7 @@ function startServer(port, saveFile, extraEnv = {}) {
   const srv = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, PORT: String(port), SAVE_FILE: saveFile, DEV_CASH: '1e9', ...extraEnv },
+    env: { ...process.env, PORT: String(port), SAVE_FILE: saveFile, DEV_CASH: '1e9', LIVEOPS_HOT: '0', ...extraEnv },
   });
   let log = '';
   srv.stdout.on('data', (d) => (log += d));
@@ -138,8 +138,11 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     assert(Math.abs(PADS.income(owned) - PADS.income(withoutSetpiece) * 2) <= 0.02);
   });
 
-  check('All 6 themes exist in THEME_ORDER with 20-24 valid acyclic pads and setpiece doubling output', () => {
-    assert.deepStrictEqual(PADS.THEME_ORDER, ['foundry', 'crystal', 'arcade', 'garden', 'ice', 'quantum']);
+  check('All 10 themes exist in THEME_ORDER with 20-24 valid acyclic pads and setpiece doubling output', () => {
+    assert.deepStrictEqual(PADS.THEME_ORDER, [
+      'foundry', 'crystal', 'arcade', 'garden', 'ice',
+      'quantum', 'magma', 'biolume', 'clockwork', 'cyber',
+    ]);
     for (const tid of PADS.THEME_ORDER) {
       const theme = PADS.THEMES[tid];
       assert(theme, `missing theme ${tid}`);
@@ -174,23 +177,31 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     }
   });
 
-  check('floorMeta cycles 6 themes, enters Tier 2 on Floor 6 (index 6) with higher scale, and supports Floor 50+', () => {
+  check('floorMeta cycles 10 themes, enters Tier 2 on Floor 11 (index 10) with higher scale, and supports Floor 50+', () => {
     const f0 = PADS.floorMeta(0);
     const f1 = PADS.floorMeta(1);
     const f5 = PADS.floorMeta(5);
     const f6 = PADS.floorMeta(6);
+    const f7 = PADS.floorMeta(7);
+    const f8 = PADS.floorMeta(8);
+    const f9 = PADS.floorMeta(9);
+    const f10 = PADS.floorMeta(10);
     const f55 = PADS.floorMeta(55);
     assert.strictEqual(f0.themeId, 'foundry'); assert.strictEqual(f0.tier, 1); assert.strictEqual(f0.costScale, 1);
     assert.strictEqual(f1.themeId, 'crystal'); assert.strictEqual(f1.tier, 1); assert(f1.costScale > f0.costScale);
     assert.strictEqual(f5.themeId, 'quantum'); assert.strictEqual(f5.tier, 1);
-    assert.strictEqual(f6.themeId, 'foundry'); assert.strictEqual(f6.tier, 2);
-    assert(f6.costScale > f5.costScale, 'Tier 2 costScale must exceed Floor 5');
-    assert(f6.incomeScale > f6.costScale, 'Tier 2 incomeScale includes Tier 2 bonus');
-    assert(f6.label.includes('Tier 2'), `expected Tier 2 in label: ${f6.label}`);
-    assert(f55.tier >= 10 && Number.isFinite(f55.costScale) && Number.isFinite(f55.incomeScale));
+    assert.strictEqual(f6.themeId, 'magma'); assert.strictEqual(f6.tier, 1);
+    assert.strictEqual(f7.themeId, 'biolume'); assert.strictEqual(f7.tier, 1);
+    assert.strictEqual(f8.themeId, 'clockwork'); assert.strictEqual(f8.tier, 1);
+    assert.strictEqual(f9.themeId, 'cyber'); assert.strictEqual(f9.tier, 1);
+    assert.strictEqual(f10.themeId, 'foundry'); assert.strictEqual(f10.tier, 2);
+    assert(f10.costScale > f9.costScale, 'Tier 2 costScale must exceed Floor 9');
+    assert(f10.incomeScale > f10.costScale, 'Tier 2 incomeScale includes Tier 2 bonus');
+    assert(f10.label.includes('Tier 2'), `expected Tier 2 in label: ${f10.label}`);
+    assert(f55.tier === 6 && Number.isFinite(f55.costScale) && Number.isFinite(f55.incomeScale));
   });
 
-  check('Every decor pad across all 6 themes has meaningful perks (decorMult, speedMult, robotSynergy)', () => {
+  check('Every decor pad across all 10 themes has meaningful perks (decorMult, speedMult, robotSynergy)', () => {
     for (const tid of PADS.THEME_ORDER) {
       const theme = PADS.THEMES[tid];
       const decors = theme.pads.filter((p) => p.kind === 'decor');
@@ -221,10 +232,19 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     assert.strictEqual(PADS.income(base, 'foundry'), 10);
     assert.strictEqual(PADS.income(base, 'foundry', 0), 10);
     assert.strictEqual(PADS.income(base, 'foundry', 0, 2.5), 25);
-    const f6Inc = PADS.income(base, 'foundry', 6, 1);
-    const f6RobotInc = PADS.income(base, 'foundry', 6, 2);
-    assert(f6Inc > 1000, `Floor 6 Tier 2 income should scale up, got ${f6Inc}`);
-    assert(Math.abs(f6RobotInc - f6Inc * 2) <= 0.05);
+    const f10Inc = PADS.income(base, 'foundry', 10, 1);
+    const f10RobotInc = PADS.income(base, 'foundry', 10, 2);
+    assert(f10Inc > 10000, `Floor 10 Tier 2 income should scale up, got ${f10Inc}`);
+    assert(Math.abs(f10RobotInc - f10Inc * 2) <= 0.05);
+  });
+
+  check('R51 pure math: Starting-Floor Skip constants & ascending floorSkipCost', () => {
+    assert.strictEqual(PADS.FLOOR_SKIP_BASE_COST, 500000);
+    assert.strictEqual(PADS.FLOOR_SKIP_MAX, 10);
+    assert.strictEqual(PADS.floorSkipCost(0), 500000);
+    assert.strictEqual(PADS.floorSkipCost(1), 2000000);
+    assert.strictEqual(PADS.floorSkipCost(2), 8000000);
+    assert.strictEqual(PADS.floorSkipCost(PADS.FLOOR_SKIP_MAX), null);
   });
 
   check('Phase 5 pure math: prestige constants, prestigeMult, totalIncome scaling & nextAutoBuildTarget order', () => {
@@ -727,6 +747,71 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
       bot.close();
     } finally {
       s3.srv.kill();
+      await wait(400);
+    }
+
+    // Step D: R51 Starting-Floor Skip upgrade & Prestige auto-completion of earlier floors
+    patchSavedPlayers(saveP5, liveDirP5, (p) => {
+      const pr = PADS.newProto(Date.now());
+      pr.cash = 3000000; // covers Skip Lv.1 ($500K) + Lv.2 ($2M)
+      pr.unlockedFloors = 7;
+      pr.floors = {
+        0: { owned: allFoundryIds.slice() },
+        1: { owned: allCrystalIds.slice() },
+        2: { owned: [PADS.setpieceId('arcade')] },
+        3: { owned: [PADS.setpieceId('garden')] },
+        4: { owned: [PADS.setpieceId('ice')] },
+        5: { owned: [PADS.setpieceId('quantum')] },
+        6: { owned: [] },
+      };
+      p.padProto = pr;
+    });
+
+    const s4 = await startServer(PORT_P2, saveP5, { PADS_PROTO: '1' });
+    try {
+      const bot = await connectBot(PORT_P2);
+      bot.send({ t: 'login', user: 'prestiger', pass: 'testpass123' });
+      await bot.next((m) => m.t === 'me');
+      bot.send({ t: 'padEnter' });
+      const psInit = await bot.next((m) => m.t === 'padState');
+      assert.strictEqual(psInit.skipFloors, 0);
+      assert.strictEqual(psInit.nextSkipCost, 500000);
+
+      await checkAsync('R51: padBuyFloorSkip purchases Lv.1 ($500K) & Lv.2 ($2M), rejects Lv.3 ($8M) without cash', async () => {
+        bot.send({ t: 'padBuyFloorSkip' });
+        const s1st = await bot.next((m) => m.t === 'padState' && m.floorSkipBought);
+        assert.strictEqual(s1st.skipFloors, 1);
+        assert.strictEqual(s1st.nextSkipCost, 2000000);
+
+        bot.send({ t: 'padBuyFloorSkip' });
+        const s2nd = await bot.next((m) => m.t === 'padState' && m.floorSkipBought);
+        assert.strictEqual(s2nd.skipFloors, 2);
+        assert.strictEqual(s2nd.nextSkipCost, 8000000);
+
+        bot.send({ t: 'padBuyFloorSkip' });
+        const errMsg = await bot.next((m) => m.t === 'toast' && m.kind === 'err');
+        assert(errMsg.text.includes('8,000,000'), `expected $8,000,000 error, got: ${errMsg.text}`);
+      });
+
+      await checkAsync('R51: padPrestige with skipFloors=2 starts on Floor 3 (arcade) with Floors 1-2 auto-completed', async () => {
+        bot.send({ t: 'padPrestige' });
+        const psSkip = await bot.next((m) => m.t === 'padState' && m.prestiged);
+        assert.strictEqual(psSkip.skipFloors, 2, 'skipFloors must survive prestige');
+        assert.strictEqual(psSkip.floor, 2, 'should start on floor index 2 (Floor 3)');
+        assert.strictEqual(psSkip.unlockedFloors, 3, 'Floors 1-3 unlocked');
+        assert.strictEqual(psSkip.theme, 'arcade');
+        assert.strictEqual(psSkip.owned.length, 0, 'starting floor itself starts fresh');
+        assert.strictEqual(psSkip.floorSummaries.length, 3);
+        assert.strictEqual(psSkip.floorSummaries[0].complete, true, 'Floor 1 auto-completed');
+        assert.strictEqual(psSkip.floorSummaries[0].ownedCount, PADS.THEMES.foundry.pads.length);
+        assert.strictEqual(psSkip.floorSummaries[1].complete, true, 'Floor 2 auto-completed');
+        assert.strictEqual(psSkip.floorSummaries[1].ownedCount, PADS.THEMES.crystal.pads.length);
+        assert(psSkip.totalIncome > 1000, `auto-completed floors must immediately generate income, got ${psSkip.totalIncome}`);
+      });
+
+      bot.close();
+    } finally {
+      s4.srv.kill();
       await wait(400);
     }
   }

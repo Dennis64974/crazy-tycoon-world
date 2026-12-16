@@ -88,6 +88,9 @@ module.exports = function makePads(ctx) {
     }
     pr.autoBuild = !!pr.autoBuild;
     pr.autoBuildOn = pr.autoBuild ? !!pr.autoBuildOn : false;
+    pr.skipFloors = (typeof pr.skipFloors === 'number' && Number.isInteger(pr.skipFloors))
+      ? clamp(pr.skipFloors, 0, PADS.FLOOR_SKIP_MAX)
+      : 0;
     if (!pr.prevOwned || typeof pr.prevOwned !== 'object' || Array.isArray(pr.prevOwned)) {
       pr.prevOwned = {};
     } else {
@@ -176,6 +179,9 @@ module.exports = function makePads(ctx) {
       canPrestige: pr.unlockedFloors > PADS.PRESTIGE_MIN_FLOORS,
       autoBuild: !!pr.autoBuild,
       autoBuildOn: !!pr.autoBuildOn,
+      skipFloors: pr.skipFloors || 0,
+      maxSkipFloors: PADS.FLOOR_SKIP_MAX,
+      nextSkipCost: PADS.floorSkipCost(pr.skipFloors || 0),
       theme: meta.themeId,
       themeMeta: meta,
       cash: Math.floor(pr.cash * 100) / 100,
@@ -375,22 +381,50 @@ module.exports = function makePads(ctx) {
 
       pr.prestige = (pr.prestige || 0) + 1;
       pr.maxFloors = (pr.maxFloors || PADS.PRESTIGE_FLOORS) + PADS.PRESTIGE_FLOORS;
-      pr.floors = { 0: { owned: [] } };
-      pr.floor = 0;
-      pr.unlockedFloors = 1;
+      const skip = clamp(pr.skipFloors || 0, 0, Math.min(PADS.FLOOR_SKIP_MAX, pr.maxFloors - 1));
+      pr.floors = {};
+      for (let fi = 0; fi < skip; fi++) {
+        const fm = PADS.floorMeta(fi);
+        const th = PADS.THEMES[fm.themeId];
+        pr.floors[fi] = { owned: th ? th.pads.map((p) => p.id) : [] };
+      }
+      pr.floors[skip] = { owned: [] };
+      pr.floor = skip;
+      pr.unlockedFloors = skip + 1;
       pr.cash = PADS.START_CASH;
-      pr.complete = false;
-      pr.theme = PADS.floorMeta(0).themeId;
-      pr.owned = pr.floors[0].owned;
+      syncActiveFloorMirrors(pr, skip);
       pr.t = now();
-      // Preserves pr.autoBuild, pr.autoBuildOn, pr.prevOwned, and s.p.robots!
+      // Preserves pr.autoBuild, pr.autoBuildOn, pr.prevOwned, pr.skipFloors, and s.p.robots!
 
       s.padX = R.spawn[0];
       s.padZ = R.spawn[1];
+      if (s.inPadsTower && gotoRealFloor) gotoRealFloor(s, skip);
+      syncRealTowerFloors(s);
       if (toast) {
-        toast(s, `🌟 Prestige ${pr.prestige}! +${PADS.PRESTIGE_FLOORS} Max Floors (${pr.maxFloors}) & ×${PADS.prestigeMult(pr.prestige)} permanent income!`, 'good');
+        const skipTxt = skip > 0 ? ` · Starting on Floor ${skip + 1} (Floors 1–${skip} auto-completed!)` : '';
+        toast(s, `🌟 Prestige ${pr.prestige}! +${PADS.PRESTIGE_FLOORS} Max Floors (${pr.maxFloors}) & ×${PADS.prestigeMult(pr.prestige)} permanent income!${skipTxt}`, 'good');
       }
       send(s, statePayload(s, { embedded: !!s.inPadsTower, prestiged: true, justEntered: true }));
+    },
+
+    padBuyFloorSkip(s) {
+      if (!enabled) return err(s, 'Pad prototype is disabled on this server.');
+      if (!isActive(s)) return err(s, 'Enter your pad tower first.');
+      ensure(s.p);
+      const pr = s.p.padProto;
+      const curSkip = pr.skipFloors || 0;
+      const cost = PADS.floorSkipCost(curSkip);
+      if (cost == null) return err(s, `Starting-Floor Skip is already at max level (${PADS.FLOOR_SKIP_MAX}).`);
+      PADS.settle(pr, now(), multFor(s.p));
+      if (pr.cash + 1e-6 < cost) {
+        return err(s, `Need $${cost.toLocaleString()} for Starting-Floor Skip Lv.${curSkip + 1} (you have $${Math.floor(pr.cash).toLocaleString()}).`);
+      }
+      pr.cash = Math.max(0, pr.cash - cost);
+      pr.skipFloors = curSkip + 1;
+      if (toast) {
+        toast(s, `⏩ Starting-Floor Skip Lv.${pr.skipFloors}! Future prestiges start on Floor ${1 + pr.skipFloors} with earlier floors auto-completed.`, 'good');
+      }
+      send(s, statePayload(s, { embedded: !!s.inPadsTower, floorSkipBought: true }));
     },
 
     padBuyAutoBuild(s) {
