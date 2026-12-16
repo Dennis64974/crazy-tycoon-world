@@ -27,7 +27,7 @@ export function createVips(ctx) {
     M(brimGeo, hat, 0, 1.77, 0); M(crownGeo, hat, 0, 1.91, 0); M(bandGeo, glow(T.col, 1.4), 0, 1.81, 0);
     const halo = new THREE.Mesh(haloGeo, haloMat); halo.position.y = 2.16; g.add(halo);
     const ring = new THREE.Mesh(ringGeo, glowDecal(T.col, 1.7)); ring.position.y = 0.05; g.add(ring);   /* 5 cm above the floor (floor top = f*FH + 0.1) */
-    const bubble = textSprite(`${T.icon} ${T.name} · E`, { color: '#fff', size: 56, scale: 0.75, bill: true, bg: 'rgba(15,23,42,.84)' }); bubble.position.y = 2.52; g.add(bubble);
+    const bubble = textSprite(`${T.icon} ${T.name} · F`, { color: '#fff', size: 56, scale: 0.75, bill: true, bg: 'rgba(15,23,42,.84)' }); bubble.position.y = 2.52; g.add(bubble);
     g.position.set(sp.x, v.f * FH + 0.1, sp.y); g.scale.setScalar(0.01); root.add(g);
     return { g, bubble, halo, v, born: performance.now(), leave: 0, arm, T, h: 0 };
   }

@@ -11,20 +11,20 @@
   const BUY_RADIUS = 2.6;   // server-authoritative max distance (m) from pad center
   const PRESTIGE_FLOORS = 50;     // each prestige raises max tower height by +50 floors (50 -> 100 -> 150...)
   const PRESTIGE_MIN_FLOORS = 6;  // must complete 6 floors to prestige
-  const AUTOBUILD_COST = 250000;  // expensive one-time upgrade; survives prestige & cascades remembered pads
-  const FLOOR_SKIP_BASE_COST = 500000; // R51: expensive prestige upgrade to start future prestiges higher
+  const AUTOBUILD_COST = 2500000;  // $2.5M one-time upgrade (Floor 4–5); survives prestige & cascades remembered pads
+  const FLOOR_SKIP_BASE_COST = 10000000; // R51: $10M base (×8/lvl) prestige upgrade to start future prestiges higher
   const FLOOR_SKIP_MAX = 10;           // max 10 auto-completed starting floors (start on Floor 11)
 
   function floorSkipCost(currentSkip, maxSkip) {
     const lvl = Math.max(0, Math.floor(Number(currentSkip) || 0));
     const cap = Number.isInteger(maxSkip) && maxSkip > 0 ? maxSkip : FLOOR_SKIP_MAX;
     if (lvl >= cap) return null;
-    return Math.round(FLOOR_SKIP_BASE_COST * Math.pow(4, lvl));
+    return Math.round(FLOOR_SKIP_BASE_COST * Math.pow(8, lvl));
   }
 
   function prestigeMult(prestige) {
     const p = Math.max(0, Math.floor(Number(prestige) || 0));
-    return Math.round((1 + p * 0.5) * 100) / 100;
+    return Math.round((1 + 0.75 * p) * 100) / 100;
   }
 
   // =========================================================================
@@ -1164,11 +1164,11 @@
   ];
 
   const TIER_STYLES = [
-    { name: 'Tier 1', trim: null, bonus: 1.0 },
-    { name: 'Tier 2 · Gold', trim: '#fbbf24', bonus: 1.25 },
-    { name: 'Tier 3 · Prismatic', trim: '#c084fc', bonus: 1.6 },
-    { name: 'Tier 4 · Solar', trim: '#fb7185', bonus: 2.0 },
-    { name: 'Tier 5 · Cosmic', trim: '#22d3ee', bonus: 2.5 },
+    { name: 'Tier 1', trim: null, bonus: 1.00 },
+    { name: 'Tier 2 · Gold', trim: '#fbbf24', bonus: 1.15 },
+    { name: 'Tier 3 · Prismatic', trim: '#c084fc', bonus: 1.30 },
+    { name: 'Tier 4 · Solar', trim: '#fb7185', bonus: 1.50 },
+    { name: 'Tier 5 · Cosmic', trim: '#22d3ee', bonus: 1.75 },
   ];
 
   const THEMES = {
@@ -1364,16 +1364,136 @@
     },
   };
 
+  // =========================================================================
+  // B3: Floor Traits (fixed F2–F10, deterministically re-rolled per Prestige F11+)
+  // =========================================================================
+  const FLOOR_TRAITS = {
+    rich_vein: {
+      id: 'rich_vein',
+      name: 'Rich Vein',
+      icon: '💎',
+      color: '#facc15',
+      short: '×1.30 Val',
+      desc: '×1.30 ore value on this floor',
+      effect: { valueMult: 1.30 },
+    },
+    magnetic: {
+      id: 'magnetic',
+      name: 'Magnetic Rails',
+      icon: '🧲',
+      color: '#38bdf8',
+      short: '+25% Spd',
+      desc: '+25% belt speed on this floor',
+      effect: { speedBonus: 0.25 },
+    },
+    lucky_seam: {
+      id: 'lucky_seam',
+      name: 'Lucky Seam',
+      icon: '🍀',
+      color: '#4ade80',
+      short: '+12% Mut',
+      desc: '+12% mutation luck on this floor',
+      effect: { mutLuck: 0.12 },
+    },
+    overcharged: {
+      id: 'overcharged',
+      name: 'Overcharged',
+      icon: '⚡',
+      color: '#f97316',
+      short: '×1.40 Val · +15% Cost',
+      desc: '×1.40 ore value & +15% pad cost on this floor',
+      effect: { valueMult: 1.40, costMult: 1.15 },
+    },
+    echo: {
+      id: 'echo',
+      name: 'Echo Chamber',
+      icon: '🔊',
+      color: '#c084fc',
+      short: '+20% Bot Syn',
+      desc: '+20% robot synergy on this floor',
+      effect: { robotSynergy: 0.20 },
+    },
+  };
+  const FLOOR_TRAIT_ORDER = ['rich_vein', 'magnetic', 'lucky_seam', 'overcharged', 'echo'];
+  const FIXED_FLOOR_TRAITS = [
+    null,          // Floor 1 (idx 0): no trait
+    'rich_vein',   // Floor 2 (idx 1)
+    'magnetic',    // Floor 3 (idx 2)
+    'lucky_seam',  // Floor 4 (idx 3)
+    'overcharged', // Floor 5 (idx 4)
+    'echo',        // Floor 6 (idx 5)
+    'rich_vein',   // Floor 7 (idx 6)
+    'magnetic',    // Floor 8 (idx 7)
+    'lucky_seam',  // Floor 9 (idx 8)
+    'overcharged', // Floor 10 (idx 9)
+  ];
+
+  function resolveTrait(trait) {
+    if (!trait) return null;
+    if (typeof trait === 'string') return FLOOR_TRAITS[trait] || null;
+    if (typeof trait === 'object' && trait.id && FLOOR_TRAITS[trait.id]) return FLOOR_TRAITS[trait.id];
+    return typeof trait === 'object' && trait.effect ? trait : null;
+  }
+
+  function floorTrait(floorIdx, prestigeSeed = 0) {
+    const fi = Math.max(0, Math.floor(Number(floorIdx) || 0));
+    if (fi === 0) return null;
+    if (fi <= 9) return FLOOR_TRAITS[FIXED_FLOOR_TRAITS[fi]] || null;
+    const seed = Math.max(0, Math.floor(Number(prestigeSeed) || 0));
+    let h = ((fi + 1) * 2654435761) ^ ((seed + 1) * 2246822519);
+    h = Math.imul(h ^ (h >>> 16), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489917);
+    h = (h ^ (h >>> 16)) >>> 0;
+    return FLOOR_TRAITS[FLOOR_TRAIT_ORDER[h % FLOOR_TRAIT_ORDER.length]];
+  }
+
+  // =========================================================================
+  // B5: Theme Pair Synergies (Option B: 5 complementary pairs, +15% each)
+  // =========================================================================
+  const SYNERGY_PAIRS = [
+    { id: 'thermal_chain',  themes: ['foundry', 'magma'],    icon: '🔥', name: 'Thermal Chain',  bonus: 0.15, color: '#f97316' },
+    { id: 'resonance',      themes: ['crystal', 'quantum'],  icon: '🔮', name: 'Resonance',      bonus: 0.15, color: '#c084fc' },
+    { id: 'living_canopy',  themes: ['garden', 'biolume'],   icon: '🌿', name: 'Living Canopy',  bonus: 0.15, color: '#4ade80' },
+    { id: 'cryo_compute',   themes: ['ice', 'cyber'],        icon: '❄️', name: 'Cryo-Compute',   bonus: 0.15, color: '#38bdf8' },
+    { id: 'precision_sync', themes: ['arcade', 'clockwork'], icon: '⚙️', name: 'Precision Sync', bonus: 0.15, color: '#facc15' },
+  ];
+
+  function activeSynergies(pr) {
+    const completedThemes = new Set();
+    if (pr && pr.floors && typeof pr.floors === 'object') {
+      const keys = Object.keys(pr.floors);
+      for (let i = 0; i < keys.length; i++) {
+        const fi = Number(keys[i]);
+        if (!Number.isInteger(fi) || fi < 0) continue;
+        const fl = pr.floors[keys[i]];
+        if (!fl || !Array.isArray(fl.owned) || !fl.owned.length) continue;
+        const themeId = THEME_ORDER[fi % THEME_ORDER.length];
+        if (fl.owned.includes(setpieceId(themeId))) completedThemes.add(themeId);
+      }
+    }
+    const pairs = [];
+    let bonusSum = 0;
+    for (let i = 0; i < SYNERGY_PAIRS.length; i++) {
+      const pair = SYNERGY_PAIRS[i];
+      if (completedThemes.has(pair.themes[0]) && completedThemes.has(pair.themes[1])) {
+        pairs.push(pair);
+        bonusSum += pair.bonus;
+      }
+    }
+    const mult = Math.round((1 + bonusSum) * 10000) / 10000;
+    return { pairs, mult, completedThemes: [...completedThemes] };
+  }
+
   // Floor metadata: cycles through the 10 themes and escalates into Tier 2+ on Floor 11 (index 10+).
-  // Supports +50 floors / prestige seamlessly.
+  // U11-3 / B1 polynomial payback dilation curve (F10 ~ 25m, F50 ~ 4.4h); supports +50 floors / prestige seamlessly.
   function floorMeta(floorIdx) {
     const floor = Math.max(0, Math.floor(Number(floorIdx) || 0));
     const themeId = THEME_ORDER[floor % THEME_ORDER.length];
     const tier = Math.floor(floor / THEME_ORDER.length) + 1;
     const th = THEMES[themeId] || THEMES.foundry;
     const tierStyle = TIER_STYLES[Math.min(tier - 1, TIER_STYLES.length - 1)];
-    const costScale = floor === 0 ? 1 : Math.round(Math.pow(2.5, floor) * 100) / 100;
-    const incomeScale = floor === 0 ? 1 : Math.round(Math.pow(2.5, floor) * tierStyle.bonus * 100) / 100;
+    const costScale = floor === 0 ? 1 : Math.round(Math.pow(2.8, floor) * (1 + 4.5 * floor + 0.20 * floor * floor) * 100) / 100;
+    const incomeScale = floor === 0 ? 1 : Math.round(Math.pow(2.8, floor) * tierStyle.bonus * 100) / 100;
     const tint = tierStyle.trim || th.accent;
     const label = tier > 1
       ? `Floor ${floor + 1} · ${th.name} (Tier ${tier})`
@@ -1392,11 +1512,14 @@
     return sp ? sp.id : 'casting_bay';
   }
 
-  function padCost(pad, floorIdx) {
+  function padCost(pad, floorIdx, trait) {
     if (!pad) return 0;
     const fi = Math.max(0, Math.floor(Number(floorIdx) || 0));
-    if (fi === 0) return pad.cost;
-    return Math.round(pad.cost * floorMeta(fi).costScale);
+    const tr = resolveTrait(trait);
+    const costMult = tr && tr.effect && tr.effect.costMult ? tr.effect.costMult : 1;
+    if (fi === 0 && costMult === 1) return pad.cost;
+    const scale = fi === 0 ? 1 : floorMeta(fi).costScale;
+    return Math.round(pad.cost * scale * costMult);
   }
 
   function ownedSet(owned) {
@@ -1420,16 +1543,17 @@
   ];
   const MUTATION_BY_ID = Object.fromEntries(MUTATIONS.map((m) => [m.id, m]));
 
-  function mutationChance(mut, themeId) {
+  function mutationChance(mut, themeId, luckBonus) {
     if (!mut) return 0;
     const hasAff = Array.isArray(mut.affinityThemes) && mut.affinityThemes.includes(themeId || 'foundry');
-    return Math.min(0.5, mut.chance * (hasAff ? 1.5 : 1));
+    const luck = (typeof luckBonus === 'number' && Number.isFinite(luckBonus) && luckBonus > 0) ? luckBonus : 0;
+    return Math.min(0.5, mut.chance * (hasAff ? 1.5 : 1) * (1 + luck));
   }
 
   // Exact expected multiplier across all independent mutation combinations (respecting MUTATION_CAP).
-  function mutationEV(themeId) {
+  function mutationEV(themeId, luckBonus) {
     const tid = themeId || 'foundry';
-    const probs = MUTATIONS.map((m) => mutationChance(m, tid));
+    const probs = MUTATIONS.map((m) => mutationChance(m, tid, luckBonus));
     const n = MUTATIONS.length;
     let ev = 0;
     for (let mask = 0; mask < (1 << n); mask++) {
@@ -1448,7 +1572,7 @@
     return Math.round(ev * 10000) / 10000;
   }
 
-  function rollOreMutations(themeId, rng) {
+  function rollOreMutations(themeId, rng, luckBonus) {
     const tid = themeId || 'foundry';
     const rand = typeof rng === 'function' ? rng : Math.random;
     const ids = [];
@@ -1457,7 +1581,7 @@
     let color = null;
     for (let i = 0; i < MUTATIONS.length; i++) {
       const m = MUTATIONS[i];
-      if (rand() < mutationChance(m, tid)) {
+      if (rand() < mutationChance(m, tid, luckBonus)) {
         ids.push(m.id);
         icons.push(m.icon);
         rawMult *= m.mult;
@@ -1520,14 +1644,20 @@
 
   // Exact income breakdown used by BOTH server settlement and client HUD/labels.
   // Production only pays once starter dropper + belt + collector are all owned.
-  // Backwards-compatible: 1-arg / 2-arg calls default to floorIdx = 0, extraMult = 1.
-  function incomeBreakdown(owned, themeId, floorIdx, extraMult) {
+  // Backwards-compatible: 1-arg / 2-arg / 3-arg / 4-arg calls default to floorIdx = 0, extraMult = 1, trait = null.
+  function incomeBreakdown(owned, themeId, floorIdx, extraMult, trait) {
     const th = THEMES[themeId || 'foundry'] || THEMES.foundry;
     const fi = Math.max(0, Math.floor(Number(floorIdx) || 0));
     const scale = fi === 0 ? 1 : floorMeta(fi).incomeScale;
     const rMult = (typeof extraMult === 'number' && Number.isFinite(extraMult) && extraMult > 0) ? extraMult : 1;
+    const tr = resolveTrait(trait);
+    const tEff = (tr && tr.effect) || {};
+    const traitValueMult = tEff.valueMult || 1;
+    const traitSpeedBonus = tEff.speedBonus || 0;
+    const traitRobotSynergy = tEff.robotSynergy || 0;
+    const traitMutLuck = tEff.mutLuck || 0;
     const set = ownedSet(owned);
-    let rate = 0, speedBonus = 0, belt = false, collect = false, mult = 1, decorBonus = 0, robotSynergy = 0, setpieceMult = 1;
+    let rate = 0, speedBonus = traitSpeedBonus, belt = false, collect = false, mult = 1, decorBonus = 0, robotSynergy = traitRobotSynergy, setpieceMult = 1;
     for (let i = 0; i < th.pads.length; i++) {
       const pad = th.pads[i];
       if (!set.has(pad.id)) continue;
@@ -1542,30 +1672,31 @@
       if (e.setpieceMult) setpieceMult *= e.setpieceMult;
     }
     const breakpoints = floorBreakpoints(set, th.id);
-    const mutEV = mutationEV(th.id);
+    const mutEV = mutationEV(th.id, traitMutLuck);
     const active = rate > 0 && belt && collect;
     const effectiveRate = rate * (1 + speedBonus);
     const effectiveExtraMult = rMult > 1 ? 1 + (rMult - 1) * (1 + robotSynergy) : rMult;
-    const oreValue = th.baseOre * mult * (1 + decorBonus) * setpieceMult * breakpoints.mult * scale * effectiveExtraMult;
+    const oreValue = th.baseOre * mult * (1 + decorBonus) * setpieceMult * breakpoints.mult * traitValueMult * scale * effectiveExtraMult;
     const perSec = active ? Math.round(effectiveRate * oreValue * 100) / 100 : 0;
     const expectedPerSec = active ? Math.round(effectiveRate * oreValue * mutEV * 100) / 100 : 0;
     return {
       rate, speedBonus, effectiveRate, belt, collect, mult, decorBonus, robotSynergy,
-      setpieceMult, breakpoints, mutationEV: mutEV, scale, extraMult: rMult, effectiveExtraMult,
+      setpieceMult, breakpoints, trait: tr, traitValueMult, mutationEV: mutEV, scale, extraMult: rMult, effectiveExtraMult,
       active, oreValue, perSec, expectedPerSec,
     };
   }
 
-  function income(owned, themeId, floorIdx, extraMult) {
-    return incomeBreakdown(owned, themeId, floorIdx, extraMult).perSec;
+  function income(owned, themeId, floorIdx, extraMult, trait) {
+    return incomeBreakdown(owned, themeId, floorIdx, extraMult, trait).perSec;
   }
 
   // Combined income across all built floors in a multi-floor padProto save.
   // Optional getMult(themeId, floorIdx) supports Phase 3 Robot Team multipliers.
-  // Includes permanent prestigeMult(pr.prestige || 0) (1.0 when prestige is 0/undefined).
+  // Includes permanent prestigeMult(pr.prestige || 0), per-floor B3 traits, and B5 theme pair synergies.
   function totalIncome(pr, getMult) {
     if (!pr) return 0;
     const pMult = prestigeMult(pr.prestige || 0);
+    const tSeed = pr.traitSeed || 0;
     if (pr.floors && typeof pr.floors === 'object') {
       let sum = 0;
       const keys = Object.keys(pr.floors);
@@ -1576,13 +1707,15 @@
         if (!fl || !Array.isArray(fl.owned) || !fl.owned.length) continue;
         const meta = floorMeta(fi);
         const em = (typeof getMult === 'function' ? getMult(meta.themeId, fi) : 1) * pMult;
-        sum += income(fl.owned, meta.themeId, fi, em);
+        const tr = floorTrait(fi, tSeed);
+        sum += income(fl.owned, meta.themeId, fi, em, tr);
       }
-      return Math.round(sum * 100) / 100;
+      const syn = activeSynergies(pr);
+      return Math.round(sum * syn.mult * 100) / 100;
     }
     // Phase 1 single-floor fallback
     const em = (typeof getMult === 'function' ? getMult(pr.theme || 'foundry', 0) : 1) * pMult;
-    return income(pr.owned, pr.theme, 0, em);
+    return income(pr.owned, pr.theme, 0, em, null);
   }
 
   // Phase 5 Auto-Build pure helper:
@@ -1593,19 +1726,21 @@
     if (!pr || !pr.prevOwned || typeof pr.prevOwned !== 'object') return null;
     const unlocked = Math.max(1, Math.floor(Number(pr.unlockedFloors) || 1));
     const cash = Number(pr.cash) || 0;
+    const tSeed = pr.traitSeed || 0;
     for (let fi = 0; fi < unlocked; fi++) {
       const prevList = pr.prevOwned[fi] || pr.prevOwned[String(fi)];
       if (!Array.isArray(prevList) || !prevList.length) continue;
       const prevSet = new Set(prevList);
       const meta = floorMeta(fi);
       const th = THEMES[meta.themeId] || THEMES.foundry;
+      const tr = floorTrait(fi, tSeed);
       const curList = (pr.floors && pr.floors[fi] && pr.floors[fi].owned) || [];
       const curSet = ownedSet(curList);
       for (let i = 0; i < th.pads.length; i++) {
         const pad = th.pads[i];
         if (!prevSet.has(pad.id) || curSet.has(pad.id)) continue;
         if (!reqsMet(pad, curSet)) continue;
-        const cost = padCost(pad, fi);
+        const cost = padCost(pad, fi, tr);
         if (cash + 1e-6 >= cost) {
           return { floor: fi, id: pad.id, cost };
         }
@@ -1615,14 +1750,14 @@
   }
 
   // Exact marginal gain of buying `padId` from current `owned` state.
-  function padDelta(owned, padId, themeId, floorIdx, extraMult) {
+  function padDelta(owned, padId, themeId, floorIdx, extraMult, trait) {
     const pad = padById(padId, themeId);
     if (!pad) return { dPerSec: 0, pct: 0, payback: Infinity };
-    const cost = padCost(pad, floorIdx);
-    const before = income(owned, themeId, floorIdx, extraMult);
+    const cost = padCost(pad, floorIdx, trait);
+    const before = income(owned, themeId, floorIdx, extraMult, trait);
     const next = new Set(ownedSet(owned));
     next.add(padId);
-    const after = income(next, themeId, floorIdx, extraMult);
+    const after = income(next, themeId, floorIdx, extraMult, trait);
     const dPerSec = Math.round((after - before) * 100) / 100;
     const pct = before > 0 ? Math.round(((after - before) / before) * 100) : 0;
     const payback = dPerSec > 0 ? Math.round((cost / dPerSec) * 100) / 100 : Infinity;
@@ -1715,6 +1850,7 @@
       t: now || Date.now(),
       complete: false,
       prestige: 0,
+      traitSeed: 0,
       maxFloors: PRESTIGE_FLOORS,
       autoBuild: false,
       autoBuildOn: false,
@@ -1747,7 +1883,9 @@
     PRESTIGE_FLOORS, PRESTIGE_MIN_FLOORS, AUTOBUILD_COST,
     FLOOR_SKIP_BASE_COST, FLOOR_SKIP_MAX,
     BLUEPRINT_PREFIX, BLUEPRINT_MAX,
-    THEME_ORDER, THEMES,
+    THEME_ORDER, TIER_STYLES, THEMES,
+    FLOOR_TRAITS, FLOOR_TRAIT_ORDER, floorTrait,
+    SYNERGY_PAIRS, activeSynergies,
     ARCHETYPES, archetypeMods,
     prestigeUnlocks, encodeBlueprint, decodeBlueprint,
     MUTATIONS, MUTATION_BY_ID, MUTATION_CAP,

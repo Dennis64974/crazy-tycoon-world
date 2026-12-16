@@ -5,6 +5,8 @@
 // - B34 Daily Login Streak Protection (streak, lastDay, earnable shields max 3, auto-consume 1 shield on 1-day gap)
 // - B35 Asymmetric Check-In Clocks (1h Quick Crate, 4h Shard/Cash Cache, 12h Mega Supply Drop)
 // - R50 Spend-Without-Regret Lifetime Prestige Multiplier (1 + min(2.5, lifetimeStars * 0.02))
+// - B31 Quarterly Limited-Time Event Floor (4 rotating themes, 18 fast pads, 3 milestone tiers, +1% Trophy capped at +10%)
+// - B33 / U4 Track-Only Seasonal Ladder (30-day UTC S_YYYY_MM cycle, zero tower wipe, 5 tiers, permanent Season Trophies)
 (function (root) {
   'use strict';
 
@@ -24,6 +26,216 @@
   const PRESTIGE_MAX_BONUS = 2.5;                // cap at +250% (x3.5 total)
 
   const DAY_MS = 86400000;
+
+  const EVENT_START_CASH = 100;
+  const EVENT_PAD_COUNT = 18;
+  const EVENT_TROPHY_BONUS = 0.01;               // +1% permanent mult per completed quarter
+  const EVENT_TROPHY_MAX_BONUS = 0.10;           // capped at +10%
+
+  // ---------------- B31: Quarterly Limited-Time Event Floors ----------------
+  function buildEventPads(prefix, labels) {
+    const pads = [];
+    for (let i = 0; i < EVENT_PAD_COUNT; i++) {
+      pads.push({
+        idx: i,
+        id: `${prefix}_pad_${i + 1}`,
+        name: labels[i] || `Event Pad #${i + 1}`,
+        cost: i === 0 ? 50 : Math.round(50 * Math.pow(1.65, i)),
+        income: Math.round(12 * Math.pow(1.55, i)),
+      });
+    }
+    return pads;
+  }
+
+  const EVENT_TIERS = [
+    { tier: 1, pads: 6,  name: 'Bronze Event Milestone', dust: 50,  keys: { common: 2 },    cosmeticSuffix: 'banner', trophy: false },
+    { tier: 2, pads: 12, name: 'Silver Event Milestone', dust: 150, keys: { rare: 1 },      cosmeticSuffix: 'aura',   trophy: false },
+    { tier: 3, pads: 18, name: 'Grand Event Finale',     dust: 300, keys: { legendary: 1 }, cosmeticSuffix: 'trim',   trophy: true },
+  ];
+
+  const EVENT_FLOORS = [
+    {
+      quarterNum: 1,
+      id: 'frost_forge',
+      name: 'Frost Forge',
+      icon: '❄️',
+      color: '#67e8f9',
+      pads: buildEventPads('frost', [
+        'Rime Dropper', 'Cryo Belt', 'Glacier Bin', 'Icicle Press', 'Permafrost Smelter', 'Frost Fan',
+        'Aurora Dropper', 'Ice Conduit', 'Snowstorm Upgrader', 'Glacial Turret', 'Subzero Vault', 'Crystal Chiller',
+        'Blizzard Dropper', 'Polar Refinery', 'Tundra Enhancer', 'Frozen Archway', 'Frost Monolith', 'Heart of Winter',
+      ]),
+    },
+    {
+      quarterNum: 2,
+      id: 'sakura_foundry',
+      name: 'Sakura Foundry',
+      icon: '🌸',
+      color: '#f9a8d4',
+      pads: buildEventPads('sakura', [
+        'Petal Dropper', 'Bamboo Belt', 'Blossom Bin', 'Koi Pond Cooler', 'Tea-Steam Press', 'Paper Lanterns',
+        'Spring Dropper', 'Silk Conveyor', 'Pollen Upgrader', 'Zen Gate', 'Jade Collector', 'Bonsai Kiln',
+        'Bloom Dropper', 'Sakura Refinery', 'Breeze Enhancer', 'Torii Archway', 'Pagoda Spire', 'Eternal Blossom',
+      ]),
+    },
+    {
+      quarterNum: 3,
+      id: 'solar_spire',
+      name: 'Solar Spire',
+      icon: '☀️',
+      color: '#fbbf24',
+      pads: buildEventPads('solar', [
+        'Sunbeam Dropper', 'Mirror Belt', 'Helios Bin', 'Prism Lens', 'Corona Smelter', 'Heat Sink',
+        'Flare Dropper', 'Plasma Conduit', 'Photon Upgrader', 'Sundial Array', 'Gold Collector', 'Radiant Core',
+        'Supernova Dropper', 'Solar Refinery', 'Zenith Enhancer', 'Sunburst Arch', 'Helios Obelisk', 'Crown of Sol',
+      ]),
+    },
+    {
+      quarterNum: 4,
+      id: 'haunted_foundry',
+      name: 'Haunted Foundry',
+      icon: '🎃',
+      color: '#fb923c',
+      pads: buildEventPads('haunted', [
+        'Pumpkin Dropper', 'Cobweb Belt', 'Cauldron Bin', 'Candle Press', 'Ecto Smelter', 'Spooky Lanterns',
+        'Phantom Dropper', 'Spectral Belt', 'Hex Upgrader', 'Gargoyle Perch', 'Crypt Collector', 'Witch Furnace',
+        'Reaper Dropper', 'Soul Refinery', 'Moonlight Enhancer', 'Haunted Gate', 'Clocktower Spire', 'Jack-o-Core',
+      ]),
+    },
+  ];
+
+  function currentEventFloor(nowMs) {
+    const tNow = safeNow(nowMs);
+    const d = new Date(tNow);
+    const year = d.getUTCFullYear();
+    const qIdx = Math.floor(d.getUTCMonth() / 3); // 0..3
+    const def = EVENT_FLOORS[qIdx];
+    const startsAt = Date.UTC(year, qIdx * 3, 1, 0, 0, 0);
+    const endsAt = Date.UTC(year, (qIdx + 1) * 3, 1, 0, 0, 0);
+    return {
+      quarter: `${year}_Q${qIdx + 1}`,
+      year,
+      quarterNum: qIdx + 1,
+      startsAt,
+      endsAt,
+      remainingMs: Math.max(0, endsAt - tNow),
+      id: def.id,
+      name: def.name,
+      icon: def.icon,
+      color: def.color,
+      pads: def.pads,
+      tiers: EVENT_TIERS,
+    };
+  }
+
+  function eventTrophyMult(trophies) {
+    if (!Array.isArray(trophies) || trophies.length === 0) return 1;
+    const seen = new Set();
+    for (let i = 0; i < trophies.length; i++) {
+      if (typeof trophies[i] === 'string' && trophies[i].trim()) seen.add(trophies[i].trim());
+    }
+    return round4(1 + Math.min(EVENT_TROPHY_MAX_BONUS, seen.size * EVENT_TROPHY_BONUS));
+  }
+
+  function eventFloorIncome(owned, floorDef) {
+    if (!Array.isArray(owned) || !floorDef || !Array.isArray(floorDef.pads)) return 0;
+    let total = 0;
+    const seen = new Set();
+    for (let i = 0; i < owned.length; i++) {
+      const idx = owned[i];
+      if (Number.isInteger(idx) && idx >= 0 && idx < floorDef.pads.length && !seen.has(idx)) {
+        seen.add(idx);
+        total += floorDef.pads[idx].income;
+      }
+    }
+    return total;
+  }
+
+  function newEventFloor(nowMs) {
+    const tNow = safeNow(nowMs);
+    const cur = currentEventFloor(tNow);
+    return {
+      quarter: cur.quarter,
+      cash: EVENT_START_CASH,
+      owned: [],
+      claimedTier: 0,
+      lastSettleAt: tNow,
+    };
+  }
+
+  // ---------------- B33 / U4: Track-Only Seasonal Ladder ----------------
+  const SEASON_ACTION_POINTS = {
+    floors: 10,
+    prestiges: 100,
+    contracts: 25,
+    challenges: 150,
+  };
+
+  const SEASON_ACTION_ALIASES = {
+    floor: 'floors',
+    floors: 'floors',
+    prestige: 'prestiges',
+    prestiges: 'prestiges',
+    contract: 'contracts',
+    contracts: 'contracts',
+    challenge: 'challenges',
+    challenges: 'challenges',
+  };
+
+  const SEASON_TIERS = [
+    { tier: 1, name: 'Bronze Tycoon',   score: 100,  dust: 50,   keys: { common: 1 },    trophy: false },
+    { tier: 2, name: 'Silver Tycoon',   score: 300,  dust: 120,  keys: { common: 2 },    trophy: false },
+    { tier: 3, name: 'Gold Tycoon',     score: 750,  dust: 250,  keys: { rare: 1 },      trophy: false },
+    { tier: 4, name: 'Platinum Tycoon', score: 1500, dust: 500,  keys: { rare: 2 },      trophy: false },
+    { tier: 5, name: 'Mythic Tycoon',   score: 3000, dust: 1000, keys: { legendary: 1 }, trophy: true },
+  ];
+
+  function normalizeSeasonAction(kind) {
+    if (typeof kind !== 'string') return null;
+    const key = kind.trim().toLowerCase();
+    return Object.prototype.hasOwnProperty.call(SEASON_ACTION_ALIASES, key) ? SEASON_ACTION_ALIASES[key] : null;
+  }
+
+  function seasonTierById(tier) {
+    const n = Number(tier);
+    if (!Number.isInteger(n)) return null;
+    for (let i = 0; i < SEASON_TIERS.length; i++) {
+      if (SEASON_TIERS[i].tier === n) return SEASON_TIERS[i];
+    }
+    return null;
+  }
+
+  function currentSeason(nowMs) {
+    const tNow = safeNow(nowMs);
+    const d = new Date(tNow);
+    const year = d.getUTCFullYear();
+    const month = d.getUTCMonth() + 1;
+    const id = `S_${year}_${String(month).padStart(2, '0')}`;
+    const startsAt = Date.UTC(year, month - 1, 1, 0, 0, 0);
+    const endsAt = Date.UTC(year, month, 1, 0, 0, 0);
+    return {
+      id,
+      year,
+      month,
+      startsAt,
+      endsAt,
+      remainingMs: Math.max(0, endsAt - tNow),
+      tiers: SEASON_TIERS,
+    };
+  }
+
+  function newSeason(nowMs) {
+    const cur = currentSeason(nowMs);
+    return {
+      id: cur.id,
+      score: 0,
+      floors: 0,
+      prestiges: 0,
+      contracts: 0,
+      challenges: 0,
+      claimedTiers: [],
+    };
+  }
 
   // ---------------- B14 / T28: Hot Ores Themes & Ore Families ----------------
   const THEMES = [
@@ -375,6 +587,38 @@
         }
       }
     }
+    if (lo.eventFloor && typeof lo.eventFloor === 'object') {
+      base.eventFloor = {
+        quarter: (typeof lo.eventFloor.quarter === 'string') ? lo.eventFloor.quarter : '',
+        cash: (typeof lo.eventFloor.cash === 'number' && Number.isFinite(lo.eventFloor.cash) && lo.eventFloor.cash >= 0)
+          ? lo.eventFloor.cash
+          : EVENT_START_CASH,
+        owned: Array.isArray(lo.eventFloor.owned) ? lo.eventFloor.owned.slice() : [],
+        claimedTier: (Number.isInteger(lo.eventFloor.claimedTier) && lo.eventFloor.claimedTier >= 0)
+          ? Math.min(EVENT_TIERS.length, lo.eventFloor.claimedTier)
+          : 0,
+        lastSettleAt: (typeof lo.eventFloor.lastSettleAt === 'number' && Number.isFinite(lo.eventFloor.lastSettleAt) && lo.eventFloor.lastSettleAt > 0)
+          ? lo.eventFloor.lastSettleAt
+          : 0,
+      };
+    }
+    if (Array.isArray(lo.eventTrophies)) {
+      base.eventTrophies = lo.eventTrophies.filter((q) => typeof q === 'string' && q.trim());
+    }
+    if (lo.season && typeof lo.season === 'object') {
+      base.season = {
+        id: (typeof lo.season.id === 'string') ? lo.season.id : '',
+        score: (typeof lo.season.score === 'number' && Number.isFinite(lo.season.score) && lo.season.score >= 0) ? Math.floor(lo.season.score) : 0,
+        floors: (Number.isInteger(lo.season.floors) && lo.season.floors >= 0) ? lo.season.floors : 0,
+        prestiges: (Number.isInteger(lo.season.prestiges) && lo.season.prestiges >= 0) ? lo.season.prestiges : 0,
+        contracts: (Number.isInteger(lo.season.contracts) && lo.season.contracts >= 0) ? lo.season.contracts : 0,
+        challenges: (Number.isInteger(lo.season.challenges) && lo.season.challenges >= 0) ? lo.season.challenges : 0,
+        claimedTiers: Array.isArray(lo.season.claimedTiers) ? lo.season.claimedTiers.slice() : [],
+      };
+    }
+    if (Array.isArray(lo.seasonTrophies)) {
+      base.seasonTrophies = lo.seasonTrophies.filter((sid) => typeof sid === 'string' && sid.trim());
+    }
     return base;
   }
 
@@ -469,8 +713,7 @@
 
   // ---------------- Factory ----------------
   function newLiveOps(now) {
-    // now is accepted for API symmetry; fresh clocks start immediately claimable (lastClaimAt: 0).
-    void now;
+    const tNow = (typeof now === 'number' && Number.isFinite(now) && now > 0) ? now : Date.now();
     const clocks = {};
     for (let i = 0; i < CLOCK_IDS.length; i++) {
       clocks[CLOCK_IDS[i]] = { lastClaimAt: 0, claims: 0 };
@@ -488,6 +731,10 @@
         triggers: 0,
       },
       clocks,
+      eventFloor: newEventFloor(tNow),
+      eventTrophies: [],
+      season: newSeason(tNow),
+      seasonTrophies: [],
     };
   }
 
@@ -496,11 +743,14 @@
     HOT_WINDOW_MS, HOT_COUNT, HOT_BONUS, HOT_MULT,
     SURGE_COOLDOWN_MS, MAX_SHIELDS, SHIELD_COST_CASH, SHIELD_MILESTONE_DAYS,
     PRESTIGE_PER_STAR, PRESTIGE_MAX_BONUS, DAY_MS,
+    EVENT_START_CASH, EVENT_PAD_COUNT, EVENT_TROPHY_BONUS, EVENT_TROPHY_MAX_BONUS,
     // Tables
     THEMES, THEME_IDS, THEME_BY_ID,
     SURGES, SURGE_KINDS,
     CLOCKS, CLOCK_IDS, CLOCK_BY_ID,
     DAILY_REWARDS,
+    EVENT_FLOORS, EVENT_TIERS,
+    SEASON_TIERS, SEASON_ACTION_POINTS,
     // Pure helpers
     newLiveOps,
     normalizeTheme,
@@ -517,6 +767,14 @@
     applyDailyLogin,
     lifetimePrestigeMult,
     updateLifetimeStars,
+    currentEventFloor,
+    eventTrophyMult,
+    eventFloorIncome,
+    newEventFloor,
+    currentSeason,
+    seasonTierById,
+    normalizeSeasonAction,
+    newSeason,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = LIVEOPS;

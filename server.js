@@ -17,6 +17,8 @@ const BSM_AUG = require('./shared/bsm-augments.js');   // 🔫 Basement Augments
 const makeBsmAugments = require('./bsm-augments-server.js');   // 🔫 Basement Augments, Tactical Strike & Auto-Turret (R52/R53)
 const makeLiveOps = require('./liveops-server.js');   // 🔥 Hot Ores, Mini-Emergencies, Streak Protection, Check-In Clocks & R50
 const makeEmpire = require('./empire-server.js');   // 🧪 R&D Tech Tree, Robot Expeditions, Co-Op Contracts & Achievement Polish
+const makeMineV2 = require('./mine-server.js');   // ⛏️ U10-P1 Mine v2 Vertical Slice (MINE_V2=1)
+const makeSkyline = require('./skyline-server.js');   // 🔷 B10 Second Prestige Layer (Skyline / Relics)
 const makeRaid = require('./raid-server.js');   /* ⚔️ base defence & PvP raiding (all of it lives in raid-server.js) */
 const { createSaveStore } = require('./save-store.js');   /* 💾 the save: one file per player (TASKS P2) */
 const makeSafety = require('./safety.js');   /* 🛡️ going public: per-IP limits, chat/name filter, mod commands, errors.log, events.log (TASKS P4/P5/P10/P13) */
@@ -324,7 +326,7 @@ function ensurePlayer(p) {
     if (p.workSrc) delete p.workSrc.lab;
     const c = p.stats && p.stats.c; if (c) for (const k of Object.keys(c)) if (/^(rush|isle|lab)[A-Z]/.test(k) || k === 'keys_lab' || k === 'keys_isle') delete c[k];
   }
-  prison.ensure(p); pkr.ensure(p); purr.ensure(p); pads.ensure(p); robots.ensure(p); padsLaunch.ensure(p); bsmAug.ensure(p); liveOps.ensure(p); empire.ensure(p);
+  prison.ensure(p); pkr.ensure(p); purr.ensure(p); pads.ensure(p); robots.ensure(p); padsLaunch.ensure(p); bsmAug.ensure(p); liveOps.ensure(p); empire.ensure(p); mineV2.ensure(p); skyline.ensure(p);
   p.bsm ??= {}; { const b = p.bsm;
     if (b.scrap !== undefined && !b.v2) {
       let back = 0; for (let i = 0; i < (b.rank || 0); i++) back += Math.round(250 * Math.pow(1.55, i));
@@ -648,11 +650,13 @@ function syncBelts(p) {
 const pkr = makeParkour({ G, send, toast, err, meState: (...a) => meState(...a), sfxTo, bump, pledgePoints: (...a) => pledgePoints(...a), sysChat: (t, k) => sysChat(t, k), allPlayers: () => Object.values(db.players),
   goHome: (s) => { const { x, y } = homeSpawn(s.p); tpTo(s, x, y, 0); } });
 const purr = makePurr({ G, send, err, sessions });   /* 🐱 */
-const robots = makeRobots({ G, send, err, toast });   /* 🤖 PADS_PROTO=1 */
+const robots = makeRobots({ G, send, err, toast, onConveyorChange: (offers) => { const msg = { t: 'roboConveyor', conveyor: offers, tNow: Date.now() }; for (const ss of sessions.values()) send(ss, msg); } });   /* 🤖 PADS_PROTO=1 */
 const bsmAug = makeBsmAugments({ send, err, toast });   /* 🔫 R52/R53 */
 const liveOps = makeLiveOps({ send, err, toast });   /* 🔥 B14/B15/B34/B35/R50 */
 const empire = makeEmpire({ send, err, toast });   /* 🧪 B11/B16/B29/B32 */
-const pads = makePads({ G, send, err, toast, meState: (...a) => meState(...a), leavePkr: (s) => pkr.leave(s), getRobotMult: (p, themeId) => robots.multFor(p, themeId) * liveOps.activeMult(p, themeId) * empire.polishMult(p), getCostMult: (p) => robots.abilityMults(p).costMult, onFloorsChanged: (s) => { pushPlayerChunks(s.p); send(s, meState(s)); }, gotoRealFloor: (s, f) => { const F = G.footOf(s.p.home); s.f = f; send(s, { t: 'tp', x: F.spawn.x, y: F.spawn.y, f }); send(s, meState(s)); } });   /* 🏭 PADS_PROTO=1 */
+const mineV2 = makeMineV2({ send, err, toast });   /* ⛏️ U10-P1 MINE_V2=1 */
+const skyline = makeSkyline({ send, err, toast });   /* 🔷 B10 Skyline Relics */
+const pads = makePads({ G, send, err, toast, meState: (...a) => meState(...a), leavePkr: (s) => pkr.leave(s), getRobotMult: (p, themeId) => robots.multFor(p, themeId) * liveOps.activeMult(p, themeId) * empire.polishMult(p) * skyline.incomeMult(p), getCostMult: (p) => robots.abilityMults(p).costMult, onFloorsChanged: (s) => { pushPlayerChunks(s.p); send(s, meState(s)); }, gotoRealFloor: (s, f) => { const F = G.footOf(s.p.home); s.f = f; send(s, { t: 'tp', x: F.spawn.x, y: F.spawn.y, f }); send(s, meState(s)); } });   /* 🏭 PADS_PROTO=1 */
 const padsLaunch = makePadsLaunch({ send, err, toast, meState: (...a) => meState(...a), backupDir: path.join(path.dirname(SAVE_FILE), 'backups'), getOldIncome: (p) => prodRate(p), getRobotMult: (p, themeId) => robots.multFor(p, themeId), onReset: (s) => { const sim = sims.get(s.p.id); if (sim) sim.rebuild(); pushPlayerChunks(s.p); } });   /* 🚀 PADS_PROTO=1 */
 const raid = makeRaid({ setPos: (s, x, y) => setPos(s, x, y), G, send, toast, err, meState, sfxTo, bump, sessions, db, gain: (p, a, s) => gain(p, a, s, 'raid'), prodRate, giveKey, sysChat: (t) => sysChat(t), ownerOfTile,
   goHome: (s) => { const { x, y } = homeSpawn(s.p); tpTo(s, x, y, 0); }, defendHome: (s) => { const { x, y } = homeSpawn(s.p); tpTo(s, x, y, 0); }, nearby: (s) => (s.chunk ? nearbySessions(s).filter((o) => !o.inMine) : [s]) });
@@ -1158,6 +1162,7 @@ function attach(ws, p, token) {
   }
   if (p.roadMoved) { delete p.roadMoved; setTimeout(() => toast(s, '🛣️ The city got streets! Your tower stood where a street now runs, so it moved to the closest free plot (everything came with it). Menu → Account → Move my tower to pick another spot.', 'good'), 3500); }
   send(s, meState(s)); send(s, worksState()); lbSend(s);
+  if (robots.enabled) send(s, { t: 'roboConveyor', conveyor: robots.getConveyor(), tNow: now });
   if (p.bsm && p.bsm.gunRefund4) { const v = p.bsm.gunRefund4 - 1; delete p.bsm.gunRefund4; setTimeout(() => toast(s, `🔫 Guns 4.0: new Rivet Carbine, Steam Spinner and Boom Tube grenade launcher, with their own upgrades${v > 0 ? `. Your gun upgrades were reset: 🔩 ${G.fmt(v)} Scrap back` : ''}. Check the Armory!`, 'good'), 6500); }
   if (p.bsm && p.bsm.gunRefund) { const v = p.bsm.gunRefund; delete p.bsm.gunRefund; setTimeout(() => toast(s, `🔫 Guns 3.0: every gun now plays differently, so gun upgrades were reset and you got 🔩 ${G.fmt(v)} Scrap back. Re-spend it in the Armory!`, 'good'), 6000); }
   if (p.sideScrapKeys || p.sideScrapLost) { const k = p.sideScrapKeys || 0, lost = p.sideScrapLost || 0; delete p.sideScrapKeys; delete p.sideScrapLost; setTimeout(() => toast(s, `🛠️ Sky Isles and Reactor Rush are gone for good${lost ? `, and so is the +${lost}% tower bonus they gave` : ''}. ${k ? `Your ${k} leftover mode keys became Common Crate keys. ` : ''}A brand-new side mode is on its way.`, 'info'), 7000); }
@@ -2371,6 +2376,8 @@ const handlers = {
   },
   ...liveOps.handlers,
   ...empire.handlers,
+  ...mineV2.handlers,
+  ...skyline.handlers,
   ...raid.handlers,
   ...prison.handlers,
   // New players choose where their tower stands: { cx, cy } moves the starter plot there, { keep: true } keeps it.
@@ -3433,21 +3440,68 @@ handlers.vipClaim = (s, m) => {
   if (s.inMine || s.inBsm || (s.f || 0) !== v.f || (v.f > 0 && s.towerId !== p.id) || !G.inFoot(F, s.x, s.y) || dist(s.x, s.y, sp.x, sp.y) > G.VIP.reach) return err(s, `Walk up to the VIP on floor ${v.f + 1} first.`);
   V.q.splice(V.q.indexOf(v), 1);
   let text, big = false;
-  const tip = () => { const c = rewardCash(p, 50, 20); gain(p, c, s, 'vip'); return c; };
+  const padTip = () => {
+    const PADS_MOD = require('./shared/pads.js');
+    if (pads.enabled && p.padProto) {
+      const gm = (tid) => robots.multFor(p, tid) * liveOps.activeMult(p, tid) * empire.polishMult(p) * skyline.incomeMult(p);
+      PADS_MOD.settle(p.padProto, Date.now(), gm);
+      const ips = PADS_MOD.totalIncome(p.padProto, gm);
+      const c = Math.max(250, Math.round(ips * 30));
+      p.padProto.cash = (p.padProto.cash || 0) + c;
+      gain(p, c, s, 'vip');
+      if (pads.handlers.padSync) pads.handlers.padSync(s);
+      return c;
+    }
+    const c = rewardCash(p, 50, 20); gain(p, c, s, 'vip'); return c;
+  };
   if (v.k === 'spender') {
-    const sim = sims.get(p.id), ips = sim ? sim.lines.reduce((a, L) => a + (L.f === v.f ? L.ips || 0 : 0), 0) : 0, c = Math.round(Math.max(ips * G.VIP.spendSecs, rewardCash(p, 100, 10)));
-    gain(p, c, s, 'vip'); text = `💼 Big Spender paid $${G.fmt(c)} (90 s of floor ${v.f + 1}'s income)!`; big = true;
+    const PADS_MOD = require('./shared/pads.js');
+    let c = 0;
+    if (pads.enabled && p.padProto) {
+      const gm = (tid) => robots.multFor(p, tid) * liveOps.activeMult(p, tid) * empire.polishMult(p) * skyline.incomeMult(p);
+      PADS_MOD.settle(p.padProto, Date.now(), gm);
+      const ips = PADS_MOD.totalIncome(p.padProto, gm);
+      c = Math.max(500, Math.round(ips * G.VIP.spendSecs));
+      p.padProto.cash = (p.padProto.cash || 0) + c;
+      gain(p, c, s, 'vip');
+      if (pads.handlers.padSync) pads.handlers.padSync(s);
+    } else {
+      const sim = sims.get(p.id), ips = sim ? sim.lines.reduce((a, L) => a + (L.f === v.f ? L.ips || 0 : 0), 0) : 0;
+      c = Math.round(Math.max(ips * G.VIP.spendSecs, rewardCash(p, 100, 10)));
+      gain(p, c, s, 'vip');
+    }
+    text = `💼 Big Spender paid $${G.fmt(c)} (90 s of tower income)!`; big = true;
   } else if (v.k === 'prospector') {
-    V.gf = v.f; V.ge = Date.now() + G.VIP.gildMs; text = `⛏️ Prospector: floor ${v.f + 1}'s ore is ×${G.VIP.gildMult} more likely to come out gilded for 60 s!`;
+    V.gf = v.f; V.ge = Date.now() + G.VIP.gildMs;
+    if (p.boosts) { p.boosts.prod = Math.max(p.boosts.prod || 0, Date.now() + G.VIP.gildMs); }
+    text = `⛏️ Surge Tech activated a 60 s ×2 tower surge & gilded boost!`; big = true;
   } else if (v.k === 'inspector') {
-    let best = null, bc = Infinity;
-    for (const q of p.machines) if ((q.f || 0) === v.f && q.k !== 'belt' && G.canUpgrade(q.k) && G.levelOf(q) < G.maxLevel(q.k)) { const c = G.upgradeCost(q.k, G.levelOf(q), 0, G.linePos(p.home, q, p.asc)); if (c < bc) { bc = c; best = q; } }
-    if (best) {
-      best.lv = G.levelOf(best) + 1; shinyRoll(p, best); if (best.k === 'dropper') syncBelts(p); bump(p, 'upgradesBought'); baseChanged(p, p.claims);
-      text = `📋 Inspector upgraded a ${G.MACHINES[best.k].name} on floor ${v.f + 1} to ${G.tierName(best.k, G.levelOf(best))} for free (worth $${G.fmt(bc)})!`; big = true;
-    } else text = `📋 Inspector: everything on floor ${v.f + 1} is maxed! Here's a $${G.fmt(tip())} tip instead.`;
-  } else if (Math.random() < G.VIP.keyChance) { giveKey(p, 'common'); text = '🗝️ Locksmith handed you a 📦 Common crate key!'; big = true; }
-  else text = `🗝️ Locksmith: no spare keys today, but here's a $${G.fmt(tip())} tip.`;
+    const PADS_MOD = require('./shared/pads.js');
+    if (pads.enabled && p.padProto) {
+      const flIdx = Math.min(v.f, Math.max(0, (p.padProto.unlockedFloors || 1) - 1));
+      const fl = p.padProto.floors[flIdx] || (p.padProto.floors[flIdx] = { owned: [] });
+      const meta = PADS_MOD.floorMeta(flIdx);
+      const avail = PADS_MOD.availablePads(fl.owned, meta.themeId);
+      if (avail.length > 0) {
+        avail.sort((a, b) => PADS_MOD.padCost(a, flIdx) - PADS_MOD.padCost(b, flIdx));
+        const freePad = avail[0];
+        fl.owned.push(freePad.id);
+        if (flIdx === p.padProto.floor) p.padProto.owned = fl.owned;
+        if (pads.handlers.padSync) pads.handlers.padSync(s);
+        text = `📋 Pad Engineer built ${freePad.label} on Floor ${flIdx + 1} for FREE!`; big = true;
+      } else {
+        text = `📋 Pad Engineer: Floor ${flIdx + 1} is complete! Here's a $${G.fmt(padTip())} bonus.`;
+      }
+    } else {
+      let best = null, bc = Infinity;
+      for (const q of p.machines) if ((q.f || 0) === v.f && q.k !== 'belt' && G.canUpgrade(q.k) && G.levelOf(q) < G.maxLevel(q.k)) { const c = G.upgradeCost(q.k, G.levelOf(q), 0, G.linePos(p.home, q, p.asc)); if (c < bc) { bc = c; best = q; } }
+      if (best) {
+        best.lv = G.levelOf(best) + 1; shinyRoll(p, best); if (best.k === 'dropper') syncBelts(p); bump(p, 'upgradesBought'); baseChanged(p, p.claims);
+        text = `📋 Pad Engineer upgraded a ${G.MACHINES[best.k].name} on floor ${v.f + 1} to ${G.tierName(best.k, G.levelOf(best))} for free!`; big = true;
+      } else text = `📋 Pad Engineer: everything on floor ${v.f + 1} is maxed! Here's a $${G.fmt(padTip())} tip instead.`;
+    }
+  } else if (Math.random() < G.VIP.keyChance) { giveKey(p, 'common'); text = '🗝️ Keymaster handed you a 📦 Common crate key!'; big = true; }
+  else text = `🗝️ Keymaster: no spare keys today, but here's a $${G.fmt(padTip())} bonus!`;
   bump(p, 'vipsMet'); bump(p, 'vip_' + v.k);
   send(s, { t: 'vipGot', id: v.id, k: v.k, f: v.f, i: v.i, text, big }); send(s, meState(s));
 };

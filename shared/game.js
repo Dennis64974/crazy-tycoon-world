@@ -1865,12 +1865,12 @@
   const VIP = {
     every: [4 * 60000, 7 * 60000], max: 3, reach: 3,
     gildMs: 60000, gildMult: 5, gildMin: 0.05,   /* Prospector: x5 gilded chance (at least 5%) on that floor for 60 s */
-    spendSecs: 90, keyChance: 0.15,
+    spendSecs: 90, keyChance: 0.25,
     TYPES: {
-      spender: { icon: '💼', name: 'Big Spender', col: '#22c55e', hat: '#14532d', desc: 'pays 90 s of this floor\'s income at once' },
-      prospector: { icon: '⛏️', name: 'Prospector', col: '#f59e0b', hat: '#78350f', desc: '×5 gilded ore on this floor for 60 s' },
-      inspector: { icon: '📋', name: 'Inspector', col: '#3b82f6', hat: '#1e3a8a', desc: 'a free machine upgrade on this floor' },
-      locksmith: { icon: '🗝️', name: 'Locksmith', col: '#a855f7', hat: '#4c1d95', desc: 'maybe a crate key (15%), or a tip' },
+      spender: { icon: '💼', name: 'Big Spender', col: '#22c55e', hat: '#14532d', desc: 'pays 90 s of your tower income at once' },
+      prospector: { icon: '⛏️', name: 'Surge Tech', col: '#f59e0b', hat: '#78350f', desc: '60 s ×2 tower surge & gilded boost' },
+      inspector: { icon: '📋', name: 'Pad Engineer', col: '#3b82f6', hat: '#1e3a8a', desc: 'builds the next pad on this floor for free' },
+      locksmith: { icon: '🗝️', name: 'Keymaster', col: '#a855f7', hat: '#4c1d95', desc: 'chance for a crate key (25%), or a cash bonus' },
     },
   };
   const VIP_IDS = Object.keys(VIP.TYPES);

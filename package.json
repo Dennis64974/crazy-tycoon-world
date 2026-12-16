@@ -23,7 +23,9 @@
     "test:raid": "node scripts/test-raid.js",
     "test:tutorial": "node scripts/test-tutorial.js",
     "test:guest-mod": "node scripts/test-guest-mod.js",
-    "test:prestige-depth": "node scripts/test-prestige-depth.js"
+    "test:prestige-depth": "node scripts/test-prestige-depth.js",
+    "test:mine-v2": "node scripts/test-mine-v2.js",
+    "test:skyline-seasons": "node scripts/test-skyline-seasons.js"
   },
   "dependencies": {
     "three": "^0.170.0",

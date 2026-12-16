@@ -1,9 +1,19 @@
 // @agent3 2026-12-15. Offline research fixture. No accounts, server or save files.
-// Run node scripts/research-pads.cjs [--paths] from the project root.
+// Run node scripts/research-pads.cjs [--paths] [--floors 250] [--prestige 4] [--robots] from the project root.
 const P = require('../shared/pads.js');
 const assert = require('node:assert/strict');
 const round = x => +x.toFixed(2);
-const pathOutput = process.argv.includes('--paths');
+const argv = process.argv.slice(2);
+const pathOutput = argv.includes('--paths');
+const useRobots = argv.includes('--robots');
+function argInt(flag, def) {
+  const idx = argv.indexOf(flag);
+  if (idx < 0 || idx + 1 >= argv.length) return def;
+  const n = Math.floor(Number(argv[idx + 1]));
+  return Number.isFinite(n) && n >= 0 ? n : def;
+}
+const maxFloors = Math.max(1, argInt('--floors', 50));
+const prestige = argInt('--prestige', 0);
 
 // Normalize every theme to floor index 0 with the starter chain funded, no other
 // income or movement time. All gains are nonnegative, so buying as soon as
@@ -43,17 +53,22 @@ function solve(theme) {
 }
 
 // Follow the authored list, buying every pad on each floor. Include all earlier
-// income. The constant gap is a sensitivity parameter, not measured walking time.
-// The unlock test compares cash to Auto-Build price before the next purchase.
-// No upgrade cost is deducted and no robots, resets, or external earnings are used.
+// income, prestige multiplier, optional active robot scaling (--robots), floor traits,
+// and theme pair synergies. The constant gap is a sensitivity parameter, not measured walking time.
 function climb(gap) {
-  let cash=P.START_CASH, rate=0, time=0, count=0, auto=null;
+  let cash=P.START_CASH, time=0, count=0, auto=null;
+  const pr={ floors:{}, prestige, traitSeed:prestige };
   const milestones=[];
-  for(let fi=0;fi<50;fi++){
-    const theme=P.floorMeta(fi).themeId, owned=[], prior=rate;
+  const marks=new Set([1,2,6,10,25,50,100,150,200,250,maxFloors]);
+  const getMult=useRobots ? (_tid, fi) => 1 + 0.12 * fi : null;
+  let rate=0;
+  for(let fi=0;fi<maxFloors;fi++){
+    const theme=P.floorMeta(fi).themeId, owned=[];
+    const trait=P.floorTrait(fi, prestige);
+    pr.floors[fi]={ owned };
     for(const p of P.THEMES[theme].pads){
       assert(P.reqsMet(p,owned));
-      const cost=P.padCost(p,fi);
+      const cost=P.padCost(p,fi,trait);
       const dt=Math.max(gap,cash>=cost?0:(cost-cash)/rate);
       assert(Number.isFinite(dt));
       cash+=dt*rate;
@@ -62,11 +77,11 @@ function climb(gap) {
       cash=Math.max(0,cash-cost);
       owned.push(p.id);
       count++;
-      rate=prior+P.income(owned,theme,fi);
+      rate=P.totalIncome(pr, getMult);
     }
-    if([1,2,6,10,25,50].includes(fi+1))milestones.push([fi+1,round(time),count]);
+    if(marks.has(fi+1))milestones.push([fi+1,round(time),count]);
   }
-  console.log('gap',gap,'auto',auto,'[floor, seconds, purchases]',JSON.stringify(milestones));
+  console.log('gap',gap,'floors',maxFloors,'prestige',prestige,'robots',useRobots,'auto',auto,'[floor, seconds, purchases]',JSON.stringify(milestones));
 }
 
 for(const theme of P.THEME_ORDER) solve(theme);

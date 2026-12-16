@@ -45,6 +45,9 @@ export function createPads(ctx) {
     unlockedFloors: 1,
     maxFloors: PADS.PRESTIGE_FLOORS || 50,
     prestige: 0,
+    traitSeed: 0,
+    trait: null,
+    synergies: { pairs: [], mult: 1, completedThemes: [] },
     prestigeMult: 1,
     prestigeUnlocks: PADS.prestigeUnlocks ? PADS.prestigeUnlocks(0) : null,
     archetype: null,
@@ -59,7 +62,7 @@ export function createPads(ctx) {
     autoBuildOn: false,
     skipFloors: 0,
     maxSkipFloors: PADS.FLOOR_SKIP_MAX || 10,
-    nextSkipCost: PADS.floorSkipCost ? PADS.floorSkipCost(0) : 500000,
+    nextSkipCost: PADS.floorSkipCost ? PADS.floorSkipCost(0) : 10000000,
     kioskTab: 'robots',
     lastAutoStepAt: 0,
     themeId: 'foundry',
@@ -208,6 +211,7 @@ export function createPads(ctx) {
       .pf-bp{display:inline-flex;gap:3px;margin-left:6px;font-size:11px;opacity:.9}
       .pf-bp span{opacity:.25}
       .pf-bp span.on{opacity:1}
+      .pf-trait{display:inline-flex;align-items:center;gap:3px;margin-left:6px;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;background:rgba(15,23,42,.88);border:1px solid rgba(148,163,184,.4);color:#e2e8f0;vertical-align:middle}
       @media (max-width:640px){.ph-btn{padding:0 10px;font-size:12px}#padsTip{bottom:172px}}
     `;
     document.head.appendChild(s);
@@ -226,9 +230,6 @@ export function createPads(ctx) {
       if (k === 'b' && (!ctx.modalOpen || !ctx.modalOpen())) {
         e.preventDefault();
         send({ t: 'padBuyBulk', floor: st.floor });
-      } else if (k === 'e' && st.nearTrophy && (!ctx.modalOpen || !ctx.modalOpen())) {
-        e.preventDefault();
-        triggerTrophyReplay();
       } else if ((k === 'z' || k === 'x' || k === 'v') && (!ctx.modalOpen || !ctx.modalOpen()) && !st.roboOpen) {
         const abMap = { z: 'overclock', x: 'appraise', v: 'bargain' };
         const abId = abMap[k];
@@ -267,15 +268,23 @@ export function createPads(ctx) {
     const RMOD = window.ROBOTS;
     const rb = st.robots;
     const boxEl = st.hud.roboBox;
-    if (!(st.inPads || st.embedded) || !st.roboOpen || !RMOD) {
+    if (!st.roboOpen || !RMOD) {
       boxEl.classList.add('hidden');
       return;
     }
     boxEl.innerHTML = '';
     const closeBtn = el('button', { class: 'ph-btn', style: 'min-height:36px;padding:0 10px', onclick: () => toggleRobots(false) }, '✕');
+    const curTh = activeTheme();
+    const curTr = st.trait !== undefined ? st.trait : (PADS.floorTrait ? PADS.floorTrait(st.floor, st.traitSeed) : null);
+    const curTitleBadge = curTr
+      ? el('span', { class: 'pf-trait', style: `border-color:${curTr.color};color:${curTr.color}`, title: curTr.desc }, `${curTr.icon} ${curTr.name} (${curTr.short})`)
+      : null;
     const slotsTxt = rb ? `${rb.equipped.length}/${rb.slots} robots · Prestige ${st.prestige} (×${st.prestigeMult})` : 'Loading…';
     boxEl.append(el('div', { class: 'rb-hdr' },
-      el('div', {}, el('b', { style: 'font-size:15px' }, '🤖 Robot & Tower Kiosk'), el('div', { class: 'rb-meta' }, `${slotsTxt} · Survives Prestige`)),
+      el('div', {},
+        el('div', {}, el('b', { style: 'font-size:15px' }, '🤖 Robot & Tower Kiosk'), curTitleBadge),
+        el('div', { class: 'rb-meta' }, `${curTh.icon} Floor ${st.floor + 1} · ${curTh.name} · ${slotsTxt}`)
+      ),
       closeBtn
     ));
 
@@ -293,7 +302,7 @@ export function createPads(ctx) {
 
     // B18: Crisp Bulk Buy bar available from either tab
     const availNow = PADS.availablePads(st.owned, st.themeId);
-    const affCount = availNow.filter((p) => st.cash + 1e-6 >= PADS.padCost(p, st.floor)).length;
+    const affCount = availNow.filter((p) => st.cash + 1e-6 >= PADS.padCost(p, st.floor, st.trait)).length;
     const bulkBtn = el('button', {
       class: 'ph-btn buy',
       style: 'width:100%;margin-bottom:10px;min-height:40px',
@@ -312,11 +321,14 @@ export function createPads(ctx) {
       );
       boxEl.append(statBar);
 
-      // B2: Current Floor Upgrade Breakpoints card
+      // B2 + B3: Current Floor Title, Trait & Upgrade Breakpoints card
       const bp = st.breakpoints || PADS.floorBreakpoints(st.owned, st.themeId);
+      const flTraitBadge = curTr
+        ? el('span', { class: 'pf-trait', style: `border-color:${curTr.color};color:${curTr.color}`, title: curTr.desc }, `${curTr.icon} ${curTr.name} · ${curTr.short}`)
+        : null;
       boxEl.append(el('div', { class: 'rb-upg-card', style: 'border-color:rgba(74,222,128,.4)' },
         el('div', { class: 'rb-upg-row' },
-          el('div', { class: 'rb-name', style: 'font-size:13px;color:#86efac' }, `🎯 Floor ${st.floor + 1} Breakpoints (×${bp.mult})`),
+          el('div', { class: 'rb-name', style: 'font-size:13px;color:#86efac' }, `🎯 Floor ${st.floor + 1} · ${curTh.name} (×${bp.mult})`, flTraitBadge),
           el('span', { class: 'rb-meta' }, bp.nextHint)
         ),
         el('div', { class: 'bp-row' },
@@ -325,6 +337,32 @@ export function createPads(ctx) {
           el('span', { class: 'bp-pip gold' + (bp.mastered ? ' on' : '') }, `${bp.mastered ? '★' : '○'} 👑 Mastered ×2.0 (${bp.ownedCount}/${bp.totalCount})`)
         )
       ));
+
+      // B5: Theme Pair Synergies card
+      const syn = st.synergies || { pairs: [], mult: 1, completedThemes: [] };
+      const activePairIds = new Set((syn.pairs || []).map((p) => p.id));
+      const synPairs = Array.isArray(PADS.SYNERGY_PAIRS) ? PADS.SYNERGY_PAIRS : [];
+      if (synPairs.length) {
+        boxEl.append(el('div', { class: 'rb-upg-card', style: 'border-color:rgba(192,132,252,.42)' },
+          el('div', { class: 'rb-upg-row' },
+            el('div', { class: 'rb-name', style: 'font-size:13px;color:#d8b4fe' }, `🔗 Theme Synergies (${activePairIds.size}/${synPairs.length} · ×${syn.mult || 1})`),
+            el('span', { class: 'rb-meta' }, 'Complete both themes in a pair for +15% tower output')
+          ),
+          el('div', { class: 'bp-row' },
+            ...synPairs.map((pair) => {
+              const on = activePairIds.has(pair.id);
+              const t0 = PADS.THEMES[pair.themes[0]];
+              const t1 = PADS.THEMES[pair.themes[1]];
+              const pairTip = `${t0 ? t0.name : pair.themes[0]} + ${t1 ? t1.name : pair.themes[1]} (+${Math.round(pair.bonus * 100)}% tower output)`;
+              return el('span', {
+                class: 'bp-pip' + (on ? ' gold on' : ''),
+                style: on ? `border-color:${pair.color};color:${pair.color}` : '',
+                title: pairTip,
+              }, `${on ? '✓' : '○'} ${pair.icon} ${pair.name} (${t0 ? t0.icon : ''}+${t1 ? t1.icon : ''}) +${Math.round(pair.bonus * 100)}%`);
+            })
+          )
+        ));
+      }
 
       // B21 Part 2: Lobby Trophy Case card
       const tr = st.trophy;
@@ -763,6 +801,10 @@ export function createPads(ctx) {
         el('span', { class: bp.decorDone ? 'on' : '' }, '🎨'),
         el('span', { class: bp.mastered ? 'on' : '' }, '👑')
       ) : null;
+      const tr = f.trait !== undefined ? f.trait : (PADS.floorTrait ? PADS.floorTrait(f.floor, st.traitSeed) : null);
+      const trBadge = tr
+        ? el('span', { class: 'pf-trait', style: `border-color:${tr.color};color:${tr.color}`, title: tr.desc }, `${tr.icon} ${tr.short}`)
+        : null;
       const row = el('button', {
         class: 'pf-row' + (isCur ? ' active' : ''),
         onclick: () => {
@@ -774,7 +816,8 @@ export function createPads(ctx) {
         el('div', {},
           `${f.icon} Floor ${f.floor + 1} · ${f.name}${tierTag}${star}`,
           bpPips,
-          el('span', { class: 'pf-sub' }, `${f.ownedCount}/${f.padCount} pads · +$${fmt(f.income)}/s`)
+          trBadge,
+          el('span', { class: 'pf-sub' }, `${f.ownedCount}/${f.padCount} pads · +$${fmt(f.income)}/s${tr ? ` · ${tr.icon} ${tr.name}` : ''}`)
         ),
         el('span', { style: 'font-weight:800;color:' + (isCur ? '#4ade80' : '#fbbf24') }, isCur ? 'HERE' : 'RIDE →')
       );
@@ -809,7 +852,7 @@ export function createPads(ctx) {
     }
     if (st.nearPad) {
       const pad = st.nearPad;
-      const cost = PADS.padCost(pad, st.floor);
+      const cost = PADS.padCost(pad, st.floor, st.trait);
       if (st.cash + 1e-6 >= cost) attemptBuy(pad.id);
       else toast(`Need $${fmt(cost)} for ${pad.label}`, 'err');
     }
@@ -905,10 +948,10 @@ export function createPads(ctx) {
     if (pad === th.pads[0]) return 'Starts production stream';
     if (pad === th.pads[1]) return 'Moves items to collector';
     if (pad === th.pads[2]) {
-      const startRate = PADS.income([th.pads[0].id, th.pads[1].id, th.pads[2].id], st.themeId, st.floor, em);
+      const startRate = PADS.income([th.pads[0].id, th.pads[1].id, th.pads[2].id], st.themeId, st.floor, em, st.trait);
       return `Starts sales (+$${fmt(startRate)}/s)`;
     }
-    const d = PADS.padDelta(st.owned, pad.id, st.themeId, st.floor, em);
+    const d = PADS.padDelta(st.owned, pad.id, st.themeId, st.floor, em, st.trait);
     if (d.dPerSec > 0 && d.pct > 0) return `+$${fmt(d.dPerSec)}/s (+${d.pct}%)`;
     if (pad.kind === 'decor') return describePadPerk(pad);
     if (pad.effect.valueMult) return `×${pad.effect.valueMult} item value`;
@@ -1402,7 +1445,7 @@ export function createPads(ctx) {
     buildRobotKiosk();
 
     // B21 Part 2: Physical Lobby Trophy Case in Floor 1 ([-9.2, 8.0])
-    if (st.floor === 0) buildTrophyCase();
+    // Trophy pedestal removed to keep Floor 1 lobby clean and clip-free.
 
     // Balanced 3-point studio lighting (key + soft bounce fill + subtle back rim)
     const keyL = new THREE.PointLight(pal.lightBase, 1.55, 28); keyL.position.set(-4.5, 5.6, 2.8);
@@ -2058,7 +2101,7 @@ export function createPads(ctx) {
 
     for (const id of unlocked) {
       const pad = PADS.padById(id, st.themeId);
-      const cost = PADS.padCost(pad, st.floor);
+      const cost = PADS.padCost(pad, st.floor, st.trait);
       const affordable = st.cash + 1e-6 >= cost;
       const deltaTxt = describePadGain(pad);
       const perkTxt = describePadPerk(pad);
@@ -2152,7 +2195,9 @@ export function createPads(ctx) {
     } else if (st.nearElev && st.complete && st.floor + 1 < st.unlockedFloors) {
       const nextMeta = PADS.floorMeta(st.floor + 1);
       const nextTh = PADS.THEMES[nextMeta.themeId];
-      st.hud.actBtn.textContent = `🛗 Ride Upstairs → Floor ${st.floor + 2} (${nextTh.icon} ${nextTh.name})`;
+      const nextTr = PADS.floorTrait ? PADS.floorTrait(st.floor + 1, st.traitSeed) : null;
+      const trTag = nextTr ? ` · ${nextTr.icon} ${nextTr.short}` : '';
+      st.hud.actBtn.textContent = `🛗 Ride Upstairs → Floor ${st.floor + 2} (${nextTh.icon} ${nextTh.name}${trTag})`;
       st.hud.actBtn.className = 'ph-btn elev';
       st.hud.actBtn.disabled = false;
       st.hud.tip.classList.remove('hidden');
@@ -2168,7 +2213,7 @@ export function createPads(ctx) {
       st.hud.tip.classList.remove('hidden');
     } else if (st.nearPad) {
       const p = st.nearPad;
-      const cost = PADS.padCost(p, st.floor);
+      const cost = PADS.padCost(p, st.floor, st.trait);
       const can = st.cash + 1e-6 >= cost;
       st.hud.actBtn.textContent = (can ? 'Buy ' : 'Need $' + fmt(cost) + ' · ') + p.label + (can ? ' · $' + fmt(cost) : '');
       st.hud.actBtn.className = 'ph-btn buy';
@@ -2223,7 +2268,7 @@ export function createPads(ctx) {
 
   function tickOres(dt, t) {
     const th = activeTheme();
-    const bd = PADS.incomeBreakdown(st.owned, st.themeId, st.floor, activeExtraMult());
+    const bd = PADS.incomeBreakdown(st.owned, st.themeId, st.floor, activeExtraMult(), st.trait);
     if (!bd.belt || bd.rate <= 0) {
       while (st.ores.length) { oreGroup.remove(st.ores.pop().mesh); }
       return;
@@ -2251,7 +2296,8 @@ export function createPads(ctx) {
       st.oreSpawnAcc -= 1;
       const sx = dropperXs[Math.floor(Math.random() * dropperXs.length)];
       if (st.ores.some((o) => Math.abs(o.x - sx) < 0.7)) continue;
-      const mut = PADS.rollOreMutations ? PADS.rollOreMutations(st.themeId) : null;
+      const mutLuck = st.trait && st.trait.effect && st.trait.effect.mutLuck ? st.trait.effect.mutLuck : 0;
+      const mut = PADS.rollOreMutations ? PADS.rollOreMutations(st.themeId, undefined, mutLuck) : null;
       let initMat = mats.raw;
       if (mut && mut.mutated) {
         initMat = mut.ids.includes('prismatic') ? mutOreMats.prismatic
@@ -2349,6 +2395,9 @@ export function createPads(ctx) {
 
   function syncMutAndTrophy(m) {
     if (m.breakpoints) st.breakpoints = m.breakpoints;
+    if (Number.isInteger(m.traitSeed)) st.traitSeed = m.traitSeed;
+    if (m.trait !== undefined) st.trait = m.trait;
+    if (m.synergies) st.synergies = m.synergies;
     if (m.mutStats) {
       st.mutStats = m.mutStats;
       S.padMutStats = m.mutStats;
@@ -2435,7 +2484,9 @@ export function createPads(ctx) {
           S.cam.pitch = -0.14;
           const th = activeTheme();
           sfx('buy');
-          toast(`${th.icon} Arrived at ${st.themeMeta.label}!`, 'good');
+          const tr = st.trait;
+          const trTxt = tr ? ` · ${tr.icon} ${tr.name} (${tr.short})` : '';
+          toast(`${th.icon} Arrived at ${st.themeMeta.label}${trTxt}!`, 'good');
         }
       }
       if (m.autoBuildBought || m.floorSkipBought) sfx('achievement');
@@ -2450,7 +2501,7 @@ export function createPads(ctx) {
       if (st.roboOpen) renderRobots();
 
       for (const pad of PADS.availablePads(st.owned, st.themeId)) {
-        if (st.cash + 1e-6 >= PADS.padCost(pad, st.floor)) st.prevAffordable.add(pad.id);
+        if (st.cash + 1e-6 >= PADS.padCost(pad, st.floor, st.trait)) st.prevAffordable.add(pad.id);
       }
     } else if (m.t === 'padGot') {
       if (Number.isInteger(m.floor)) st.floor = m.floor;
@@ -2746,7 +2797,7 @@ export function createPads(ctx) {
     tickPadsProximity(t);
     st.nearElev = Math.hypot(st.x - R.elevator[0], st.z - (R.elevator[1] - 0.8)) < 2.4;
     st.nearKiosk = Math.hypot(st.x - KIOSK_POS[0], st.z - (KIOSK_POS[1] - 0.85)) < 2.6;
-    st.nearTrophy = st.floor === 0 && Math.hypot(st.x - TROPHY_POS[0], st.z - TROPHY_POS[1]) < 2.5;
+    st.nearTrophy = false;
     tickAnims(dt, t);
     tickOres(dt, t);
     updateHud();
@@ -2795,7 +2846,7 @@ export function createPads(ctx) {
     // Real tower elevator is at north-west corner (foot.elev.x + 1, foot.elev.y + 1) -> local (-10, -10)
     st.nearElev = Math.hypot(st.x - (-10), st.z - (-10)) < 2.8;
     st.nearKiosk = Math.hypot(st.x - KIOSK_POS[0], st.z - (KIOSK_POS[1] - 0.85)) < 2.6;
-    st.nearTrophy = st.floor === 0 && Math.hypot(st.x - TROPHY_POS[0], st.z - TROPHY_POS[1]) < 2.5;
+    st.nearTrophy = false;
     tickAnims(dt, t);
     tickOres(dt, t);
     updateHud();
@@ -2815,6 +2866,7 @@ export function createPads(ctx) {
         prestige: st.prestige, prestigeMult: st.prestigeMult, canPrestige: st.canPrestige,
         autoBuild: st.autoBuild, autoBuildOn: st.autoBuildOn, theme: st.themeId, themeId: st.themeId,
         completion, breakpoints: st.breakpoints || PADS.floorBreakpoints(st.owned, st.themeId),
+        trait: st.trait, traitSeed: st.traitSeed, synergies: st.synergies,
         mutStats: st.mutStats, trophy: st.trophy,
         cash: st.cash, earned: st.earned, income: st.income, floorIncome: st.floorIncome,
         owned: [...st.owned], complete: st.complete, x: st.x, z: st.z,
@@ -2824,5 +2876,6 @@ export function createPads(ctx) {
     },
     setPos: (x, z) => { st.x = x; st.z = z; send({ t: 'padMove', x, z }); },
     gotoFloor: (floor) => send({ t: 'padGotoFloor', floor }),
+    openRobotShop: (tab = 'robots') => { ensureHud(); st.kioskTab = tab; toggleRobots(true); },
   };
 }

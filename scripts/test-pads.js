@@ -200,7 +200,10 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     assert.strictEqual(f9.themeId, 'cyber'); assert.strictEqual(f9.tier, 1);
     assert.strictEqual(f10.themeId, 'foundry'); assert.strictEqual(f10.tier, 2);
     assert(f10.costScale > f9.costScale, 'Tier 2 costScale must exceed Floor 9');
-    assert(f10.incomeScale > f10.costScale, 'Tier 2 incomeScale includes Tier 2 bonus');
+    const expectedF10Cost = Math.round(Math.pow(2.8, 10) * (1 + 4.5 * 10 + 0.20 * 100) * 100) / 100;
+    const expectedF10Inc = Math.round(Math.pow(2.8, 10) * 1.15 * 100) / 100;
+    assert.strictEqual(f10.costScale, expectedF10Cost, 'Floor 10 uses polynomial costScale');
+    assert.strictEqual(f10.incomeScale, expectedF10Inc, 'Tier 2 incomeScale includes 1.15x Tier 2 bonus');
     assert(f10.label.includes('Tier 2'), `expected Tier 2 in label: ${f10.label}`);
     assert(f55.tier === 6 && Number.isFinite(f55.costScale) && Number.isFinite(f55.incomeScale));
   });
@@ -242,29 +245,29 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     assert(Math.abs(f10RobotInc - f10Inc * 2) <= 0.05);
   });
 
-  check('R51 pure math: Starting-Floor Skip constants & ascending floorSkipCost', () => {
-    assert.strictEqual(PADS.FLOOR_SKIP_BASE_COST, 500000);
+  check('R51 pure math: Starting-Floor Skip constants & ascending floorSkipCost (x8/lvl)', () => {
+    assert.strictEqual(PADS.FLOOR_SKIP_BASE_COST, 10000000);
     assert.strictEqual(PADS.FLOOR_SKIP_MAX, 10);
-    assert.strictEqual(PADS.floorSkipCost(0), 500000);
-    assert.strictEqual(PADS.floorSkipCost(1), 2000000);
-    assert.strictEqual(PADS.floorSkipCost(2), 8000000);
+    assert.strictEqual(PADS.floorSkipCost(0), 10000000);
+    assert.strictEqual(PADS.floorSkipCost(1), 80000000);
+    assert.strictEqual(PADS.floorSkipCost(2), 640000000);
     assert.strictEqual(PADS.floorSkipCost(PADS.FLOOR_SKIP_MAX), null);
   });
 
-  check('Phase 5 pure math: prestige constants, prestigeMult, totalIncome scaling & nextAutoBuildTarget order', () => {
+  check('Phase 5 pure math: prestige constants, prestigeMult (1+0.75*p), totalIncome scaling & nextAutoBuildTarget order', () => {
     assert.strictEqual(PADS.PRESTIGE_FLOORS, 50);
     assert.strictEqual(PADS.PRESTIGE_MIN_FLOORS, 6);
-    assert.strictEqual(PADS.AUTOBUILD_COST, 250000);
+    assert.strictEqual(PADS.AUTOBUILD_COST, 2500000);
     assert.strictEqual(PADS.prestigeMult(0), 1);
-    assert.strictEqual(PADS.prestigeMult(1), 1.5);
-    assert.strictEqual(PADS.prestigeMult(2), 2);
-    assert.strictEqual(PADS.prestigeMult(4), 3);
+    assert.strictEqual(PADS.prestigeMult(1), 1.75);
+    assert.strictEqual(PADS.prestigeMult(2), 2.5);
+    assert.strictEqual(PADS.prestigeMult(4), 4);
 
     const basePr = { floors: { 0: { owned: ['dropper1', 'belt1', 'collector'] } } };
     assert.strictEqual(PADS.totalIncome(basePr), 10, 'prestige undefined -> x1.0');
     assert.strictEqual(PADS.totalIncome({ ...basePr, prestige: 0 }), 10, 'prestige 0 -> x1.0');
-    assert.strictEqual(PADS.totalIncome({ ...basePr, prestige: 1 }), 15, 'prestige 1 -> x1.5');
-    assert.strictEqual(PADS.totalIncome({ ...basePr, prestige: 2 }), 20, 'prestige 2 -> x2.0');
+    assert.strictEqual(PADS.totalIncome({ ...basePr, prestige: 1 }), 17.5, 'prestige 1 -> x1.75');
+    assert.strictEqual(PADS.totalIncome({ ...basePr, prestige: 2 }), 25, 'prestige 2 -> x2.5');
 
     // nextAutoBuildTarget respects prevOwned, requires order, unlockedFloors & cash
     const simPr = {
@@ -343,6 +346,100 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     assert.strictEqual(bd.breakpoints.mult, 1);
     assert.strictEqual(bd.mutationEV, evFoundry);
     assert(bd.expectedPerSec > bd.perSec);
+  });
+
+  check('B1/U11-3 pure math: TIER_STYLES bonuses & polynomial costScale dilation across floors', () => {
+    assert.deepStrictEqual(PADS.TIER_STYLES.map((t) => t.bonus), [1.00, 1.15, 1.30, 1.50, 1.75]);
+    for (const fi of [1, 5, 10, 25, 49]) {
+      const m = PADS.floorMeta(fi);
+      const expCost = Math.round(Math.pow(2.8, fi) * (1 + 4.5 * fi + 0.20 * fi * fi) * 100) / 100;
+      const tierBonus = PADS.TIER_STYLES[Math.min(m.tier - 1, PADS.TIER_STYLES.length - 1)].bonus;
+      const expInc = Math.round(Math.pow(2.8, fi) * tierBonus * 100) / 100;
+      assert.strictEqual(m.costScale, expCost, `floor ${fi} costScale mismatch`);
+      assert.strictEqual(m.incomeScale, expInc, `floor ${fi} incomeScale mismatch`);
+    }
+  });
+
+  check('B3 pure math: floorTrait (null F1, fixed F2-F10, seeded F11+) & padCost/incomeBreakdown wiring', () => {
+    assert.strictEqual(PADS.floorTrait(0, 0), null, 'Floor 1 (idx 0) has no trait');
+    assert.strictEqual(PADS.floorTrait(0, 7), null, 'Floor 1 has no trait regardless of seed');
+
+    // Floors 2-10 (idx 1..9) are fixed regardless of prestigeSeed
+    for (let fi = 1; fi <= 9; fi++) {
+      const t0 = PADS.floorTrait(fi, 0);
+      const t5 = PADS.floorTrait(fi, 5);
+      assert(t0 && PADS.FLOOR_TRAITS[t0.id], `floor ${fi} should have a valid trait`);
+      assert.strictEqual(t0.id, t5.id, `floor ${fi} trait must stay fixed across prestige seeds`);
+    }
+
+    // Floors 11+ (idx 10+) are deterministic for a given seed and re-roll across seeds
+    let anyChanged = false;
+    for (let fi = 10; fi < 25; fi++) {
+      const a = PADS.floorTrait(fi, 0);
+      const a2 = PADS.floorTrait(fi, 0);
+      const b = PADS.floorTrait(fi, 1);
+      assert(a && PADS.FLOOR_TRAITS[a.id]);
+      assert.strictEqual(a.id, a2.id, 'same seed must be deterministic');
+      if (a.id !== b.id) anyChanged = true;
+    }
+    assert(anyChanged, 'Floors 11+ should re-roll traits when prestigeSeed changes');
+
+    // Verify all 5 trait effects on padCost & incomeBreakdown
+    const open = ['dropper1', 'belt1', 'collector'];
+    const base = PADS.incomeBreakdown(open, 'foundry', 0, 1, null);
+    const rv = PADS.incomeBreakdown(open, 'foundry', 0, 1, PADS.FLOOR_TRAITS.rich_vein);
+    assert.strictEqual(rv.perSec, 13, 'rich_vein grants x1.30 value');
+
+    const mag = PADS.incomeBreakdown(open, 'foundry', 0, 1, PADS.FLOOR_TRAITS.magnetic);
+    assert.strictEqual(mag.perSec, 12.5, 'magnetic grants +25% speed');
+
+    const ls = PADS.incomeBreakdown(open, 'foundry', 0, 1, PADS.FLOOR_TRAITS.lucky_seam);
+    assert(ls.mutationEV > base.mutationEV, 'lucky_seam boosts mutationEV');
+
+    const oc = PADS.incomeBreakdown(open, 'foundry', 0, 1, PADS.FLOOR_TRAITS.overcharged);
+    assert.strictEqual(oc.perSec, 14, 'overcharged grants x1.40 value');
+    const pad = PADS.padById('dropper2', 'foundry');
+    assert.strictEqual(PADS.padCost(pad, 0, PADS.FLOOR_TRAITS.overcharged), Math.round(pad.cost * 1.15), 'overcharged adds +15% cost');
+
+    const echoBase = PADS.incomeBreakdown(open, 'foundry', 0, 2, null);
+    const echoOn = PADS.incomeBreakdown(open, 'foundry', 0, 2, PADS.FLOOR_TRAITS.echo);
+    assert.strictEqual(echoBase.perSec, 20);
+    assert.strictEqual(echoOn.perSec, 22, 'echo adds +20% robot synergy (1 + 1*1.2 = 2.2x)');
+  });
+
+  check('B5 pure math: SYNERGY_PAIRS & activeSynergies fold +15%/pair into totalIncome', () => {
+    assert.strictEqual(PADS.SYNERGY_PAIRS.length, 5);
+    const openFoundry = ['dropper1', 'belt1', 'collector'];
+    const prNone = { floors: { 0: { owned: [...openFoundry, PADS.setpieceId('foundry')] } } };
+    const s0 = PADS.activeSynergies(prNone);
+    assert.strictEqual(s0.pairs.length, 0);
+    assert.strictEqual(s0.mult, 1);
+
+    // Complete magma (floor 6) alongside foundry (floor 0) -> Thermal Chain (+15%)
+    const prThermal = {
+      floors: {
+        0: { owned: [...openFoundry, PADS.setpieceId('foundry')] },
+        6: { owned: [PADS.setpieceId('magma')] },
+      },
+    };
+    const s1 = PADS.activeSynergies(prThermal);
+    assert.strictEqual(s1.pairs.length, 1);
+    assert.strictEqual(s1.pairs[0].id, 'thermal_chain');
+    assert.strictEqual(s1.mult, 1.15);
+    const incNoSyn = PADS.totalIncome(prNone);
+    const incWithSyn = PADS.totalIncome(prThermal);
+    assert(Math.abs(incWithSyn - Math.round(incNoSyn * 1.15 * 100) / 100) <= 0.05,
+      `expected Thermal Chain +15% (${incNoSyn} -> ${incWithSyn})`);
+
+    // Complete all 10 themes -> all 5 pairs active (x1.75)
+    const allFloors = {};
+    for (let fi = 0; fi < 10; fi++) {
+      const tid = PADS.THEME_ORDER[fi];
+      allFloors[fi] = { owned: [PADS.setpieceId(tid)] };
+    }
+    const sAll = PADS.activeSynergies({ floors: allFloors });
+    assert.strictEqual(sAll.pairs.length, 5);
+    assert.strictEqual(sAll.mult, 1.75);
   });
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-pads-test-'));
@@ -614,7 +711,8 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
           bot.send({ t: 'padBuy', id });
           lastGot = await bot.next((m) => m.t === 'padGot' && m.id === id);
         }
-        const expectedF1 = PADS.income(['seed_emitter', 'quartz_track', 'prism_collector'], 'crystal', 1);
+        const expectedF1 = PADS.income(['seed_emitter', 'quartz_track', 'prism_collector'], 'crystal', 1, 1, PADS.floorTrait(1, 0));
+        assert(lastGot.trait && lastGot.trait.id === 'rich_vein', 'Floor 2 (idx 1) has rich_vein trait');
         assert.strictEqual(lastGot.floorIncome, expectedF1);
         assert(Math.abs(lastGot.totalIncome - (floor0Income + expectedF1)) < 0.05);
 
@@ -684,10 +782,10 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
         assert(e.text.toLowerCase().includes('6 floors') || e.text.toLowerCase().includes('prestige'));
       });
 
-      await checkAsync('Cannot buy Auto-Build without $250,000', async () => {
+      await checkAsync('Cannot buy Auto-Build without $2,500,000', async () => {
         bot.send({ t: 'padBuyAutoBuild' });
         const e = await bot.next((m) => m.t === 'toast' && m.kind === 'err');
-        assert(e.text.includes('250,000'));
+        assert(e.text.includes('2,500,000'));
       });
 
       bot.close();
@@ -710,7 +808,7 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     patchSavedPlayers(saveP5, liveDirP5, (p) => {
       p.robots = JSON.parse(JSON.stringify(seedRobots));
       const pr = PADS.newProto(Date.now());
-      pr.cash = 300000;
+      pr.cash = 3000000;
       pr.unlockedFloors = 7;
       pr.floors = {
         0: { owned: allFoundryIds.slice() },
@@ -734,13 +832,13 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
       assert.strictEqual(psReady.canPrestige, true);
       assert.strictEqual(psReady.unlockedFloors, 7);
 
-      await checkAsync('Buy Auto-Build deducts $250,000 and enables toggle ON/OFF', async () => {
+      await checkAsync('Buy Auto-Build deducts $2,500,000 and enables toggle ON/OFF', async () => {
         const cashBefore = psReady.cash;
         bot.send({ t: 'padBuyAutoBuild' });
         const psAuto = await bot.next((m) => m.t === 'padState' && m.autoBuildBought);
         assert.strictEqual(psAuto.autoBuild, true);
         assert.strictEqual(psAuto.autoBuildOn, true);
-        assert(psAuto.cash <= cashBefore - 249000, `expected ~$250K deducted (${cashBefore} -> ${psAuto.cash})`);
+        assert(psAuto.cash <= cashBefore - 2490000, `expected ~$2.5M deducted (${cashBefore} -> ${psAuto.cash})`);
 
         // Toggle OFF then ON
         bot.send({ t: 'padToggleAutoBuild' });
@@ -755,7 +853,8 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
         bot.send({ t: 'padPrestige' });
         const psP = await bot.next((m) => m.t === 'padState' && m.prestiged);
         assert.strictEqual(psP.prestige, 1);
-        assert.strictEqual(psP.prestigeMult, 1.5);
+        assert.strictEqual(psP.traitSeed, 1);
+        assert.strictEqual(psP.prestigeMult, 1.75);
         assert.strictEqual(psP.maxFloors, 100);
         assert.strictEqual(psP.floor, 0);
         assert.strictEqual(psP.unlockedFloors, 1);
@@ -773,7 +872,7 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
         assert.strictEqual(rb.inv[0].uid, 'r_keep_1');
       });
 
-      await checkAsync('padAutoStep cascades remembered pads in valid requires order, deducts exact cost, and applies ×1.5 prestige boost', async () => {
+      await checkAsync('padAutoStep cascades remembered pads in valid requires order, deducts exact cost, and applies ×1.75 prestige boost', async () => {
         // Turn OFF first: padAutoStep should do nothing
         bot.send({ t: 'padToggleAutoBuild' });
         const offSt = await bot.next((m) => m.t === 'padState');
@@ -799,10 +898,10 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
           assert(Math.abs(got.cash - expectedCashAfter[i]) < 0.5, `step ${i} cash ${got.cash} != ${expectedCashAfter[i]}`);
           lastGot = got;
         }
-        // Opening 3 pads base income is $10/s; with Prestige 1 (x1.5) and our equipped robot, income must be >= $15/s
-        assert(lastGot.totalIncome >= 15, `expected prestige-boosted income >= $15/s, got ${lastGot.totalIncome}`);
+        // Opening 3 pads base income is $10/s; with Prestige 1 (x1.75) and our equipped robot, income must be >= $17.5/s
+        assert(lastGot.totalIncome >= 17.5, `expected prestige-boosted income >= $17.5/s, got ${lastGot.totalIncome}`);
         // Confirm exact prestige multiplier without robot by checking PADS.totalIncome directly
-        assert.strictEqual(PADS.totalIncome({ prestige: 1, floors: { 0: { owned: expectedOrder } } }), 15);
+        assert.strictEqual(PADS.totalIncome({ prestige: 1, floors: { 0: { owned: expectedOrder } } }), 17.5);
       });
 
       bot.close();
@@ -814,7 +913,7 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     // Step D: R51 Starting-Floor Skip upgrade & Prestige auto-completion of earlier floors
     patchSavedPlayers(saveP5, liveDirP5, (p) => {
       const pr = PADS.newProto(Date.now());
-      pr.cash = 3000000; // covers Skip Lv.1 ($500K) + Lv.2 ($2M)
+      pr.cash = 100000000; // covers Skip Lv.1 ($10M) + Lv.2 ($80M)
       pr.unlockedFloors = 7;
       pr.floors = {
         0: { owned: allFoundryIds.slice() },
@@ -836,22 +935,22 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
       bot.send({ t: 'padEnter' });
       const psInit = await bot.next((m) => m.t === 'padState');
       assert.strictEqual(psInit.skipFloors, 0);
-      assert.strictEqual(psInit.nextSkipCost, 500000);
+      assert.strictEqual(psInit.nextSkipCost, 10000000);
 
-      await checkAsync('R51: padBuyFloorSkip purchases Lv.1 ($500K) & Lv.2 ($2M), rejects Lv.3 ($8M) without cash', async () => {
+      await checkAsync('R51: padBuyFloorSkip purchases Lv.1 ($10M) & Lv.2 ($80M), rejects Lv.3 ($640M) without cash', async () => {
         bot.send({ t: 'padBuyFloorSkip' });
         const s1st = await bot.next((m) => m.t === 'padState' && m.floorSkipBought);
         assert.strictEqual(s1st.skipFloors, 1);
-        assert.strictEqual(s1st.nextSkipCost, 2000000);
+        assert.strictEqual(s1st.nextSkipCost, 80000000);
 
         bot.send({ t: 'padBuyFloorSkip' });
         const s2nd = await bot.next((m) => m.t === 'padState' && m.floorSkipBought);
         assert.strictEqual(s2nd.skipFloors, 2);
-        assert.strictEqual(s2nd.nextSkipCost, 8000000);
+        assert.strictEqual(s2nd.nextSkipCost, 640000000);
 
         bot.send({ t: 'padBuyFloorSkip' });
         const errMsg = await bot.next((m) => m.t === 'toast' && m.kind === 'err');
-        assert(errMsg.text.includes('8,000,000'), `expected $8,000,000 error, got: ${errMsg.text}`);
+        assert(errMsg.text.includes('640,000,000'), `expected $640,000,000 error, got: ${errMsg.text}`);
       });
 
       await checkAsync('R51: padPrestige with skipFloors=2 starts on Floor 3 (arcade) with Floors 1-2 auto-completed', async () => {
@@ -908,8 +1007,8 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     }
   }
 
-  // Small simulation printout estimating when a normal player can first afford Auto-Build ($250K)
-  console.log('\n=== 7. Auto-Build ($250K) Economy Affordability Simulation ===');
+  // Small simulation printout estimating when a normal player can first afford Auto-Build ($2.5M)
+  console.log('\n=== 7. Auto-Build ($2.5M) Economy Affordability Simulation ===');
   {
     let cash = PADS.START_CASH;
     let totalSec = 0;

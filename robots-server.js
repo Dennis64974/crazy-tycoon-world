@@ -134,6 +134,7 @@ module.exports = function makeRobots(ctx) {
       }
     }
     let added = 0;
+    let changed = force;
     while (conveyor.length < ROBOTS.CONVEYOR_SIZE) {
       const offer = ROBOTS.rollConveyor(rng, tNow);
       // Stagger initial batch slightly so offers rotate smoothly instead of expiring together.
@@ -142,6 +143,10 @@ module.exports = function makeRobots(ctx) {
       }
       conveyor.push(offer);
       added++;
+      changed = true;
+    }
+    if (changed && !force && ctx && typeof ctx.onConveyorChange === 'function') {
+      ctx.onConveyorChange(conveyor.map((o) => ({ ...o })));
     }
     return conveyor;
   }
@@ -302,6 +307,9 @@ module.exports = function makeRobots(ctx) {
       }
 
       if (toast) toast(s, `${offer.icon} Bought ${offer.name}!`, 'good');
+      if (ctx && typeof ctx.onConveyorChange === 'function') {
+        ctx.onConveyorChange(conveyor.map((o) => ({ ...o })));
+      }
       send(s, statePayload(s, { action: 'buy', bought: { ...inst }, autoEquipped }));
     },
 

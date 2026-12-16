@@ -2,3 +2,29 @@ public/ui/cursor.png: Kenney Cursor Pack (www.kenney.nl), CC0 (License-kenney-cu
 public/ui/icons/*.png: "Free Icon Pack v3.1 (Basic)" by gvesster (linktr.ee/gvesster). Free for commercial use; may not be resold or redistributed as an icon pack. Renamed copies of the 256px icons.
 public/ui/icons/g-*.png and o-*.png: free icon sets by SunGraphica (gamedevmarket.net/member/sgasset), from FREE.zip and "Icon collectoin FREE VERSION.zip".
 public/ui/icons/t-*.png: Tycoon UI Icons v1 (with_Background), from Tycoon_UI_Icons_v1.zip.
+
+=== GO-PUBLIC LICENCE AUDIT (P9/B57) ===
+Before commercial / public launch, confirm commercial-use licence terms on the original store pages for these 15 files, or replace them with Lucide SVG / Kenney CC0 equivalents:
+
+SunGraphica — HUD/menu glyphs (5 files):
+- public/ui/icons/g-chat.png
+- public/ui/icons/g-close.png
+- public/ui/icons/g-menu.png
+- public/ui/icons/g-minus.png
+- public/ui/icons/g-plus.png
+
+SunGraphica — Settings section icons (6 files):
+- public/ui/icons/o-audio.png
+- public/ui/icons/o-controls.png
+- public/ui/icons/o-display.png
+- public/ui/icons/o-graphics.png
+- public/ui/icons/o-keys.png
+- public/ui/icons/o-look.png
+
+Tycoon UI Icons v1 — Menu tile icons (4 files):
+- public/ui/icons/t-account.png
+- public/ui/icons/t-feedback.png
+- public/ui/icons/t-help.png
+- public/ui/icons/t-news.png
+
+Cleanup completed: removed retired unused icons casino.png, farm.png, and fish.png from public/ui/icons/.

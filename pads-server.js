@@ -41,7 +41,8 @@ module.exports = function makePads(ctx) {
   }
 
   function effectivePadCost(s, pr, pad, floorIdx) {
-    const base = PADS.padCost(pad, floorIdx);
+    const trait = PADS.floorTrait(floorIdx, (pr && pr.traitSeed) || 0);
+    const base = PADS.padCost(pad, floorIdx, trait);
     const rawExt = typeof ctx.getCostMult === 'function' ? Number(ctx.getCostMult(s.p)) : 1;
     const extCost = Number.isFinite(rawExt) && rawExt > 0 ? rawExt : 1;
     const arch = PADS.archetypeMods(pr && pr.archetype);
@@ -128,6 +129,7 @@ module.exports = function makePads(ctx) {
 
     // Phase 5: Prestige (+50 Floors) & Auto-Build safe defaults
     if (typeof pr.prestige !== 'number' || !Number.isInteger(pr.prestige) || pr.prestige < 0) pr.prestige = 0;
+    if (typeof pr.traitSeed !== 'number' || !Number.isInteger(pr.traitSeed) || pr.traitSeed < 0) pr.traitSeed = pr.prestige;
     const minMaxFloors = PADS.PRESTIGE_FLOORS * (pr.prestige + 1);
     if (typeof pr.maxFloors !== 'number' || !Number.isInteger(pr.maxFloors) || pr.maxFloors < minMaxFloors) {
       pr.maxFloors = minMaxFloors;
@@ -258,6 +260,7 @@ module.exports = function makePads(ctx) {
   function buildFloorSummaries(p, pr) {
     const gm = multFor(p);
     const pMult = PADS.prestigeMult(pr.prestige || 0);
+    const tSeed = pr.traitSeed || 0;
     const list = [];
     for (let fi = 0; fi < pr.unlockedFloors; fi++) {
       const meta = PADS.floorMeta(fi);
@@ -265,7 +268,8 @@ module.exports = function makePads(ctx) {
       const fl = pr.floors[fi] || { owned: [] };
       const owned = fl.owned || [];
       const complete = owned.includes(PADS.setpieceId(meta.themeId));
-      const inc = PADS.income(owned, meta.themeId, fi, gm(meta.themeId) * pMult);
+      const trait = PADS.floorTrait(fi, tSeed);
+      const inc = PADS.income(owned, meta.themeId, fi, gm(meta.themeId) * pMult, trait);
       list.push({
         floor: fi,
         themeId: meta.themeId,
@@ -277,6 +281,7 @@ module.exports = function makePads(ctx) {
         padCount: th.pads.length,
         complete,
         income: inc,
+        trait,
         breakpoints: PADS.floorBreakpoints(owned, meta.themeId),
       });
     }
@@ -310,7 +315,10 @@ module.exports = function makePads(ctx) {
     const unlocks = PADS.prestigeUnlocks(pr.prestige || 0);
     const meta = PADS.floorMeta(pr.floor);
     const curOwned = (pr.floors[pr.floor] && pr.floors[pr.floor].owned) || [];
-    const floorIncome = PADS.income(curOwned, meta.themeId, pr.floor, gm(meta.themeId) * pMult);
+    const traitSeed = pr.traitSeed || 0;
+    const trait = PADS.floorTrait(pr.floor, traitSeed);
+    const synergies = PADS.activeSynergies(pr);
+    const floorIncome = PADS.income(curOwned, meta.themeId, pr.floor, gm(meta.themeId) * pMult, trait);
     const totalIncome = PADS.totalIncome(pr, gm);
     const ch = pr.challenge || CHALLENGES.newChallenge();
     return {
@@ -318,6 +326,9 @@ module.exports = function makePads(ctx) {
       unlockedFloors: pr.unlockedFloors,
       maxFloors: pr.maxFloors || PADS.PRESTIGE_FLOORS,
       prestige: pr.prestige || 0,
+      traitSeed,
+      trait,
+      synergies,
       prestigeMult: pMult,
       prestigeUnlocks: unlocks,
       archetype: pr.archetype || null,
@@ -598,7 +609,8 @@ module.exports = function makePads(ctx) {
       const meta = PADS.floorMeta(floorIdx);
       const fl = pr.floors[floorIdx] || { owned: [] };
       const pMult = PADS.prestigeMult(pr.prestige || 0);
-      const bd = PADS.incomeBreakdown(fl.owned, meta.themeId, floorIdx, gm(meta.themeId) * pMult);
+      const trait = PADS.floorTrait(floorIdx, pr.traitSeed || 0);
+      const bd = PADS.incomeBreakdown(fl.owned, meta.themeId, floorIdx, gm(meta.themeId) * pMult, trait);
 
       let rawMult = 1;
       for (let i = 0; i < mutations.length; i++) rawMult *= PADS.MUTATION_BY_ID[mutations[i]].mult;
@@ -651,7 +663,8 @@ module.exports = function makePads(ctx) {
         const gm = multFor(s.p);
         const pMult = PADS.prestigeMult(pr.prestige || 0);
         const fl = pr.floors[floorIdx] || { owned: [] };
-        const bd = PADS.incomeBreakdown(fl.owned, meta.themeId, floorIdx, gm(meta.themeId) * pMult);
+        const trait = PADS.floorTrait(floorIdx, pr.traitSeed || 0);
+        const bd = PADS.incomeBreakdown(fl.owned, meta.themeId, floorIdx, gm(meta.themeId) * pMult, trait);
         let rawMult = 1;
         for (let i = 0; i < mutations.length; i++) rawMult *= PADS.MUTATION_BY_ID[mutations[i]].mult;
         const mult = Math.round(Math.min(PADS.MUTATION_CAP, rawMult) * 100) / 100;
@@ -718,6 +731,7 @@ module.exports = function makePads(ctx) {
       }
 
       pr.prestige = (pr.prestige || 0) + 1;
+      pr.traitSeed = (pr.traitSeed || 0) + 1;
       pr.maxFloors = (pr.maxFloors || PADS.PRESTIGE_FLOORS) + PADS.PRESTIGE_FLOORS;
       pr.archetype = nextArchetype;
       pr.challenge.active = nextChallengeId;

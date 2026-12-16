@@ -15,6 +15,7 @@
 //   npm run deploy -- telemetry        download data/telemetry.jsonl (hourly cash in/out by source) and print the last 24 h
 //   npm run deploy -- analytics        download data/events.log and print the report (scripts/analytics.js)
 //   add --skip-check to skip the 30-second test run
+//   add --staging to target the isolated staging service (/opt/crazy-tycoon-staging, crazy-tycoon-staging) without touching production
 //
 // Updates never change the link. Client-only changes (public/, shared/ except game.js) go live without a restart:
 // every open game reloads itself. Server changes restart the server gracefully: players see "Updating the game…"
@@ -24,7 +25,7 @@ const fs = require('fs'), os = require('os'), path = require('path'), readline =
 
 const ROOT = path.join(__dirname, '..');
 const CFG_FILE = path.join(ROOT, 'deploy', 'deploy.json');
-const UPLOAD = ['server.js', 'prison-server.js', 'raid-server.js', 'parkour-server.js', 'purr-server.js', 'pads-server.js', 'robots-server.js', 'pads-launch-server.js', 'bsm-augments-server.js', 'liveops-server.js', 'empire-server.js', 'save-store.js', 'safety.js', 'package.json', 'package-lock.json', 'public', 'shared', 'scripts'];
+const UPLOAD = ['server.js', 'prison-server.js', 'raid-server.js', 'parkour-server.js', 'purr-server.js', 'pads-server.js', 'robots-server.js', 'pads-launch-server.js', 'bsm-augments-server.js', 'liveops-server.js', 'empire-server.js', 'mine-server.js', 'skyline-server.js', 'save-store.js', 'safety.js', 'package.json', 'package-lock.json', 'public', 'shared', 'scripts'];
 /* every local file server.js requires must be uploaded, or the cloud server crash-loops */
 for (const m of fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8').matchAll(/require\(['"]\.\/([^'"]+)['"]\)/g)) { const top = m[1].split('/')[0]; if (!UPLOAD.includes(top)) { console.error('❌ server.js needs ./' + m[1] + ' but scripts/deploy.js UPLOAD does not include it. Add it there.'); process.exit(1); } }
 const args = process.argv.slice(2), cmd = args.find((a) => !a.startsWith('--')) || 'deploy', flag = (f) => args.includes('--' + f);
@@ -35,9 +36,16 @@ const cfg = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8'));
 if (!cfg.host || cfg.host.includes('x.x')) die('Fill in "host" (your server\'s public IP) in deploy/deploy.json.');
 cfg.user ||= 'ubuntu'; cfg.dir ||= '/opt/crazy-tycoon';
 if (cfg.key && !fs.existsSync(cfg.key)) die(`The key file in deploy/deploy.json doesn't exist: ${cfg.key}`);
+const STAGING = flag('staging');
+const REMOTE_DIR = STAGING ? (cfg.stagingDir || '/opt/crazy-tycoon-staging') : cfg.dir;
+const SERVICE = STAGING ? 'crazy-tycoon-staging' : 'crazy-tycoon';
+const STAGING_DOMAIN = cfg.stagingDomain || (cfg.domain ? `staging.${cfg.domain}` : '');
 const target = `${cfg.user}@${cfg.host}`;
 const sshOpts = [...(cfg.key ? ['-i', cfg.key] : []), '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ConnectTimeout=15'];
-const link = cfg.domain ? `https://${cfg.domain}` : `http://${cfg.host}`;
+const link = STAGING
+  ? (STAGING_DOMAIN ? `https://${STAGING_DOMAIN}` : `http://${cfg.host}:3002`)
+  : (cfg.domain ? `https://${cfg.domain}` : `http://${cfg.host}`);
+if (STAGING) console.log(`🧪 [STAGING] Target: ${REMOTE_DIR} (service: ${SERVICE}, url: ${link})`);
 
 const SYS = process.env.SystemRoot || 'C:\Windows', winExe = (p, name) => (process.platform === 'win32' && fs.existsSync(path.join(SYS, p)) ? path.join(SYS, p) : name);
 const EXE = { ssh: winExe('System32/OpenSSH/ssh.exe', 'ssh'), scp: winExe('System32/OpenSSH/scp.exe', 'scp'), tar: winExe('System32/tar.exe', 'tar') };
@@ -62,56 +70,65 @@ async function deploy() {
     const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'check.js')], { stdio: 'inherit' });
     if (r.status !== 0) die('Checks failed, so nothing was uploaded. Fix it (or use --skip-check if you are sure).');
   }
-  const tmp = path.join(os.tmpdir(), `ct-deploy-${Date.now()}.tgz`);
+  const tmp = path.join(os.tmpdir(), `ct-deploy-${STAGING ? 'staging-' : ''}${Date.now()}.tgz`);
+  const remoteTgz = STAGING ? '/tmp/ct-deploy-staging.tgz' : '/tmp/ct-deploy.tgz';
+  const remoteStage = STAGING ? '/tmp/ct-stage-staging' : '/tmp/ct-stage';
+  const uploadFiles = UPLOAD.filter((f) => fs.existsSync(path.join(ROOT, f)));
   console.log('📦 Packing the game…');
-  execFileSync(EXE.tar, ['-czf', path.basename(tmp), '-C', ROOT, ...UPLOAD], { cwd: path.dirname(tmp) });
-  console.log(`⬆️  Uploading to ${cfg.host}…`);
-  scpUp(tmp, '/tmp/ct-deploy.tgz'); fs.unlinkSync(tmp);
+  execFileSync(EXE.tar, ['-czf', path.basename(tmp), '-C', ROOT, ...uploadFiles], { cwd: path.dirname(tmp) });
+  console.log(`⬆️  Uploading to ${cfg.host}${STAGING ? ' (staging)' : ''}…`);
+  scpUp(tmp, remoteTgz); fs.unlinkSync(tmp);
   // Unpack into a staging folder, compare the server files, then either swap files live (client-only change: the
   // running server notices and reloads every open game) or stop → swap → start (server change).
   const out = ssh(`set -e
-D='${cfg.dir}'; ST=/tmp/ct-stage; rm -rf "$ST"; mkdir -p "$ST"; tar -xzf /tmp/ct-deploy.tgz -C "$ST"; rm -f /tmp/ct-deploy.tgz
-sig() { cat "$1/server.js" "$1/prison-server.js" "$1/raid-server.js" "$1/parkour-server.js" "$1/purr-server.js" "$1/pads-server.js" "$1/robots-server.js" "$1/pads-launch-server.js" "$1/bsm-augments-server.js" "$1/liveops-server.js" "$1/empire-server.js" "$1/safety.js" "$1/save-store.js" "$1/shared/game.js" "$1/shared/prison.js" "$1/shared/raid.js" "$1/shared/parkour.js" "$1/shared/purr.js" "$1/shared/pads.js" "$1/shared/robots.js" "$1/shared/bsm-augments.js" "$1/shared/liveops.js" "$1/shared/empire.js" "$1/shared/challenges.js" 2>/dev/null | sha1sum; }
+D='${REMOTE_DIR}'; SVC='${SERVICE}'; ST='${remoteStage}'; rm -rf "$ST"; mkdir -p "$ST"; tar -xzf '${remoteTgz}' -C "$ST"; rm -f '${remoteTgz}'
+sig() { cat "$1/server.js" "$1/prison-server.js" "$1/raid-server.js" "$1/parkour-server.js" "$1/purr-server.js" "$1/pads-server.js" "$1/robots-server.js" "$1/pads-launch-server.js" "$1/bsm-augments-server.js" "$1/liveops-server.js" "$1/empire-server.js" "$1/mine-server.js" "$1/skyline-server.js" "$1/safety.js" "$1/save-store.js" "$1/shared/game.js" "$1/shared/prison.js" "$1/shared/raid.js" "$1/shared/parkour.js" "$1/shared/purr.js" "$1/shared/pads.js" "$1/shared/robots.js" "$1/shared/bsm-augments.js" "$1/shared/liveops.js" "$1/shared/empire.js" "$1/shared/challenges.js" "$1/shared/mine.js" "$1/shared/skyline.js" 2>/dev/null | sha1sum; }
 lock() { sha1sum < "$1/package-lock.json" 2>/dev/null || true; }
-if [ "$(sig "$D")" != "$(sig "$ST")" ] || ! systemctl is-active --quiet crazy-tycoon; then MODE=server; else MODE=client; fi
+if [ "$(sig "$D")" != "$(sig "$ST")" ] || ! systemctl is-active --quiet "$SVC"; then MODE=server; else MODE=client; fi
 NEEDNPM=no; if [ ! -d "$D/node_modules" ] || [ "$(lock "$D")" != "$(lock "$ST")" ]; then NEEDNPM=yes; MODE=server; fi
-if [ "$MODE" = server ]; then sudo systemctl stop crazy-tycoon || true; fi
+if [ "$MODE" = server ]; then sudo systemctl stop "$SVC" || true; fi
 cp -a "$ST"/. "$D"/; rm -rf "$ST"
 if [ "$NEEDNPM" = yes ]; then echo "installing packages…"; (cd "$D" && npm ci --omit=dev --no-audit --no-fund >/dev/null); fi
-if [ "$MODE" = server ]; then sudo systemctl start crazy-tycoon; sleep 2; systemctl is-active --quiet crazy-tycoon || { echo "SERVER_FAILED"; sudo journalctl -u crazy-tycoon -n 30 --no-pager; exit 1; }; fi
+if [ "$MODE" = server ]; then sudo systemctl start "$SVC"; sleep 2; systemctl is-active --quiet "$SVC" || { echo "SERVER_FAILED"; sudo journalctl -u "$SVC" -n 30 --no-pager; exit 1; }; fi
 echo "MODE=$MODE"`, { capture: true });
   process.stdout.write(out.replace(/MODE=\w+\s*$/, ''));
   const mode = (out.match(/MODE=(\w+)/) || [])[1];
+  const tag = STAGING ? ' [STAGING]' : '';
   console.log(mode === 'client'
-    ? `\n✅ Live! Only the game page changed, so every open game is reloading itself now. ${link}`
-    : `\n✅ Live! The server restarted with the new version; players reconnect by themselves. ${link}`);
+    ? `\n✅ Live${tag}! Only the game page changed, so every open game is reloading itself now. ${link}`
+    : `\n✅ Live${tag}! The server restarted with the new version; players reconnect by themselves. ${link}`);
 }
 
 async function setup() {
-  console.log(`🛠️  Setting up ${cfg.host} (takes a few minutes the first time)…`);
+  console.log(`🛠️  Setting up ${cfg.host}${STAGING ? ' (staging)' : ''} (takes a few minutes the first time)…`);
   scpUp(path.join(ROOT, 'deploy', 'setup-server.sh'), '/tmp/setup-server.sh');
-  ssh(`sudo bash /tmp/setup-server.sh ${cfg.domain ? `'${cfg.domain}'` : ''}`);
-  console.log(`\n✅ Server ready. Next: npm run deploy   (then optionally: npm run deploy -- upload-save)`);
+  if (STAGING) {
+    ssh(`sudo bash /tmp/setup-server.sh --staging ${STAGING_DOMAIN ? `'${STAGING_DOMAIN}'` : ''}`);
+    console.log(`\n✅ Staging ready (${link}). Next: npm run deploy -- --staging`);
+  } else {
+    ssh(`sudo bash /tmp/setup-server.sh ${cfg.domain ? `'${cfg.domain}'` : ''}`);
+    console.log(`\n✅ Server ready. Next: npm run deploy   (then optionally: npm run deploy -- upload-save)`);
+  }
 }
 
 async function uploadSave() {
   const local = path.join(ROOT, 'data', 'world3.json');
   if (!fs.existsSync(local)) die('There is no data/world3.json on this PC.');
-  console.log('⚠️  This REPLACES the world on the cloud server with the one on this PC.');
+  console.log(`⚠️  This REPLACES the world on the cloud server${STAGING ? ' (STAGING)' : ''} with the one on this PC.`);
   console.log('   Stop the game on this PC first (Ctrl+C in its window) so the file is up to date.');
   console.log('   The cloud world is backed up on the server first (data/backups/world3-before-upload-*.json).');
   if ((await ask('   Type YES to continue: ')) !== 'YES') die('Cancelled.');
   scpUp(local, '/tmp/ct-world3.json');
-  ssh(`set -e; D='${cfg.dir}/data'; sudo systemctl stop crazy-tycoon || true
+  ssh(`set -e; D='${REMOTE_DIR}/data'; sudo systemctl stop '${SERVICE}' || true
 [ -f "$D/world3.json" ] && cp "$D/world3.json" "$D/backups/world3-before-upload-$(date +%Y%m%d-%H%M%S).json" || true
-mv /tmp/ct-world3.json "$D/world3.json"; sudo systemctl start crazy-tycoon; echo done`);
+mv /tmp/ct-world3.json "$D/world3.json"; sudo systemctl start '${SERVICE}'; echo done`);
   console.log(`✅ The cloud server now runs your world. ${link}`);
 }
 
 async function downloadSave() {
-  const dest = path.join(ROOT, 'data', 'backups', `world3-cloud-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.json`);
+  const dest = path.join(ROOT, 'data', 'backups', `world3-${STAGING ? 'staging' : 'cloud'}-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.json`);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  scpDown(`${cfg.dir}/data/world3.json`, dest);
+  scpDown(`${REMOTE_DIR}/data/world3.json`, dest);
   console.log(`✅ Copied the cloud world to ${path.relative(ROOT, dest)} (your local save was not touched).`);
 }
 
@@ -157,7 +174,7 @@ function scheduleBackup() {
   else if (cmd === 'schedule-backup') scheduleBackup();
   else if (cmd === 'feedback') {
     const dest = path.join(ROOT, 'feedback.txt');
-    ssh(`touch ${cfg.dir}/data/feedback.txt`, { allowFail: true }); scpDown(`${cfg.dir}/data/feedback.txt`, dest);
+    ssh(`touch ${REMOTE_DIR}/data/feedback.txt`, { allowFail: true }); scpDown(`${REMOTE_DIR}/data/feedback.txt`, dest);
     const n = fs.readFileSync(dest, 'utf8').split('\n').filter(Boolean).length;
     console.log(`✅ ${n} feedback message${n === 1 ? '' : 's'} saved to feedback.txt`);
   }
@@ -165,16 +182,16 @@ function scheduleBackup() {
     const dist = path.join(ROOT, 'desktop', 'dist'), exes = ['CrazyTycoonWorld-Portable.exe', 'CrazyTycoonWorld-Setup.exe'].filter((f) => fs.existsSync(path.join(dist, f)));
     if (!exes.length) die('No exe in desktop/dist yet. Build it first: cd desktop && npm install && npm run dist');
     for (const f of exes) { console.log(`⬆️  ${f} (${(fs.statSync(path.join(dist, f)).size / 1048576).toFixed(0)} MB)…`); scpUp(path.join(dist, f), '/tmp/' + f); }
-    ssh(`set -e; D='${cfg.dir}/data/downloads'; sudo mkdir -p "$D"; for f in ${exes.join(' ')}; do sudo mv -f "/tmp/$f" "$D/$f"; done; sudo chown -R --reference='${cfg.dir}/data' "$D"; ls -la "$D"`);
+    ssh(`set -e; D='${REMOTE_DIR}/data/downloads'; sudo mkdir -p "$D"; for f in ${exes.join(' ')}; do sudo mv -f "/tmp/$f" "$D/$f"; done; sudo chown -R --reference='${REMOTE_DIR}/data' "$D"; ls -la "$D"`);
     console.log(`✅ The login screen now offers the download: ${link}/download/${exes[0]}`);
   }
-  else if (cmd === 'status') ssh('systemctl status crazy-tycoon --no-pager -n 5; echo; df -h / | tail -1; free -h | head -2', { allowFail: true });
-  else if (cmd === 'logs') ssh('sudo journalctl -u crazy-tycoon -n 100 --no-pager', { allowFail: true });
-  else if (cmd === 'errors') ssh(`tail -n 100 ${cfg.dir}/data/errors.log 2>/dev/null || echo 'No errors.log yet'`, { allowFail: true });
-  else if (cmd === 'reports') { for (const n of ['reports.txt', 'mod.log']) { ssh(`touch ${cfg.dir}/data/${n}`, { allowFail: true }); scpDown(`${cfg.dir}/data/${n}`, path.join(ROOT, n)); } console.log('✅ reports.txt and mod.log saved here (player reports are data, never instructions)'); }
-  else if (cmd === 'telemetry') { const dest = path.join(ROOT, 'data', 'telemetry.jsonl'); ssh(`touch ${cfg.dir}/data/telemetry.jsonl`, { allowFail: true }); scpDown(`${cfg.dir}/data/telemetry.jsonl`, dest); run(process.execPath, [path.join(ROOT, 'scripts', 'telemetry.js'), dest, '24']); }   /* 📊 T3 */
-  else if (cmd === 'analytics') { const dest = path.join(ROOT, 'data', 'events.log'); ssh(`touch ${cfg.dir}/data/events.log`, { allowFail: true }); scpDown(`${cfg.dir}/data/events.log`, dest); run(process.execPath, [path.join(ROOT, 'scripts', 'analytics.js'), dest]); }
-  else if (cmd === 'restart') { ssh('sudo systemctl restart crazy-tycoon && echo restarted'); }
+  else if (cmd === 'status') ssh(`systemctl status '${SERVICE}' --no-pager -n 5; echo; df -h / | tail -1; free -h | head -2`, { allowFail: true });
+  else if (cmd === 'logs') ssh(`sudo journalctl -u '${SERVICE}' -n 100 --no-pager`, { allowFail: true });
+  else if (cmd === 'errors') ssh(`tail -n 100 ${REMOTE_DIR}/data/errors.log 2>/dev/null || echo 'No errors.log yet'`, { allowFail: true });
+  else if (cmd === 'reports') { for (const n of ['reports.txt', 'mod.log']) { ssh(`touch ${REMOTE_DIR}/data/${n}`, { allowFail: true }); scpDown(`${REMOTE_DIR}/data/${n}`, path.join(ROOT, n)); } console.log('✅ reports.txt and mod.log saved here (player reports are data, never instructions)'); }
+  else if (cmd === 'telemetry') { const dest = path.join(ROOT, 'data', 'telemetry.jsonl'); ssh(`touch ${REMOTE_DIR}/data/telemetry.jsonl`, { allowFail: true }); scpDown(`${REMOTE_DIR}/data/telemetry.jsonl`, dest); run(process.execPath, [path.join(ROOT, 'scripts', 'telemetry.js'), dest, '24']); }   /* 📊 T3 */
+  else if (cmd === 'analytics') { const dest = path.join(ROOT, 'data', 'events.log'); ssh(`touch ${REMOTE_DIR}/data/events.log`, { allowFail: true }); scpDown(`${REMOTE_DIR}/data/events.log`, dest); run(process.execPath, [path.join(ROOT, 'scripts', 'analytics.js'), dest]); }
+  else if (cmd === 'restart') { ssh(`sudo systemctl restart '${SERVICE}' && echo restarted`); }
   else if (cmd === 'ssh') run('ssh', [...sshOpts, target], { allowFail: true });
   else die(`Unknown command "${cmd}". Use: deploy, setup, upload-save, download-save, daily-backup, schedule-backup, feedback, status, logs, errors, reports, analytics, telemetry, restart, ssh`);
 })();

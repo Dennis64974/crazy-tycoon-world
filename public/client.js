@@ -2003,7 +2003,84 @@ function buildCapital(H, grp) {
   const frame = new THREE.Mesh(rbox(13.8, 7.9, 0.3, 0.12, 2), std('#111827', { metal: 0.5 })); frame.position.set(bx, 6, bz);
   for (const x of [-5, 5]) { const leg = new THREE.Mesh(cyl(0.18, 0.24, 2.2, 14), std('#111827')); leg.position.set(bx + x, 1.1, bz); grp.add(leg); }
   grp.add(scr, frame);
+  if (H.capital) buildCapitalConveyor(H, grp);
   updateWorksView();
+}
+// 🤖 BIG Shared Global Robot Conveyor in the Center of the Capital Hub (same live offers for every player)
+const capitalConv = { grp: null, beltTex: null, botsGrp: null, bots: [], key: '' };
+const CONV_LEN = 20, CONV_W = 3.2;
+function buildCapitalConveyor(H, grp) {
+  const cx = H.center.x, cz = H.center.y - 12;
+  const g = new THREE.Group(); g.position.set(cx, 0, cz);
+  const deck = new THREE.Mesh(rbox(CONV_LEN + 0.8, 0.72, CONV_W + 0.6, 0.12, 2), std('#1e293b', { metal: 0.55, rough: 0.35 }));
+  deck.position.y = 0.40; deck.castShadow = deck.receiveShadow = true; g.add(deck);
+  const bt = TEX.belt.clone(); bt.wrapS = bt.wrapT = THREE.RepeatWrapping; bt.repeat.set(10, 1.5); bt.needsUpdate = true;
+  capitalConv.beltTex = bt;
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(CONV_LEN, 0.08, CONV_W - 0.35), new THREE.MeshStandardMaterial({ map: bt, roughness: 0.45, metalness: 0.25 }));
+  belt.position.y = 0.80; belt.receiveShadow = true; g.add(belt);
+  for (const sz of [-CONV_W / 2 - 0.1, CONV_W / 2 + 0.1]) {
+    const rail = new THREE.Mesh(rbox(CONV_LEN + 0.6, 0.14, 0.14, 0.04, 2), glow('#38bdf8', 1.8));
+    rail.position.set(0, 0.88, sz); g.add(rail);
+  }
+  for (const ax of [-CONV_LEN / 2, CONV_LEN / 2]) {
+    for (const az of [-CONV_W / 2 - 0.15, CONV_W / 2 + 0.15]) {
+      const post = new THREE.Mesh(rbox(0.32, 3.6, 0.32, 0.06, 2), std('#0f172a', { metal: 0.7, rough: 0.3 }));
+      post.position.set(ax, 1.8, az); post.castShadow = true; g.add(post);
+    }
+    const bar = new THREE.Mesh(rbox(0.38, 0.36, CONV_W + 0.7, 0.08, 2), std('#1e293b', { metal: 0.6, rough: 0.3 }));
+    bar.position.set(ax, 3.55, 0); bar.castShadow = true; g.add(bar);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, CONV_W + 0.4), glow('#facc15', 2.1));
+    strip.position.set(ax, 3.35, 0); g.add(strip);
+  }
+  const sign = textSprite('🤖 GLOBAL ROBOT CONVEYOR · PRESS F TO HIRE', { color: '#7dd3fc', size: 72, scale: 3.1, bill: true, bg: 'rgba(15,23,42,.86)' });
+  sign.position.set(0, 4.9, 0); g.add(sign);
+  const botsGrp = new THREE.Group(); g.add(botsGrp);
+  grp.add(g);
+  capitalConv.grp = g; capitalConv.botsGrp = botsGrp; capitalConv.key = '';
+  syncCapitalConveyor();
+}
+function syncCapitalConveyor() {
+  if (!capitalConv.botsGrp) return;
+  const offers = Array.isArray(S.globalConveyor) ? S.globalConveyor : [];
+  const key = offers.map((o) => `${o.cid}:${o.id}:${o.cost}`).join('|');
+  if (key === capitalConv.key) return;
+  capitalConv.key = key;
+  while (capitalConv.botsGrp.children.length) {
+    const ch = capitalConv.botsGrp.children[0];
+    disposeTree(ch); capitalConv.botsGrp.remove(ch);
+  }
+  capitalConv.bots = [];
+  const RAR_COL = { common: '#94a3b8', uncommon: '#4ade80', rare: '#38bdf8', epic: '#c084fc', legendary: '#facc15', mythic: '#f472b6' };
+  const n = Math.max(1, offers.length);
+  for (let i = 0; i < offers.length; i++) {
+    const o = offers[i], col = RAR_COL[o.rarity] || '#38bdf8';
+    const bg = new THREE.Group();
+    const base = new THREE.Mesh(cyl(0.55, 0.62, 0.14, 18), std('#0f172a', { metal: 0.7, rough: 0.3 }));
+    base.position.y = 0.07; bg.add(base);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.045, 8, 24), glow(col, 2.2));
+    ring.rotation.x = Math.PI / 2; ring.position.y = 0.15; bg.add(ring);
+    const body = new THREE.Mesh(rbox(0.68, 0.82, 0.56, 0.12, 2), std(col, { metal: 0.45, rough: 0.28 }));
+    body.position.y = 0.68; body.castShadow = true; bg.add(body);
+    const head = new THREE.Mesh(rbox(0.52, 0.42, 0.46, 0.1, 2), std('#e2e8f0', { metal: 0.35, rough: 0.25 }));
+    head.position.y = 1.32; head.castShadow = true; bg.add(head);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.06), glow('#38bdf8', 2.4));
+    visor.position.set(0, 1.34, 0.22); bg.add(visor);
+    const lbl = textSprite(`${o.icon || '🤖'} ${o.name} · $${fmt(o.cost || 0)}`, { color: col, size: 52, scale: 0.95, bill: true, bg: 'rgba(15,23,42,.85)' });
+    lbl.position.y = 2.15; bg.add(lbl);
+    capitalConv.botsGrp.add(bg);
+    capitalConv.bots.push({ g: bg, phase: i / n });
+  }
+}
+function updateCapitalConveyor(dt, t) {
+  if (!capitalConv.grp) return;
+  if (capitalConv.beltTex) capitalConv.beltTex.offset.x = (capitalConv.beltTex.offset.x - dt * 0.55) % 1;
+  const span = CONV_LEN - 2.4;
+  for (let i = 0; i < capitalConv.bots.length; i++) {
+    const b = capitalConv.bots[i];
+    const u = ((t * 0.055 + b.phase) % 1);
+    b.g.position.set(-span / 2 + u * span, 0.85 + Math.sin(t * 2.8 + i) * 0.06, 0);
+    b.g.rotation.y = Math.sin(t * 1.4 + i) * 0.25;
+  }
 }
 /* 🏗️ Works stages need floors built by the whole server (S.works.floors) */
 const workFloors = () => (S.works && S.works.floors) || 0;
@@ -4101,7 +4178,8 @@ connect(true);
 function handle(m) {
   if (m.t && m.t.startsWith('pkr')) { pkMode().onMsg(m); return; }   /* 🏃 public/parkour.js */
   if (m.t && m.t.startsWith('purr')) { purrMode().onMsg(m); return; }   /* 🐱 public/purr.js */
-  if (m.t === 'padState' || m.t === 'padGot' || m.t === 'roboState') { padsMode().onMsg(m); if (m.t === 'padState' && !m.embedded && !!S.inPads !== !!m.inPads) enterPadsView(!!m.inPads); tickTutorial(); return; }   /* 🏭🤖 public/pads.js */
+  if (m.t === 'roboConveyor') { S.globalConveyor = m.conveyor || []; syncCapitalConveyor(); return; }
+  if (m.t === 'padState' || m.t === 'padGot' || m.t === 'roboState') { if (m.t === 'roboState' && Array.isArray(m.conveyor)) { S.globalConveyor = m.conveyor; syncCapitalConveyor(); } padsMode().onMsg(m); if (m.t === 'padState' && !m.embedded && !!S.inPads !== !!m.inPads) enterPadsView(!!m.inPads); tickTutorial(); return; }   /* 🏭🤖 public/pads.js */
   switch (m.t) {
     case 'authErr': reconnecting = false; netNotice(null); if (!m.silent) { $('loginStatus').textContent = m.text; $('recStatus').textContent = m.text; } else { sess.del('ct3_token'); store.del('ct3_guest_token'); } $('login').classList.remove('hidden'); break;
     case 'welcome': {
@@ -7643,6 +7721,12 @@ function findInteract() {
   let best = null; const consider = (d, text, act) => { if (!best || d < best.d) best = { d, text, act }; };
   const [dx, dy] = G.districtOfChunk(...G.chunkOf(S.x, S.y)), H = G.hubSites(dx, dy);
   if (districtOpenC(dx, dy) && S.f === 0) {
+    if (dx === 0 && dy === 0) {
+      const convX = H.center.x, convZ = H.center.y - 12;
+      if (Math.abs(S.x - convX) < 11.5 && Math.abs(S.y - convZ) < 4.5) {
+        consider(Math.abs(S.y - convZ) - 2, '🤖 Global Robot Conveyor — Browse & hire robots', () => padsMode().openRobotShop('robots'));
+      }
+    }
     if (H.works) for (const w of G.WORKS) { const site = H.works[w.id], dw = dist(S.x, S.y, site.x, site.y); if (dw < 14) consider(dw - 3, `${w.icon} Help build ${w.name} (+25% here)`, () => openModal('works')); }
   }
   { const tc = S.f > 0 ? S.chunks.get(S.towerChunk) : chunkAtTile(Math.floor(S.x), Math.floor(S.y));
@@ -7779,7 +7863,7 @@ function bsmCycleGun(dir) {
   const own = G.GUN_IDS.filter((id) => bsmHaveGun(b, id)); if (own.length < 2) { toast('🔒 Unlock another gun in the 🔫 Armory to switch with Q / E', 'bad'); return; }
   const i = own.indexOf(b.gun), id = own[(i + dir + own.length) % own.length]; send({ t: 'bsmGun', id });
 }
-function camKeys(dt) { if (!modalKind && document.activeElement !== chatInput) { if (S.keys.q) S.cam.yaw += dt * 2.2 * SETTINGS.sens; if (S.keys.e) S.cam.yaw -= dt * 2.2 * SETTINGS.sens; } }
+// Q/E slow camera rotation removed per player feedback (use mouse look or touch drag).
 // ---- World Map view: fly the camera up and look around the whole world (X or the 🗺️ Map button) ----
 const mapMarker = new THREE.Group();
 {
@@ -7984,7 +8068,8 @@ function tickCamFx(dt, V, sprinting) {
 function updateWorld(dt, now, t) {
   if (!pkBuilt && S.connected) buildParkour();
   pkTick(t);
-  const me = S.me; camKeys(dt);
+  const me = S.me;
+  updateCapitalConveyor(dt, t);
   const stunned = me && me.stunLeft > 0;
   // movement with a little momentum (snappy on the ground, floaty in the air), gravity for jumps, no input while ragdolled
   const V = S.vel || (S.vel = { x: 0, y: 0 }); let tvx = 0, tvy = 0, sprint = 1;
