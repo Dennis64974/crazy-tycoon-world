@@ -1761,7 +1761,8 @@ class ChunkView {
     const inside = this.foot && S.towerChunk === this.k;
     const cut = inside && S.map && !S.map.height && S.map.dist < 150 ? S.f : Infinity;
     const inT = this.foot && S.towerChunk === this.k;
-    this.floorGroups.forEach((g, f) => { if (g) g.visible = f <= cut && inT && f === S.f; });   // floor groups now hold the ore signs
+    const padHide = !!(S.me && S.me.padsProto && this.owner && this.owner.id === S.myId);
+    this.floorGroups.forEach((g, f) => { if (g) g.visible = !padHide && f <= cut && inT && f === S.f; });   // floor groups now hold the ore signs
     const vis = this.computeVis(); if (cut !== Infinity) vis[1] = Math.min(vis[1], cut);
     if (!this.vis || vis[0] !== this.vis[0] || vis[1] !== this.vis[1]) { this.vis = vis; for (const e of this.parts) this.writeMatrices(e, performance.now() / 1000); }
     const shown = Math.min(this.floors, cut + 1);
@@ -1801,7 +1802,8 @@ class ChunkView {
   }
   setNear(near) {
     if (this.near === near) return; this.near = near;
-    if (this.machineGroup) this.machineGroup.visible = near;
+    const padHide = !!(S.me && S.me.padsProto && this.owner && this.owner.id === S.myId);
+    if (this.machineGroup) this.machineGroup.visible = near && !padHide;
     if (this.vaultGroup) this.vaultGroup.visible = near;   // the Tower Core (a dozen parts)
     for (const o of this.nearOnly || []) o.visible = near;
     if (!near) for (const g of this.floorGroups || []) if (g) g.visible = false;
@@ -4337,6 +4339,7 @@ function renderLineItems(now, t, dt) {
   let nearDrop = null, nearDock = null, belt = 0; const hear = (cur, x, z, extra) => { const g = audioFx.nearGain(Math.hypot(x - S.x, z - S.y)); return g > 0.01 && (!cur || g > cur.g) ? { g, x, z, ...extra } : cur; };
   for (const cv of S.chunks.values()) {
     if (!cv.vlines || !cv.vlines.length || !cv.foot || cv.near === false) continue;
+    if (S.me && S.me.padsProto && cv.owner && cv.owner.id === S.myId) continue;   // 🏭 Phase 6: real tower uses pad-built floors instead of legacy lines
     const inside = S.towerChunk === cv.k, dx = cv.foot.x0 + 12 - cam.x, dz = cv.foot.y0 + 12 - cam.z;
     if (!inside && dx * dx + dz * dz > LINE_VIS_DIST * LINE_VIS_DIST) continue;
     const [f0, f1] = cv.visibleFloors(), mine = cv.owner && cv.owner.id === S.myId, od = mine && S.me && S.me.boosts ? G.boostMult(Object.fromEntries(Object.keys(S.me.boosts).map((k) => [k, Infinity])), 'prod') : 1;
@@ -7306,7 +7309,7 @@ function frame(now) {
   if (S.connected && drawFrame) { updatePropBatches(); warmShaders(now); }
   if (S.recPending && S.me && !modalKind) { S.recPending = false; openModal('reccode'); }   /* 🔑 show a new recovery code once nothing else is open */
   if (MOMO.hud && (!S.inMine || S.inBsm || !S.connected) && !MOMO.hud.classList.contains('hidden')) MOMO.hud.classList.add('hidden');   /* the Momentum HUD only updates inside the mine: hide it on the way out */
-  if (S.connected) { if (S.inBsm) updateBsm(now < (BSM.hs || 0) ? dt * 0.08 : dt, now, t); else if (S.inPads) updatePads(dt, now, t); else if (S.inPkr) updatePkr(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else { updateWorld(dt, now, t); if (S.me && S.me.padsProto) { const _hm = S.chunks.get(G.ck(S.me.home[0], S.me.home[1])); const _inOwn = !!(_hm && S.towerChunk === _hm.k && !S.map); padsMode().updateInTower(dt, now, t, _hm ? G.footOf(S.me.home) : null, S.f, _inOwn); } } updateCommon(dt, now, t); pumpChunkQueue(6); updateFarTerrain(now); treeRebuild(); tickCrate(dt); tickAudio(now); }
+  if (S.connected) { if (S.inBsm) updateBsm(now < (BSM.hs || 0) ? dt * 0.08 : dt, now, t); else if (S.inPads) updatePads(dt, now, t); else if (S.inPkr) updatePkr(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else { updateWorld(dt, now, t); if (S.me && S.me.padsProto) { const _hm = S.chunks.get(G.ck(S.me.home[0], S.me.home[1])); const _ft = _hm ? G.footOf(S.me.home) : null; const _inOwn = !!(_hm && _ft && !S.map && (S.towerChunk === _hm.k || G.inFoot(_ft, S.x, S.y))); if (_hm && _hm.machineGroup && _hm.machineGroup.visible) _hm.machineGroup.visible = false; padsMode().updateInTower(dt, now, t, _ft, S.f, _inOwn); } } updateCommon(dt, now, t); pumpChunkQueue(6); updateFarTerrain(now); treeRebuild(); tickCrate(dt); tickAudio(now); }
   if (!drawFrame) return;
   const drawDt = lastDraw ? Math.min(1, (now - lastDraw) / 1000) : dt; lastDraw = now;
   portals.update(drawDt, t, S.connected && !S.inMine && !S.inBsm && !S.inPkr, PORTAL_OPTS);
