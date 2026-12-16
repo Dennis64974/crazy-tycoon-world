@@ -1271,22 +1271,22 @@ export function createPads(ctx) {
       if (!pm) {
         const g = new THREE.Group();
         g.position.set(pad.pos[0], 0, pad.pos[1]);
-        // Stepped studio anodized plinth with brushed corner trim (zero z-fighting)
-        const base = box(2.04, 0.04, 2.04, satin('#0f172a'));
-        base.position.y = 0.02;
-        const plate = box(1.74, 0.028, 1.74, satin(affordable ? '#16a34a' : '#b45309'));
-        plate.position.y = 0.054;
+        // Stepped studio anodized plinth + chunky raised 3D step-on button cap (zero z-fighting)
+        const base = box(2.12, 0.06, 2.12, satin('#0f172a'));
+        base.position.y = 0.03;
+        const plate = box(1.66, 0.10, 1.66, accentGlow(affordable ? '#22c55e' : '#d97706', affordable ? 0.65 : 0.45));
+        plate.position.y = 0.11;
         const cornerMat = brushed('#94a3b8');
-        for (const cx of [-0.90, 0.90]) {
-          for (const cz of [-0.90, 0.90]) {
-            const cap = box(0.18, 0.036, 0.18, cornerMat);
-            cap.position.set(cx, 0.058, cz);
+        for (const cx of [-0.94, 0.94]) {
+          for (const cz of [-0.94, 0.94]) {
+            const cap = box(0.20, 0.08, 0.20, cornerMat);
+            cap.position.set(cx, 0.04, cz);
             g.add(cap);
           }
         }
-        const ring = new THREE.Mesh(new THREE.RingGeometry(0.98, 1.14, 32), glowDecal(affordable ? '#4ade80' : '#f59e0b', 1.05));
+        const ring = new THREE.Mesh(new THREE.RingGeometry(1.04, 1.22, 32), glowDecal(affordable ? '#4ade80' : '#f59e0b', 1.1));
         ring.rotation.x = -Math.PI / 2;
-        ring.position.y = 0.084;
+        ring.position.y = 0.085;
         const beacon = cyl(0.52, 0.74, 2.1, new THREE.MeshBasicMaterial({ color: '#4ade80', transparent: true, opacity: 0.10, depthWrite: false, side: THREE.DoubleSide }), 20, true);
         beacon.position.y = 1.12;
         beacon.visible = affordable;
@@ -1298,7 +1298,8 @@ export function createPads(ctx) {
         st.padMeshes.set(id, pm);
       } else if (pm.lastKey !== key) {
         pm.cost = cost;
-        pm.plate.material.color.set(affordable ? '#16a34a' : '#b45309');
+        pm.plate.material.color.set(affordable ? '#22c55e' : '#d97706');
+        if (pm.plate.material.emissive) pm.plate.material.emissive.set(affordable ? '#22c55e' : '#d97706');
         pm.ring.material.color.set(affordable ? '#4ade80' : '#f59e0b');
         pm.beacon.visible = affordable;
         pm.group.remove(pm.label);
@@ -1811,7 +1812,8 @@ export function createPads(ctx) {
       }
       return;
     }
-    const cx = foot.x0 + 12, cz = foot.y0 + 12, fy = (floorIdx || 0) * (window.G ? window.G.TOWER.FH : 6);
+    // Real tower floor slab top surface is at f * FH + 0.10 (slab thickness = 0.20 centered at 0)
+    const cx = foot.x0 + 12, cz = foot.y0 + 12, fy = (floorIdx || 0) * (window.G ? window.G.TOWER.FH : 6) + 0.10;
     root.position.set(cx, fy, cz);
     const lx = S.x - cx, lz = S.y - cz;
     if (!st.embedded || st.embedFloor !== floorIdx) {
