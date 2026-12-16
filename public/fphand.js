@@ -19,6 +19,7 @@ function _ensureGlb(onReady) {
       const map = {};
       gltf.scene.traverse((o) => {
         if (o.isMesh) {
+          if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
           o.geometry.userData.keep = true;
           map[o.name] = o.geometry;
         }
@@ -68,39 +69,25 @@ export function buildFpHand(THREE, _utils, { mats, glove = true, handCos = null,
 
   // Cohesive accent materials derived from base glove/hand material
   const baseCol = (mats.glove && mats.glove.color) ? mats.glove.color.clone() : new THREE.Color('#2c3038');
-  const shade = (f, rough = 0.65, metal = 0.12) => new THREE.MeshStandardMaterial({
-    color: baseCol.clone().multiplyScalar(f),
-    roughness: rough,
-    metalness: metal,
-  });
-  const mMain = isBare ? mats.skin : mats.glove;
-  const mDark = isGlove ? shade(0.55, 0.78, 0.08) : shade(0.68, 0.45, 0.35);
+  const mMain = isBare
+    ? mats.skin
+    : (isGlove && mats.glove && mats.glove.isMeshStandardMaterial
+      ? new THREE.MeshStandardMaterial({
+          color: mats.glove.color.clone(),
+          roughness: Math.max(0.58, mats.glove.roughness ?? 0.68),
+          metalness: Math.min(0.12, mats.glove.metalness ?? 0.04),
+          flatShading: false,
+        })
+      : mats.glove);
   const mArmor = isGlove
-    ? new THREE.MeshStandardMaterial({ color: baseCol.clone().multiplyScalar(0.38), roughness: 0.32, metalness: 0.38 })
+    ? new THREE.MeshStandardMaterial({ color: baseCol.clone().multiplyScalar(0.38), roughness: 0.36, metalness: 0.32 })
     : new THREE.MeshStandardMaterial({ color: baseCol.clone().multiplyScalar(0.84), roughness: 0.25, metalness: 0.72 });
   const mStrap = new THREE.MeshStandardMaterial({ color: 0x16191f, roughness: 0.84, metalness: 0.06 });
-  const mBuckle = new THREE.MeshStandardMaterial({ color: 0x7a8290, roughness: 0.28, metalness: 0.86 });
 
   // Use the Blender-sculpted GLB when loaded (except boxing/mitten which use dedicated shapes)
   if (!isBoxing && !isMitten && _ensureGlb(onGlbReady)) {
     const P = _glbParts;
     add(hg, P.Hand_Main, mMain);
-    if (isGlove || isArmored) {
-      if (P.Glove_KnuckleGuard) add(hg, P.Glove_KnuckleGuard, mArmor);
-      if (P.Glove_DorsalPanel) add(hg, P.Glove_DorsalPanel, mDark);
-      if (P.Glove_Cuff) add(hg, P.Glove_Cuff, isArmored ? mArmor : mDark);
-    }
-    if (isGlove) {
-      if (P.Glove_Strap) add(hg, P.Glove_Strap, mStrap);
-      if (P.Glove_Buckle) add(hg, P.Glove_Buckle, mBuckle);
-    }
-    if (kind === 'wrist') {
-      const bandCol = (handCos && handCos.col) || '#22d3ee';
-      const bandMat = handCos && handCos.metal
-        ? new THREE.MeshStandardMaterial({ color: bandCol, metalness: 0.85, roughness: 0.2 })
-        : new THREE.MeshStandardMaterial({ color: bandCol, emissive: bandCol, emissiveIntensity: 1.4, roughness: 0.3 });
-      if (P.Glove_Strap) add(hg, P.Glove_Strap, bandMat);
-    }
     if (P.Forearm_Skin) add(root, P.Forearm_Skin, mats.skin);
     if (mats.sleeve && P.Arm_Sleeve) add(root, P.Arm_Sleeve, mats.sleeve);
     if (extras) {
@@ -117,8 +104,6 @@ export function buildFpHand(THREE, _utils, { mats, glove = true, handCos = null,
     }
     return root;
   }
-  const mPanel = isGlove ? shade(0.68, 0.84, 0.05) : shade(0.74, 0.45, 0.35);
-  const mCuff = new THREE.MeshStandardMaterial({ color: baseCol.clone().multiplyScalar(0.54), roughness: 0.76, metalness: 0.06 });
   const mNail = new THREE.MeshStandardMaterial({
     color: (mats.skin && mats.skin.color) ? mats.skin.color.clone().lerp(new THREE.Color('#fff2e8'), 0.32) : new THREE.Color('#f4d6c6'),
     roughness: 0.28,
@@ -652,8 +637,8 @@ export function buildFpHand(THREE, _utils, { mats, glove = true, handCos = null,
         };
       }
       buildSculptedFinger(pts, rads, mMain, {
-        pads: isGlove || isArmored,
-        padMat: isArmored ? mArmor : mPanel,
+        pads: isArmored,
+        padMat: mArmor,
         nail: isBare,
         claw: isClaw,
       });
@@ -668,94 +653,16 @@ export function buildFpHand(THREE, _utils, { mats, glove = true, handCos = null,
       V(-0.054, -0.025, -0.112),
     ];
     buildSculptedFinger(thumbPts, [0.0138, 0.0124, 0.0110, 0.0096], mMain, {
-      pads: isGlove || isArmored,
-      padMat: isArmored ? mArmor : mPanel,
+      pads: isArmored,
+      padMat: mArmor,
       nail: isBare,
       claw: isClaw,
     });
 
     // =========================================================================
-    // 2. TACTICAL GLOVE / GAUNTLET / WRISTBAND DETAILS (ZERO SPHERES OR TORI!)
+    // 2. GAUNTLET / WRISTBAND COSMETIC DETAILS (clean default hand: no knuckle guard or wrist cuff)
     // =========================================================================
-    if (isGlove) {
-      // A) Sleek recessed/beveled dorsal tactical fabric panel hugging the palm curvature
-      const dorsalPanel = buildBeveledShell(24, 16, (u, v, isTop) => {
-        const x = -0.032 + u * 0.064;
-        const z = -0.018 - v * 0.056;
-        const edge = smoothstep(0, 0.16, u) * smoothstep(1, 0.84, u) * smoothstep(0, 0.16, v) * smoothstep(1, 0.84, v);
-        // Subtle molded longitudinal tendon channels (like reference/hands.webp)
-        const rib = (gauss(x, -0.018, 0.004) + gauss(x, 0.0, 0.004) + gauss(x, 0.018, 0.004)) * 0.0014 * edge;
-        const lift = isTop ? 0.0022 * edge + rib : -0.0005;
-        return [x, palmArchY(x, z) + lift, z];
-      }, 0.0028);
-      add(hg, dorsalPanel, mPanel);
-
-      // B) Single sleek aerodynamic carbon-fiber knuckle guard spanning all 4 knuckles (ZERO spheres!)
-      const knuckleGuard = buildBeveledShell(32, 14, (u, v, isTop) => {
-        const x = -0.039 + u * 0.078;
-        // Guard follows natural curved knuckle line (middle knuckle slightly further forward)
-        const knuckleCurveZ = -0.088 + 0.006 * Math.pow((u - 0.45) * 2, 2);
-        const z = knuckleCurveZ + 0.011 - v * 0.022;
-        const sideBevel = smoothstep(0, 0.14, u) * smoothstep(1, 0.86, u);
-        const fbBevel = smoothstep(0, 0.24, v) * smoothstep(1, 0.76, v);
-        // 4 sleek low-profile sculpted ridges molded smoothly into the single carbon plate
-        const peaks =
-          0.0022 * gauss(x, -0.030, 0.0075) +
-          0.0026 * gauss(x, -0.010, 0.0075) +
-          0.0024 * gauss(x,  0.012, 0.0075) +
-          0.0018 * gauss(x,  0.031, 0.0070);
-        const crest = (0.0032 + peaks) * sideBevel * fbBevel;
-        const lift = isTop ? crest + 0.0008 : -0.0008;
-        return [x, palmArchY(x, z) + lift, z];
-      }, 0.0036);
-      add(hg, knuckleGuard, mArmor);
-
-      // C) Crisp contoured tactical wrist strap (continuous oval loft)
-      const strapSec = [];
-      for (let i = 0; i <= 8; i++) {
-        const t = i / 8;
-        const z = -0.003 + t * 0.018;
-        const bev = Math.min(1, Math.sin(t * Math.PI) * 3.5);
-        strapSec.push({
-          z,
-          cx: 0,
-          cy: 0.0005,
-          rx: 0.0325 + bev * 0.0022,
-          ry: 0.0218 + bev * 0.0020,
-          arch: 0.0022,
-        });
-      }
-      add(hg, loftTube(strapSec, 36, true, true), mStrap);
-
-      // Sleek low-profile beveled dorsal strap buckle clasp (+v along -Z -> +Y outward normal)
-      const claspGeo = buildBeveledShell(10, 6, (u, v, isTop) => {
-        const x = -0.006 + u * 0.022;
-        const z = 0.013 - v * 0.014;
-        const bev = smoothstep(0, 0.22, u) * smoothstep(1, 0.78, u) * smoothstep(0, 0.22, v) * smoothstep(1, 0.78, v);
-        const yBase = Math.sqrt(Math.max(0, 1 - Math.pow(x / 0.035, 2))) * 0.0255 + 0.001;
-        return [x, yBase + (isTop ? 0.0028 * bev : 0), z];
-      }, 0.0025);
-      add(hg, claspGeo, mBuckle);
-
-      // D) Single smooth contoured rolled neoprene cuff (continuous loft — ZERO stacked torus rings!)
-      const cuffSec = [];
-      for (let i = 0; i <= 14; i++) {
-        const t = i / 14; // 0 front (z=0.013) -> 1 rolled lip (z=0.036)
-        const z = 0.013 + t * 0.023;
-        // Subtle rolled neoprene lip near the wrist edge (like reference/hands.webp)
-        const lip = gauss(t, 0.76, 0.22) * 0.0036;
-        const tuck = smoothstep(0.84, 1.0, t) * 0.0042;
-        cuffSec.push({
-          z,
-          cx: 0,
-          cy: -0.0005,
-          rx: 0.0322 + lip - tuck,
-          ry: 0.0224 + lip * 0.85 - tuck * 0.85,
-          arch: 0.0018,
-        });
-      }
-      add(hg, loftTube(cuffSec, 36, true, true), mCuff);
-    } else if (isArmored) {
+    if (isArmored) {
       // Overlapping contoured dorsal armor plates hugging the palm arch
       for (let i = 0; i < 3; i++) {
         const zStart = -0.018 - i * 0.022;

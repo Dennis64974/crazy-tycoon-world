@@ -10,11 +10,11 @@ const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
 const mobile = matchMedia('(pointer:coarse)');
 const defaults = {
   output:0, aspect:'Auto', menu:30, background:0, target:60, min:60, max:100,
-  aa:'Preset', spatial:'Linear', af:8, texture:0, lod:100, foliage:100, particles:100,
+  aa:'Preset', spatial:'Linear', af:16, texture:0, lod:100, foliage:100, particles:100,
   budget:mobile.matches?256:768, shake:100, motion:'System', bob:true, lean:true, sprint:true,
   tone:'AgX', assist:'Off', strength:80, vignette:-1, grain:0, fringe:0, flare:0,
   indirect:'Environment', reflect:'Environment', fog:0, rays:0, contacts:0, blur:0, focus:0,
-  surface:'Standard', glass:'Full', light:100, shadows:1, trails:false, portal:0, hud:false
+  surface:'Standard', glass:'Full', light:105, shadows:1, trails:false, portal:0, hud:false
 };
 const group = {
   Output:[
@@ -135,7 +135,7 @@ function effects(composer,camera,sun,grade) {
           if(fx.x>0. && t<=fx.x*5.){
             vec3 q=p+n*.04+lightDir*t*.16;
             vec4 clip=vp*vec4(q,1.);vec2 u=clip.xy/clip.w*.5+.5;
-            if(inside(u)){float gap=length(q-eye)-length(world(u)-eye);if(gap>.04&&gap<.7)shade=.24;}
+            if(inside(u)){float gap=length(q-eye)-length(world(u)-eye);if(gap>.04&&gap<.7)shade=.16;}
           }
           if(fx.y>0.){
             vec2 u=uv+vec2(cos(t*2.4),sin(t*2.4))*px*(3.+t*1.6);
@@ -151,7 +151,7 @@ function effects(composer,camera,sun,grade) {
           vec3 q=p+n*.04+dir*.08*float(i*i);vec4 clip=vp*vec4(q,1.);
           vec2 u=clip.xy/clip.w*.5+.5;if(clip.w<=0.||!inside(u))break;
           float d=length(q-eye)-length(world(u)-eye);
-          if(d>.04 && d<.6){col=mix(col,texture2D(tDiffuse,u).rgb,.17*(1.-abs(dot(n,dir))));break;}
+          if(d>.04 && d<.6){col=mix(col,texture2D(tDiffuse,u).rgb,.14*(1.-abs(dot(n,dir))));break;}
         }
       }
       if(fx.w>0.){
@@ -219,7 +219,10 @@ function effects(composer,camera,sun,grade) {
   };
   const gm=grade.material;
   Object.assign(grade.uniforms,{lensFx:{value:new T.Vector3()},clockFx:{value:0}});
-  gm.fragmentShader='uniform vec3 lensFx; uniform float clockFx; '+gm.fragmentShader.replace('void main(){ vec4 t = texture2D(tDiffuse, vUv);',()=>`
+  gm.fragmentShader='uniform vec3 lensFx; uniform float clockFx; '+gm.fragmentShader
+    .replace('vec3 wt = -amp * sharp * 0.2;','vec3 wt = -amp * sharp * 0.12;')
+    .replace('c *= mix(vec3(0.95, 0.99, 1.07), vec3(1.05, 1.0, 0.93), smoothstep(0.1, 0.85, l));','c *= mix(vec3(0.985, 0.994, 1.014), vec3(1.015, 1.005, 0.99), smoothstep(0.12, 0.88, l));')
+    .replace('void main(){ vec4 t = texture2D(tDiffuse, vUv);',()=>`
     vec4 spatial(vec2 uv){
       if(lensFx.z<.5)return texture2D(tDiffuse,uv);
       vec2 p=uv/texel-.5, f=fract(p), m=1.-f;
@@ -251,7 +254,7 @@ function effects(composer,camera,sun,grade) {
         rt.dispose();rt.depthTexture=pass.enabled?new T.DepthTexture(rt.width,rt.height,T.UnsignedIntType):null;
       }
       grade.uniforms.lensFx.value.set(p.fringe,p.grain,+(p.spatial==='Crisp'));
-      if(p.vignette>=0)grade.uniforms.vig.value=p.vignette*.003;
+      if(p.vignette>=0)grade.uniforms.vig.value=p.vignette*.0025;
     }, get active(){return pass.enabled||smaa?.enabled||fxaa?.enabled;},
     get bytes(){return (history?history.width*history.height*8:0)+(smaa?.enabled?smaa.edgesRT.width*smaa.edgesRT.height*8:0);}
   };
@@ -429,6 +432,7 @@ function coverage(scene,sun) {
       lights.forEach((l,i)=>{
         const d=g.shdist/(i===0?2.5:6);
         Object.assign(l.shadow.camera,{left:-d,right:d,top:d,bottom:-d});l.shadow.camera.updateProjectionMatrix();
+        l.shadow.radius=sun.shadow.radius;l.shadow.bias=sun.shadow.bias;l.shadow.normalBias=sun.shadow.normalBias;
         const size=Math.min(2048,g.shadow);
         if(size!==l.shadow.mapSize.x){l.shadow.dispose();l.shadow.map=null;l.shadow.mapSize.setScalar(size);}
       });
@@ -459,6 +463,7 @@ function coverage(scene,sun) {
 export function createGraphics(env){
   const {renderer,composer,scene,camera,sun,grade,settings,perf,ao,vm,preset,auto,save}=env;
   const gl=renderer.getContext(), timer=timings(gl), fx=effects(composer,camera,sun,grade);
+  const bloom=composer.passes.find(x=>x&&typeof x.strength==='number'&&typeof x.threshold==='number'&&typeof x.radius==='number')||null;
   const shadows=coverage(scene,sun);
   const maxAF=Math.max(1,renderer.capabilities.getMaxAnisotropy()), originals=new WeakMap();
   const samples=Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA16F,gl.SAMPLES)||[]);
@@ -528,6 +533,22 @@ export function createGraphics(env){
   function configure(){
     const p=prefs();
     renderer.toneMapping=({AgX:T.AgXToneMapping,Neutral:T.NeutralToneMapping,Filmic:T.ACESFilmicToneMapping,Linear:T.LinearToneMapping})[p.tone];
+    const exp=(draft?draft.exposure:settings.look?.exposure)||1;
+    renderer.toneMappingExposure=({AgX:1.05,Neutral:1.04,Filmic:1.02,Linear:1.0}[p.tone]||1.05)*exp;
+    const gradeMode=(draft?draft.grade:settings.look?.grade)||'normal';
+    const studioGrade={off:[1,1,0],soft:[1.02,1.01,0.03],vivid:[1.22,1.06,0.11]}[gradeMode]||[1.08,1.03,0.06];
+    grade.uniforms.sat.value=studioGrade[0];
+    grade.uniforms.con.value=studioGrade[1];
+    grade.uniforms.vig.value=studioGrade[2];
+    if(bloom){
+      bloom.threshold=1.04;
+      bloom.radius=0.24;
+      bloom.strength=(effective.bloom||0)*0.58;
+    }
+    if(ao)ao.blendIntensity=0.56;
+    sun.shadow.radius=effective.soft?2.6:1.0;
+    sun.shadow.bias=-0.00055;
+    sun.shadow.normalBias=0.034;
     fx.configure(p,reduced());shadows.config(effective,p);
     const variant=[effective.soft,!!effective.shadow,p.shadows,p.tone,p.surface,p.reflect].join('/');
     if(variant!==variants){variants=variant;env.rewarm();}
@@ -894,7 +915,7 @@ body.ct-steady *,body.ct-steady *::before,body.ct-steady *::after{scroll-behavio
 #graphicsStudio::backdrop{background:#040a1215}
 #graphicsStudio *{box-sizing:border-box}
 #graphicsStudio [hidden]{display:none!important}
-#graphicsStudio .gx-panel{position:absolute;inset:14px auto 14px 14px;width:min(474px,calc(100% - 28px));display:flex;flex-direction:column;gap:9px;padding:18px;background:linear-gradient(155deg,#17293efc,#091321fa);border-radius:20px;border:1px solid #98cfff48;box-shadow:0 16px 60px #02071375}
+#graphicsStudio .gx-panel{position:absolute;inset:14px auto 14px 14px;width:min(474px,calc(100% - 28px));display:flex;flex-direction:column;gap:9px;padding:18px;background:linear-gradient(160deg,rgba(20,31,46,.94),rgba(11,18,30,.96));backdrop-filter:blur(14px) saturate(1.12);border-radius:16px;border:1px solid rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 18px 54px rgba(2,7,18,.58)}
 #graphicsStudio header,#graphicsStudio footer,#graphicsStudio .gx-bar{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #graphicsStudio header small{color:#73ebcd;font:bold 10px monospace;letter-spacing:2px}
 #graphicsStudio h2{margin:2px 0;font:800 26px/1.1 system-ui;color:white}

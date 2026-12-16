@@ -394,3 +394,45 @@ R47  Bulk Buy & "Next Milestone" Upgrade Toggles (S). [AdVenture Capitalist / Co
 R48  Opt-In Ascension Challenge Runs (M). [Cookie Clicker Born Again / Egg, Inc. Enlightenment]
      When Ascending, let players optionally toggle a Challenge Mutator ("No Boosts", "Half Belt Speed", "5-Line Cap").
      Completing the run awards a unique prestige badge, exclusive cosmetic, and permanent +Star bonus.
+
+
+====================================================================
+11. TIME WARPERS — 3D INCREMENTAL / FPS-IDLE DESIGN NOTES (2026-12-15)
+====================================================================
+Added per user direction (2026-12-15): take strong mechanical notes from *Time Warpers* (Proton Studio) — one of the rare
+games that fused a tactile 3D first-person world with deep incremental prestige loops. Borrow mechanics ONLY, never names,
+art, or text.
+
+What made Time Warpers uniquely sticky:
+- Active 3D presence + idle progression in one world: walking/shooting firsthand always feels rewarding, while automated
+  units (drones, turrets, AI teammates) keep momentum rolling when you focus on upgrades.
+- Spend-without-regret prestige currency: earning Time Cubes permanently raised your baseline global multiplier even AFTER
+  spending them on research/artifacts, eliminating "should I hoard or spend?" paralysis.
+- Fast power-fantasy re-climbs: prestige upgrades included starting-zone skips and auto-advance so Prestige 2+ blasted past
+  early grind straight into deeper tiers.
+- Milestone card drafts for squad promotions: hitting major milestones let you draft stacking modifier cards for your team.
+- Deep-boss tactical augments & wall-breaker bursts: deeper bosses dropped a second tactical currency that unlocked
+  behavior-changing weapon augments (not just +10% damage) and chargeable orbital-strike bursts to smash through walls.
+
+Concrete proposals for Crazy Tycoon World (R49–R53):
+
+R49  Physical 3D Hovering Robot Squad & Milestone Perk Drafts (M). [Time Warpers AI Squad / Timeline Cards]
+     Render the player's equipped Tower-Wide Robot Team (`shared/robots.js`) physically hovering, bobbing, and patrolling
+     around the active tower floor (with subtle work beams/sparks over machines) — and optionally deploying a support drone
+     in The Basement. At major floor/prestige milestones, let players draft 1 of 3 stacking Team Perk Cards.
+
+R50  Spend-Without-Regret Lifetime Prestige Multiplier (S). [Time Warpers Time Cubes]
+     Track lifetime Prestige Stars / Core Tokens earned so spending them on Perks or Research never reduces the player's
+     permanent baseline global income boost. Encourages joyful spending instead of hoarding.
+
+R51  Starting-Floor Skip Prestige Upgrade (S-M). [Time Warpers Starting Zone Skip]
+     Pair Auto-Build (`U11-6`) with a purchasable Prestige Perk that starts new runs several floors ahead (or instantly
+     completes the first N floors) so higher prestiges blast straight into richer Tier 2+ themed floors.
+
+R52  Deep-Basement Gun Augments & Tactical Strike Cooldown (M). [Time Warpers Weapon Cubes & Air Strikes]
+     Deep Basement bosses drop tactical cores that unlock behavior-changing gun augments (piercing shots, ricochet, chain
+     lightning, homing micro-rockets) plus a chargeable Tactical Strike ability to shatter tough boss waves.
+
+R53  Seamless Active <-> Idle Combat Assist in The Basement (M). [Time Warpers Hoverbike / Auto-Turrets]
+     Allow players to unlock deployable auto-turrets or a toggleable squad-assist mode in The Basement so idle/casual runs
+     keep clearing waves while active aiming, headshots, and movement combos always deliver peak burst speed and Scrap.

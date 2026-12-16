@@ -8,7 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 const loader = new GLTFLoader(), gcache = new Map();
-const keepAll = (root) => root.traverse((o) => { if (!o.isMesh) return; o.castShadow = true; o.geometry.userData.keep = true; for (const m of Array.isArray(o.material) ? o.material : [o.material]) { m.userData.keep = true; if (m.map) m.map.userData.keep = true; } });
+const keepAll = (root) => root.traverse((o) => { if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = true; o.geometry.userData.keep = true; for (const m of Array.isArray(o.material) ? o.material : [o.material]) { m.userData.keep = true; if (m.map) m.map.userData.keep = true; if (m.isMeshStandardMaterial && m.roughness > 0.88 && m.metalness < 0.1) m.roughness = 0.72; } });
 function gltf(path) {
   if (!gcache.has(path)) gcache.set(path, loader.loadAsync('models/' + path).then((g) => { keepAll(g.scene); g.scene.updateMatrixWorld(true); g.bb = new THREE.Box3().setFromObject(g.scene); return g; }).catch((e) => { console.warn('basement model failed', path, e && e.message); return null; }));
   return gcache.get(path);
@@ -35,27 +35,27 @@ const CHARS = {
 };
 // how each zone dresses the room (client.js applies colours; these are the props and the cover look)
 export const ZONE_LOOK = [
-  { cover: 'crate',   tall: '#6b6560', top: '#b45309', low: '#6b4f2e', stripe: '#facc15' },
-  { cover: 'block',   tall: '#3f4f59', top: '#0e7490', low: '#64748b', stripe: '#67e8f9' },
-  { cover: 'stone',   tall: '#4b4a5c', top: '#7c3aed', low: '#57534e', stripe: '#a8a29e' },
-  { cover: 'log',     tall: '#5b4630', top: '#84cc16', low: '#713f12', stripe: '#a3e635' },
-  { cover: 'resin',   tall: '#4a1d4f', top: '#e879f9', low: '#701a75', stripe: '#f0abfc' },
-  { cover: 'ice',     tall: '#a5c8e4', top: '#e0f2fe', low: '#bae6fd', stripe: '#f0f9ff' },
-  { cover: 'basalt',  tall: '#292524', top: '#f97316', low: '#44403c', stripe: '#fb923c' },
-  { cover: 'neon',    tall: '#0f172a', top: '#22d3ee', low: '#1e1b4b', stripe: '#f472b6' },
-  { cover: 'stone',   tall: '#78716c', top: '#d6d3d1', low: '#57534e', stripe: '#a8a29e' },
-  { cover: 'crystal', tall: '#1e1033', top: '#a855f7', low: '#2e1065', stripe: '#c084fc' },
+  { cover: 'crate',   tall: '#5c5855', top: '#d97706', low: '#785532', stripe: '#fde047' },
+  { cover: 'block',   tall: '#334856', top: '#0891b2', low: '#475569', stripe: '#67e8f9' },
+  { cover: 'stone',   tall: '#444359', top: '#8b5cf6', low: '#524e4a', stripe: '#c4b5fd' },
+  { cover: 'log',     tall: '#523e2a', top: '#84cc16', low: '#6b3e14', stripe: '#bef264' },
+  { cover: 'resin',   tall: '#431a4a', top: '#e879f9', low: '#6b1d70', stripe: '#f5d0fe' },
+  { cover: 'ice',     tall: '#93c5fd', top: '#e0f2fe', low: '#bae6fd', stripe: '#f8fafc' },
+  { cover: 'basalt',  tall: '#242120', top: '#f97316', low: '#3f3a36', stripe: '#fdba74' },
+  { cover: 'neon',    tall: '#0c1426', top: '#22d3ee', low: '#1e1b4b', stripe: '#f472b6' },
+  { cover: 'stone',   tall: '#6e6863', top: '#e7e5e4', low: '#524e4a', stripe: '#cbd5e1' },
+  { cover: 'crystal', tall: '#1a0e2e', top: '#a855f7', low: '#2e1065', stripe: '#d8b4fe' },
 ];
 
 export function makeBsmKit(H) {
   const { std, glow, box, cyl } = H, sph = (r, w = 14, h = 10, ...a) => new THREE.SphereGeometry(r, w, h, ...a), cone = (r, h, s = 10, ...a) => new THREE.ConeGeometry(r, h, s, ...a);
-  const mat = (c, o) => std(c, o || { rough: 0.6, metal: 0.2 }), metal = (c) => std(c, { metal: 0.8, rough: 0.35 }), dull = (c) => std(c, { rough: 0.85, metal: 0.05 });
-  const tmat = (c, op = 0.55, em = 0) => { const m = new THREE.MeshPhysicalMaterial({ color: c, transparent: true, opacity: op, roughness: 0.15, metalness: 0, emissive: c, emissiveIntensity: em, depthWrite: false }); return m; };
-  function P(g) { return (geo, m, x = 0, y = 0, z = 0, par = g) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; par.add(o); return o; }; }
+  const mat = (c, o) => std(c, o || { rough: 0.48, metal: 0.14 }), metal = (c) => std(c, { metal: 0.86, rough: 0.24 }), dull = (c) => std(c, { rough: 0.82, metal: 0.04 });
+  const tmat = (c, op = 0.58, em = 0) => new THREE.MeshPhysicalMaterial({ color: c, transparent: true, opacity: op, roughness: 0.12, metalness: 0.04, clearcoat: 0.65, clearcoatRoughness: 0.12, emissive: c, emissiveIntensity: em, depthWrite: false });
+  function P(g) { return (geo, m, x = 0, y = 0, z = 0, par = g) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; par.add(o); return o; }; }
   const grp = (par, x = 0, y = 0, z = 0) => { const o = new THREE.Group(); o.position.set(x, y, z); par.add(o); return o; };
   // a leg / limb that swings from its top: a group at the hip with the part hanging below
-  const limb = (par, geo, m, x, y, z, len) => { const L = grp(par, x, y, z), o = new THREE.Mesh(geo, m); o.position.y = -len / 2; o.castShadow = true; L.add(o); return L; };
-  const eyes = (p, c, x, y, z, s = 0.05) => { for (const sx of [-x, x]) p(sph(s, 8, 6), glow(c, 6), sx, y, z); };
+  const limb = (par, geo, m, x, y, z, len) => { const L = grp(par, x, y, z), o = new THREE.Mesh(geo, m); o.position.y = -len / 2; o.castShadow = true; o.receiveShadow = true; L.add(o); return L; };
+  const eyes = (p, c, x, y, z, s = 0.05) => { for (const sx of [-x, x]) p(sph(s, 10, 8), glow(c, 5.2), sx, y, z); };
   const walkLegs = (legs, t, mv, sp = 10, amp = 0.5) => legs.forEach((L, i) => { L.rotation.x = mv ? Math.sin(t * sp + (i % 2) * Math.PI + (i > 1 ? Math.PI / 2 : 0)) * amp : L.rotation.x * 0.85; });
   const bob = (o, t, a, sp, y0) => { o.position.y = y0 + Math.sin(t * sp) * a; };
 
@@ -210,6 +210,10 @@ export function makeBsmKit(H) {
     if (CHARS[k]) makeChar(k, g, A, E);
     else if (M[k]) M[k](g, P(g), A, E);
     else { const p = P(g); p(sph(E.r, 12, 8), std(E.color), 0, E.r, 0); }
+    if (E.boss) {
+      const aura = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.9, E.r * 0.9), Math.max(1.15, E.r * 1.12), 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: E.color || '#facc15', transparent: true, opacity: 0.55, depthWrite: false }));
+      aura.position.y = 0.04; g.add(aura);
+    }
     if (E.phase && !A.fadeMats) { A.fadeMats = []; g.traverse((o) => { if (!o.isMesh) return; o.material = o.material.clone(); o.material.transparent = true; A.fadeMats.push(o.material); }); }
     A.setFade = (f) => { for (const m of A.fadeMats || []) { m.opacity = f; m.depthWrite = f > 0.9; } };
     A.die ||= () => 0;
@@ -240,7 +244,7 @@ export function makeBsmKit(H) {
       const F = DRESS_FILES[0]; for (const [x, z] of spots(10)) { const k = Math.floor(rnd() * 4); place(root, F[k], x, 0, z, [0.7, 1.0, 1.5, 1.1][k], rnd() * 6.28); }
       for (const [x, z] of spots(3)) place(root, F[4], x, 0, z, 0.2, inward(x, z));
     } else if (zi === 1) {   /* 🚰 sewers: water channels along the side walls, grates, slime */
-      const water = std('#0369a1', { emissive: '#0ea5e9', ei: 0.35, opacity: 0.7, rough: 0.1 }); for (const x of [0.55, W - 0.55]) { const w = p(box(0.9, 0.02, D - 1), water, x, 0.03, D / 2); w.receiveShadow = true; }
+      const water = std('#0284c7', { emissive: '#0ea5e9', ei: 0.28, opacity: 0.78, rough: 0.06, metal: 0.2 }); for (const x of [0.55, W - 0.55]) { const w = p(box(0.9, 0.02, D - 1), water, x, 0.035, D / 2); w.receiveShadow = true; }
       for (const [x, z] of spots(8)) { const pipe = p(cyl(0.22, 0.22, 1.4, 12), metal('#475569'), x, 0.25, z); pipe.rotation.z = Math.PI / 2; pipe.rotation.y = rnd() * 3; }
       for (let i = 0; i < 14; i++) { const [x, z] = edge(); p(sph(0.12, 8, 6), glow('#84cc16', 1.5), x, R(1.5, 4), z).scale.set(1, 1.8, 1); }
       for (let i = 0; i < 6; i++) p(box(1.2, 0.03, 1.2), metal('#1e293b'), R(3, W - 3), 0.025, R(4, D - 5));
@@ -260,7 +264,7 @@ export function makeBsmKit(H) {
       for (const [x, z] of spots(10)) for (let j = 0; j < 4; j++) p(sph(0.22, 10, 8), std('#f5d0fe', { emissive: '#e879f9', ei: 0.6, rough: 0.4 }), x + R(-0.35, 0.35), 0.2, z + R(-0.35, 0.35)).scale.y = 1.4;
       for (let i = 0; i < 8; i++) p(sph(0.3, 10, 8), glow('#f0abfc', 2.5), R(3, W - 3), 4.35, R(3, D - 3)).scale.y = 0.6;
     } else if (zi === 5) {   /* ❄️ frost: ice crystals, icicles */
-      const ice = std('#bae6fd', { emissive: '#38bdf8', ei: 0.35, rough: 0.1, metal: 0.1 });
+      const ice = std('#bae6fd', { emissive: '#38bdf8', ei: 0.32, rough: 0.08, metal: 0.16 });
       for (const [x, z] of spots(14)) for (let j = 0; j < 3; j++) { const c2 = p(new THREE.OctahedronGeometry(R(0.2, 0.5)), ice, x + R(-0.3, 0.3), 0.3, z + R(-0.3, 0.3)); c2.scale.y = R(1.8, 3.2); c2.rotation.set(R(-0.3, 0.3), rnd() * 3, R(-0.3, 0.3)); }
       for (let i = 0; i < 30; i++) { const [x, z] = edge(), ic = p(cone(R(0.05, 0.12), R(0.4, 1.1), 5), ice, x, 4.45, z); ic.rotation.x = Math.PI; }
       for (let i = 0; i < 10; i++) { const [x, z] = edge(); p(sph(R(0.3, 0.6), 8, 6), dull('#f1f5f9'), x, 0, z).scale.y = 0.35; }
@@ -272,7 +276,7 @@ export function makeBsmKit(H) {
       for (let i = 0; i < 8; i++) { const [x, z] = edge(); for (let j = 0; j < 6; j++) p(new THREE.TorusGeometry(0.06, 0.015, 4, 8), iron, x, 4.5 - j * 0.11, z).rotation.y = j % 2 ? Math.PI / 2 : 0; }
       { const F = DRESS_FILES[6]; for (const [x, z] of spots(6)) { const k = Math.floor(rnd() * 4); place(root, F[k], x, 0, z, [0.8, 1.1, 0.9, 0.8][k], inward(x, z)); } }
     } else if (zi === 7) {   /* 💠 neon: neon strips on the walls, server racks, holo panels */
-      for (const y of [0.6, 2.2, 3.9]) { const c = y > 2 ? '#22d3ee' : '#f472b6'; p(box(W, 0.05, 0.04), glow(c, 4), W / 2, y, 0.05); p(box(W, 0.05, 0.04), glow(c, 4), W / 2, y, D - 0.05); p(box(0.04, 0.05, D), glow(c, 4), 0.05, y, D / 2); p(box(0.04, 0.05, D), glow(c, 4), W - 0.05, y, D / 2); }
+      for (const y of [0.6, 2.2, 3.9]) { const c = y > 2 ? '#22d3ee' : '#f472b6'; p(box(W, 0.05, 0.04), glow(c, 3.4), W / 2, y, 0.05); p(box(W, 0.05, 0.04), glow(c, 3.4), W / 2, y, D - 0.05); p(box(0.04, 0.05, D), glow(c, 3.4), 0.05, y, D / 2); p(box(0.04, 0.05, D), glow(c, 3.4), W - 0.05, y, D / 2); }
       for (const [x, z] of spots(8)) { p(box(0.7, 2, 0.5), metal('#0f172a'), x, 1, z); for (let j = 0; j < 5; j++) p(box(0.5, 0.04, 0.02), glow(j % 2 ? '#22d3ee' : '#4ade80', 3), x, 0.4 + j * 0.3, z + (z < D / 2 ? 0.26 : -0.26)); }
       { const F = DRESS_FILES[7]; for (const [x, z] of spots(10)) { const k = Math.floor(rnd() * 6); place(root, F[k], x, 0, z, [1.6, 0.9, 1.0, 1.1, 0.5, 0.5][k], inward(x, z)); }
         for (const [x, z] of spots(6)) place(root, F[6], x, 0, z, 0.2, inward(x, z)); }

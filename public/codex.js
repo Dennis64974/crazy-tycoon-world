@@ -62,9 +62,13 @@ export function createCodexUI(ctx) {
     prevFound = found;
     if (page === null || page > C.SETS - 1) page = Math.min(top, me.asc || 0);
     const famBonus = []; for (let e = 0; e <= top; e++) for (let t = 0; t < G.ORE_BASE.length; t++) if (famDone(e, t)) famBonus.push([e, t]);
-    const totFlash = now - barFlash < 900 ? ' cx-flash' : '';
-    body.append(el('div', { class: 'small muted' }, `Ship an ore to discover it; its ✨ gilded variant counts too. Mastery ★ at ${C.STARS.map((x) => fmt(x)).join(' / ')} shipped. All ${G.CODEX.PER / G.ORE_BASE.length} grades of a family at ★${C.FAM_STAR}: +${Math.round(C.FAM_BONUS * 100)}% value for that family's ore. Kept forever (Ascension too).`),
-      el('div', { class: 'cx-total' }, el('b', {}, `${fmt(found)} / ${fmt(all)} found (${(found / all * 100).toFixed(1)}%)`), el('span', { class: 'small muted' }, ` · 🏅 family bonuses: ${famBonus.length}${famBonus.length ? ` (+${famBonus.length * Math.round(C.FAM_BONUS * 100)}% across ${famBonus.length} families)` : ''}`)),
+    let totStars = 0; for (let e = 0; e <= top; e++) for (let i = e * C.PER; i < (e + 1) * C.PER; i++) totStars += starsOf(i);
+    const totFlash = now - barFlash < 900 ? ' cx-flash' : '', famPct = Math.round(C.FAM_BONUS * 100);
+    body.append(el('div', { class: 'cx-empire' },
+      el('div', {}, el('b', {}, `✨ Permanent Empire Value: `), el('span', {}, famBonus.length ? `+${famBonus.length * famPct}% across ${famBonus.length} mastered ore famil${famBonus.length === 1 ? 'y' : 'ies'}` : `Reach ★${C.FAM_STAR} on all 5 grades of any family for +${famPct}% permanent ore value`)),
+      el('div', { class: 'small muted' }, `★ ${fmt(totStars)} Mastery Stars earned · Page checkpoints grant Crate Keys & ⭐ Prestige Stars · Kept forever through Ascensions.`)),
+      el('div', { class: 'small muted' }, `Ship an ore to discover it; its ✨ gilded variant counts too. Mastery ★ at ${C.STARS.map((x) => fmt(x)).join(' / ')} shipped.`),
+      el('div', { class: 'cx-total' }, el('b', {}, `${fmt(found)} / ${fmt(all)} found (${(found / all * 100).toFixed(1)}%)`), el('span', { class: 'small muted' }, ` · 🏅 ${famBonus.length} family bonus${famBonus.length === 1 ? '' : 'es'} active`)),
       el('div', { class: 'bar cx-bar' + totFlash }, el('div', { style: `width:${Math.min(100, found / all * 100)}%;background:linear-gradient(90deg,#fbbf24,#f472b6)` })));
     // page picker: every set you can reach, the next one as a teaser, the rest hidden
     body.append(el('div', { class: 'lbtabs cx-pages' }, ...Array.from({ length: Math.min(C.SETS, top + 2) }, (_, e) => {
@@ -115,6 +119,7 @@ function injectStyle() {
   if (document.getElementById('codex-css')) return;
   const st = document.createElement('style'); st.id = 'codex-css';
   st.textContent = `
+.cx-empire{margin:6px 0 8px;padding:8px 11px;border-radius:10px;background:linear-gradient(135deg,rgba(251,191,36,.12),rgba(244,114,182,.08));border:1px solid rgba(251,191,36,.32);font-size:12.5px;line-height:1.4}
 .cx-total{margin-top:8px}
 .cx-pages{flex-wrap:wrap;max-height:84px;overflow:auto}
 .cx-bar > div{transition:width .55s cubic-bezier(.22,1,.36,1)}

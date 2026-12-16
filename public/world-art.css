@@ -1,70 +1,92 @@
-/* Workshop instruments. Keep the game's touch layout, safe areas and visibility rules. */
+/* Clean studio HUD glass & instruments. Preserves all touch layout, safe areas, and visibility rules. */
 #hud #stats, #hud #lb, #hud #toolbar, #hud #chat:focus-within {
-  --edge: #8daec855;
-  background: linear-gradient(115deg,#223547ec,#101b29ef 68%,#132737e8);
-  box-shadow: inset 0 1px 0 #c4f4ff38,inset 0 -3px 0 #080f19a6,0 4px 12px #06152745;
-  border:1px solid var(--edge);
-  border-radius:5px;
-  backdrop-filter:none;
+  --edge: rgba(214, 232, 248, 0.16);
+  background: linear-gradient(155deg, rgba(20, 31, 46, 0.84), rgba(11, 18, 30, 0.88));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 26px rgba(4, 10, 20, 0.34);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  backdrop-filter: blur(12px) saturate(1.15);
 }
 #hud #stats {
-  background:linear-gradient(90deg,#68e6ec 0 26%,#68e6ec40 26% 84%,transparent 84%),
-    repeating-linear-gradient(-55deg,#f9b942 0 4px,#162535 4px 8px),
-    linear-gradient(112deg,#1b3043f5,#0c1826ed 76%);
-  background-size:100% 3px,16% 3px,100% 100%;
-  background-position:left top,right top,center;
-  background-repeat:no-repeat;
-  border-radius:4px 4px 14px 4px;
-  font-variant-numeric:tabular-nums;
+  background:
+    linear-gradient(90deg, rgba(110, 226, 240, 0.9) 0 42%, rgba(246, 196, 86, 0.7) 42% 100%),
+    linear-gradient(155deg, rgba(20, 32, 48, 0.86), rgba(11, 18, 30, 0.9));
+  background-size: 100% 2px, 100% 100%;
+  background-position: left top, center;
+  background-repeat: no-repeat;
+  border-radius: 14px;
+  font-variant-numeric: tabular-nums;
 }
-#hud #stats .row:not(.goal) { color:#c4d6e2; }
-#hud #stats .cash { color:#ffcf66;text-shadow:0 2px 1px #060f18;letter-spacing:.025em; }
-#hud #stats .coin-ic { filter:drop-shadow(0 2px 2px #121720); }
-#hud #stats .chip, #hud #stats .goal, #hud #lb .lbnav { border-radius:3px; }
-#hud #lvlBadge { background:#27556a;box-shadow:inset 0 0 0 1px #8bebff66;border-radius:4px;color:#a5f6ff; }
-#hud #stats .lvl .xpbar { border-radius:2px;background:#06121f; }
-#hud #stats .lvl #xpFill { background:linear-gradient(90deg,#189bb3,#80f8ec);box-shadow:none; }
+#hud #stats .row:not(.goal) { color: #cbd8e6; }
+#hud #stats .cash { color: #ffd46b; text-shadow: 0 2px 6px rgba(4, 10, 20, 0.45); letter-spacing: .015em; }
+#hud #stats .coin-ic { filter: drop-shadow(0 2px 4px rgba(4, 10, 20, 0.45)); }
+#hud #stats .chip, #hud #stats .goal, #hud #lb .lbnav { border-radius: 8px; }
+#hud #lvlBadge {
+  background: linear-gradient(180deg, #2b5d74, #1e4255);
+  box-shadow: inset 0 1px 0 rgba(190, 244, 255, 0.35), 0 2px 8px rgba(4, 10, 20, 0.3);
+  border-radius: 9px;
+  color: #ccf7ff;
+}
+#hud #stats .lvl .xpbar { border-radius: 999px; background: rgba(6, 14, 24, 0.65); }
+#hud #stats .lvl #xpFill { background: linear-gradient(90deg, #2fb3cc, #85f0ea); box-shadow: none; }
 #modal .modal-box {
-  border:1px solid #63849d;
-  border-top:3px solid #75dce4;
-  border-radius:5px 5px 16px 5px;
-  background:linear-gradient(122deg,#1a3145 0%,#101e30 42%,#0a1523 100%);
-  box-shadow:inset 0 0 0 3px #08131f66,0 10px 42px #020a13a1;
+  border: 1px solid rgba(214, 232, 248, 0.18);
+  border-top: 2px solid rgba(116, 224, 238, 0.78);
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(22, 34, 50, 0.96) 0%, rgba(13, 21, 34, 0.97) 58%, rgba(9, 15, 26, 0.98) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 18px 54px rgba(2, 8, 18, 0.56);
 }
-#modal .modal-box .close { border-radius:4px; }
-#modal .modal-box .card, #modal .modal-box .notice { border-radius:5px; }
-#modal .modal-box .btn { border-radius:4px; }
-#modal .modal-box .bar { border-radius:2px; }
-#modal .modal-box h2 { letter-spacing:.025em; }
+#modal .modal-box .close { border-radius: 8px; }
+#modal .modal-box .card, #modal .modal-box .notice { border-radius: 12px; }
+#modal .modal-box .btn { border-radius: 9px; }
+#modal .modal-box .bar { border-radius: 999px; }
+#modal .modal-box h2 { letter-spacing: .015em; }
 #modal .modal-box .btn.primary:not(:disabled) {
-  background:linear-gradient(112deg,#ffd56c,#f7ae33);
-  border:1px solid #ffdb83;color:#1b2330;text-shadow:none;
-  box-shadow:inset 0 -3px 0 #bb641e;
+  background: linear-gradient(180deg, #ffd875, #f2ae35);
+  border: 1px solid rgba(255, 232, 166, 0.85);
+  color: #19212e;
+  text-shadow: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 3px 10px rgba(242, 174, 53, 0.24);
 }
-#modal .modal-box .btn.primary:active:not(:disabled) { box-shadow:inset 0 2px 3px #8e481b; }
-#hud #toolbar { background:linear-gradient(#192b3ced,#0a1420f7);border-bottom:2px solid #526b80; }
+#modal .modal-box .btn.primary:active:not(:disabled) {
+  box-shadow: inset 0 2px 4px rgba(120, 62, 16, 0.35);
+}
+#hud #toolbar {
+  background: linear-gradient(180deg, rgba(18, 29, 44, 0.82), rgba(10, 17, 28, 0.88));
+  border-radius: 16px;
+}
 #hud #toolbar button {
-  border-radius:3px; border:1px solid #668fa333;
-  background:linear-gradient(145deg,#7599ad1f,#131f2d0d);
-  box-shadow:inset 0 -2px 0 #040d166e; color:#e5f1f7;
-  text-shadow:0 1px 2px #020b13;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: none;
+  color: #e6f0f8;
+  text-shadow: 0 1px 2px rgba(2, 10, 18, 0.45);
 }
-#hud #toolbar button:is(:hover,:focus-visible,.active) {
-  background:linear-gradient(#2b5063,#1f3c4e);border-color:#7edce3a6;
-  box-shadow:inset 0 -3px 0 #69e4ed;color:white;
+#hud #toolbar button:is(:hover, :focus-visible, .active) {
+  background: linear-gradient(180deg, rgba(48, 86, 108, 0.78), rgba(31, 60, 78, 0.85));
+  border-color: rgba(132, 224, 236, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 4px 12px rgba(4, 12, 22, 0.28);
+  color: #ffffff;
 }
-#hud #toolbar button:active { box-shadow:inset 0 3px 6px #040b17; }
-#hud #toolbar button kbd { color:#a8cbd9;border-radius:2px; }
-#hud .toast { border-radius:4px; background:#101d2bf5; box-shadow:0 3px 8px #0004; }
-@media (prefers-reduced-motion:reduce) { #hud #toolbar button:hover i { transform:none; } }
+#hud #toolbar button:active { box-shadow: inset 0 2px 5px rgba(4, 10, 20, 0.45); }
+#hud #toolbar button kbd { color: #b6d4e4; border-radius: 5px; }
+#hud .toast {
+  border-radius: 12px;
+  background: rgba(14, 23, 36, 0.92);
+  border: 1px solid rgba(214, 232, 248, 0.16);
+  box-shadow: 0 8px 24px rgba(2, 8, 18, 0.38);
+  backdrop-filter: blur(10px);
+}
+@media (prefers-reduced-motion: reduce) { #hud #toolbar button:hover i { transform: none; } }
 /* Keep the dismiss control clear of the 42vw thumb zone, including when the stick moves. */
 body.touch #newsTicker, body.touch #newsTicker.below-vb {
-  left:auto; right:max(12px,env(safe-area-inset-right)); transform:none;
-  max-width:calc(57vw - max(12px,env(safe-area-inset-right)));
-  top:auto; bottom:calc(72px + max(22px,env(safe-area-inset-bottom)));
-  border-radius:5px;
+  left: auto; right: max(12px, env(safe-area-inset-right)); transform: none;
+  max-width: calc(57vw - max(12px, env(safe-area-inset-right)));
+  top: auto; bottom: calc(72px + max(22px, env(safe-area-inset-bottom)));
+  border-radius: 10px;
 }
-@media (max-width:440px) {
-  body.touch #newsTicker .nt-badge { display:none; }
-  body.touch #newsTicker.collapsed { padding:3px; }
+@media (max-width: 440px) {
+  body.touch #newsTicker .nt-badge { display: none; }
+  body.touch #newsTicker.collapsed { padding: 3px; }
 }

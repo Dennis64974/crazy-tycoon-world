@@ -190,6 +190,31 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     assert(f55.tier >= 10 && Number.isFinite(f55.costScale) && Number.isFinite(f55.incomeScale));
   });
 
+  check('Every decor pad across all 6 themes has meaningful perks (decorMult, speedMult, robotSynergy)', () => {
+    for (const tid of PADS.THEME_ORDER) {
+      const theme = PADS.THEMES[tid];
+      const decors = theme.pads.filter((p) => p.kind === 'decor');
+      assert(decors.length >= 8, `${tid} expected >= 8 decor pads`);
+      let hasSpeed = false, hasSynergy = false;
+      for (const d of decors) {
+        assert(d.effect && d.effect.decorMult > 0, `${tid}:${d.id} missing decorMult`);
+        if (d.effect.speedMult > 0) hasSpeed = true;
+        if (d.effect.robotSynergy > 0) hasSynergy = true;
+      }
+      assert(hasSpeed, `${tid} should have belt-speed decor perks`);
+      assert(hasSynergy, `${tid} should have robot-synergy decor perks`);
+    }
+    const open = ['dropper1', 'belt1', 'collector'];
+    const baseInc = PADS.income(open, 'foundry', 0, 1);
+    const withSpeed = PADS.income([...open, 'floor_markings'], 'foundry', 0, 1);
+    // +7% decorMult and +8% speedMult -> 10 * 1.07 * 1.08 = 11.56
+    assert(withSpeed > baseInc * 1.14, `expected speedMult + decorMult boost, got ${withSpeed}`);
+    const withSynNoRobot = PADS.income([...open, 'control_desk'], 'foundry', 0, 1);
+    const withSynRobot = PADS.income([...open, 'control_desk'], 'foundry', 0, 2);
+    // With 2x robot mult and +15% robotSynergy, effective extraMult = 1 + 1 * 1.15 = 2.15 > 2.0
+    assert(withSynRobot > withSynNoRobot * 2.10, `expected robotSynergy to amplify robot bonus, got ${withSynRobot} vs ${withSynNoRobot}`);
+  });
+
   check('income() supports optional floorIdx & extraMult while keeping 1-arg / 2-arg backwards-compatible', () => {
     const base = ['dropper1', 'belt1', 'collector'];
     assert.strictEqual(PADS.income(base), 10);

@@ -1,122 +1,237 @@
 // ===== Tower workshop. Shared, metre-scaled surface atlases, generated once per client.
 // Canvas origin is the NW corner. The slab extends 20 cm beyond the walls.
 export function workshopDeck(g, w, h, lines) {
-  g.scale(w/24, h/24);
-  const rect = (x,y,a,b,c) => { g.fillStyle=c; g.fillRect(x,y,a,b); };
-  rect(0,0,24,24,'#95a9bd');
-  // A darker aisle separates the two banks. Keep all text clear of console interaction pads.
-  rect(10,0,4,24,'#768ba2');
-  for (const x of [10,13.8]) {
-    rect(x,0,.20,24,'#293951');
-    rect(x+.06,0,.075,24,'#f5b13f');
-    for(let z=.3;z<24;z+=2) rect(x+.05,z,.095,.46,'#b6edff');
+  g.scale(w / 24, h / 24);
+  const rect = (x, y, a, b, c) => { g.fillStyle = c; g.fillRect(x, y, a, b); };
+
+  // Clean satin studio epoxy floor with subtle architectural concrete slab seams
+  const baseGrad = g.createLinearGradient(0, 0, 24, 24);
+  baseGrad.addColorStop(0, '#b5c3d1');
+  baseGrad.addColorStop(0.5, '#a8b7c7');
+  baseGrad.addColorStop(1, '#9fb0c2');
+  rect(0, 0, 24, 24, baseGrad);
+
+  // Subtle 2m tile panel seams with clean top-left specular bevel and soft groove
+  for (let i = 2; i < 24; i += 2) {
+    rect(i, 0, 0.032, 24, 'rgba(62,79,98,0.22)');
+    rect(i + 0.032, 0, 0.028, 24, 'rgba(236,245,255,0.28)');
+    rect(0, i, 24, 0.032, 'rgba(62,79,98,0.22)');
+    rect(0, i + 0.032, 24, 0.028, 'rgba(236,245,255,0.28)');
   }
-  for(let z=2;z<24;z+=4) {
-    g.strokeStyle='#bbd3dc';g.lineWidth=.105;
-    for(const k of [0,.27]){
-      g.beginPath();g.moveTo(11.56,z+k);g.lineTo(12,z+k-.22);g.lineTo(12.44,z+k);g.stroke();
+
+  // A clean satin-slate central aisle separates the two banks. Keep all text clear of console interaction pads.
+  const aisleGrad = g.createLinearGradient(10, 0, 14, 0);
+  aisleGrad.addColorStop(0, '#7c8fa3');
+  aisleGrad.addColorStop(0.5, '#899cb0');
+  aisleGrad.addColorStop(1, '#7c8fa3');
+  rect(10, 0, 4, 24, aisleGrad);
+  for (const x of [10, 13.8]) {
+    rect(x, 0, 0.20, 24, '#364659');
+    rect(x + 0.02, 0, 0.025, 24, 'rgba(220,235,248,0.22)');
+    rect(x + 0.065, 0, 0.065, 24, '#f0b44c');
+    for (let z = 0.3; z < 24; z += 2) {
+      rect(x + 0.055, z, 0.085, 0.44, '#d8f4ff');
     }
   }
-  for(const [bank,x] of lines.X0.entries()) for (const [bay,row] of lines.ROWS.entries()) {
-    const y=row+.5, a=x-.12, len=lines.LEN+.24;
-    rect(a,y-.75,len,1.5,'#526678');
-    for(const edge of [y-.78,y+.73]){
-      rect(a,edge,len,.055,'#efab48');
-      for(let i=0;i<9;i++)rect(x+i+.42,edge-.025,.16,.105,'#293949');
+  for (let z = 2; z < 24; z += 4) {
+    g.strokeStyle = 'rgba(224,238,248,0.68)';
+    g.lineWidth = 0.085;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    for (const k of [0, 0.28]) {
+      g.beginPath();
+      g.moveTo(11.58, z + k);
+      g.lineTo(12, z + k - 0.21);
+      g.lineTo(12.42, z + k);
+      g.stroke();
     }
-    for(const end of [a,a+len-.65]){
-      for(let i=0;i<4;i++){
-        g.save();g.translate(end+.12+i*.135,y+.55);g.transform(1,0,-.42,1,0,0);
-        rect(0,0,.075,.17,'#ffbf48');g.restore();
+  }
+
+  // Clean machined bay pads with crisp recessed bevels and studio stenciling
+  for (const [bank, x] of lines.X0.entries()) for (const [bay, row] of lines.ROWS.entries()) {
+    const y = row + 0.5, a = x - 0.12, len = lines.LEN + 0.24;
+    // Outer soft bevel shadow + clean brushed bay pad
+    rect(a - 0.03, y - 0.78, len + 0.06, 1.56, 'rgba(28,42,58,0.28)');
+    const padGrad = g.createLinearGradient(a, y - 0.75, a, y + 0.75);
+    padGrad.addColorStop(0, '#627588');
+    padGrad.addColorStop(0.5, '#586b7e');
+    padGrad.addColorStop(1, '#4f6274');
+    rect(a, y - 0.75, len, 1.5, padGrad);
+    rect(a + 0.04, y - 0.71, len - 0.08, 0.03, 'rgba(225,239,252,0.24)');
+
+    for (const edge of [y - 0.78, y + 0.73]) {
+      rect(a, edge, len, 0.05, '#ebb04d');
+      for (let i = 0; i < 9; i++) {
+        rect(x + i + 0.42, edge - 0.02, 0.16, 0.095, '#334456');
+        rect(x + i + 0.45, edge, 0.10, 0.03, 'rgba(210,226,240,0.3)');
       }
     }
-    g.fillStyle='#dee8e8';g.font='900 0.52px Arial';g.textAlign='center';
-    g.fillText((bank?'B':'A')+'–0'+(bay+1),x+lines.LEN-1.25,y+1.48);
-    rect(x+1.8,y+1.22,4.9,.044,'#d2e1eb');
+    for (const end of [a, a + len - 0.65]) {
+      for (let i = 0; i < 4; i++) {
+        g.save();
+        g.translate(end + 0.12 + i * 0.135, y + 0.55);
+        g.transform(1, 0, -0.42, 1, 0, 0);
+        rect(0, 0, 0.07, 0.16, '#f6be58');
+        g.restore();
+      }
+    }
+    g.fillStyle = '#e8f0f6';
+    g.font = '800 0.50px Inter, Arial, sans-serif';
+    g.textAlign = 'center';
+    g.fillText((bank ? 'B' : 'A') + '–0' + (bay + 1), x + lines.LEN - 1.25, y + 1.48);
+    rect(x + 1.8, y + 1.22, 4.9, 0.038, 'rgba(224,237,247,0.82)');
   }
-  // Bake broad light pools and wall occlusion so they survive the handheld graphics preset.
-  for(let y=2;y<24;y+=4)for(let x=2;x<24;x+=4){
-    const p=g.createRadialGradient(x,y,0,x,y,2.7);
-    p.addColorStop(0,'rgba(226,245,255,.29)');p.addColorStop(1,'rgba(180,211,255,0)');
-    rect(x-2.7,y-2.7,5.4,5.4,p);
+
+  // Soft studio overhead softbox light pools (smooth, clean falloff)
+  for (let y = 2; y < 24; y += 4) for (let x = 2; x < 24; x += 4) {
+    const p = g.createRadialGradient(x, y, 0, x, y, 3.1);
+    p.addColorStop(0, 'rgba(244,250,255,0.22)');
+    p.addColorStop(0.55, 'rgba(222,238,255,0.08)');
+    p.addColorStop(1, 'rgba(200,224,250,0)');
+    rect(x - 3.1, y - 3.1, 6.2, 6.2, p);
   }
-  for(let i=0;i<4;i++){
-    const fall=g.createLinearGradient(0,0,0,1.4);
-    fall.addColorStop(0,'rgba(9,17,28,.62)');fall.addColorStop(1,'rgba(9,17,28,0)');
-    rect(0,0,24,1.4,fall);g.translate(24,0);g.rotate(Math.PI/2);
+  // Soft ambient occlusion perimeter near walls (gentle Cycles-like contact shading)
+  for (let i = 0; i < 4; i++) {
+    const fall = g.createLinearGradient(0, 0, 0, 1.5);
+    fall.addColorStop(0, 'rgba(14,24,38,0.36)');
+    fall.addColorStop(0.45, 'rgba(14,24,38,0.12)');
+    fall.addColorStop(1, 'rgba(14,24,38,0)');
+    rect(0, 0, 24, 1.5, fall);
+    g.translate(24, 0);
+    g.rotate(Math.PI / 2);
   }
 }
 
 // One four-metre cassette. The emissive mask drives the reflected strips as well.
-export function workshopCeiling(g,w,h,light=false) {
-  g.scale(w/256,h/256);
-  const rect=(x,y,a,b,c)=>{g.fillStyle=c;g.fillRect(x,y,a,b);};
-  rect(0,0,256,256,light?'black':'#172433');
-  if(!light){
-    for(const y of [6,166]){
-      const p=g.createLinearGradient(0,y,0,y+84);
-      p.addColorStop(0,'#28394a');p.addColorStop(.35,'#637789');p.addColorStop(1,'#34495e');
-      rect(6,y,244,84,p);
-      for(const x of [10,240])rect(x,y,5,84,'#223040');
-      for(let x=92;x<166;x+=5)rect(x,y+29,3,26,'#1e2b36');
-      for(const x of [22,230])for(const dy of [7,72])rect(x,y+dy,4,4,'#a2afbd');
+export function workshopCeiling(g, w, h, light = false) {
+  g.scale(w / 256, h / 256);
+  const rect = (x, y, a, b, c) => { g.fillStyle = c; g.fillRect(x, y, a, b); };
+  rect(0, 0, 256, 256, light ? '#000000' : '#213040');
+  if (!light) {
+    for (const y of [6, 166]) {
+      const p = g.createLinearGradient(0, y, 0, y + 84);
+      p.addColorStop(0, '#44576a');
+      p.addColorStop(0.28, '#73879b');
+      p.addColorStop(0.75, '#596d81');
+      p.addColorStop(1, '#3b4d60');
+      rect(6, y, 244, 84, p);
+      // Clean crisp panel top bevel highlight & bottom groove
+      rect(6, y, 244, 2, 'rgba(225,238,250,0.34)');
+      rect(6, y + 82, 244, 2, 'rgba(14,24,36,0.35)');
+      for (const x of [10, 241]) rect(x, y, 4, 84, '#2b3b4c');
+      // Subtle recessed acoustic louver slots
+      for (let x = 94; x < 164; x += 6) rect(x, y + 30, 3, 24, '#273545');
+      for (const x of [22, 230]) for (const dy of [8, 72]) {
+        rect(x, y + dy, 4, 4, '#b8c7d6');
+      }
     }
-    rect(0,94,256,68,'#314357');rect(0,98,256,60,'#101b29');
-    rect(0,100,256,2,'#ba8142');rect(0,154,256,2,'#ba8142');
-    rect(20,105,216,46,'#647887');rect(23,107,210,42,'#182a3b');
-  }else{
-    const p=g.createRadialGradient(128,128,12,128,128,122);
-    p.addColorStop(0,'#6a9bbe');p.addColorStop(.8,'#132839');p.addColorStop(1,'black');
-    rect(0,0,256,256,p);
+    // Central recessed light bay channel
+    rect(0, 94, 256, 68, '#384b5f');
+    rect(0, 98, 256, 60, '#182433');
+    rect(0, 100, 256, 2, '#c89452');
+    rect(0, 154, 256, 2, '#c89452');
+    rect(20, 105, 216, 46, '#6e8294');
+    rect(23, 107, 210, 42, '#203244');
+  } else {
+    // Smooth studio diffuser spill
+    const p = g.createRadialGradient(128, 128, 14, 128, 128, 124);
+    p.addColorStop(0, '#6a97b8');
+    p.addColorStop(0.65, '#193044');
+    p.addColorStop(1, '#000000');
+    rect(0, 0, 256, 256, p);
   }
-  for(const x of [28,131]) for(const y of [111,130]){
-    rect(x,y,97,15,light?'#a8dfff':'#7994a4');
-    rect(x+2,y+2,93,11,light?'#fff5da':'#d7e8ef');
+  // Clean recessed softbox LED troffers
+  for (const x of [28, 131]) for (const y of [111, 130]) {
+    rect(x, y, 97, 15, light ? '#cceeff' : '#8da5b5');
+    rect(x + 2, y + 2, 93, 11, light ? '#fff8e8' : '#e6f1f7');
   }
-  for(const x of [9,242])rect(x,119,5,18,'#ff9f29');
+  for (const x of [9, 242]) rect(x, 119, 5, 18, light ? '#ffbc5e' : '#e89d3c');
 }
 
 // Shipping cases and drive treads use the existing animated mesh UVs.
 export function cargoSkin(g) {
-  const r=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h);};
-  r(0,0,128,128,'#263447');
-  r(6,6,116,116,'#c2621d');
-  for(let y=10;y<119;y+=22){
-    r(8,y,112,18,'#ef9030');r(8,y,112,2,'#ffcd6b');r(8,y+17,112,3,'#94411a');
+  const r = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  r(0, 0, 128, 128, '#2d3b4d');
+  r(5, 5, 118, 118, '#c86f28');
+  // Clean molded ribs with crisp bevel highlight and soft recess shadow
+  for (let y = 10; y < 119; y += 22) {
+    const rib = g.createLinearGradient(0, y, 0, y + 18);
+    rib.addColorStop(0, '#f5a142');
+    rib.addColorStop(0.55, '#e88b2e');
+    rib.addColorStop(1, '#c96f20');
+    r(8, y, 112, 18, rib);
+    r(8, y, 112, 2, '#ffd884');
+    r(8, y + 17, 112, 2.5, '#8c4119');
   }
-  for(const x of [17,97]){
-    r(x-2,0,18,128,'#492917');r(x,0,14,128,'#384458');r(x,0,3,128,'#9fb6bc');
-    for(const y of [11,109])r(x+5,y,6,6,'#cadbe0');
-  }
-  r(40,44,48,40,'#ffebc8');r(44,48,29,5,'#132031');
-  for(let x=44;x<84;x+=5)r(x,59,x%3+1,18,'#253749');
-}
-
-export function driveTread(g,colour,tier) {
-  const r=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h);};
-  r(0,0,128,128,'#0a1019');
-  for(let x=0;x<128;x+=16){
-    r(x+1,0,14,128,'#25303d');r(x+1,0,2,128,'#435060');
-    for(const y of [7,111]){
-      r(x+3,y,10,10,'#151c23');r(x+5,y+2,6,5,'#758290');
+  // Brushed metallic structural straps with clean specular edge & rivets
+  for (const x of [17, 97]) {
+    r(x - 2, 0, 18, 128, 'rgba(30,22,16,0.45)');
+    r(x, 0, 14, 128, '#465468');
+    r(x, 0, 3, 128, '#b4c6d4');
+    r(x + 12, 0, 2, 128, '#2a3545');
+    for (const y of [11, 109]) {
+      r(x + 4, y + 1, 6, 6, '#222d3b');
+      r(x + 5, y, 5, 5, '#d5e3ec');
     }
   }
-  for(const y of [23,102])r(0,y,128,3,colour);
-  g.strokeStyle=colour;g.lineWidth=10+tier;g.lineJoin='miter';
-  for(const x of tier>=2?[19,62,104]:[31,95]){
-    g.beginPath();g.moveTo(x-12,36);g.lineTo(x+10,64);g.lineTo(x-12,92);g.stroke();
+  // Crisp minimalist shipping manifest plate
+  r(39, 43, 50, 42, 'rgba(18,28,42,0.35)');
+  r(40, 44, 48, 40, '#f8f2e4');
+  r(44, 48, 30, 5, '#1e2c3e');
+  r(76, 48, 8, 5, '#e88b2e');
+  for (let x = 44; x < 84; x += 5) r(x, 59, (x % 3) + 1.5, 18, '#2a3a4c');
+}
+
+export function driveTread(g, colour, tier) {
+  const r = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  r(0, 0, 128, 128, '#141c26');
+  // Machined modular conveyor slats with crisp beveled leading edges
+  for (let x = 0; x < 128; x += 16) {
+    const slat = g.createLinearGradient(x + 1, 0, x + 15, 0);
+    slat.addColorStop(0, '#4d5d70');
+    slat.addColorStop(0.18, '#364354');
+    slat.addColorStop(1, '#293442');
+    r(x + 1, 0, 14, 128, slat);
+    r(x + 1, 0, 1.8, 128, 'rgba(195,216,236,0.32)');
+    for (const y of [7, 111]) {
+      r(x + 3, y, 10, 10, '#1a232e');
+      r(x + 5, y + 2, 6, 5, '#8998a8');
+    }
+  }
+  // Clean accent side rails
+  for (const y of [22, 102]) {
+    r(0, y - 1, 128, 5, 'rgba(10,16,24,0.45)');
+    r(0, y, 128, 3, colour);
+  }
+  // Crisp directional chevrons
+  g.strokeStyle = colour;
+  g.lineWidth = 9 + tier;
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  for (const x of tier >= 2 ? [19, 62, 104] : [31, 95]) {
+    g.beginPath();
+    g.moveTo(x - 11, 37);
+    g.lineTo(x + 10, 64);
+    g.lineTo(x - 11, 91);
+    g.stroke();
   }
 }
 
-// Bright horizon strips in the reflection probe create directional highlights on brushed metal.
-// These meshes are only in the occasional PMREM capture, never in the player's scene.
+// Blender-style studio softbox strips in the reflection probe create silky, clean specular highlights
+// on brushed metal and satin surfaces. Only in the occasional PMREM capture, never in the player's scene.
 export function workshopProbe(T, scene) {
-  const panel=new T.PlaneGeometry(1,1);
-  for(const [x,y,z,w,h,r,g,b] of [
-    [-22,8,6,16,2,3,5,7],[6,6,-24,19,1.2,6,4,2],
-    [20,5,-6,3,10,3,4,6],[-4,12,23,16,2,4,5,6]
-  ]){
-    const m=new T.Mesh(panel,new T.MeshBasicMaterial({color:new T.Color(r,g,b)}));
-    m.scale.set(w,h,1);m.position.set(x,y,z);m.lookAt(0,0,0);scene.add(m);
+  const panel = new T.PlaneGeometry(1, 1);
+  for (const [x, y, z, w, h, r, g, b] of [
+    [0, 20, 4, 22, 12, 2.2, 2.35, 2.55],     // Overhead studio key softbox
+    [-22, 9, 6, 18, 4, 2.0, 2.8, 3.6],       // Cool studio rim strip
+    [14, 7, -22, 20, 3.2, 3.4, 2.7, 1.9],    // Warm studio fill strip
+    [22, 6, 4, 6, 12, 1.8, 2.3, 3.0],        // Right vertical bounce card
+    [-6, 12, 24, 18, 3.5, 2.1, 2.5, 3.0],    // Back fill softbox
+  ]) {
+    const m = new T.Mesh(panel, new T.MeshBasicMaterial({ color: new T.Color(r, g, b) }));
+    m.scale.set(w, h, 1);
+    m.position.set(x, y, z);
+    m.lookAt(0, 0, 0);
+    scene.add(m);
   }
 }

@@ -15,7 +15,7 @@ export function createLife(ctx) {
   const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
   /* plain BufferGeometry copies: the z-fighting audit only checks flat primitives (Box/Plane…), and these move anyway */
   const BG = (g) => { const b = new THREE.BufferGeometry().copy(g); g.dispose(); return b; };
-  const mat = (col, o = {}) => new THREE.MeshStandardMaterial({ color: col, roughness: o.rough ?? 0.8, metalness: 0, side: o.side || THREE.FrontSide, emissive: o.em || 0x000000, emissiveIntensity: o.ei ?? 1 });
+  const mat = (col, o = {}) => new THREE.MeshStandardMaterial({ color: col, roughness: o.rough ?? 0.62, metalness: o.metal ?? 0.04, side: o.side || THREE.FrontSide, emissive: o.em || 0x000000, emissiveIntensity: o.ei ?? 1 });
   function inst(geo, m, n, shadow) {
     const im = new THREE.InstancedMesh(geo, m, n); im.frustumCulled = false; im.count = 0; im.castShadow = !!shadow;
     im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); root.add(im); return im;
@@ -27,19 +27,19 @@ export function createLife(ctx) {
   const part = (im, i, ox, oy, oz, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { _e.set(rx, ry, rz, 'XYZ'); _q.setFromEuler(_e); _p.set(ox, oy, oz); _s.set(sx, sy, sz); _l.compose(_p, _q, _s); _m.multiplyMatrices(_b, _l); im.setMatrixAt(i, _m); };
   const done = (...ims) => { for (const im of ims) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; } };
 
-  // ---------------------------------------------------------------- soft dot texture for motes
+  // ---------------------------------------------------------------- soft bokeh dot texture for motes
   const dot = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.28, 'rgba(255,255,255,.55)'); gr.addColorStop(0.62, 'rgba(255,255,255,.14)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 
   // ================================================================ MOTES (pollen, fireflies, dust, embers, sparkles)
   const MOTE_N = 240;
   const MOTES = {
-    pollen:  { n: 110, col: [1.0, 0.95, 0.8], br: 0.55, size: 0.07, box: 26, y0: -1.2, y1: 6, wind: [0.45, 0.04, 0.18], wander: 0.25, tw: 0.25 },
-    firefly: { n: 70, col: [2.4, 3.2, 0.7], br: 1, size: 0.17, box: 30, y0: -1.3, y1: 1.4, wind: [0.05, 0, 0.03], wander: 0.55, tw: 1, blink: true },
-    dust:    { n: 170, col: [1.0, 0.85, 0.6], br: 0.3, size: 0.05, box: 18, y0: -1.4, y1: 4, wind: [0.04, 0.01, 0.02], wander: 0.08, tw: 0.2 },
-    ember:   { n: 110, col: [3.0, 1.1, 0.35], br: 0.9, size: 0.075, box: 24, y0: -1.4, y1: 7, wind: [0.1, 0.55, 0.05], wander: 0.35, tw: 0.8, flick: true },
-    sparkle: { n: 80, col: [3.0, 2.3, 0.9], br: 0.9, size: 0.1, box: 20, y0: -1, y1: 4.5, wind: [0, 0.06, 0], wander: 0.15, tw: 1, twinkle: true },
+    pollen:  { n: 72, col: [1.0, 0.96, 0.85], br: 0.42, size: 0.06, box: 26, y0: -1.2, y1: 6, wind: [0.42, 0.04, 0.16], wander: 0.22, tw: 0.25 },
+    firefly: { n: 56, col: [2.0, 2.7, 0.75], br: 0.88, size: 0.15, box: 30, y0: -1.3, y1: 1.4, wind: [0.05, 0, 0.03], wander: 0.5, tw: 1, blink: true },
+    dust:    { n: 95, col: [1.0, 0.9, 0.72], br: 0.24, size: 0.045, box: 18, y0: -1.4, y1: 4, wind: [0.04, 0.01, 0.02], wander: 0.07, tw: 0.2 },
+    ember:   { n: 85, col: [2.4, 0.95, 0.3], br: 0.78, size: 0.068, box: 24, y0: -1.4, y1: 7, wind: [0.1, 0.52, 0.05], wander: 0.3, tw: 0.8, flick: true },
+    sparkle: { n: 64, col: [2.4, 2.0, 0.95], br: 0.78, size: 0.09, box: 20, y0: -1, y1: 4.5, wind: [0, 0.06, 0], wander: 0.14, tw: 1, twinkle: true },
   };
   const mGeo = new THREE.BufferGeometry(), mPos = new Float32Array(MOTE_N * 3), mCol = new Float32Array(MOTE_N * 3);
   mGeo.setAttribute('position', new THREE.BufferAttribute(mPos, 3).setUsage(THREE.DynamicDrawUsage)); mGeo.setAttribute('color', new THREE.BufferAttribute(mCol, 3).setUsage(THREE.DynamicDrawUsage));
@@ -75,9 +75,9 @@ export function createLife(ctx) {
 
   // ================================================================ FLYERS (birds, bats): circle a wandering flock centre
   const FLY_N = 16;
-  const flyBody = inst(BG(new THREE.SphereGeometry(0.1, 8, 6)), mat('#ffffff', { rough: 0.9 }), FLY_N);
+  const flyBody = inst(BG(new THREE.SphereGeometry(0.1, 8, 6)), mat('#ffffff', { rough: 0.65 }), FLY_N);
   const flyWingGeo = BG(new THREE.BoxGeometry(0.42, 0.015, 0.16).translate(0.23, 0, 0));   /* hinge at the body */
-  const flyWingL = inst(flyWingGeo, mat('#ffffff', { rough: 0.9, side: THREE.DoubleSide }), FLY_N), flyWingR = inst(flyWingGeo, flyWingL.material, FLY_N);
+  const flyWingL = inst(flyWingGeo, mat('#ffffff', { rough: 0.65, side: THREE.DoubleSide }), FLY_N), flyWingR = inst(flyWingGeo, flyWingL.material, FLY_N);
   const flyTail = inst(BG(new THREE.ConeGeometry(0.07, 0.2, 4).rotateX(-Math.PI / 2)), flyBody.material, FLY_N);
   const FLYERS = {
     bird: { n: 12, body: '#2b2d36', wing: '#3a3d48', sc: 1, h0: 22, h1: 38, r0: 10, r1: 26, w0: 0.25, w1: 0.45, flap: 9, glide: 0.45 },

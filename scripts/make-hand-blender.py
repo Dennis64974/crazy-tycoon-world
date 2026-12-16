@@ -46,12 +46,8 @@ def make_mat(name, base_color, roughness=0.65, metallic=0.05):
         bsdf.inputs['Metallic'].default_value = metallic
     return m
 
-mat_glove  = make_mat('Glove_Main',   (0.20, 0.22, 0.26), roughness=0.72, metallic=0.06)
-mat_armor  = make_mat('Glove_Armor',  (0.08, 0.09, 0.11), roughness=0.32, metallic=0.35)
-mat_panel  = make_mat('Glove_Panel',  (0.13, 0.14, 0.17), roughness=0.78, metallic=0.08)
-mat_strap  = make_mat('Glove_Strap',  (0.07, 0.08, 0.09), roughness=0.82, metallic=0.06)
-mat_buckle = make_mat('Glove_Buckle', (0.48, 0.52, 0.58), roughness=0.25, metallic=0.88)
-mat_skin   = make_mat('Skin_Tone',    (0.76, 0.54, 0.40), roughness=0.52, metallic=0.0)
+mat_glove  = make_mat('Glove_Main',   (0.20, 0.22, 0.26), roughness=0.68, metallic=0.04)
+mat_skin   = make_mat('Skin_Tone',    (0.76, 0.54, 0.40), roughness=0.55, metallic=0.0)
 mat_sleeve = make_mat('Arm_Sleeve',   (0.12, 0.16, 0.22), roughness=0.82, metallic=0.02)
 
 def finalize_mesh(name, bm, mat, subsurf=2, smooth=True, solidify=0.0, bevel=0.0):
@@ -99,11 +95,12 @@ def build_hand_main():
     # Wrist is narrower and thicker; knuckles fan out wider and flatter with dorsal arch.
     y_stations = [
         # (y, half_width_L, half_width_R, z_top, z_bot, arch, palm_dip)
-        (-0.006, -0.028, 0.028, 0.019, -0.018, 0.002, 0.000),  # 0: wrist base
-        ( 0.016, -0.036, 0.033, 0.021, -0.020, 0.003, 0.002),  # 1: heel of palm / thumb CMC
-        ( 0.042, -0.044, 0.039, 0.022, -0.019, 0.005, 0.005),  # 2: mid palm / thumb web
-        ( 0.068, -0.043, 0.042, 0.020, -0.016, 0.005, 0.004),  # 3: distal palm
-        ( 0.088, -0.041, 0.040, 0.016, -0.013, 0.004, 0.001),  # 4: MCP knuckle line
+        (-0.024, -0.0280, 0.0280, 0.0195, -0.0190, 0.001, 0.000),  # 0: smooth wrist overlap
+        (-0.006, -0.0285, 0.0285, 0.0195, -0.0185, 0.002, 0.000),  # 1: wrist base
+        ( 0.016, -0.036,  0.033,  0.021,  -0.020,  0.003, 0.002),  # 2: heel of palm / thumb CMC
+        ( 0.042, -0.044,  0.039,  0.022,  -0.019,  0.005, 0.005),  # 3: mid palm / thumb web
+        ( 0.068, -0.043,  0.042,  0.020,  -0.016,  0.005, 0.004),  # 4: distal palm
+        ( 0.088, -0.041,  0.040,  0.016,  -0.013,  0.004, 0.001),  # 5: MCP knuckle line
     ]
 
     # Each Y station has a ring of 10 vertices (4 top bays + 1 right side + 4 bottom bays + 1 left side)
@@ -114,7 +111,7 @@ def build_hand_main():
     for si, (y, xL, xR, zT, zB, arch, dip) in enumerate(y_stations):
         ring = []
         # Slight anatomical curve of knuckle line (middle knuckle furthest forward)
-        y_knuck_off = [0.000, 0.004, 0.002, -0.003, -0.009] if si == 4 else [0, 0, 0, 0, 0]
+        y_knuck_off = [0.000, 0.004, 0.002, -0.003, -0.009] if si == 5 else [0, 0, 0, 0, 0]
         # Top 5 vertices (left to right)
         for i in range(5):
             u = i / 4.0
@@ -127,8 +124,8 @@ def build_hand_main():
             u = i / 4.0
             x = xL + (xR - xL) * u
             a = math.sin(u * math.pi)
-            # Thenar muscle fullness on thumb side (u < 0.35, stations 1-2)
-            thenar = -0.009 if (si in (1, 2) and i <= 1) else 0.0
+            # Thenar muscle fullness on thumb side (u < 0.35, stations 2-3)
+            thenar = -0.009 if (si in (2, 3) and i <= 1) else 0.0
             z = zB + dip * a + (0.003 if (i == 0 or i == 4) else 0.0) + thenar
             ring.append(bm.verts.new((x, y + y_knuck_off[i], z)))
         rings.append(ring)
@@ -146,9 +143,9 @@ def build_hand_main():
     for i in range(4):
         bm.faces.new((r0[i], r0[9 - i], r0[8 - i], r0[i + 1]))
 
-    # Extrude 4 articulated fingers directly out of the 4 front knuckle bays of ring[4]!
+    # Extrude 4 articulated fingers directly out of the 4 front knuckle bays of ring[5]!
     # Bay i uses top edge (r4[i], r4[i+1]) and bottom edge (r4[9-i], r4[8-i]) -> 4-vert quad opening!
-    r4 = rings[4]
+    r4 = rings[5]
     finger_specs = [
         # (bay_idx, lengths [p1, p2, p3], curls_rad [c1, c2, c3], splay_x, radii [r0, r1, r2, r3])
         (0, [0.036, 0.025, 0.022], [0.20, 0.52, 0.78], -0.004, [0.0096, 0.0088, 0.0078, 0.0064]),  # Index
@@ -222,10 +219,10 @@ def build_hand_main():
         # Close fingertip with a single quad (subdivides into a smooth dome!)
         bm.faces.new((cur_loop[0], cur_loop[1], cur_loop[2], cur_loop[3]))
 
-    # Extrude opposable THUMB directly out of the radial (-X) side of the palm (stations 1 -> 2)!
-    # Left side quad between rings[1] and rings[2] uses top-left (r[0]) and bottom-left (r[9]):
-    # Face on left side was (r1[9], r1[0], r2[0], r2[9]). Let's find & delete that exact face and extrude the thumb!
-    t_verts = {rings[1][9], rings[1][0], rings[2][0], rings[2][9]}
+    # Extrude opposable THUMB directly out of the radial (-X) side of the palm (stations 2 -> 3)!
+    # Left side quad between rings[2] and rings[3] uses top-left (r[0]) and bottom-left (r[9]):
+    # Face on left side was (r2[9], r2[0], r3[0], r3[9]). Let's find & delete that exact face and extrude the thumb!
+    t_verts = {rings[2][9], rings[2][0], rings[3][0], rings[3][9]}
     side_face = None
     for f in bm.faces:
         if set(f.verts) == t_verts:
@@ -234,8 +231,8 @@ def build_hand_main():
     if side_face:
         bm.faces.remove(side_face)
 
-    # Ordered loop around thumb socket: TL=r2[0], TR=r1[0], BR=r1[9], BL=r2[9]
-    cur_loop = [rings[2][0], rings[1][0], rings[1][9], rings[2][9]]
+    # Ordered loop around thumb socket: TL=r3[0], TR=r2[0], BR=r2[9], BL=r3[9]
+    cur_loop = [rings[3][0], rings[2][0], rings[2][9], rings[3][9]]
     # Add a smooth transitional collar loop right outside the thumb CMC socket so there is zero pinch
     thumb_path = [
         # (pos, fwd_dir, radius_x, radius_z)
@@ -275,117 +272,16 @@ def build_hand_main():
     return finalize_mesh('Hand_Main', bm, mat_glove, subsurf=2, smooth=True)
 
 # ==============================================================================
-# 2. TACTICAL GLOVE ARMOR & HARDWARE (Zero spheres/circles — clean beveled shells)
-# ==============================================================================
-def build_knuckle_guard():
-    bm = bmesh.new()
-    # Sleek contoured carbon-fiber knuckle plate spanning the 4 MCP knuckles
-    nx, ny = 12, 5
-    grid = []
-    for iy in range(ny):
-        v = iy / (ny - 1)  # 0 (back) -> 1 (front)
-        row = []
-        for ix in range(nx):
-            u = ix / (nx - 1)  # 0 (index -X) -> 1 (pinky +X)
-            x = -0.041 + 0.082 * u
-            # Follow natural knuckle arc
-            y_arc = 0.004 * math.sin(u * math.pi) - 0.006 * (u ** 2)
-            y = 0.072 + 0.022 * v + y_arc
-            # Transverse arch + 4 subtle molded knuckle ridges (smooth cosine peaks, NOT spheres!)
-            arch = 0.005 * math.sin(u * math.pi)
-            ridge = 0.0028 * max(0.0, math.cos((u * 4.0 - 0.5) * math.pi * 2.0)) * math.sin(v * math.pi)
-            dome = 0.0035 * math.sin(v * math.pi)
-            z = 0.017 + arch + ridge + dome
-            row.append(bm.verts.new((x, y, z)))
-        grid.append(row)
-    for iy in range(ny - 1):
-        for ix in range(nx - 1):
-            bm.faces.new((grid[iy][ix], grid[iy][ix + 1], grid[iy + 1][ix + 1], grid[iy + 1][ix]))
-    return finalize_mesh('Glove_KnuckleGuard', bm, mat_armor, subsurf=1, smooth=True, solidify=0.0042, bevel=0.0012)
-
-def build_dorsal_panel():
-    bm = bmesh.new()
-    nx, ny = 8, 6
-    grid = []
-    for iy in range(ny):
-        v = iy / (ny - 1)
-        row = []
-        for ix in range(nx):
-            u = ix / (nx - 1)
-            half_w = 0.024 + 0.008 * v
-            x = -half_w + 2.0 * half_w * u
-            y = 0.015 + 0.050 * v
-            # Hug the curved dorsal palm cleanly (edges curve down into the glove surface)
-            arch = 0.0055 * math.sin(u * math.pi)
-            edge_drop = -0.0032 * ((2.0 * u - 1.0) ** 2)
-            # Subtle 3-tendon relief ribs molded into the dorsal fabric
-            rib = 0.0014 * (0.5 + 0.5 * math.cos((u * 3.0 - 0.5) * math.pi * 2.0)) * math.sin(v * math.pi)
-            z = 0.0185 + arch + edge_drop + rib
-            row.append(bm.verts.new((x, y, z)))
-        grid.append(row)
-    for iy in range(ny - 1):
-        for ix in range(nx - 1):
-            bm.faces.new((grid[iy][ix], grid[iy][ix + 1], grid[iy + 1][ix + 1], grid[iy + 1][ix]))
-    return finalize_mesh('Glove_DorsalPanel', bm, mat_panel, subsurf=1, smooth=True, solidify=0.0028, bevel=0.0008)
-
-def build_wrist_strap_and_buckle():
-    # Contoured oval velcro strap wrapping wrist at y = -0.008..-0.022
-    bm = bmesh.new()
-    segs = 28
-    y_vals = [-0.022, -0.007]
-    rings = []
-    for y in y_vals:
-        ring = []
-        for i in range(segs):
-            a = (i / segs) * math.pi * 2.0
-            rx, rz = 0.0325, 0.0235
-            ring.append(bm.verts.new((math.cos(a) * rx, y, math.sin(a) * rz)))
-        rings.append(ring)
-    for i in range(segs):
-        ni = (i + 1) % segs
-        bm.faces.new((rings[0][i], rings[0][ni], rings[1][ni], rings[1][i]))
-    strap = finalize_mesh('Glove_Strap', bm, mat_strap, subsurf=1, smooth=True, solidify=0.0032, bevel=0.0008)
-
-    # Crisp beveled metallic buckle clasp on the dorsal-outer side of the strap
-    bm2 = bmesh.new()
-    bmesh.ops.create_cube(bm2, size=1.0, matrix=Matrix.Translation((0.009, -0.0145, 0.0255)) @ Matrix.Diagonal((0.018, 0.013, 0.005, 1.0)))
-    buckle = finalize_mesh('Glove_Buckle', bm2, mat_buckle, subsurf=0, smooth=True, bevel=0.0014)
-    return strap, buckle
-
-def build_glove_cuff():
-    # Single continuous tapered neoprene cuff (y = -0.020 -> -0.044) with subtle molded ribbing
-    bm = bmesh.new()
-    segs = 32
-    stations = [
-        (-0.018, 0.0315, 0.0225),
-        (-0.024, 0.0328, 0.0238),
-        (-0.031, 0.0332, 0.0244),
-        (-0.038, 0.0326, 0.0240),
-        (-0.044, 0.0312, 0.0230),
-    ]
-    rings = []
-    for y, rx, rz in stations:
-        ring = []
-        for i in range(segs):
-            a = (i / segs) * math.pi * 2.0
-            ring.append(bm.verts.new((math.cos(a) * rx, y, math.sin(a) * rz)))
-        rings.append(ring)
-    for s in range(len(rings) - 1):
-        for i in range(segs):
-            ni = (i + 1) % segs
-            bm.faces.new((rings[s][i], rings[s][ni], rings[s + 1][ni], rings[s + 1][i]))
-    return finalize_mesh('Glove_Cuff', bm, mat_panel, subsurf=1, smooth=True, solidify=0.0030, bevel=0.0008)
-
-# ==============================================================================
-# 3. ANATOMICAL BARE FOREARM & TAILORED JACKET SLEEVE
+# 2. ANATOMICAL BARE FOREARM & TAILORED JACKET SLEEVE
 # ==============================================================================
 def build_forearm():
     bm = bmesh.new()
     segs = 32
     stations = [
         # (y, rx, rz, z_off)
-        (-0.004, 0.0275, 0.0195,  0.000),
-        (-0.045, 0.0295, 0.0225, -0.001),
+        (-0.006, 0.0245, 0.0170,  0.000),
+        (-0.024, 0.0262, 0.0190, -0.0005),
+        (-0.052, 0.0294, 0.0225, -0.001),
         (-0.095, 0.0330, 0.0265, -0.002),
         (-0.180, 0.0395, 0.0335, -0.004),
         (-0.320, 0.0475, 0.0425, -0.006),
@@ -433,13 +329,9 @@ def build_sleeve():
             bm.faces.new((rings[s][i], rings[s][ni], rings[s + 1][ni], rings[s + 1][i]))
     return finalize_mesh('Arm_Sleeve', bm, mat_sleeve, subsurf=1, smooth=True, solidify=0.0035)
 
-# Build all parts
+# Build all parts (clean sculpted hand, forearm, and tailored sleeve — no knuckle guard or wrist bracelet/cuff)
 parts = [
     build_hand_main(),
-    build_knuckle_guard(),
-    build_dorsal_panel(),
-    *build_wrist_strap_and_buckle(),
-    build_glove_cuff(),
     build_forearm(),
     build_sleeve(),
 ]

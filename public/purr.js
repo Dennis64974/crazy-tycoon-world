@@ -8,8 +8,9 @@ const CSS = `
 #purr.hidden, #purr .hidden { display: none !important; }
 body.purr-on #toasts { z-index: 9; }
 body.purr-on #touchUI, body.purr-on #prompt, body.purr-on #haulChip, body.purr-on #raidHud, body.purr-on #chat { display: none !important; }
-#purr .pu-top { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: rgba(0,0,0,.25); border-bottom: 1px solid rgba(249,168,212,.18); }
+#purr .pu-top { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: rgba(15,8,24,.55); backdrop-filter: blur(8px); border-bottom: 1px solid rgba(249,168,212,.22); }
 #purr .pu-title { font-weight: 800; font-size: 18px; white-space: nowrap; }
+#purr .pu-tbadge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; background: rgba(251,191,36,.14); border: 1px solid rgba(251,191,36,.42); color: #fde68a; font: 700 12px/1.2 system-ui; white-space: nowrap; }
 #purr #puRadio { display:block; border-radius:16px; margin-top:4px; padding:5px 10px; cursor:pointer; border:1px solid #866585; background:#2b2038; color:#ecd8ef; font:700 12px system-ui }
 #purr #puRadio[aria-pressed=true] { border-color:#f9a8d4; color:#ffdaee; background:#69345d }
 #purr #puRadio:focus-visible { outline:2px solid #fde68a }
@@ -56,17 +57,20 @@ body.purr-on #touchUI, body.purr-on #prompt, body.purr-on #haulChip, body.purr-o
 #purr .pu-crate { display: flex; flex-wrap: wrap; gap: 6px; max-height: 58px; overflow: hidden; transition: max-height .2s; flex: none; }
 #purr .pu-crate:hover, #purr .pu-crate.open { max-height: 40vh; overflow-y: auto; }
 #purr .pu-crate:empty::after { content: 'No upgrades yet: adopt a few units first.'; opacity: .6; font-size: 12px; padding: 6px 0; }
-#purr .pu-up { position: relative; width: 52px; height: 52px; border-radius: 10px; border: 2px solid rgba(253,230,138,.7); background: rgba(255,255,255,.08); font-size: 24px; cursor: pointer; color: #fff; }
-#purr .pu-up.no { border-color: rgba(255,255,255,.15); filter: saturate(.3) brightness(.7); }
+#purr .pu-up { position: relative; width: 52px; height: 52px; border-radius: 10px; border: 2px solid rgba(253,230,138,.82); background: linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.06)); box-shadow: 0 3px 10px rgba(0,0,0,.25); font-size: 24px; cursor: pointer; color: #fff; transition: transform .12s, box-shadow .12s, border-color .12s; }
+#purr .pu-up:not(.no):hover { transform: translateY(-2px); border-color: #fde68a; box-shadow: 0 6px 14px rgba(251,191,36,.28); }
+#purr .pu-up.no { border-color: rgba(255,255,255,.14); filter: saturate(.3) brightness(.7); box-shadow: none; }
 #purr .pu-up em { position: absolute; right: 2px; bottom: 1px; font: 800 11px/1 system-ui; font-style: normal; color: #fde68a; text-shadow: 0 1px 3px #000; }
 #purr .pu-bar { display: flex; gap: 4px; flex-wrap: wrap; flex: none; }
 #purr .pu-bar .pu-btn { flex: 1; padding: 0 6px; min-width: 44px; }
 #purr .pu-units { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
 #purr .pu-unit { position: relative; overflow: hidden; display: grid; grid-template-columns: 44px 1fr auto; grid-template-rows: auto auto; align-items: center; text-align: left;
-  min-height: 56px; padding: 4px 10px; border-radius: 10px; border: 1px solid rgba(249,168,212,.3); background: rgba(255,255,255,.06); color: #fff; cursor: pointer; flex: none; }
+  min-height: 58px; padding: 5px 10px; border-radius: 11px; border: 1px solid rgba(249,168,212,.36); background: linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.04)); color: #fff; cursor: pointer; flex: none; transition: border-color .12s, background .12s, transform .1s; }
+#purr .pu-unit:not(.no):not(.fog):hover { border-color: #f9a8d4; background: linear-gradient(180deg,rgba(249,168,212,.18),rgba(255,255,255,.06)); transform: translateY(-1px); }
 #purr .pu-unit .ic { grid-row: 1 / 3; font-size: 28px; z-index: 1; }
 #purr .pu-unit .nm { font-weight: 800; font-size: 15px; z-index: 1; }
 #purr .pu-unit .pr { font-size: 12px; color: #86efac; z-index: 1; }
+#purr .pu-unit .pr-rate { margin-left: 6px; font-size: 11px; color: #fbcfe8; opacity: .82; }
 #purr .pu-unit .pr-old { opacity: .55; margin-left: 4px; font-size: 11px; color: #fbcfe8; }
 #purr .pu-disc { display: inline-flex; align-items: center; padding: 0 8px; border-radius: 8px; background: rgba(74,222,128,.16); border: 1px solid rgba(74,222,128,.45); color: #86efac; font: 700 12px/1 system-ui; white-space: nowrap; }
 #purr .pu-unit.no .pr { color: #fca5a5; }
@@ -135,7 +139,7 @@ export function createPurrMode({ S, send, fmt, toast, sfx, music, store, audio }
   function build() {
     const st = document.createElement('style'); st.textContent = CSS; document.head.append(st);
     root = document.createElement('div'); root.id = 'purr'; root.className = 'hidden';
-    root.innerHTML = `<div class="pu-top"><div class="pu-title">🐱 Purr Tycoon</div><div class="pu-bank"><b id="puB">0</b><span>purrs</span><small id="puPs"></small></div><button class="pu-x" id="puX" title="Close (Esc or 4)">✕</button></div>
+    root.innerHTML = `<div class="pu-top"><div class="pu-title">🐱 Purr Tycoon</div><div class="pu-bank"><b id="puB">0</b><span>purrs</span><small id="puPs"></small></div><span class="pu-tbadge" id="puTow" title="Nine-Lives Prestige boosts your Tower ore sales (+0.5% per 10 prestige levels, max +10%)">🏙️ Tower +0%</span><button class="pu-x" id="puX" title="Close (Esc or 4)">✕</button></div>
       <div class="pu-main"><div class="pu-left"><div class="pu-buffs" id="puBuffs"></div><div class="pu-cat" id="puCat">${CAT}</div><button class="pu-ppc" id="puPc" title="View petting upgrades"></button>
         <div class="pu-aff"><div class="pu-bowl" title="Affection: +4% per achievement"><i id="puBowl"></i></div><div class="pu-afft" id="puAff"></div><button class="pu-btn" id="puAchB">🏆</button></div></div>
       <div class="pu-right"><div class="pu-h"><span>🎁 Upgrades</span><button class="pu-more" id="puOwnedB">Owned</button><button class="pu-more" id="puMore" title="Show all">▾</button></div><div class="pu-crate" id="puCrate"></div>
@@ -205,11 +209,13 @@ export function createPurrMode({ S, send, fmt, toast, sfx, music, store, audio }
     if (x < 8 || innerWidth < 760) { x = Math.min(Math.max(8, rc.left + rc.width / 2 - tw / 2), innerWidth - tw - 8); y = rc.bottom + 8; if (y + th > innerHeight - 8) y = rc.top - th - 8; }
     t.style.left = x + 'px'; t.style.top = Math.max(8, Math.min(y, innerHeight - th - 8)) + 'px';
   }
+  const fmtEta = (s) => (!isFinite(s) || s <= 0 ? '' : s < 60 ? `${Math.ceil(s)}s` : s < 3600 ? `${Math.ceil(s / 60)}m` : `${(s / 3600).toFixed(1)}h`);
   function showUpTip(el, id, tap) {
     const U = P.UP[id]; if (!U || !r) return; tipFor = id; const t = q('puTip'), can = r.b >= U.cost;
     t.classList.toggle('tap', !!tap || TOUCH);
     const ic = U.ic + (U.tag && (U.k === 'syn' || U.k === 'breed') ? `<sub style="font-size:13px">${U.tag}</sub>` : '');
-    t.innerHTML = `<div class="tt"><span style="font-size:24px">${ic}</span><b>${U.name}</b><span class="${can ? 'ok' : 'bad'}">🐾 ${fmt(U.cost)}</span></div><div>${U.eff}</div><i>“${U.fl}”</i>`
+    const ps = netRate(P.pps(r, sNow()), r), eta = !can && ps > 0 ? ` · ~${fmtEta((U.cost - r.b) / ps)}` : '';
+    t.innerHTML = `<div class="tt"><span style="font-size:24px">${ic}</span><b>${U.name}</b><span class="${can ? 'ok' : 'bad'}">🐾 ${fmt(U.cost)}</span></div><div>${U.eff}</div>${eta ? `<div style="font-size:12px;color:#cbd5e1;margin-top:3px">Affordable in ${eta.slice(3)}</div>` : ''}<i>“${U.fl}”</i>`
       + (tap || TOUCH ? `<button class="pu-btn on" data-buy="1" ${can ? '' : 'disabled'}>${can ? 'Buy' : 'Not enough purrs'}</button>` : '');
     placeTip(el);
   }
@@ -217,9 +223,11 @@ export function createPurrMode({ S, send, fmt, toast, sfx, music, store, audio }
     if (!r) return; const U = P.UNITS[i], n = P.cnt(r, i), t = q('puTip'); tipFor = 'u' + i; t.classList.remove('tap');
     if (el.classList.contains('fog')) { t.innerHTML = `<div class="tt"><span style="font-size:24px">❔</span><b>???</b></div><div>Earn ${fmt(U.c)} purrs to find out what this is.</div>`; return placeTip(el); }
     const each = P.unitEachPps(r, i), tot = P.unitPps(r, i), all = P.basePps(r), mult = P.unitMult(r, i), paws = i === 0 ? P.pawsBonus(r) : 0;
-    const extra = [mult > 1 ? `Multiplier: <b>×${mult >= 100 ? fmt(mult) : mult.toFixed(mult % 1 ? 2 : 0)}</b>` : '', paws > 0 ? `+<b>${fmt(paws)}</b> Thousand Paws base` : ''].filter(Boolean).join(' · ');
+    const cost1 = P.bulkCost(i, n, 1, r), payback = each > 0 ? fmtEta(cost1 / each) : '';
+    const mg = Object.values(P.MINI).find((M) => M.u === i);
+    const extra = [mult > 1 ? `Multiplier: <b>×${mult >= 100 ? fmt(mult) : mult.toFixed(mult % 1 ? 2 : 0)}</b>` : '', paws > 0 ? `+<b>${fmt(paws)}</b> Thousand Paws base` : '', payback ? `Payback: <b>~${payback}</b>` : ''].filter(Boolean).join(' · ');
     t.innerHTML = `<div class="tt"><span style="font-size:24px">${U.ic}</span><b>${U.name}</b><span>owned ${n}</span></div><div>${U.d}</div>
-      <div>Each makes <b>${fmt(each)}</b>/s${n ? ` · ${n} make <b>${fmt(tot)}</b>/s (${all ? Math.round(tot / all * 100) : 0}%)` : ''}</div>${extra ? `<div>${extra}</div>` : ''}<i>“${U.fl.split('|')[0]}”</i>`;
+      <div>Each makes <b>${fmt(each)}</b>/s${n ? ` · ${n} make <b>${fmt(tot)}</b>/s (${all ? Math.round(tot / all * 100) : 0}%)` : ''}</div>${extra ? `<div>${extra}</div>` : ''}${mg ? `<div style="color:#5eead4;margin-top:2px">🥫 Lv 1 unlocks <b>${mg.ic} ${mg.name}</b> minigame</div>` : ''}<i>“${U.fl.split('|')[0]}”</i>`;
     placeTip(el);
   }
   function hideTip() { tipFor = null; if (root) q('puTip').classList.add('hidden'); }
@@ -237,8 +245,9 @@ export function createPurrMode({ S, send, fmt, toast, sfx, music, store, audio }
       const U = P.UNITS[i], n = P.cnt(r, i), fog = i > rv, k = bulk < 0 ? n : bulk;
       const eff = mode === 'buy' ? P.bulkCost(i, n, bulk < 0 ? 1 : bulk, r) : P.sellValue(i, n, k, r), can = mode === 'buy' ? r.b >= eff : n > 0;
       const raw = mode === 'buy' && disc < 0.9999 ? P.bulkCost(i, n, bulk < 0 ? 1 : bulk) : 0;
+      const rateTag = !fog && mode === 'buy' ? `<span class="pr-rate">+${fmt(P.unitEachPps(r, i))}/s</span>` : '';
       h += `<button class="pu-unit ${fog ? 'fog' : ''} ${can ? '' : 'no'}" data-u="${i}"><span class="bg">${n ? U.ic.repeat(Math.min(n, 30) * 2) : ''}</span><span class="ic">${fog ? '❔' : U.ic}</span>
-        <span class="nm">${fog ? '???' : U.name}${!fog && mode === 'buy' && bulk > 1 ? ` ×${bulk}` : ''}${mode === 'sell' && !fog && n ? ` ×${Math.min(k, n)}` : ''}</span><span class="pr">${mode === 'sell' ? '+' : ''}🐾 ${fmt(eff)}${raw > eff ? ` <s class="pr-old">${fmt(raw)}</s>` : ''}</span><span class="ow">${n || ''}</span></button>`;
+        <span class="nm">${fog ? '???' : U.name}${!fog && mode === 'buy' && bulk > 1 ? ` ×${bulk}` : ''}${mode === 'sell' && !fog && n ? ` ×${Math.min(k, n)}` : ''}</span><span class="pr">${mode === 'sell' ? '+' : ''}🐾 ${fmt(eff)}${raw > eff ? ` <s class="pr-old">${fmt(raw)}</s>` : ''}${rateTag}</span><span class="ow">${n || ''}</span></button>`;
     }
     q('puUnits').innerHTML = h;
     if (tipFor && P.UP[tipFor]) { const b = q('puCrate').querySelector(`[data-id="${tipFor}"]`); if (b) showUpTip(b, tipFor, q('puTip').classList.contains('tap')); else hideTip(); }
@@ -342,6 +351,8 @@ export function createPurrMode({ S, send, fmt, toast, sfx, music, store, audio }
     const ps = P.pps(r, t), pc = P.ppc(r, t);
     music.purr(radio ? ps : 0);
     setTxt('puOwnedB', 'Owned · ' + r.u.length);
+    const towPct = Math.min(10, 0.5 * Math.floor((r.pl || 0) / 10));
+    setTxt('puTow', towPct > 0 ? `🏙️ Tower +${towPct.toFixed(towPct % 1 ? 1 : 0)}%` : `🏙️ Tower +0% (Lv 10 → +0.5%)`);
     setTxt('puB', fmt(Math.floor(r.b))); setTxt('puPs', `${fmt(netRate(ps, r))} per second`); setTxt('puPc', `🖐️ +${fmt(pc)} per pet`);
     setTxt('puBuffs', r.bf.filter((b) => b[1] > t && P.BUFFS[b[0]]).map(([id, u]) => { const B = P.BUFFS[id]; return `<span class="pu-buff" title="${B.d}">${B.ic} ${B.name} ×${B.m} · ${Math.ceil((u - t) / 1000)}s</span>`; }).join(''));
     const aff = P.affection(r), yarn = r.u.reduce((m, id) => (P.UP[id] && P.UP[id].k === 'yarn' ? m * (1 + aff * P.UP[id].f) : m), 1);

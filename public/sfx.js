@@ -113,8 +113,10 @@ export function createSfx({ ctx, volume, ambience, onBig, grid }) {
       burst({ t, out, att: 0.1, d: 0.4, vol: 0.03 * k, ft: 'highpass', f: 6000 });
     },
     upgrade: (t, out, k) => {
-      burst({ t, out, att: 0.12, d: 0.22, vol: 0.06 * k, f: 300, to: 4200, q: 0.9 });
-      [0, 4, 7, 12].forEach((s, i) => { tone({ t: t + 0.08 + i * 0.05, out, f: N(523, s), type: 'triangle', dec: 0.24, vol: 0.065 * k }); bell({ t: t + 0.08 + i * 0.05, out, f: N(1047, s), ratio: 2, index: 0.8, dec: 0.35, vol: 0.022 * k }); });
+      tone({ t, out, f: 165, to: 110, dec: 0.07, vol: 0.09 * k, type: 'sine' });
+      burst({ t, out, att: 0.09, d: 0.2, vol: 0.055 * k, f: 380, to: 4800, q: 0.95 });
+      [0, 4, 7, 12].forEach((s, i) => { tone({ t: t + 0.06 + i * 0.048, out, f: N(523, s), type: 'triangle', dec: 0.24, vol: 0.065 * k }); bell({ t: t + 0.06 + i * 0.048, out, f: N(1047, s), ratio: 2, index: 0.85, dec: 0.36, vol: 0.026 * k }); });
+      bell({ t: t + 0.24, out, f: N(1047, 19), ratio: 3.01, index: 0.65, dec: 0.42, vol: 0.02 * k });
     },
     level: (t, out, k) => {
       brass(t, out, 262, 0.25, 0.09 * k); brass(t, out, 330, 0.25, 0.07 * k); brass(t, out, 392, 0.25, 0.07 * k);
@@ -144,7 +146,7 @@ export function createSfx({ ctx, volume, ambience, onBig, grid }) {
     },
     win: (t, out, k) => { [0, 4, 7, 12, 16].forEach((s, i) => { bell({ t: t + i * 0.07, out, f: N(659, s), ratio: 2, index: 0.9, dec: 0.5, vol: 0.05 * k }); tone({ t: t + i * 0.07, out, f: N(330, s), type: 'triangle', dec: 0.3, vol: 0.04 * k }); }); brass(t + 0.35, out, 330, 0.6, 0.07 * k); brass(t + 0.35, out, 415, 0.6, 0.05 * k); brass(t + 0.35, out, 494, 0.6, 0.05 * k); },
     lucky: (t, out, k) => { sparkle(t, out, 880, 11, 0.035, 0.045 * k, 0.4); burst({ t, out, att: 0.2, d: 0.5, vol: 0.035 * k, ft: 'highpass', f: 7000 }); },
-    gem: (t, out, k) => { const b = R(1568, 0.03); [0, 4, 7, 12].forEach((s, i) => bell({ t: t + i * 0.055, out, f: N(b, s), ratio: 3.01, index: 1.2, dec: 0.5, vol: 0.05 * k })); burst({ t, out, att: 0.05, d: 0.4, vol: 0.03 * k, ft: 'highpass', f: 7000 }); },
+    gem: (t, out, k) => { const b = R(1568, 0.03); [0, 4, 7, 12, 19].forEach((s, i) => bell({ t: t + i * 0.05, out, f: N(b, s), ratio: 3.01, index: 1.15, dec: i === 4 ? 0.65 : 0.48, vol: (i === 4 ? 0.035 : 0.05) * k })); burst({ t, out, att: 0.04, d: 0.36, vol: 0.028 * k, ft: 'highpass', f: 7200 }); },
     hitmark: (t, out, k, o) => { const c = o && o.crit; bell({ t, out, f: c ? 3600 : 2900, ratio: 2.01, index: 0.6, dec: c ? 0.12 : 0.06, vol: (c ? 0.07 : 0.05) * k }); burst({ t, out, d: 0.025, vol: 0.08 * k, f: 5200, q: 2 }); },
     kill: (t, out, k) => { bell({ t, out, f: 1568, ratio: 2, index: 0.8, dec: 0.18, vol: 0.06 * k }); bell({ t: t + 0.06, out, f: 2349, ratio: 2, index: 0.8, dec: 0.25, vol: 0.06 * k }); tone({ t, out, f: 120, to: 50, dec: 0.12, vol: 0.18 * k }); },
     clank: (t, out, k) => { bell({ t, out, f: R(820, 0.05), ratio: 2.76, index: 3, dec: 0.3, vol: 0.06 * k }); burst({ t, out, d: 0.04, vol: 0.1 * k, f: 3000, q: 3 }); },
@@ -243,9 +245,9 @@ export function createSfx({ ctx, volume, ambience, onBig, grid }) {
     open: { f: ['panel_open'], g: 0.4 }, close: { f: ['panel_close'], g: 0.35 }, notify: { f: ['notification_1', 'notification_2'], g: 0.45 }, error: { f: ['error'], g: 0.4 },
     cash: { f: ['coin_single_1', 'coin_single_2', 'coin_single_3'], g: 0.3, vary: 0.06 }, register: { f: ['cash_register'], g: 0.4 },
     collect: { f: ['coin_payout_medium'], g: 0.45 }, win: { f: ['coin_shower'], g: 0.45 },
-    upgrade: { f: ['upgrade_tier_1', 'upgrade_tier_2', 'upgrade_tier_3', 'upgrade_tier_4'], g: 0.4 }, buy: { f: ['purchase_confirm'], g: 0.4 },
+    upgrade: { f: ['upgrade_tier_1', 'upgrade_tier_2', 'upgrade_tier_3', 'upgrade_tier_4'], g: 0.46 }, buy: { f: ['purchase_confirm'], g: 0.46, vary: 0.04 },
     level: { f: ['level_up_1', 'level_up_2', 'level_up_3'], g: 0.45 }, achievement: { f: ['achievement_1', 'achievement_2'], g: 0.45 },
-    quest: { f: ['timer_complete'], g: 0.45 }, chest: { f: ['chest_open_1', 'chest_open_2'], g: 0.45 }, unlock: { f: ['unlock_new'], g: 0.45 },
+    quest: { f: ['timer_complete'], g: 0.45 }, chest: { f: ['chest_open_1', 'chest_open_2'], g: 0.45 }, unlock: { f: ['unlock_new'], g: 0.48 },
     prestige: { f: ['prestige_1', 'prestige_2'], g: 0.5 }, overdrive: { f: ['boost_x5'], g: 0.4 },
     /* 🐱 Purr Tycoon */ puTap: { f: ['tap_1', 'tap_2', 'tap_3', 'tap_4', 'tap_5', 'tap_6'], g: 0.3, vary: 0.08 }, puCrit: { f: ['tap_critical_1', 'tap_critical_2'], g: 0.35 }, puAdopt: { f: ['pop_1', 'pop_2'], g: 0.4 },
     puSell: { f: ['coin_payout_small'], g: 0.4 }, puLucky: { f: ['coin_payout_large'], g: 0.5 }, puZoom: { f: ['boost_x2'], g: 0.45 }, puFrenzy: { f: ['boost_x10'], g: 0.5 }, puAway: { f: ['offline_earnings'], g: 0.45 }, puDot: { f: ['toggle_on'], g: 0.5 },

@@ -12,22 +12,24 @@ export function createVips(ctx) {
   const torsoGeo = keep(new THREE.CapsuleGeometry(0.2, 0.32, 4, 10)), headGeo = keep(new THREE.SphereGeometry(0.155, 12, 10));
   const brimGeo = keep(new THREE.CylinderGeometry(0.25, 0.25, 0.03, 18)), crownGeo = keep(new THREE.CylinderGeometry(0.14, 0.15, 0.26, 16)), bandGeo = keep(new THREE.CylinderGeometry(0.152, 0.152, 0.05, 16));
   const eyeGeo = keep(new THREE.SphereGeometry(0.022, 6, 5)), ringGeo = keep(new THREE.RingGeometry(0.42, 0.58, 36).rotateX(-Math.PI / 2));
-  const dark = keep(std('#1f2937', { rough: 0.6 })), eyeMat = keep(std('#111827', { rough: 0.3 }));
-  const views = new Map();   /* vip id -> { g, bubble, v, born, leave, arm } */
+  const haloGeo = keep(new THREE.TorusGeometry(0.19, 0.02, 8, 28).rotateX(Math.PI / 2));
+  const dark = keep(std('#1f2937', { rough: 0.48, metal: 0.12 })), eyeMat = keep(std('#111827', { rough: 0.22, metal: 0.1 })), haloMat = keep(glow('#fde68a', 1.9));
+  const views = new Map();   /* vip id -> { g, bubble, halo, v, born, leave, arm } */
   const homeKey = () => (S.me && S.me.home ? G.ck(S.me.home[0], S.me.home[1]) : null);
   const spotOf = (v) => G.vipSpot(G.footOf(S.me.home), v.i);
   function build(v) {
-    const T = G.VIP.TYPES[v.k] || G.VIP.TYPES.spender, g = new THREE.Group(), sp = spotOf(v), M = (geo, mat, x, y, z, p = g) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; p.add(m); return m; };
-    const suit = std(T.col, { rough: 0.55 }), skin = std(SKIN[v.id % SKIN.length], { rough: 0.6 }), hat = std(T.hat, { rough: 0.5 });
+    const T = G.VIP.TYPES[v.k] || G.VIP.TYPES.spender, g = new THREE.Group(), sp = spotOf(v), M = (geo, mat, x, y, z, p = g) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; p.add(m); return m; };
+    const suit = std(T.col, { rough: 0.42, metal: 0.14 }), skin = std(SKIN[v.id % SKIN.length], { rough: 0.56, metal: 0.02 }), hat = std(T.hat, { rough: 0.32, metal: 0.22 });
     M(legGeo, dark, -0.1, 0.8, 0); M(legGeo, dark, 0.1, 0.8, 0);
     M(torsoGeo, suit, 0, 1.14, 0).scale.set(1, 1, 0.72);
     M(armGeo, suit, -0.27, 1.38, 0).rotation.z = -0.08; const arm = M(armGeo, suit, 0.27, 1.38, 0); arm.rotation.z = 0.08;
     M(headGeo, skin, 0, 1.64, 0); M(eyeGeo, eyeMat, -0.055, 1.66, 0.14); M(eyeGeo, eyeMat, 0.055, 1.66, 0.14);
-    M(brimGeo, hat, 0, 1.77, 0); M(crownGeo, hat, 0, 1.91, 0); M(bandGeo, glow(T.col, 1.2), 0, 1.81, 0);
-    const ring = new THREE.Mesh(ringGeo, glowDecal(T.col, 1.6)); ring.position.y = 0.05; g.add(ring);   /* 5 cm above the floor (floor top = f*FH + 0.1) */
-    const bubble = textSprite(`${T.icon} ${T.name} · E`, { color: '#fff', size: 56, scale: 0.75, bill: true, bg: 'rgba(15,23,42,.8)' }); bubble.position.y = 2.45; g.add(bubble);
+    M(brimGeo, hat, 0, 1.77, 0); M(crownGeo, hat, 0, 1.91, 0); M(bandGeo, glow(T.col, 1.4), 0, 1.81, 0);
+    const halo = new THREE.Mesh(haloGeo, haloMat); halo.position.y = 2.16; g.add(halo);
+    const ring = new THREE.Mesh(ringGeo, glowDecal(T.col, 1.7)); ring.position.y = 0.05; g.add(ring);   /* 5 cm above the floor (floor top = f*FH + 0.1) */
+    const bubble = textSprite(`${T.icon} ${T.name} · E`, { color: '#fff', size: 56, scale: 0.75, bill: true, bg: 'rgba(15,23,42,.84)' }); bubble.position.y = 2.52; g.add(bubble);
     g.position.set(sp.x, v.f * FH + 0.1, sp.y); g.scale.setScalar(0.01); root.add(g);
-    return { g, bubble, v, born: performance.now(), leave: 0, arm, T, h: 0 };
+    return { g, bubble, halo, v, born: performance.now(), leave: 0, arm, T, h: 0 };
   }
   function drop(id) { const w = views.get(id); if (!w) return; root.remove(w.g); w.bubble.material.map.dispose(); w.bubble.material.dispose(); views.delete(id); }
   function sync() {
@@ -46,7 +48,8 @@ export function createVips(ctx) {
       const dx = S.x - w.g.position.x, dz = S.y - w.g.position.z, d = Math.hypot(dx, dz);
       const want = d < 8 ? Math.atan2(dx, dz) : Math.sin(t * 0.4 + id) * 0.6; let a = want - w.h; a = Math.atan2(Math.sin(a), Math.cos(a)); w.h += a * Math.min(1, dt * 5); w.g.rotation.y = w.h;
       w.arm.rotation.z = d < 4 ? -2.6 + Math.sin(t * 10) * 0.35 : 0.08;   /* waves you over */
-      w.bubble.position.y = 2.45 + Math.sin(t * 2.5 + id) * 0.07; const bs = d < 3 ? 1.12 : 1; w.bubble.scale.x += ((w.bubble.userData.sx ??= w.bubble.scale.x) * bs - w.bubble.scale.x) * Math.min(1, dt * 8); w.bubble.scale.y += ((w.bubble.userData.sy ??= w.bubble.scale.y) * bs - w.bubble.scale.y) * Math.min(1, dt * 8);
+      if (w.halo) { w.halo.position.y = 2.16 + Math.sin(t * 3 + id) * 0.04; w.halo.rotation.y = t * 1.4 + id; }
+      w.bubble.position.y = 2.52 + Math.sin(t * 2.5 + id) * 0.07; const bs = d < 3 ? 1.12 : 1; w.bubble.scale.x += ((w.bubble.userData.sx ??= w.bubble.scale.x) * bs - w.bubble.scale.x) * Math.min(1, dt * 8); w.bubble.scale.y += ((w.bubble.userData.sy ??= w.bubble.scale.y) * bs - w.bubble.scale.y) * Math.min(1, dt * 8);
     }
     tickShiny(dt, t);
   }
@@ -58,8 +61,8 @@ export function createVips(ctx) {
     if (m.t === 'vipNew') { sfx('notify'); return; }
     if (m.t === 'vipGot') {
       const w = views.get(m.id), T = G.VIP.TYPES[m.k] || G.VIP.TYPES.spender;
-      if (w) { w.leave = performance.now(); const p = w.g.position; burstWorld(p.x, p.z, T.col, m.big ? 40 : 22, p.y + 2.3); burstWorld(p.x, p.z, '#fde68a', m.big ? 24 : 10, p.y + 1.4); addFloat(p.x, p.y + 2.8, p.z, `${T.icon} ${T.name}!`, T.col); }
-      sfx(m.big ? 'lucky' : 'collect'); toast(m.text, 'good'); return;
+      if (w) { w.leave = performance.now(); const p = w.g.position; burstWorld(p.x, p.z, T.col, m.big ? 44 : 26, p.y + 2.3); burstWorld(p.x, p.z, '#fde68a', m.big ? 28 : 14, p.y + 1.5); burstWorld(p.x, p.z, '#ffffff', m.big ? 14 : 8, p.y + 2.0); addFloat(p.x, p.y + 2.8, p.z, `${T.icon} ${T.name}!`, T.col); }
+      sfx(m.big ? 'lucky' : 'collect'); if (m.big) setTimeout(() => sfx('gem'), 90); toast(m.text, 'good'); return;
     }
     if (m.t === 'shiny') {
       const x = m.x + 0.5, z = m.y + 0.5, h = m.f * FH + 1.5;

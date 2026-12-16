@@ -1,10 +1,10 @@
 :root {
-  --panel: rgba(12, 18, 32, 0.78);
-  --panel-solid: #0f1729;
-  --border: rgba(255, 255, 255, 0.14);
+  --panel: rgba(14, 22, 36, 0.80);
+  --panel-solid: #10192b;
+  --border: rgba(214, 232, 248, 0.14);
   --text: #f1f5f9;
-  --muted: #94a3b8;
-  --gold: #ffd23f;
+  --muted: #9eb0c6;
+  --gold: #ffd452;
   --good: #4ade80;
   --bad: #f87171;
   --raid: #ff4d6d;
@@ -20,7 +20,7 @@ canvas#game { position: fixed; inset: 0; display: block; }
 .muted { color: var(--muted); }
 kbd { background: rgba(255,255,255,.14); border-radius: 4px; padding: 0 5px; font-size: 10px; font-family: var(--font); margin-left: 4px; }
 
-.panel { position: fixed; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 12px 14px; backdrop-filter: blur(10px) saturate(1.3); box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08); }
+.panel { position: fixed; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; backdrop-filter: blur(12px) saturate(1.15); box-shadow: 0 8px 26px rgba(4,10,20,.32), inset 0 1px 0 rgba(255,255,255,.1); }
 
 #stats { top: 14px; left: 14px; width: 240px; }
 #stats .cash { font-family: var(--display); font-size: 30px; font-weight: 700; color: var(--gold); display: flex; align-items: center; gap: 8px; text-shadow: 0 0 18px rgba(255,210,63,.45); }
@@ -97,13 +97,13 @@ kbd { background: rgba(255,255,255,.14); border-radius: 4px; padding: 0 5px; fon
 #toolbar button:hover { transform: translateY(-2px); border-color: var(--gold); }
 #toolbar button.active { background: rgba(255,210,63,.18); border-color: var(--gold); }
 
-#prompt { position: fixed; bottom: 150px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.72); padding: 9px 18px; border-radius: 999px; font-weight: 700; border: 1px solid var(--gold); white-space: nowrap; }
+#prompt { position: fixed; bottom: 150px; left: 50%; transform: translateX(-50%); background: rgba(12,20,34,.82); backdrop-filter: blur(10px); padding: 9px 18px; border-radius: 999px; font-weight: 700; border: 1px solid rgba(255,212,82,.55); box-shadow: 0 8px 24px rgba(4,10,20,.36); white-space: nowrap; }
 #banner { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); background: rgba(127,29,29,.9); border: 1px solid var(--raid); padding: 9px 18px; border-radius: 12px; font-weight: 800; animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: .75; } }
 #stun { position: fixed; top: 38%; left: 50%; transform: translateX(-50%); font-family: var(--display); font-size: 34px; color: #fde047; text-shadow: 0 0 20px #38bdf8; }
 
 #minimapWrap { position: fixed; right: 14px; bottom: 14px; width: 220px; height: 220px; }
-#minimap { display: block; width: 220px; height: 220px; border-radius: 50%; cursor: pointer; box-shadow: 0 8px 28px rgba(0,0,0,.45), 0 0 0 2px rgba(255,255,255,.08); background: #0f172a; }
+#minimap { display: block; width: 220px; height: 220px; border-radius: 50%; cursor: pointer; box-shadow: 0 8px 26px rgba(4,10,20,.38), 0 0 0 1.5px rgba(214,232,248,.16); background: #0f172a; }
 .mmzoom { position: absolute; right: 2px; bottom: 6px; display: flex; flex-direction: column; gap: 4px; }
 .mmzoom button { width: 24px; height: 24px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18); background: rgba(15,23,42,.85); color: #e2e8f0; font-weight: 800; cursor: pointer; line-height: 1; }
 .mmzoom button:hover { background: rgba(30,41,59,.95); }
@@ -119,8 +119,8 @@ kbd { background: rgba(255,255,255,.14); border-radius: 4px; padding: 0 5px; fon
 #alarm { position: fixed; inset: 0; pointer-events: none; transition: box-shadow .3s; }
 #alarm.on { box-shadow: inset 0 0 140px 40px rgba(255,40,70,.55); }
 
-#modal { position: fixed; inset: 0; background: rgba(3,6,14,.6); display: flex; align-items: center; justify-content: center; z-index: 10; backdrop-filter: blur(3px); }
-.modal-box { position: relative; background: linear-gradient(180deg, #131d33, #0d1528); border: 1px solid var(--border); border-radius: 20px; padding: 22px 24px; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 60px); overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+#modal { position: fixed; inset: 0; background: rgba(6,11,20,.56); display: flex; align-items: center; justify-content: center; z-index: 10; backdrop-filter: blur(6px); }
+.modal-box { position: relative; background: linear-gradient(180deg, #142034, #0d1627); border: 1px solid var(--border); border-radius: 16px; padding: 22px 24px; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 60px); overflow-y: auto; box-shadow: 0 20px 56px rgba(2,8,18,.55), inset 0 1px 0 rgba(255,255,255,.08); }
 .modal-box h2 { margin: 0 0 4px; font-family: var(--display); font-weight: 700; }
 .modal-box h3 { font-family: var(--display); font-weight: 600; margin: 16px 0 6px; }
 .modal-box .close { position: absolute; top: 12px; right: 14px; background: none; border: none; color: var(--muted); font-size: 20px; cursor: pointer; }
@@ -135,7 +135,7 @@ table.mk td { padding: 5px 6px; border-bottom: 1px solid rgba(255,255,255,.05); 
 .sw-i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: middle; box-shadow: 0 0 6px currentColor; }
 .up { color: var(--good); } .down { color: var(--bad); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin-top: 12px; }
-.card { background: rgba(255,255,255,.04); border: 1px solid var(--border); border-radius: 14px; padding: 12px; }
+.card { background: rgba(255,255,255,.045); border: 1px solid var(--border); border-radius: 12px; padding: 12px; box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
 .card.done { border-color: var(--good); background: rgba(74,222,128,.07); }
 .card.locked { opacity: .5; }
 .card .t { font-weight: 800; margin-bottom: 4px; }

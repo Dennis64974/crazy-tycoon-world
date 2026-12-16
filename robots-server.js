@@ -64,7 +64,7 @@ module.exports = function makeRobots(ctx) {
     if (!p.padProto || typeof p.padProto !== 'object') {
       p.padProto = PADS.newProto(now());
     }
-    PADS.settle(p.padProto, now());
+    PADS.settle(p.padProto, now(), (tid) => multFor(p, tid));
     return p.padProto;
   }
 

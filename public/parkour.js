@@ -31,8 +31,8 @@ export function createParkourMode(ctx) {
   let tab = 'worlds', board = null;
 
   // ---------------- helpers ----------------
-  const std = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75, metalness: 0.05, ...o });
-  const glowM = (c, k = 1.4, o = {}) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: k, roughness: 0.5, ...o });
+  const std = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.54, metalness: 0.08, ...o });
+  const glowM = (c, k = 1.4, o = {}) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: k, roughness: 0.35, metalness: 0.1, ...o });
   const BOX = new THREE.BoxGeometry(1, 1, 1), SPH = new THREE.SphereGeometry(1, 16, 12), CYL = new THREE.CylinderGeometry(1, 1, 1, 14), CONE = new THREE.ConeGeometry(1, 1, 12);
   const COIN = new THREE.CylinderGeometry(0.3, 0.3, 0.07, 18).rotateZ(Math.PI / 2), GEM = new THREE.OctahedronGeometry(0.38), RING = new THREE.TorusGeometry(0.55, 0.08, 8, 28);
   for (const g of [BOX, SPH, CYL, CONE, COIN, GEM, RING]) g.userData.keep = true;   /* shared: disposeTree skips them */
@@ -47,17 +47,17 @@ export function createParkourMode(ctx) {
   const matCache = new Map();
   function mats(th, k, role) {
     const key = th + k + (role || ''); if (matCache.has(key)) return matCache.get(key);
-    const L = theme(th).look; let side = std(L.side), top = std(L.top), M;
-    if (k === 'x') { const c = '#ef4444'; M = glowM(c, 1.6, { transparent: true, opacity: 0.92 }); }
-    else if (k === 'b') { top = glowM('#22c55e', 1.8); side = std('#166534'); M = [side, side, top, side, side, side]; }
-    else if (k === 'c') { top = std(new THREE.Color(L.top).multiplyScalar(0.72)); side = std('#78350f'); M = [side, side, top, side, side, side]; }
-    else if (k === 'i') { top = std('#e0f2fe', { metalness: 0.4, roughness: 0.08 }); side = std('#7dd3fc', { metalness: 0.3, roughness: 0.15, transparent: true, opacity: 0.85 }); M = [side, side, top, side, side, side]; }
-    else if (k === 'v') { top = std('#27272a'); side = std('#3f3f46'); M = [side, side, top, side, side, side]; }
-    else if (k === 'p') { const c = glowM('#a855f7', 0.9, { transparent: true, opacity: 0.85 }); M = [c, c, c, c, c, c]; }
-    else if (k === 'g') { M = new THREE.MeshStandardMaterial({ color: '#a5f3fc', transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.6, emissive: '#22d3ee', emissiveIntensity: 0.25 }); }
-    else if (role === 'cp') { top = std('#facc15'); M = [side, side, top, side, side, side]; }
-    else if (role === 'fin') { top = std('#f8fafc'); M = [side, side, top, side, side, side]; }
-    else if (role === 'start') { top = std(L.acc); M = [side, side, top, side, side, side]; }
+    const L = theme(th).look; let side = std(new THREE.Color(L.side).multiplyScalar(0.9), { roughness: 0.66, metalness: 0.06 }), top = std(L.top, { roughness: 0.4, metalness: 0.1 }), M;
+    if (k === 'x') { const c = '#ef4444'; M = glowM(c, 1.7, { transparent: true, opacity: 0.92 }); }
+    else if (k === 'b') { top = glowM('#22c55e', 1.6, { roughness: 0.25 }); side = std('#14532d', { roughness: 0.35, metalness: 0.32 }); M = [side, side, top, side, side, side]; }
+    else if (k === 'c') { top = std(new THREE.Color(L.top).multiplyScalar(0.74), { roughness: 0.78 }); side = std('#78350f', { roughness: 0.82 }); M = [side, side, top, side, side, side]; }
+    else if (k === 'i') { top = std('#e0f2fe', { metalness: 0.35, roughness: 0.07 }); side = std('#7dd3fc', { metalness: 0.25, roughness: 0.14, transparent: true, opacity: 0.86 }); M = [side, side, top, side, side, side]; }
+    else if (k === 'v') { top = std('#27272a', { roughness: 0.42, metalness: 0.35 }); side = std('#3f3f46', { roughness: 0.45, metalness: 0.35 }); M = [side, side, top, side, side, side]; }
+    else if (k === 'p') { const c = glowM('#a855f7', 0.95, { transparent: true, opacity: 0.85, roughness: 0.2 }); M = [c, c, c, c, c, c]; }
+    else if (k === 'g') { M = new THREE.MeshStandardMaterial({ color: '#a5f3fc', transparent: true, opacity: 0.38, roughness: 0.06, metalness: 0.55, emissive: '#22d3ee', emissiveIntensity: 0.28 }); }
+    else if (role === 'cp') { top = std('#facc15', { roughness: 0.28, metalness: 0.22, emissive: '#facc15', emissiveIntensity: 0.14 }); M = [side, side, top, side, side, side]; }
+    else if (role === 'fin') { top = std('#f8fafc', { roughness: 0.24, metalness: 0.14, emissive: '#f8fafc', emissiveIntensity: 0.12 }); M = [side, side, top, side, side, side]; }
+    else if (role === 'start') { top = std(L.acc, { roughness: 0.34, metalness: 0.18 }); M = [side, side, top, side, side, side]; }
     else M = [side, side, top, side, side, side];
     matCache.set(key, M); return M;
   }
@@ -83,7 +83,7 @@ export function createParkourMode(ctx) {
   function clearWorld() { for (const c of [...world.children]) { world.remove(c); disposeTree(c); } for (const c of [...fx.children]) { fx.remove(c); disposeTree(c); } V.meshes = []; V.coinM = []; V.gemM = []; V.ancM = []; V.belts = []; V.flags = []; V.portals = []; V.anim = []; V.lava = null; }
   function addBox(i, q) {
     const [x0, y0, z0, x1, y1, z1] = q.b, w = x1 - x0, d = y1 - y0, h = z1 - z0, M = mats(q.th, q.k, q.role);
-    const m = mesh(BOX, M, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, w, d, h); m.userData.q = q; V.meshes[i] = m;
+    const m = mesh(BOX, M, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, w, d, h); m.castShadow = q.k !== 'g' && q.k !== 'p'; m.receiveShadow = true; m.userData.q = q; V.meshes[i] = m;
     if (q.k === 'p') { const c = M[0].clone(); m.material = [c, c, c, c, c, c]; }   /* its own material: every phase block blinks on its own clock */
     if (q.mv || q.ph || q.k === 'c') V.anim.push(i);
     if (q.k === 'v' && q.cv) {   /* belt: a scrolling chevron sheet 2 cm above the top */
@@ -145,7 +145,7 @@ export function createParkourMode(ctx) {
     const span = 420;
     if (id === 'ember') { const lava = mesh(new THREE.PlaneGeometry(span, span).rotateX(-Math.PI / 2), glowM('#ff5a1a', 1.1, { roughness: 0.6 }), cx, cy, minZ - 13); lava.userData.lava = 1; V.lava = lava; }
     else if (id !== 'rift') mesh(new THREE.PlaneGeometry(span, span).rotateX(-Math.PI / 2), std(L.ground), cx, cy, z0);
-    const M1 = std(id === 'frost' ? '#f1f5f9' : id === 'rust' ? '#57534e' : id === 'ember' ? '#1c1917' : '#334155'), M2 = std(id === 'rust' ? '#7c2d12' : id === 'frost' ? '#bae6fd' : '#475569');
+    const M1 = std(id === 'frost' ? '#f1f5f9' : id === 'rust' ? '#57534e' : id === 'ember' ? '#1c1917' : '#334155', { roughness: 0.78, metalness: 0.06 }), M2 = std(id === 'rust' ? '#7c2d12' : id === 'frost' ? '#bae6fd' : '#475569', { roughness: 0.74, metalness: 0.08 });
     for (let i = 0; i < 70; i++) {
       const a = (i / 70) * Math.PI * 2, r = rnd(60, 170), x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
       if (id === 'roof') { const hgt = rnd(12, 48); mesh(BOX, i % 3 ? M1 : M2, x, y, z0 + hgt / 2, rnd(8, 18), rnd(8, 18), hgt); }
@@ -405,6 +405,7 @@ export function createParkourMode(ctx) {
       const sub = []; if (star) sub.push(`⭐ ${sec(star)}`); if (V.place === 'tr') { const e = C.est * 1000; sub.push(K.MEDALS.map((M) => `${M.icon} ${(e * M.k / 1000).toFixed(0)}`).join(' ')); }
       if (V.place === 'end') sub.push('❤️'.repeat(Math.max(0, V.hearts)) + ` · best ${Math.floor(r.end || 0)} m`);
       sub.push(`🪙 ${V.got.size}/${C.coins.length}`); if (gems) sub.push(gems);
+      sub.push(`🏙️ +${Math.round((K.towerMult(r) - 1) * 100)}%`);
       parts.push(el('div', { class: 'pk-s' }, sub.join('  ·  ')));
       h.replaceChildren(...parts);
     }
@@ -489,7 +490,9 @@ export function createParkourMode(ctx) {
     const body = el('div', { class: 'pkm' }); body0.append(body);
     const r = (me && me.pkr) || K.newPkr(), mvs = K.moves(r), b = (t, fn, cls = 'btn', dis = false) => { const x = el('button', { class: cls }, t); if (dis) x.disabled = true; x.onclick = () => { sfx('click'); fn(); }; return x; };
     const tabs = [['worlds', '🗺️ Worlds'], ['trials', '⏱️ Trials'], ['endless', '🗼 Endless'], ['shop', '🛒 Shop'], ['style', '🎽 Style'], ['moves', '📖 Moves']];
-    body.append(el('div', { class: 'pk-top' }, el('span', { class: 'pill' }, `🪙 ${fmt(r.coins)} Run Coins`), el('span', { class: 'pill' }, `⭐ ${r.stars} / ${K.LEVELS.length * 3}`), el('span', { class: 'pill' }, `🏅 ${r.med} medal tiers`), el('span', { class: 'pill' }, `🗼 ${Math.floor(r.end || 0)} m`), el('span', { class: 'pill' }, `🏙️ tower +${Math.round((K.towerMult(r) - 1) * 100)}%`)));
+    const tPct = Math.round((K.towerMult(r) - 1) * 100), stPct = +(0.5 * (r.stars || 0)).toFixed(1), mdPct = +(0.4 * (r.med || 0)).toFixed(1), endPct = +(15 * Math.log10(1 + (r.end || 0) / 50)).toFixed(1);
+    body.append(el('div', { class: 'pk-top' }, el('span', { class: 'pill' }, `🪙 ${fmt(r.coins)} Run Coins`), el('span', { class: 'pill' }, `⭐ ${r.stars} / ${K.LEVELS.length * 3}`), el('span', { class: 'pill' }, `🏅 ${r.med} medal tiers`), el('span', { class: 'pill' }, `🗼 ${Math.floor(r.end || 0)} m`), el('span', { class: 'pill', style: 'border-color:rgba(250,204,21,.55);color:#fde68a;font-weight:700' }, `🏙️ Tower +${tPct}%`)));
+    body.append(el('div', { class: 'small muted', style: 'margin:-2px 0 8px' }, `Runner Mastery boosts every Tower ore sale permanently (+${tPct}% active: ⭐ +${stPct}% from stars · 🏅 +${mdPct}% from medals · 🗼 +${endPct}% from Spire).`));
     const tb = el('div', { class: 'tabs' }); for (const [k, l] of tabs) { const x = b(l, () => { tab = k; if (k === 'trials' || k === 'endless') send({ t: 'pkrBoard' }); ctx.renderModal(); }, 'btn' + (tab === k ? ' on' : '')); tb.append(x); } body.append(tb);
     const go = (m) => { send(m); };
     if (tab === 'worlds') {
@@ -517,7 +520,8 @@ export function createParkourMode(ctx) {
         o ? b('▶ Start climbing', () => go({ t: 'pkrStart', k: 'end' }), 'btn primary') : el('div', { class: 'small muted' }, '🔒 Beat level 1-3 first.')));
     } else if (tab === 'shop') {
       for (const id of K.UP_IDS) { const U = K.UPGRADES[id], l = K.upLv(r, id), c = K.upCost(id, l), need = U.need && !mvs[U.need];
-        body.append(el('div', { class: 'card row' }, el('div', { class: 'grow' }, el('div', { class: 't' }, `${U.icon} ${U.name}  ·  ${l}/${U.max}`), el('div', { class: 'small' }, U.desc(l)), need ? el('div', { class: 'small muted' }, `Needs ${K.MOVES[U.need].icon} ${K.MOVES[U.need].name} (beat ${K.MOVES[U.need].from})`) : null),
+        const curD = U.desc(l), nxtD = l < U.max ? U.desc(l + 1) : '';
+        body.append(el('div', { class: 'card row' }, el('div', { class: 'grow' }, el('div', { class: 't' }, `${U.icon} ${U.name}  ·  ${l}/${U.max}`), el('div', { class: 'small' }, curD + (nxtD && nxtD !== curD ? ` → Next: ${nxtD}` : '')), need ? el('div', { class: 'small muted' }, `Needs ${K.MOVES[U.need].icon} ${K.MOVES[U.need].name} (beat ${K.MOVES[U.need].from})`) : null),
           l >= U.max ? el('span', { class: 'pill' }, 'MAX') : b(`🪙 ${fmt(c)}`, () => go({ t: 'pkrBuy', k: 'up', id }), 'btn primary', need || r.coins < c)));
       }
     } else if (tab === 'style') {

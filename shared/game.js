@@ -432,19 +432,19 @@
     return w;
   }
   const ENCHANTS = {
-    efficiency: { name: 'Efficiency', icon: '⚡', max: 25, cost: (l) => Math.round(600 * Math.pow(1.45, l)), desc: '+20% mining speed per level' },
-    fortune:    { name: 'Fortune',    icon: '🍀', max: 60, cost: (l) => Math.round(1200 * Math.pow(1.55, l)), desc: '+25% block drops per level' },
-    explosive:  { name: 'Explosive',  icon: '💥', max: 10, cost: (l) => Math.round(3000 * Math.pow(1.8, l)), desc: '+4% chance to blast a 3×3 area' },
-    greed:      { name: 'Shard Greed', icon: '💠', max: 60, cost: (l) => Math.round(1600 * Math.pow(1.6, l)), desc: '+25% Shards per level' },
+    efficiency: { name: 'Efficiency', icon: '⚡', max: 25, cost: (l) => Math.round(600 * Math.pow(1.45, l)), desc: '+20% mining speed per level (faster breaks & higher combos)' },
+    fortune:    { name: 'Fortune',    icon: '🍀', max: 60, cost: (l) => Math.round(1200 * Math.pow(1.55, l)), desc: '+25% block drops per level (more value per swing)' },
+    explosive:  { name: 'Explosive',  icon: '💥', max: 10, cost: (l) => Math.round(3000 * Math.pow(1.8, l)), desc: '+4% chance per block to blast a 3×3 area for instant extra drops' },
+    greed:      { name: 'Shard Greed', icon: '💠', max: 60, cost: (l) => Math.round(1600 * Math.pow(1.6, l)), desc: '+25% 💠 Shards from every block sold per level' },
     // proc enchants (Prison 2.0): a chance per mined block, shown with their own effects
     quake:      { name: 'Quake',       icon: '🌋', max: 15, proc: 0.001, prestige: 1, cost: (l) => Math.round(6000 * Math.pow(1.75, l)),  desc: '0.1% per level to shatter the layer around you (radius 4, +0.3 per level). Unlocks at mine Prestige 1' },
     beam:       { name: 'Ore Beam',    icon: '🔆', max: 25, proc: 0.005,  cost: (l) => Math.round(2500 * Math.pow(1.6, l)),  desc: '0.5% per level to fire beams across the layer through the block' },
     meteor:     { name: 'Meteor',      icon: '☄️', max: 10, proc: 0.0005, cost: (l) => Math.round(20000 * Math.pow(2, l)),   desc: '0.05% per level to call down a meteor that craters a big sphere' },
     pouch:      { name: 'Shard Pouch', icon: '👝', max: 30, proc: 0.006,  cost: (l) => Math.round(1500 * Math.pow(1.55, l)), desc: "0.6% per level to find a pouch of Shards (a slice of your next rank's cost)" },
     keysmith:   { name: 'Keysmith',    icon: '🗝️', max: 15, proc: 0.0003, cost: (l) => Math.round(5000 * Math.pow(1.8, l)),  desc: "0.03% per level to find a ⛏️ Miner's key" },
-    frenzy:     { name: 'Frenzy',      icon: '🔥', max: 10,               cost: (l) => Math.round(3000 * Math.pow(1.9, l)),  desc: 'Combo cap +10% and the combo window +0.15 s per level' },
-    rushhour:   { name: 'Rush Hour',   icon: '⚡', max: 15,               cost: (l) => Math.round(2e5 * Math.pow(1.7, l)),   desc: 'Ore Rushes last +4 s and come 6 s sooner per level' },
-    foreman:    { name: 'Foreman',     icon: '📜', max: 25,               cost: (l) => Math.round(3e5 * Math.pow(1.6, l)),   desc: '+10% Mine Contract rewards per level' },
+    frenzy:     { name: 'Frenzy',      icon: '🔥', max: 10,               cost: (l) => Math.round(3000 * Math.pow(1.9, l)),  desc: 'Combo cap +10% bonus drops and combo window +0.15 s per level' },
+    rushhour:   { name: 'Rush Hour',   icon: '⚡', max: 15,               cost: (l) => Math.round(2e5 * Math.pow(1.7, l)),   desc: 'Ore Rushes (×3 drops, +50% speed) last +4 s and arrive 6 s sooner per level' },
+    foreman:    { name: 'Foreman',     icon: '📜', max: 25,               cost: (l) => Math.round(3e5 * Math.pow(1.6, l)),   desc: '+10% Mine Contract Shard & XP rewards per level' },
   };
   // Prison Prestige Shop (Prestige Shop -> Prison tab): permanent mine perks bought with 🔶 Prison Tokens,
   // 1 token per mine prestige (rank Z -> P). Levels live in p.mine.pshop.
@@ -611,14 +611,14 @@
   const PRESTIGE_SHOP = [
     { id: 'linesMenu', icon: '📋', name: 'Lines Menu',     max: 1,  cost: () => 15,                    desc: () => 'Open the Lines menu from anywhere (B): buy, upgrade and max every line remotely.' },
     { id: 'station',   icon: '🔧', name: 'Upgrade Station', max: 1,  cost: () => 2,                     desc: () => 'Unlocks the Upgrade Station on the north wall of every floor: upgrade a whole floor (or every dropper / upgrader / export) in one press.' },
-    { id: 'ore',       icon: '💰', name: 'Golden Ore',     max: 30, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `+10% ore value per level (now +${l * 10}%)` },
-    { id: 'drill',     icon: '⚙️', name: 'Turbo Droppers', max: 20, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `Droppers run +5% faster per level (now +${l * 5}%)` },
-    { id: 'gild',      icon: '✨', name: 'Gilded Touch',   max: 10, cost: (l) => 2 + Math.floor(l / 2), desc: (l) => `+10% gilded-ore chance per level (now +${l * 10}%)` },
+    { id: 'ore',       icon: '💰', name: 'Golden Ore',     max: 30, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `Permanent +10% ore sell value across all floors per level (now +${l * 10}%)` },
+    { id: 'drill',     icon: '⚙️', name: 'Turbo Droppers', max: 20, cost: (l) => 1 + Math.floor(l / 3), desc: (l) => `All Droppers drop ore +5% faster per level (now +${l * 5}%)` },
+    { id: 'gild',      icon: '✨', name: 'Gilded Touch',   max: 10, cost: (l) => 2 + Math.floor(l / 2), desc: (l) => `+10% gilded-ore chance per level — gilded ore sells for 2.5× (now +${l * 10}%)` },
     { id: 'night',     icon: '🌙', name: 'Night Shift',    max: 8,  cost: (l) => 1 + Math.floor(l / 2), desc: (l) => `Your tower earns ${15 + l * 10}% while you're offline (+10% per level)` },
-    { id: 'core',      icon: '⚡', name: 'Core Tuning',    max: 5,  cost: (l) => 2 + l,                desc: (l) => `Overdrive lasts +30 s and recharges 1 min faster per level (now +${l * 30} s, -${l} min)` },
-    { id: 'mk',        icon: '🏭', name: 'Head Start',     max: 5,  cost: (l) => 2 + 2 * l,            desc: (l) => `New lines start with a dropper ${l + 1} Mk higher (now +${l})` },
-    { id: 'belts',     icon: '➡️', name: 'Greased Belts',  max: 3,  cost: (l) => 3 + 3 * l,            desc: (l) => `New lines start with faster conveyors (now tier ${l})` },
-    { id: 'study',     icon: '📚', name: 'Fast Learner',   max: 10, cost: (l) => 1 + Math.floor(l / 2), desc: (l) => `+10% XP from everything per level (now +${l * 10}%)` },
+    { id: 'core',      icon: '⚡', name: 'Core Tuning',    max: 5,  cost: (l) => 2 + l,                desc: (l) => `Tower Core Overdrive (×2 output) lasts +30 s and recharges 1 min faster per level (now +${l * 30} s, -${l} min)` },
+    { id: 'mk',        icon: '🏭', name: 'Head Start',     max: 5,  cost: (l) => 2 + 2 * l,            desc: (l) => `New lines start at ${TOWER.tiers[Math.min(l, TOWER.tiers.length - 1)].name} (+1 Mk per level, skipping early upgrades)` },
+    { id: 'belts',     icon: '➡️', name: 'Greased Belts',  max: 3,  cost: (l) => 3 + 3 * l,            desc: (l) => `New lines start with ${BELT_TIERS[Math.min(l, BELT_TIERS.length - 1)].name}s (higher belt speed cap right away)` },
+    { id: 'study',     icon: '📚', name: 'Fast Learner',   max: 10, cost: (l) => 1 + Math.floor(l / 2), desc: (l) => `+10% player XP from every mode per level — faster level-ups & keys (now +${l * 10}%)` },
     { id: 'keys',      icon: '🗝️', name: 'Key Collector',  max: 10, cost: (l) => 1 + Math.floor(l / 2), desc: (l) => `${l * 8}% chance per level-up for a bonus 📦 crate key (+8% per level)` },
     { id: 'holdBuy',   icon: '👆', name: 'Quick Fingers',  max: 8,  cost: (l) => 1 + l,                desc: (l) => `Hold click on a tower button to keep buying: ${(1 / holdBuyGap(l)).toFixed(1)} buys/s${l < 8 ? ` (next level: ${(1 / holdBuyGap(l + 1)).toFixed(1)}/s)` : ''}` },
     { id: 'robot',     icon: '🤖', name: 'Line Robot',     max: 1,  cost: () => 25,                    desc: () => 'Buys the next line on your highest floor by itself whenever you can afford it.' },
@@ -1472,16 +1472,16 @@
   // how many levels a track can go to (kill tiers raise the Damage cap)
   const gunCap = (b, id, k) => GUN_MODS[k].max + (k === 'd' ? 10 * gunTier(b, id) : 0);
   const PERKS = {
-    vitality:  { name: 'Vitality',      icon: '❤️', max: 30, base: 60,   grow: 1.35, desc: '+20 max HP per level' },
-    plating:   { name: 'Plating',       icon: '🛡️', max: 15, base: 120,  grow: 1.45, desc: '-3% damage taken per level' },
-    regen:     { name: 'Field Repair',  icon: '🩹', max: 20, base: 90,   grow: 1.4,  desc: '+0.6 HP/s per level (after 4 s without a hit)' },
-    leech:     { name: 'Leech',         icon: '🩸', max: 15, base: 250,  grow: 1.5,  desc: 'Heal 1.5% of max HP per kill per level' },
-    medic:     { name: 'Medic',         icon: '💉', max: 10, base: 300,  grow: 1.6,  desc: 'Heal 10% of max HP per level when you clear a floor' },
-    critdmg:   { name: 'Hollow Points', icon: '🔥', max: 20, base: 180,  grow: 1.42, desc: '+10% crit damage per level (crits start at x2.5)' },
-    scavenger: { name: 'Scavenger',     icon: '🧲', max: 25, base: 150,  grow: 1.4,  desc: '+10% Scrap per level' },
-    swift:     { name: 'Light Boots',   icon: '👟', max: 15, base: 200,  grow: 1.45, desc: '+3% move speed per level' },
+    vitality:  { name: 'Vitality',      icon: '❤️', max: 30, base: 60,   grow: 1.35, desc: '+20 max HP per level (survive deeper floors & boss hits)' },
+    plating:   { name: 'Plating',       icon: '🛡️', max: 15, base: 120,  grow: 1.45, desc: '-3% damage taken from all enemies & hazards per level' },
+    regen:     { name: 'Field Repair',  icon: '🩹', max: 20, base: 90,   grow: 1.4,  desc: '+0.6 HP/s passive heal per level (starts 4 s without taking a hit)' },
+    leech:     { name: 'Leech',         icon: '🩸', max: 15, base: 250,  grow: 1.5,  desc: 'Heal 1.5% of max HP on every kill per level' },
+    medic:     { name: 'Medic',         icon: '💉', max: 10, base: 300,  grow: 1.6,  desc: 'Heal 10% of max HP per level whenever you clear a floor' },
+    critdmg:   { name: 'Hollow Points', icon: '🔥', max: 20, base: 180,  grow: 1.42, desc: '+10% critical hit damage per level (crits start at ×2.5)' },
+    scavenger: { name: 'Scavenger',     icon: '🧲', max: 25, base: 150,  grow: 1.4,  desc: '+10% Scrap from every kill, boss & crate per level' },
+    swift:     { name: 'Light Boots',   icon: '👟', max: 15, base: 200,  grow: 1.45, desc: '+3% move speed per level (easier dodging & kiting)' },
     quick:     { name: 'Quick Step',    icon: '💨', max: 10, base: 350,  grow: 1.55, desc: '-6% dodge-roll cooldown per level' },
-    springs:   { name: 'Spring Boots',  icon: '🦘', max: 2,  base: 5000, grow: 12,   desc: '+1 mid-air jump per level' },
+    springs:   { name: 'Spring Boots',  icon: '🦘', max: 2,  base: 5000, grow: 12,   desc: '+1 mid-air jump per level (dodge floor hazards & boss slams)' },
   };
   const perkCost = (k, lv) => Math.round(PERKS[k].base * Math.pow(PERKS[k].grow, lv));
   // Your floor is saved: leave and come back to it; a cleared floor saves the next one; a knock-out sends you back to the
