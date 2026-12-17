@@ -2,9 +2,214 @@
 // floor streaming & elevator switcher (Phase 1 + Phase 2 behind PADS_PROTO=1).
 // Mirrors public/parkour.js & public/purr.js: self-contained module wired into client.js.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { prop } from './models.js';
 
 export const PADS_ORIGIN = new THREE.Vector3(4000, 0, 4000);
+
+// ---- Non-blocking GLTFLoader Asset Cache for Blender 5.x .glb Robots & Pad Machines ----
+const GLB_URLS = {
+  'robot-worker': '/models/robot-worker.glb',
+  'robot-drone': '/models/robot-drone.glb',
+  'robot-mech': '/models/robot-mech.glb',
+  'pad-dropper': '/models/pad-dropper.glb',
+  'pad-furnace': '/models/pad-furnace.glb',
+  'pad-upgrader': '/models/pad-upgrader.glb',
+  'pad-collector': '/models/pad-collector.glb',
+};
+
+const GLB_CACHE = new Map();
+const glbLoader = new GLTFLoader();
+const glbListeners = new Set();
+
+function preloadPadGlb(key) {
+  const url = GLB_URLS[key];
+  if (!url) return;
+  const existing = GLB_CACHE.get(key);
+  if (existing && existing.status !== 'idle') return;
+  const entry = { status: 'loading', scene: null, size: new THREE.Vector3(1, 1, 1), center: new THREE.Vector3(), minY: 0 };
+  GLB_CACHE.set(key, entry);
+  glbLoader.load(
+    url,
+    (gltf) => {
+      const rootScene = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]));
+      if (!rootScene) {
+        entry.status = 'failed';
+        return;
+      }
+      rootScene.updateMatrixWorld(true);
+      const box3 = new THREE.Box3().setFromObject(rootScene);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      if (!box3.isEmpty()) {
+        box3.getSize(size);
+        box3.getCenter(center);
+        entry.minY = box3.min.y;
+      } else {
+        size.set(1, 1, 1);
+        center.set(0, 0.5, 0);
+        entry.minY = 0;
+      }
+      entry.scene = rootScene;
+      entry.size = size;
+      entry.center = center;
+      entry.status = 'loaded';
+      for (const cb of glbListeners) {
+        try { cb(key); } catch (_) { /* ignore listener errors */ }
+      }
+    },
+    undefined,
+    () => {
+      // Clean silent fallback if .glb isn't present yet
+      entry.status = 'failed';
+    }
+  );
+}
+
+function preloadAllPadGlbs() {
+  for (const key of Object.keys(GLB_URLS)) preloadPadGlb(key);
+}
+
+function getGlbEntry(key) {
+  const entry = GLB_CACHE.get(key);
+  if (!entry) {
+    preloadPadGlb(key);
+    return null;
+  }
+  return entry.status === 'loaded' && entry.scene ? entry : null;
+}
+
+function robotGlbKeyForRarity(rarity) {
+  const r = String(rarity || 'common').toLowerCase();
+  if (r === 'epic' || r === 'legendary' || r === 'mythic') return 'robot-mech';
+  if (r === 'rare') return 'robot-drone';
+  return 'robot-worker';
+}
+
+function tintRobotMaterial(mat, opts) {
+  const m = mat.clone();
+  const n = String(m.name || '').toLowerCase();
+  const rarCol = opts.rarityColor || '#38bdf8';
+  const trimCol = opts.trimColor || '#f59e0b';
+  const hi = opts.matchesFloor !== false;
+  if (n.includes('visorglow') || n.includes('visor')) {
+    if (m.color) m.color.set('#38bdf8');
+    if (m.emissive) {
+      m.emissive.set('#38bdf8');
+      m.emissiveIntensity = hi ? 1.85 : 1.05;
+    }
+    if ('roughness' in m) m.roughness = 0.16;
+    if ('metalness' in m) m.metalness = 0.1;
+  } else if (n.includes('coreglow') || n.includes('core')) {
+    if (m.color) m.color.set(rarCol);
+    if (m.emissive) {
+      m.emissive.set(rarCol);
+      m.emissiveIntensity = hi ? 1.7 : 0.95;
+    }
+    if ('roughness' in m) m.roughness = 0.18;
+    if ('metalness' in m) m.metalness = 0.12;
+  } else if (n.includes('darkmetal') || n.includes('dark')) {
+    if (m.color) m.color.set('#1e293b');
+    if ('metalness' in m) m.metalness = 0.72;
+    if ('roughness' in m) m.roughness = 0.32;
+  } else if (n.includes('trim')) {
+    if (m.color) m.color.set(trimCol);
+    if ('metalness' in m) m.metalness = 0.85;
+    if ('roughness' in m) m.roughness = 0.18;
+  } else if (n.includes('armor')) {
+    if (m.color) m.color.set(rarCol);
+    if ('metalness' in m) m.metalness = 0.55;
+    if ('roughness' in m) m.roughness = 0.25;
+  }
+  return m;
+}
+
+function cloneGlbRobot(key, opts = {}) {
+  const entry = getGlbEntry(key);
+  if (!entry) return null;
+  const wrapper = new THREE.Group();
+  const clone = entry.scene.clone(true);
+  clone.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    if (Array.isArray(obj.material)) {
+      obj.material = obj.material.map((mat) => tintRobotMaterial(mat, opts));
+    } else {
+      obj.material = tintRobotMaterial(obj.material, opts);
+    }
+  });
+  const targetH = opts.targetHeight || 0.95;
+  const maxDim = Math.max(entry.size.y, entry.size.x * 0.65, entry.size.z * 0.65, 0.01);
+  const s = targetH / maxDim;
+  clone.scale.setScalar(s);
+  clone.position.set(
+    -entry.center.x * s,
+    -entry.center.y * s,
+    -entry.center.z * s
+  );
+  wrapper.add(clone);
+  return wrapper;
+}
+
+function tintMachineMaterial(mat, opts) {
+  const m = mat.clone();
+  const n = String(m.name || '').toLowerCase();
+  const chassisCol = opts.chassisColor || '#334155';
+  const accentCol = opts.accentColor || '#38bdf8';
+  const emissiveCol = opts.emissiveColor || accentCol;
+  if (n.includes('emissive') || n.includes('glow')) {
+    if (m.color) m.color.set(emissiveCol);
+    if (m.emissive) {
+      m.emissive.set(emissiveCol);
+      m.emissiveIntensity = 1.55;
+    }
+    if ('roughness' in m) m.roughness = 0.18;
+    if ('metalness' in m) m.metalness = 0.12;
+  } else if (n.includes('accent')) {
+    if (m.color) m.color.set(accentCol);
+    if ('metalness' in m) m.metalness = 0.58;
+    if ('roughness' in m) m.roughness = 0.26;
+  } else if (n.includes('metal') || n.includes('steel')) {
+    if (m.color) m.color.set('#94a3b8');
+    if ('metalness' in m) m.metalness = 0.82;
+    if ('roughness' in m) m.roughness = 0.24;
+  } else if (n.includes('chassis') || n.includes('base') || n.includes('body')) {
+    if (m.color) m.color.set(chassisCol);
+    if ('metalness' in m) m.metalness = 0.42;
+    if ('roughness' in m) m.roughness = 0.34;
+  }
+  return m;
+}
+
+function cloneGlbMachine(key, opts = {}) {
+  const entry = getGlbEntry(key);
+  if (!entry) return null;
+  const wrapper = new THREE.Group();
+  const clone = entry.scene.clone(true);
+  const ghostMat = opts.isGhost
+    ? new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.34, wireframe: true, depthWrite: false })
+    : null;
+  clone.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    if (opts.isGhost) {
+      obj.material = ghostMat;
+    } else if (Array.isArray(obj.material)) {
+      obj.material = obj.material.map((mat) => tintMachineMaterial(mat, opts));
+    } else {
+      obj.material = tintMachineMaterial(obj.material, opts);
+    }
+  });
+  const targetH = opts.targetHeight || 2.45;
+  const hRef = Math.max(entry.size.y, 0.01);
+  const s = targetH / hRef;
+  clone.scale.setScalar(s);
+  clone.position.set(
+    -entry.center.x * s,
+    -entry.minY * s,
+    -entry.center.z * s
+  );
+  wrapper.add(clone);
+  return wrapper;
+}
 
 export function createPads(ctx) {
   const { S, send, el, fmt, toast, sfx, scene, camera, std, glow, box: boxGeo, cyl: cylGeo, decal, glowDecal, moveFR, footsteps, addFloat } = ctx;
@@ -1270,7 +1475,9 @@ export function createPads(ctx) {
       if (!def) continue;
       activeBots.push({ inst, def });
     }
-    const key = activeBots.map((b) => `${b.inst.uid}:${b.inst.id}:${b.inst.tier}`).join('|') + '@' + st.themeId;
+    const glbSig = ['robot-worker', 'robot-drone', 'robot-mech']
+      .map((k) => (getGlbEntry(k) ? '1' : '0')).join('');
+    const key = activeBots.map((b) => `${b.inst.uid}:${b.inst.id}:${b.inst.tier}`).join('|') + '@' + st.themeId + '#' + glbSig;
     if (key === st.robotSquadKey) return;
     st.robotSquadKey = key;
 
@@ -1280,51 +1487,78 @@ export function createPads(ctx) {
     const count = activeBots.length;
     if (!count) return;
 
+    const th = activeTheme();
     for (let i = 0; i < count; i++) {
       const { inst, def } = activeBots[i];
       const rar = RMOD.RARITIES[def.rarity] || RMOD.RARITIES.common;
       const matchesFloor = def.theme === 'all' || def.theme === st.themeId;
       const tier = inst.tier || 1;
+      const glbKey = robotGlbKeyForRarity(def.rarity);
 
       const botG = new THREE.Group();
+      const bodyPivot = new THREE.Group();
+      botG.add(bodyPivot);
 
-      // Sleek studio capsule chassis tinted by rarity
-      const hull = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 2), satin(rar.color));
-      hull.scale.set(1.0, 1.15, 0.92);
-      const collar = cyl(0.28, 0.30, 0.10, brushed('#334155'), 16);
-      collar.position.y = -0.18;
+      // Mount Blender 5.x .glb robot scaled to ~0.95 m when loaded, with clean procedural fallback
+      const glbBot = cloneGlbRobot(glbKey, {
+        rarityColor: rar.color,
+        trimColor: tier >= 2 ? '#facc15' : (th.accent || '#f59e0b'),
+        matchesFloor,
+        targetHeight: 0.95,
+      });
 
-      // Clean dark face plate + glowing visor strip
-      const face = box(0.38, 0.16, 0.14, matte('#0f172a'));
-      face.position.set(0, 0.08, 0.24);
-      const visor = box(0.30, 0.06, 0.04, accentGlow(matchesFloor ? '#e0f2fe' : '#94a3b8', matchesFloor ? 1.55 : 0.9));
-      visor.position.set(0, 0.08, 0.31);
+      if (glbBot) {
+        bodyPivot.add(glbBot);
+      } else {
+        // Sleek studio capsule fallback while .glb is loading
+        const hull = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 2), satin(rar.color));
+        hull.scale.set(1.0, 1.15, 0.92);
+        const collar = cyl(0.28, 0.30, 0.10, brushed('#334155'), 16);
+        collar.position.y = -0.18;
+        const face = box(0.38, 0.16, 0.14, matte('#0f172a'));
+        face.position.set(0, 0.08, 0.24);
+        const visor = box(0.30, 0.06, 0.04, accentGlow(matchesFloor ? '#38bdf8' : '#94a3b8', matchesFloor ? 1.55 : 0.9));
+        visor.position.set(0, 0.08, 0.31);
+        const podL = box(0.10, 0.26, 0.16, brushed('#475569')); podL.position.set(-0.36, -0.02, 0);
+        const podR = box(0.10, 0.26, 0.16, brushed('#475569')); podR.position.set(0.36, -0.02, 0);
+        bodyPivot.add(hull, collar, face, visor, podL, podR);
+      }
 
-      // Twin floating stabilizer pods
-      const podL = box(0.10, 0.26, 0.16, brushed('#475569')); podL.position.set(-0.36, -0.02, 0);
-      const podR = box(0.10, 0.26, 0.16, brushed('#475569')); podR.position.set(0.36, -0.02, 0);
-
-      // Underside hover thruster ring
-      const hoverRing = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.032, 8, 20), accentGlow(rar.color, 1.15));
+      // Glowing underside hover thruster ring + soft inner thruster core
+      const hoverRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.28, 0.036, 10, 24),
+        accentGlow(matchesFloor ? '#38bdf8' : rar.color, 1.35)
+      );
       hoverRing.rotation.x = Math.PI / 2;
-      hoverRing.position.y = -0.34;
-
-      botG.add(hull, collar, face, visor, podL, podR, hoverRing);
+      hoverRing.position.y = -0.46;
+      const hoverCore = new THREE.Mesh(
+        new THREE.CircleGeometry(0.20, 16),
+        new THREE.MeshBasicMaterial({
+          color: rar.color,
+          transparent: true,
+          opacity: 0.42,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      hoverCore.rotation.x = Math.PI / 2;
+      hoverCore.position.y = -0.47;
+      bodyPivot.add(hoverRing, hoverCore);
 
       // Tier 2 / Tier 3 visual prestige accents
       let halo = null;
       if (tier >= 2) {
-        halo = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.028, 8, 24), accentGlow(tier >= 3 ? '#facc15' : '#fde68a', 1.35));
+        halo = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.03, 10, 26), accentGlow(tier >= 3 ? '#facc15' : '#fde68a', 1.4));
         halo.rotation.x = Math.PI / 2;
-        halo.position.y = 0.42;
-        botG.add(halo);
+        halo.position.y = 0.54;
+        bodyPivot.add(halo);
       }
       if (tier >= 3) {
-        const crownL = new THREE.Mesh(new THREE.OctahedronGeometry(0.10, 0), accentGlow('#facc15', 1.6));
-        crownL.position.set(-0.44, 0.42, 0);
-        const crownR = new THREE.Mesh(new THREE.OctahedronGeometry(0.10, 0), accentGlow('#facc15', 1.6));
-        crownR.position.set(0.44, 0.42, 0);
-        botG.add(crownL, crownR);
+        const crownL = new THREE.Mesh(new THREE.OctahedronGeometry(0.10, 0), accentGlow('#facc15', 1.65));
+        crownL.position.set(-0.48, 0.54, 0);
+        const crownR = new THREE.Mesh(new THREE.OctahedronGeometry(0.10, 0), accentGlow('#facc15', 1.65));
+        crownR.position.set(0.48, 0.54, 0);
+        bodyPivot.add(crownL, crownR);
       }
 
       // Subtle pulsing work beam oriented toward the conveyor production line
@@ -1335,7 +1569,7 @@ export function createPads(ctx) {
         depthWrite: false,
       });
       const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.14, 2.0, 10, 1, true), beamMat);
-      beam.position.set(0, -1.35, 0);
+      beam.position.set(0, -1.45, 0);
       beam.visible = false;
       botG.add(beam);
 
@@ -1351,6 +1585,9 @@ export function createPads(ctx) {
       robotSquadGroup.add(botG);
       st.robotSquad.push({
         group: botG,
+        bodyPivot,
+        hoverRing,
+        hoverCore,
         beam,
         beamMat,
         halo,
@@ -1480,17 +1717,36 @@ export function createPads(ctx) {
     switch (b.kind) {
       case 'dropper':
       case 'dropperSide': {
-        // Stepped beveled plinth + brushed twin gantry + anodized head
-        const foot = box(1.74, 0.16, 1.64, M('#1e293b', 0.42, 0.52)); foot.position.set(ax, 0.08, az);
-        const plinth = box(1.52, 0.24, 1.42, M('#334155', 0.36, 0.58)); plinth.position.set(ax, 0.28, az);
-        const leg1 = box(0.20, 2.05, 0.20, B('#64748b')); leg1.position.set(ax - 0.58, 1.22, az - 0.52);
-        const leg2 = box(0.20, 2.05, 0.20, B('#64748b')); leg2.position.set(ax + 0.58, 1.22, az - 0.52);
-        const brace = box(1.26, 0.12, 0.12, B('#475569')); brace.position.set(ax, 1.35, az - 0.52);
-        const head = box(1.52, 0.62, 1.42, M(b.color || th.accent, 0.32, 0.55)); head.position.set(ax, 2.12, az);
-        const headCap = box(1.38, 0.10, 1.28, B('#94a3b8')); headCap.position.set(ax, 2.48, az);
-        const chute = cyl(0.32, 0.20, 0.52, B('#1e293b'), 14); chute.position.set(ax, 1.56, az);
-        const ring = cyl(0.36, 0.36, 0.07, G(b.color || th.accent, 1.05), 16); ring.position.set(ax, 1.82, az);
-        g.add(foot, plinth, leg1, leg2, brace, head, headCap, chute, ring);
+        const dCol = b.color || th.accent;
+        const glbDropper = cloneGlbMachine('pad-dropper', {
+          chassisColor: pal.wall || pal.base || '#334155',
+          accentColor: dCol,
+          emissiveColor: dCol,
+          targetHeight: 2.55,
+          isGhost,
+        });
+        if (glbDropper) {
+          glbDropper.position.set(ax, 0, az);
+          g.add(glbDropper);
+          // Subtle animated glowing pulse rotor collar around dispenser nozzle
+          const rotor = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.036, 10, 24), G(dCol, 1.35));
+          rotor.rotation.x = Math.PI / 2;
+          rotor.position.set(ax, 1.72, az);
+          g.add(rotor);
+          if (!isGhost) st.spinners.push({ mesh: rotor, axis: 'z', speed: 2.6 });
+        } else {
+          // Stepped beveled plinth + brushed twin gantry + anodized head (fallback while loading)
+          const foot = box(1.74, 0.16, 1.64, M('#1e293b', 0.42, 0.52)); foot.position.set(ax, 0.08, az);
+          const plinth = box(1.52, 0.24, 1.42, M('#334155', 0.36, 0.58)); plinth.position.set(ax, 0.28, az);
+          const leg1 = box(0.20, 2.05, 0.20, B('#64748b')); leg1.position.set(ax - 0.58, 1.22, az - 0.52);
+          const leg2 = box(0.20, 2.05, 0.20, B('#64748b')); leg2.position.set(ax + 0.58, 1.22, az - 0.52);
+          const brace = box(1.26, 0.12, 0.12, B('#475569')); brace.position.set(ax, 1.35, az - 0.52);
+          const head = box(1.52, 0.62, 1.42, M(dCol, 0.32, 0.55)); head.position.set(ax, 2.12, az);
+          const headCap = box(1.38, 0.10, 1.28, B('#94a3b8')); headCap.position.set(ax, 2.48, az);
+          const chute = cyl(0.32, 0.20, 0.52, B('#1e293b'), 14); chute.position.set(ax, 1.56, az);
+          const ring = cyl(0.36, 0.36, 0.07, G(dCol, 1.05), 16); ring.position.set(ax, 1.82, az);
+          g.add(foot, plinth, leg1, leg2, brace, head, headCap, chute, ring);
+        }
         if (b.prop) addProp(b.prop, ax, 2.53, az, { h: 0.96 });
         break;
       }
@@ -1529,33 +1785,76 @@ export function createPads(ctx) {
         break;
       }
       case 'collector': {
-        const plinth = box(2.24, 0.18, 2.24, M('#0f172a', 0.4, 0.55)); plinth.position.set(ax, 0.09, az);
-        const body = box(1.98, 1.94, 1.98, M('#1e293b', 0.34, 0.62)); body.position.set(ax, 1.15, az);
-        const topTrim = box(2.08, 0.12, 2.08, B('#64748b')); topTrim.position.set(ax, 2.12, az);
-        const mouthFrame = box(0.20, 1.04, 1.34, B('#475569')); mouthFrame.position.set(ax - 1.02, 0.88, az);
-        const mouth = box(0.14, 0.84, 1.14, G(b.color || '#22c55e', 1.15)); mouth.position.set(ax - 1.08, 0.88, az);
-        const rod = cyl(0.16, 0.16, 0.45, B('#cbd5e1'), 12); rod.position.set(ax, 2.38, az);
-        const stamp = box(1.24, 0.28, 1.24, M('#facc15', 0.28, 0.68)); stamp.position.set(ax, 2.32, az);
-        g.add(plinth, body, topTrim, mouthFrame, mouth, rod, stamp);
-        if (!isGhost) st.stamps.push({ mesh: stamp, baseY: 2.32, kick: 0 });
+        const cCol = b.color || '#22c55e';
+        const glbCol = cloneGlbMachine('pad-collector', {
+          chassisColor: pal.wall || pal.base || '#1e293b',
+          accentColor: th.accent,
+          emissiveColor: cCol,
+          targetHeight: 2.45,
+          isGhost,
+        });
+        if (glbCol) {
+          glbCol.position.set(ax, 0, az);
+          g.add(glbCol);
+          // Subtle animated intake energy ring + top payout stamp pulse
+          const intakeRing = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.038, 10, 24), G(cCol, 1.35));
+          intakeRing.rotation.y = Math.PI / 2;
+          intakeRing.position.set(ax - 1.02, 0.88, az);
+          const stamp = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.045, 10, 26), G('#facc15', 1.35));
+          stamp.rotation.x = Math.PI / 2;
+          stamp.position.set(ax, 2.38, az);
+          g.add(intakeRing, stamp);
+          if (!isGhost) {
+            st.spinners.push({ mesh: intakeRing, axis: 'x', speed: 2.4 });
+            st.stamps.push({ mesh: stamp, baseY: 2.38, kick: 0 });
+          }
+        } else {
+          const plinth = box(2.24, 0.18, 2.24, M('#0f172a', 0.4, 0.55)); plinth.position.set(ax, 0.09, az);
+          const body = box(1.98, 1.94, 1.98, M('#1e293b', 0.34, 0.62)); body.position.set(ax, 1.15, az);
+          const topTrim = box(2.08, 0.12, 2.08, B('#64748b')); topTrim.position.set(ax, 2.12, az);
+          const mouthFrame = box(0.20, 1.04, 1.34, B('#475569')); mouthFrame.position.set(ax - 1.02, 0.88, az);
+          const mouth = box(0.14, 0.84, 1.14, G(cCol, 1.15)); mouth.position.set(ax - 1.08, 0.88, az);
+          const rod = cyl(0.16, 0.16, 0.45, B('#cbd5e1'), 12); rod.position.set(ax, 2.38, az);
+          const stamp = box(1.24, 0.28, 1.24, M('#facc15', 0.28, 0.68)); stamp.position.set(ax, 2.32, az);
+          g.add(plinth, body, topTrim, mouthFrame, mouth, rod, stamp);
+          if (!isGhost) st.stamps.push({ mesh: stamp, baseY: 2.32, kick: 0 });
+        }
         if (b.prop) addProp(b.prop, ax + 0.2, 2.22, az, { h: 1.05 });
         break;
       }
       case 'furnace': {
         // Theme-adapted central processor / furnace straddling the conveyor belt
         const fCol = b.color || pal.furnaceGlow;
-        const baseN = box(2.44, 0.18, 0.64, M('#0f172a', 0.45, 0.55)); baseN.position.set(ax, 0.09, az - 0.98);
-        const archN = box(2.24, 2.68, 0.48, M('#1e293b', 0.38, 0.62)); archN.position.set(ax, 1.48, az - 0.98);
-        const pilL = box(0.44, 2.74, 0.50, M('#1e293b', 0.38, 0.62)); pilL.position.set(ax - 0.90, 1.45, az + 0.98);
-        const pilR = box(0.44, 2.74, 0.50, M('#1e293b', 0.38, 0.62)); pilR.position.set(ax + 0.90, 1.45, az + 0.98);
-        const sill = box(1.36, 0.56, 0.48, M('#334155', 0.4, 0.58)); sill.position.set(ax, 0.28, az + 0.98);
-        const lint = box(1.36, 0.48, 0.52, B('#64748b')); lint.position.set(ax, 2.54, az + 0.98);
-        const roof = box(2.58, 0.72, 2.58, M('#334155', 0.35, 0.62)); roof.position.set(ax, 2.98, az);
-        const roofTrim = box(2.68, 0.10, 2.68, B('#94a3b8')); roofTrim.position.set(ax, 3.36, az);
-        const stack = cyl(0.44, 0.60, 2.0, M('#1e293b', 0.38, 0.65), 14); stack.position.set(ax, 4.38, az);
-        const stackRim = cyl(0.50, 0.50, 0.12, B('#94a3b8'), 14); stackRim.position.set(ax, 5.36, az);
-        const core = box(1.32, 1.42, 1.42, G(fCol, 1.45)); core.position.set(ax, 1.52, az + 0.10);
-        g.add(baseN, archN, pilL, pilR, sill, lint, roof, roofTrim, stack, stackRim, core);
+        const glbFurn = cloneGlbMachine('pad-furnace', {
+          chassisColor: pal.wall || pal.base || '#1e293b',
+          accentColor: th.accent,
+          emissiveColor: fCol,
+          targetHeight: 3.45,
+          isGhost,
+        });
+        if (glbFurn) {
+          glbFurn.position.set(ax, 0, az);
+          g.add(glbFurn);
+          // Subtle animated glowing core rotor ring around furnace chamber
+          const pulseRing = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.045, 10, 28), G(fCol, 1.55));
+          pulseRing.rotation.x = Math.PI / 2;
+          pulseRing.position.set(ax, 2.95, az);
+          g.add(pulseRing);
+          if (!isGhost) st.spinners.push({ mesh: pulseRing, axis: 'z', speed: 1.9 });
+        } else {
+          const baseN = box(2.44, 0.18, 0.64, M('#0f172a', 0.45, 0.55)); baseN.position.set(ax, 0.09, az - 0.98);
+          const archN = box(2.24, 2.68, 0.48, M('#1e293b', 0.38, 0.62)); archN.position.set(ax, 1.48, az - 0.98);
+          const pilL = box(0.44, 2.74, 0.50, M('#1e293b', 0.38, 0.62)); pilL.position.set(ax - 0.90, 1.45, az + 0.98);
+          const pilR = box(0.44, 2.74, 0.50, M('#1e293b', 0.38, 0.62)); pilR.position.set(ax + 0.90, 1.45, az + 0.98);
+          const sill = box(1.36, 0.56, 0.48, M('#334155', 0.4, 0.58)); sill.position.set(ax, 0.28, az + 0.98);
+          const lint = box(1.36, 0.48, 0.52, B('#64748b')); lint.position.set(ax, 2.54, az + 0.98);
+          const roof = box(2.58, 0.72, 2.58, M('#334155', 0.35, 0.62)); roof.position.set(ax, 2.98, az);
+          const roofTrim = box(2.68, 0.10, 2.68, B('#94a3b8')); roofTrim.position.set(ax, 3.36, az);
+          const stack = cyl(0.44, 0.60, 2.0, M('#1e293b', 0.38, 0.65), 14); stack.position.set(ax, 4.38, az);
+          const stackRim = cyl(0.50, 0.50, 0.12, B('#94a3b8'), 14); stackRim.position.set(ax, 5.36, az);
+          const core = box(1.32, 1.42, 1.42, G(fCol, 1.45)); core.position.set(ax, 1.52, az + 0.10);
+          g.add(baseN, archN, pilL, pilR, sill, lint, roof, roofTrim, stack, stackRim, core);
+        }
         if (!isGhost) {
           const fl = new THREE.PointLight(fCol, 2.8, 17);
           fl.position.set(ax, 2.0, az + 1.2);
@@ -1567,16 +1866,36 @@ export function createPads(ctx) {
       case 'upgrader':
       case 'upgraderSide': {
         const col = b.color || th.accent;
-        const fL = box(0.46, 0.14, 0.46, M('#0f172a', 0.45, 0.55)); fL.position.set(ax, 0.07, az - 0.84);
-        const fR = box(0.46, 0.14, 0.46, M('#0f172a', 0.45, 0.55)); fR.position.set(ax, 0.07, az + 0.84);
-        const pL = box(0.30, 2.04, 0.30, B('#475569')); pL.position.set(ax, 1.12, az - 0.84);
-        const pR = box(0.30, 2.04, 0.30, B('#475569')); pR.position.set(ax, 1.12, az + 0.84);
-        const top = box(1.22, 0.40, 2.08, M(col, 0.32, 0.60)); top.position.set(ax, 2.22, az);
-        const topTrim = box(1.28, 0.08, 2.14, B('#cbd5e1')); topTrim.position.set(ax, 2.44, az);
-        const veilMat = isGhost ? ghostMat : new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.28, depthWrite: false });
-        const beam = box(0.18, 1.38, 1.32, veilMat); beam.position.set(ax, 1.32, az);
-        const emitter = box(0.28, 0.08, 1.38, G(col, 1.2)); emitter.position.set(ax, 2.00, az);
-        g.add(fL, fR, pL, pR, top, topTrim, beam, emitter);
+        const glbUpg = cloneGlbMachine('pad-upgrader', {
+          chassisColor: pal.wall || pal.base || '#1e293b',
+          accentColor: col,
+          emissiveColor: col,
+          targetHeight: 2.5,
+          isGhost,
+        });
+        if (glbUpg) {
+          glbUpg.position.set(ax, 0, az);
+          g.add(glbUpg);
+          // Subtle translucent energy veil + rotating halo scanner ring
+          const veilMat = isGhost ? ghostMat : new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.24, depthWrite: false });
+          const beam = box(0.14, 1.32, 1.26, veilMat); beam.position.set(ax, 1.28, az);
+          const rotor = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.034, 10, 24), G(col, 1.4));
+          rotor.rotation.y = Math.PI / 2;
+          rotor.position.set(ax, 1.34, az);
+          g.add(beam, rotor);
+          if (!isGhost) st.spinners.push({ mesh: rotor, axis: 'x', speed: 2.8 });
+        } else {
+          const fL = box(0.46, 0.14, 0.46, M('#0f172a', 0.45, 0.55)); fL.position.set(ax, 0.07, az - 0.84);
+          const fR = box(0.46, 0.14, 0.46, M('#0f172a', 0.45, 0.55)); fR.position.set(ax, 0.07, az + 0.84);
+          const pL = box(0.30, 2.04, 0.30, B('#475569')); pL.position.set(ax, 1.12, az - 0.84);
+          const pR = box(0.30, 2.04, 0.30, B('#475569')); pR.position.set(ax, 1.12, az + 0.84);
+          const top = box(1.22, 0.40, 2.08, M(col, 0.32, 0.60)); top.position.set(ax, 2.22, az);
+          const topTrim = box(1.28, 0.08, 2.14, B('#cbd5e1')); topTrim.position.set(ax, 2.44, az);
+          const veilMat = isGhost ? ghostMat : new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.28, depthWrite: false });
+          const beam = box(0.18, 1.38, 1.32, veilMat); beam.position.set(ax, 1.32, az);
+          const emitter = box(0.28, 0.08, 1.38, G(col, 1.2)); emitter.position.set(ax, 2.00, az);
+          g.add(fL, fR, pL, pR, top, topTrim, beam, emitter);
+        }
         if (b.prop) addProp(b.prop, ax, 2.48, az, { h: 0.92 });
         break;
       }
@@ -1687,21 +2006,156 @@ export function createPads(ctx) {
         break;
       }
 
-      // =====================================================================
-      // 6 DISTINCT ANIMATED SET PIECES
-      // =====================================================================
+      case 'castingBay':
+      case 'resonatorChamber':
+      case 'holoStage':
+      case 'glassConservatory':
+      case 'auroraCore':
+      case 'singularityRing':
+      case 'volcanicConduit':
+      case 'biolumeCanopy':
+      case 'grandOrrery':
+      case 'mainframeCore': {
+        g.add(makeSetpiece(b.kind, ax, az, isGhost, { M, B, G, ghostMat }));
+        break;
+      }
+
+      default: {
+        const b0 = box(1.2, 1.2, 1.2, M('#64748b')); b0.position.set(ax, 0.6, az); g.add(b0);
+      }
+    }
+    return g;
+  }
+
+  // ---- High-Detail Studio Centerpiece Architectural Frame (Lathe Pedestal + Counter-Rotating Rings + Tube Conduits + Volumetric Light Beams) ----
+  function addCenterpieceStudioFrame(g, bx, bz, isGhost, { M, B, G, ghostMat }, opts = {}) {
+    const baseCol = opts.baseCol || '#0f172a';
+    const trimCol = opts.trimCol || '#94a3b8';
+    const accentCol = opts.accentCol || '#38bdf8';
+    const ringCol2 = opts.ringCol2 || accentCol;
+    const beamCol = opts.beamCol || accentCol;
+    const pedRadius = opts.pedRadius || 3.05;
+    const ringY = opts.ringY || 2.85;
+    const ringR = opts.ringR || 2.05;
+    const archH = opts.archH || 4.85;
+    const latheSegs = opts.latheSegs || 28;
+
+    // 1. Layered LatheGeometry sculpted pedestal (stepped skirt -> chamfer -> recessed glow channel -> upper deck)
+    const r = pedRadius;
+    const profile = [
+      new THREE.Vector2(0.01, 0.0),
+      new THREE.Vector2(r * 1.06, 0.0),
+      new THREE.Vector2(r * 1.04, 0.14),
+      new THREE.Vector2(r * 0.96, 0.18),
+      new THREE.Vector2(r * 0.94, 0.36),
+      new THREE.Vector2(r * 0.88, 0.42),
+      new THREE.Vector2(r * 0.90, 0.56),
+      new THREE.Vector2(r * 0.84, 0.64),
+      new THREE.Vector2(0.01, 0.64),
+    ];
+    const pedMesh = new THREE.Mesh(new THREE.LatheGeometry(profile, latheSegs), M(baseCol, 0.36, 0.62));
+    pedMesh.position.set(bx, 0, bz);
+    // Recessed glowing energy collar ring + brushed upper trim ring on the pedestal
+    const pedGlowRing = new THREE.Mesh(new THREE.TorusGeometry(r * 0.91, 0.055, 10, 36), G(accentCol, 1.35));
+    pedGlowRing.rotation.x = Math.PI / 2;
+    pedGlowRing.position.set(bx, 0.42, bz);
+    const pedTrimRing = new THREE.Mesh(new THREE.TorusGeometry(r * 0.86, 0.045, 10, 36), B(trimCol));
+    pedTrimRing.rotation.x = Math.PI / 2;
+    pedTrimRing.position.set(bx, 0.64, bz);
+    g.add(pedMesh, pedGlowRing, pedTrimRing);
+
+    // 2. Multi-axis counter-rotating TorusGeometry energy rings
+    const studioRings = [];
+    const ringA = new THREE.Mesh(new THREE.TorusGeometry(ringR, 0.055, 12, 42), G(accentCol, 1.45));
+    ringA.position.set(bx, ringY, bz);
+    ringA.rotation.set(Math.PI / 4, 0, 0);
+    const ringB = new THREE.Mesh(new THREE.TorusGeometry(ringR + 0.36, 0.042, 12, 42), G(ringCol2, 1.3));
+    ringB.position.set(bx, ringY, bz);
+    ringB.rotation.set(-Math.PI / 3, Math.PI / 5, 0);
+    g.add(ringA, ringB);
+    studioRings.push(
+      { mesh: ringA, rx: 0.72, ry: 0.95, rz: 0.38 },
+      { mesh: ringB, rx: -0.58, ry: -0.82, rz: 0.64 }
+    );
+
+    // 3. 4 symmetrical TubeGeometry arched conduits with metallic anchor collars & glowing tips
+    const archR = r * 0.88;
+    const crownR = Math.max(0.72, ringR * 0.48);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(bx + ca * archR, 0.52, bz + sa * archR),
+        new THREE.Vector3(bx + ca * (archR + 0.34), archH * 0.46, bz + sa * (archR + 0.34)),
+        new THREE.Vector3(bx + ca * (archR * 0.68), archH * 0.88, bz + sa * (archR * 0.68)),
+        new THREE.Vector3(bx + ca * crownR, archH, bz + sa * crownR),
+      ]);
+      const conduit = new THREE.Mesh(new THREE.TubeGeometry(curve, 22, 0.078, 10, false), B(trimCol));
+      const innerStrip = new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 0.032, 8, false), G(accentCol, 1.25));
+      innerStrip.position.y = 0.03;
+      const anchor = cyl(0.18, 0.24, 0.28, M(baseCol, 0.34, 0.68), 10);
+      anchor.position.set(bx + ca * archR, 0.66, bz + sa * archR);
+      const nodeOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), G(i % 2 ? ringCol2 : accentCol, 1.65));
+      nodeOrb.position.set(bx + ca * crownR, archH, bz + sa * crownR);
+      g.add(conduit, innerStrip, anchor, nodeOrb);
+    }
+
+    // 4. Vertical volumetric light beams (dual-layer translucent tapered shafts)
+    const studioBeams = [];
+    if (!isGhost) {
+      const outerBeamMat = new THREE.MeshBasicMaterial({
+        color: beamCol,
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+      });
+      const outerBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 1.55, 5.2, 24, 1, true), outerBeamMat);
+      outerBeam.position.set(bx, 3.25, bz);
+      const innerBeamMat = new THREE.MeshBasicMaterial({
+        color: '#ffffff',
+        transparent: true,
+        opacity: 0.10,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+      });
+      const innerBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.58, 5.2, 18, 1, true), innerBeamMat);
+      innerBeam.position.set(bx, 3.25, bz);
+      g.add(outerBeam, innerBeam);
+      studioBeams.push(
+        { mesh: outerBeam, mat: outerBeamMat, baseOp: 0.14, speed: 2.2 },
+        { mesh: innerBeam, mat: innerBeamMat, baseOp: 0.10, speed: 3.1 }
+      );
+    } else {
+      const ghostBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 1.35, 4.8, 16, 1, true), ghostMat);
+      ghostBeam.position.set(bx, 3.05, bz);
+      g.add(ghostBeam);
+    }
+
+    return { studioRings, studioBeams };
+  }
+
+  // ---- 10 High-Detail Multi-Part Studio Theme Centerpieces ----
+  function makeSetpiece(kind, ax, az, isGhost, helpers) {
+    const { M, B, G, ghostMat } = helpers;
+    const g = new THREE.Group();
+    const bx = ax, bz = az;
+
+    switch (kind) {
       case 'castingBay': {
         // 🏭 Theme 1: Molten Casting Bay
-        const bx = ax, bz = az;
-        const foot = box(6.5, 0.20, 3.1, M('#0f172a', 0.42, 0.55)); foot.position.set(bx, 0.10, bz);
-        const plinth = box(6.1, 0.38, 2.75, M('#1e293b', 0.36, 0.62)); plinth.position.set(bx, 0.39, bz);
-        const rim = box(6.2, 0.08, 2.85, B('#64748b')); rim.position.set(bx, 0.60, bz);
-        const mold = box(3.6, 0.40, 1.5, M('#334155', 0.35, 0.68)); mold.position.set(bx, 0.84, bz + 0.15);
-        const moldLiquid = box(3.1, 0.10, 1.05, G('#ff7a00', isGhost ? 0.5 : 1.55)); moldLiquid.position.set(bx, 1.06, bz + 0.15);
-        const colL = box(0.52, 4.75, 0.52, B('#475569')); colL.position.set(bx - 2.6, 2.55, bz - 0.6);
-        const colR = box(0.52, 4.75, 0.52, B('#475569')); colR.position.set(bx + 2.6, 2.55, bz - 0.6);
-        const beam = box(6.0, 0.48, 0.68, M('#f59e0b', 0.32, 0.62)); beam.position.set(bx, 4.92, bz - 0.6);
-        const beamTrim = box(6.1, 0.08, 0.74, B('#cbd5e1')); beamTrim.position.set(bx, 5.18, bz - 0.6);
+        const { studioRings, studioBeams } = addCenterpieceStudioFrame(g, bx, bz, isGhost, helpers, {
+          baseCol: '#1e293b', trimCol: '#94a3b8', accentCol: '#ff7a00', ringCol2: '#facc15', beamCol: '#ff9500',
+          pedRadius: 3.1, ringY: 3.2, ringR: 2.15, archH: 5.15, latheSegs: 24,
+        });
+        const mold = box(3.4, 0.40, 1.45, M('#334155', 0.35, 0.68)); mold.position.set(bx, 0.84, bz + 0.15);
+        const moldLiquid = box(2.95, 0.10, 1.02, G('#ff7a00', isGhost ? 0.5 : 1.55)); moldLiquid.position.set(bx, 1.06, bz + 0.15);
+        const colL = box(0.46, 4.55, 0.46, B('#475569')); colL.position.set(bx - 2.45, 2.65, bz - 0.55);
+        const colR = box(0.46, 4.55, 0.46, B('#475569')); colR.position.set(bx + 2.45, 2.65, bz - 0.55);
+        const beam = box(5.5, 0.44, 0.62, M('#f59e0b', 0.32, 0.62)); beam.position.set(bx, 4.92, bz - 0.55);
+        const beamTrim = box(5.6, 0.08, 0.68, B('#cbd5e1')); beamTrim.position.set(bx, 5.16, bz - 0.55);
 
         const ladlePivot = new THREE.Group();
         ladlePivot.position.set(bx, 3.65, bz - 0.15);
@@ -1714,7 +2168,7 @@ export function createPads(ctx) {
         stream.position.set(bx, 2.15, bz + 0.15);
         if (!isGhost) stream.visible = false;
 
-        g.add(foot, plinth, rim, mold, moldLiquid, colL, colR, beam, beamTrim, ladlePivot, stream);
+        g.add(mold, moldLiquid, colL, colR, beam, beamTrim, ladlePivot, stream);
         if (!isGhost) {
           const cl = new THREE.PointLight('#ff7a00', 3.6, 22);
           cl.position.set(bx, 2.6, bz + 0.6);
@@ -1722,118 +2176,113 @@ export function createPads(ctx) {
           st.ladle = ladlePivot;
           st.pourStream = stream;
           st.moldGlow = moldLiquid;
+          st.setpieceAnim = { kind: 'foundry', studioRings, studioBeams, light: cl };
         }
         break;
       }
 
       case 'resonatorChamber': {
-        // 💎 Theme 2: Prismatic Resonator Chamber — growing/pulsing amethyst crystal spire + orbiting shards
-        const bx = ax, bz = az;
-        const foot = cyl(2.95, 3.15, 0.22, M('#0f172a', 0.4, 0.55), 12); foot.position.set(bx, 0.11, bz);
-        const base = cyl(2.55, 2.8, 0.38, M('#1e1b4b', 0.34, 0.62), 12); base.position.set(bx, 0.41, bz);
-        const ring = cyl(2.15, 2.15, 0.12, G('#c084fc', 1.35), 24); ring.position.set(bx, 0.66, bz);
+        // 💎 Theme 2: Prismatic Resonator Chamber — amethyst crystal spire + orbiting shards
+        const { studioRings, studioBeams } = addCenterpieceStudioFrame(g, bx, bz, isGhost, helpers, {
+          baseCol: '#1e1b4b', trimCol: '#c4b5fd', accentCol: '#c084fc', ringCol2: '#22d3ee', beamCol: '#a855f7',
+          pedRadius: 3.05, ringY: 2.85, ringR: 1.95, archH: 5.05, latheSegs: 12,
+        });
+        const ring = cyl(2.05, 2.05, 0.12, G('#c084fc', 1.35), 24); ring.position.set(bx, 0.68, bz);
         const spire = new THREE.Mesh(new THREE.OctahedronGeometry(1.15, 0), G('#a855f7', 1.6));
         spire.scale.set(0.85, 2.15, 0.85);
-        spire.position.set(bx, 2.75, bz);
+        spire.position.set(bx, 2.85, bz);
         const orbit = new THREE.Group();
-        orbit.position.set(bx, 2.85, bz);
-        for (let i = 0; i < 4; i++) {
-          const ang = (i / 4) * Math.PI * 2;
-          const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), G(i % 2 ? '#22d3ee' : '#e879f9', 1.5));
+        orbit.position.set(bx, 2.9, bz);
+        for (let i = 0; i < 6; i++) {
+          const ang = (i / 6) * Math.PI * 2;
+          const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.30, 0), G(i % 2 ? '#22d3ee' : '#e879f9', 1.55));
           shard.scale.set(0.7, 1.6, 0.7);
-          shard.position.set(Math.cos(ang) * 1.9, (i % 2 ? 0.35 : -0.35), Math.sin(ang) * 1.9);
+          shard.position.set(Math.cos(ang) * 1.85, (i % 2 ? 0.38 : -0.38), Math.sin(ang) * 1.85);
           orbit.add(shard);
         }
-        for (let i = 0; i < 4; i++) {
-          const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
-          const post = box(0.22, 4.5, 0.22, B('#6d28d9'));
-          post.position.set(bx + Math.cos(ang) * 2.25, 2.6, bz + Math.sin(ang) * 2.25);
-          g.add(post);
-        }
-        const cap = cyl(2.3, 2.5, 0.32, M('#312e81', 0.34, 0.65), 12); cap.position.set(bx, 5.0, bz);
-        const capRim = cyl(2.48, 2.48, 0.08, B('#c4b5fd'), 12); capRim.position.set(bx, 5.18, bz);
-        g.add(foot, base, ring, spire, orbit, cap, capRim);
+        const cap = cyl(1.9, 2.15, 0.28, M('#312e81', 0.34, 0.65), 12); cap.position.set(bx, 5.05, bz);
+        const capRim = cyl(2.18, 2.18, 0.08, B('#c4b5fd'), 12); capRim.position.set(bx, 5.20, bz);
+        g.add(ring, spire, orbit, cap, capRim);
         if (!isGhost) {
           const pl = new THREE.PointLight('#c084fc', 3.6, 24);
           pl.position.set(bx, 3.0, bz + 0.8);
           g.add(pl);
-          st.setpieceAnim = { kind: 'crystal', spire, orbit, light: pl };
+          st.setpieceAnim = { kind: 'crystal', spire, orbit, studioRings, studioBeams, light: pl };
         }
         break;
       }
 
       case 'holoStage': {
         // 🕹️ Theme 3: Holo-Stage Equalizer — pulsing neon equalizer bars & spinning holo-star
-        const bx = ax, bz = az;
-        const foot = box(6.5, 0.18, 3.1, M('#090d1a', 0.42, 0.55)); foot.position.set(bx, 0.09, bz);
-        const deck = box(6.15, 0.36, 2.75, M('#0f172a', 0.34, 0.62)); deck.position.set(bx, 0.36, bz);
-        const trim = box(6.28, 0.10, 2.88, G('#ec4899', 1.25)); trim.position.set(bx, 0.58, bz);
+        const { studioRings, studioBeams } = addCenterpieceStudioFrame(g, bx, bz, isGhost, helpers, {
+          baseCol: '#0f172a', trimCol: '#312e81', accentCol: '#ec4899', ringCol2: '#22d3ee', beamCol: '#ec4899',
+          pedRadius: 3.1, ringY: 3.45, ringR: 2.15, archH: 5.1, latheSegs: 28,
+        });
         const bars = [];
         const cols = ['#ec4899', '#f43f5e', '#facc15', '#22d3ee', '#a855f7'];
         for (let i = 0; i < 9; i++) {
-          const bar = box(0.44, 2.2, 0.44, G(cols[i % cols.length], 1.45));
-          bar.position.set(bx + (i - 4) * 0.62, 1.75, bz - 0.5);
+          const bar = box(0.40, 2.2, 0.40, G(cols[i % cols.length], 1.45));
+          bar.position.set(bx + (i - 4) * 0.56, 1.75, bz - 0.35);
           g.add(bar);
           bars.push({ mesh: bar, phase: i * 0.75 });
         }
         const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.66, 0), G('#facc15', 1.75));
-        star.position.set(bx, 4.35, bz + 0.2);
-        const archL = box(0.34, 4.8, 0.34, B('#312e81')); archL.position.set(bx - 2.9, 2.68, bz - 0.8);
-        const archR = box(0.34, 4.8, 0.34, B('#312e81')); archR.position.set(bx + 2.9, 2.68, bz - 0.8);
-        const archT = box(6.2, 0.36, 0.44, G('#22d3ee', 1.2)); archT.position.set(bx, 5.15, bz - 0.8);
-        g.add(foot, deck, trim, star, archL, archR, archT);
+        star.position.set(bx, 4.25, bz + 0.15);
+        const archT = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.12, 10, 32, Math.PI), G('#22d3ee', 1.3));
+        archT.position.set(bx, 2.75, bz - 0.65);
+        g.add(star, archT);
         if (!isGhost) {
           const pl = new THREE.PointLight('#ec4899', 3.6, 24);
           pl.position.set(bx, 3.0, bz + 1.0);
           g.add(pl);
-          st.setpieceAnim = { kind: 'arcade', bars, star, light: pl };
+          st.setpieceAnim = { kind: 'arcade', bars, star, studioRings, studioBeams, light: pl };
         }
         break;
       }
 
       case 'glassConservatory': {
         // 🌿 Theme 4: Floating Glass Conservatory — lush greenery & sunlit glass dome + pollen motes
-        const bx = ax, bz = az;
-        const foot = cyl(3.05, 3.22, 0.22, M('#334155', 0.5, 0.35), 18); foot.position.set(bx, 0.11, bz);
-        const plinth = cyl(2.75, 2.95, 0.38, M('#475569', 0.45, 0.35), 18); plinth.position.set(bx, 0.41, bz);
-        const brassRim = cyl(2.82, 2.82, 0.08, B('#d97706'), 18); brassRim.position.set(bx, 0.62, bz);
-        const lawn = cyl(2.55, 2.55, 0.12, M('#16a34a', 0.78, 0.06), 18); lawn.position.set(bx, 0.66, bz);
-        const trunk = cyl(0.26, 0.40, 2.1, M('#78350f', 0.82, 0.08), 10); trunk.position.set(bx, 1.72, bz);
-        const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45, 1), M('#22c55e', 0.65, 0.1));
-        canopy.position.set(bx, 3.12, bz);
+        const { studioRings, studioBeams } = addCenterpieceStudioFrame(g, bx, bz, isGhost, helpers, {
+          baseCol: '#334155', trimCol: '#d97706', accentCol: '#4ade80', ringCol2: '#fef08a', beamCol: '#fef08a',
+          pedRadius: 3.12, ringY: 2.95, ringR: 2.35, archH: 5.05, latheSegs: 28,
+        });
+        const lawn = cyl(2.45, 2.45, 0.10, M('#16a34a', 0.78, 0.06), 24); lawn.position.set(bx, 0.68, bz);
+        const trunk = cyl(0.26, 0.40, 2.1, M('#78350f', 0.82, 0.08), 10); trunk.position.set(bx, 1.74, bz);
+        const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(1.42, 1), M('#22c55e', 0.65, 0.1));
+        canopy.position.set(bx, 3.14, bz);
         const domeMat = isGhost ? ghostMat : new THREE.MeshStandardMaterial({ color: '#bae6fd', transparent: true, opacity: 0.22, roughness: 0.08, metalness: 0.22, depthWrite: false });
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(2.65, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(2.55, 22, 12, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
         dome.position.set(bx, 0.68, bz);
         const motes = new THREE.Group();
-        motes.position.set(bx, 2.6, bz);
-        for (let i = 0; i < 6; i++) {
-          const a = (i / 6) * Math.PI * 2;
+        motes.position.set(bx, 2.65, bz);
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
           const m = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), G('#fef08a', 1.8));
-          m.position.set(Math.cos(a) * 1.7, Math.sin(i * 1.7) * 0.6, Math.sin(a) * 1.7);
+          m.position.set(Math.cos(a) * 1.72, Math.sin(i * 1.7) * 0.6, Math.sin(a) * 1.72);
           motes.add(m);
         }
-        g.add(foot, plinth, brassRim, lawn, trunk, canopy, dome, motes);
+        g.add(lawn, trunk, canopy, dome, motes);
         if (!isGhost) {
           const pl = new THREE.PointLight('#fef08a', 3.5, 24);
           pl.position.set(bx, 4.2, bz + 0.6);
           g.add(pl);
-          st.setpieceAnim = { kind: 'garden', canopy, motes, light: pl };
+          st.setpieceAnim = { kind: 'garden', canopy, motes, studioRings, studioBeams, light: pl };
         }
         break;
       }
 
       case 'auroraCore': {
         // ❄️ Theme 5: Aurora Cryo-Core — frosted crystal core & waving aurora beams
-        const bx = ax, bz = az;
-        const foot = cyl(2.95, 3.15, 0.22, M('#082032', 0.35, 0.6), 8); foot.position.set(bx, 0.11, bz);
-        const base = cyl(2.55, 2.82, 0.38, M('#0f2942', 0.30, 0.65), 8); base.position.set(bx, 0.41, bz);
-        const rim = cyl(2.62, 2.62, 0.08, B('#7dd3fc'), 8); rim.position.set(bx, 0.62, bz);
+        const { studioRings, studioBeams } = addCenterpieceStudioFrame(g, bx, bz, isGhost, helpers, {
+          baseCol: '#0f2942', trimCol: '#7dd3fc', accentCol: '#38bdf8', ringCol2: '#2dd4bf', beamCol: '#67e8f9',
+          pedRadius: 3.05, ringY: 2.65, ringR: 2.1, archH: 5.05, latheSegs: 16,
+        });
         const core = new THREE.Mesh(new THREE.IcosahedronGeometry(1.05, 0), G('#38bdf8', 1.65));
-        core.position.set(bx, 2.45, bz);
-        const ring1 = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.11, 12, 28), G('#67e8f9', 1.35));
-        ring1.position.set(bx, 2.45, bz);
-        const ring2 = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.085, 12, 28), G('#2dd4bf', 1.25));
-        ring2.position.set(bx, 2.45, bz);
+        core.position.set(bx, 2.55, bz);
+        const ring1 = new THREE.Mesh(new THREE.TorusGeometry(1.65, 0.10, 12, 28), G('#67e8f9', 1.35));
+        ring1.position.set(bx, 2.55, bz);
+        const ring2 = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.08, 12, 28), G('#2dd4bf', 1.25));
+        ring2.position.set(bx, 2.55, bz);
         ring2.rotation.x = Math.PI / 3;
         const curtains = [];
         for (let i = 0; i < 3; i++) {
@@ -1843,90 +2292,80 @@ export function createPads(ctx) {
           g.add(cur);
           curtains.push({ mesh: cur, phase: i * 1.4 });
         }
-        g.add(foot, base, rim, core, ring1, ring2);
+        g.add(core, ring1, ring2);
         if (!isGhost) {
           const pl = new THREE.PointLight('#38bdf8', 3.6, 24);
           pl.position.set(bx, 3.0, bz + 0.8);
           g.add(pl);
-          st.setpieceAnim = { kind: 'ice', core, ring1, ring2, curtains, light: pl };
+          st.setpieceAnim = { kind: 'ice', core, ring1, ring2, curtains, studioRings, studioBeams, light: pl };
         }
         break;
       }
 
       case 'singularityRing': {
         // ⚡ Theme 6: Singularity Containment Ring — 3 spinning gyroscopic rings around a pulsing core
-        const bx = ax, bz = az;
-        const foot = box(6.35, 0.20, 3.1, M('#090d16', 0.4, 0.65)); foot.position.set(bx, 0.10, bz);
-        const plinth = box(5.95, 0.38, 2.75, M('#111827', 0.32, 0.72)); plinth.position.set(bx, 0.39, bz);
-        const rim = box(6.05, 0.08, 2.85, B('#facc15')); rim.position.set(bx, 0.60, bz);
-        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.75, 20, 16), G('#fef08a', 1.85));
-        orb.position.set(bx, 2.88, bz);
-        const r1 = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.10, 12, 32), G('#facc15', 1.5)); r1.position.set(bx, 2.88, bz);
-        const r2 = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.09, 12, 32), G('#38bdf8', 1.4)); r2.position.set(bx, 2.88, bz);
-        const r3 = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.08, 12, 32), G('#f43f5e', 1.35)); r3.position.set(bx, 2.88, bz);
-        const pilL = box(0.42, 4.6, 0.56, B('#334155')); pilL.position.set(bx - 2.65, 2.62, bz);
-        const pilR = box(0.42, 4.6, 0.56, B('#334155')); pilR.position.set(bx + 2.65, 2.62, bz);
-        g.add(foot, plinth, rim, orb, r1, r2, r3, pilL, pilR);
+        const { studioRings, studioBeams } = addCenterpieceStudioFrame(g, bx, bz, isGhost, helpers, {
+          baseCol: '#111827', trimCol: '#facc15', accentCol: '#facc15', ringCol2: '#38bdf8', beamCol: '#fef08a',
+          pedRadius: 3.1, ringY: 2.9, ringR: 2.45, archH: 5.15, latheSegs: 28,
+        });
+        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.76, 20, 16), G('#fef08a', 1.85));
+        orb.position.set(bx, 2.9, bz);
+        const r1 = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.10, 12, 32), G('#facc15', 1.5)); r1.position.set(bx, 2.9, bz);
+        const r2 = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.09, 12, 32), G('#38bdf8', 1.4)); r2.position.set(bx, 2.9, bz);
+        const r3 = new THREE.Mesh(new THREE.TorusGeometry(2.25, 0.08, 12, 32), G('#f43f5e', 1.35)); r3.position.set(bx, 2.9, bz);
+        g.add(orb, r1, r2, r3);
         if (!isGhost) {
           const pl = new THREE.PointLight('#facc15', 3.8, 26);
           pl.position.set(bx, 2.9, bz + 0.9);
           g.add(pl);
-          st.setpieceAnim = { kind: 'quantum', orb, r1, r2, r3, light: pl };
+          st.setpieceAnim = { kind: 'quantum', orb, r1, r2, r3, studioRings, studioBeams, light: pl };
         }
         break;
       }
 
       case 'volcanicConduit': {
         // 🌋 Theme 7: Magma Forge — glowing magma pillar & rising lava rings
-        const bx = ax, bz = az;
-        const foot = cyl(3.0, 3.25, 0.24, M('#1c0d0c', 0.5, 0.4), 8); foot.position.set(bx, 0.12, bz);
-        const plinth = cyl(2.6, 2.85, 0.42, M('#2b1412', 0.42, 0.52), 8); plinth.position.set(bx, 0.44, bz);
-        const rim = cyl(2.68, 2.68, 0.09, G('#ef4444', 1.2), 16); rim.position.set(bx, 0.68, bz);
-        const pillar = cyl(0.68, 0.85, 4.4, G('#f97316', 1.8), 16); pillar.position.set(bx, 2.88, bz);
-        const core = cyl(0.38, 0.48, 4.6, G('#fef08a', 2.0), 12); core.position.set(bx, 2.92, bz);
+        const { studioRings, studioBeams } = addCenterpieceStudioFrame(g, bx, bz, isGhost, helpers, {
+          baseCol: '#2b1412', trimCol: '#475569', accentCol: '#f97316', ringCol2: '#ef4444', beamCol: '#f97316',
+          pedRadius: 3.1, ringY: 2.85, ringR: 2.05, archH: 5.1, latheSegs: 16,
+        });
+        const pillar = cyl(0.68, 0.85, 4.35, G('#f97316', 1.8), 16); pillar.position.set(bx, 2.88, bz);
+        const core = cyl(0.38, 0.48, 4.55, G('#fef08a', 2.0), 12); core.position.set(bx, 2.92, bz);
         const rings = [];
         for (let i = 0; i < 3; i++) {
-          const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55 + i * 0.25, 0.11, 10, 28), G(i % 2 ? '#facc15' : '#ef4444', 1.55));
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(1.48 + i * 0.22, 0.10, 10, 28), G(i % 2 ? '#facc15' : '#ef4444', 1.55));
           ring.rotation.x = Math.PI / 2;
           ring.position.set(bx, 1.4 + i * 1.2, bz);
           g.add(ring);
           rings.push({ mesh: ring, phase: i * 2.1, baseY: 1.4 + i * 1.2 });
         }
-        for (let i = 0; i < 4; i++) {
-          const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-          const pylon = box(0.42, 4.5, 0.42, M('#1f2937', 0.4, 0.65));
-          pylon.position.set(bx + Math.cos(a) * 2.35, 2.55, bz + Math.sin(a) * 2.35);
-          const tip = box(0.28, 0.35, 0.28, G('#f97316', 1.4));
-          tip.position.set(bx + Math.cos(a) * 2.35, 4.95, bz + Math.sin(a) * 2.35);
-          g.add(pylon, tip);
-        }
-        g.add(foot, plinth, rim, pillar, core);
+        g.add(pillar, core);
         if (!isGhost) {
           const pl = new THREE.PointLight('#f97316', 3.8, 25);
           pl.position.set(bx, 3.0, bz + 0.9);
           g.add(pl);
-          st.setpieceAnim = { kind: 'magma', pillar, rings, light: pl };
+          st.setpieceAnim = { kind: 'magma', pillar, rings, studioRings, studioBeams, light: pl };
         }
         break;
       }
 
       case 'biolumeCanopy': {
         // 🍄 Theme 8: Biolume Grotto — giant glowing mushroom tree & floating spores
-        const bx = ax, bz = az;
-        const foot = cyl(3.0, 3.2, 0.22, M('#0b2022', 0.65, 0.2), 14); foot.position.set(bx, 0.11, bz);
-        const moss = cyl(2.7, 2.9, 0.34, M('#115e59', 0.72, 0.15), 14); moss.position.set(bx, 0.38, bz);
-        const stalk = cyl(0.42, 0.68, 2.8, M('#99f6e4', 0.45, 0.25), 14); stalk.position.set(bx, 1.85, bz);
-        const gills = cyl(2.15, 0.48, 0.45, G('#2dd4bf', 1.45), 18); gills.position.set(bx, 3.25, bz);
-        const cap = new THREE.Mesh(new THREE.SphereGeometry(2.35, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), M('#0d9488', 0.4, 0.3));
+        const { studioRings, studioBeams } = addCenterpieceStudioFrame(g, bx, bz, isGhost, helpers, {
+          baseCol: '#115e59', trimCol: '#5eead4', accentCol: '#2dd4bf', ringCol2: '#c084fc', beamCol: '#2dd4bf',
+          pedRadius: 3.08, ringY: 2.75, ringR: 2.25, archH: 5.05, latheSegs: 24,
+        });
+        const stalk = cyl(0.42, 0.68, 2.75, M('#99f6e4', 0.45, 0.25), 14); stalk.position.set(bx, 1.9, bz);
+        const gills = cyl(2.1, 0.48, 0.45, G('#2dd4bf', 1.45), 18); gills.position.set(bx, 3.28, bz);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(2.3, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), M('#0d9488', 0.4, 0.3));
         cap.scale.set(1, 0.68, 1);
-        cap.position.set(bx, 3.35, bz);
-        // Glowing spots on the giant mushroom cap
+        cap.position.set(bx, 3.38, bz);
         const capGroup = new THREE.Group();
-        capGroup.position.set(bx, 3.35, bz);
+        capGroup.position.set(bx, 3.38, bz);
         for (let i = 0; i < 6; i++) {
           const a = (i / 6) * Math.PI * 2;
           const spot = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), G(i % 2 ? '#c084fc' : '#5eead4', 1.65));
-          spot.position.set(Math.cos(a) * 1.45, 0.95, Math.sin(a) * 1.45);
+          spot.position.set(Math.cos(a) * 1.42, 0.95, Math.sin(a) * 1.42);
           capGroup.add(spot);
         }
         const spores = new THREE.Group();
@@ -1937,22 +2376,22 @@ export function createPads(ctx) {
           sp.position.set(Math.cos(a) * (1.4 + (i % 3) * 0.45), (i % 4 - 1.5) * 0.6, Math.sin(a) * (1.4 + (i % 3) * 0.45));
           spores.add(sp);
         }
-        g.add(foot, moss, stalk, gills, cap, capGroup, spores);
+        g.add(stalk, gills, cap, capGroup, spores);
         if (!isGhost) {
           const pl = new THREE.PointLight('#2dd4bf', 3.6, 25);
           pl.position.set(bx, 3.2, bz + 0.9);
           g.add(pl);
-          st.setpieceAnim = { kind: 'biolume', capGroup, spores, light: pl };
+          st.setpieceAnim = { kind: 'biolume', capGroup, spores, studioRings, studioBeams, light: pl };
         }
         break;
       }
 
       case 'grandOrrery': {
         // ⚙️ Theme 9: Clockwork Spire — giant meshing brass gears & orbiting planets
-        const bx = ax, bz = az;
-        const foot = cyl(3.05, 3.22, 0.22, M('#1c130b', 0.45, 0.5), 16); foot.position.set(bx, 0.11, bz);
-        const plinth = cyl(2.7, 2.9, 0.40, M('#451a03', 0.38, 0.6), 16); plinth.position.set(bx, 0.42, bz);
-        const brassRim = cyl(2.78, 2.78, 0.10, B('#f59e0b'), 16); brassRim.position.set(bx, 0.65, bz);
+        const { studioRings, studioBeams } = addCenterpieceStudioFrame(g, bx, bz, isGhost, helpers, {
+          baseCol: '#451a03', trimCol: '#f59e0b', accentCol: '#fbbf24', ringCol2: '#38bdf8', beamCol: '#fbbf24',
+          pedRadius: 3.12, ringY: 3.25, ringR: 2.35, archH: 5.15, latheSegs: 24,
+        });
         const gears = [];
         const mkGear = (rad, x, y, z, col, speed) => {
           const gg = new THREE.Group();
@@ -1970,9 +2409,9 @@ export function createPads(ctx) {
           g.add(gg);
           gears.push({ mesh: gg, speed });
         };
-        mkGear(1.15, bx - 1.15, 0.85, bz + 0.15, '#d97706', 1.2);
-        mkGear(0.95, bx + 1.05, 0.85, bz - 0.15, '#f59e0b', -1.45);
-        mkGear(0.75, bx, 1.15, bz - 0.85, '#b45309', 1.8);
+        mkGear(1.12, bx - 1.12, 0.85, bz + 0.15, '#d97706', 1.2);
+        mkGear(0.92, bx + 1.02, 0.85, bz - 0.15, '#f59e0b', -1.45);
+        mkGear(0.74, bx, 1.15, bz - 0.85, '#b45309', 1.8);
 
         const spire = cyl(0.18, 0.28, 2.4, B('#d97706'), 12); spire.position.set(bx, 1.85, bz);
         const sun = new THREE.Mesh(new THREE.SphereGeometry(0.58, 16, 14), G('#fbbf24', 1.9)); sun.position.set(bx, 3.25, bz);
@@ -1980,7 +2419,7 @@ export function createPads(ctx) {
         orrery.position.set(bx, 3.25, bz);
         const pCols = ['#38bdf8', '#f43f5e', '#4ade80'];
         for (let i = 0; i < 3; i++) {
-          const rad = 1.15 + i * 0.55;
+          const rad = 1.12 + i * 0.52;
           const track = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.035, 8, 32), B('#f59e0b'));
           track.rotation.x = Math.PI / 2;
           const arm = new THREE.Group();
@@ -1990,59 +2429,84 @@ export function createPads(ctx) {
           orrery.add(track, arm);
           gears.push({ mesh: arm, speed: (1.5 - i * 0.35) * (i % 2 ? -1 : 1) });
         }
-        g.add(foot, plinth, brassRim, spire, sun, orrery);
+        g.add(spire, sun, orrery);
         if (!isGhost) {
           const pl = new THREE.PointLight('#fbbf24', 3.6, 25);
           pl.position.set(bx, 3.4, bz + 0.9);
           g.add(pl);
-          st.setpieceAnim = { kind: 'clockwork', gears, sun, light: pl };
+          st.setpieceAnim = { kind: 'clockwork', gears, sun, studioRings, studioBeams, light: pl };
         }
         break;
       }
 
       case 'mainframeCore': {
         // 🌐 Theme 10: Cyber Vault — hovering holographic cube matrix & rising data streams
-        const bx = ax, bz = az;
-        const foot = box(6.3, 0.20, 3.1, M('#050b14', 0.38, 0.65)); foot.position.set(bx, 0.10, bz);
-        const plinth = box(5.9, 0.36, 2.75, M('#0c192c', 0.30, 0.72)); plinth.position.set(bx, 0.38, bz);
-        const rim = box(6.0, 0.08, 2.85, G('#06b6d4', 1.35)); rim.position.set(bx, 0.59, bz);
+        const { studioRings, studioBeams } = addCenterpieceStudioFrame(g, bx, bz, isGhost, helpers, {
+          baseCol: '#0c192c', trimCol: '#38bdf8', accentCol: '#06b6d4', ringCol2: '#a855f7', beamCol: '#22d3ee',
+          pedRadius: 3.1, ringY: 2.88, ringR: 2.2, archH: 5.15, latheSegs: 16,
+        });
         const outerMat = isGhost ? ghostMat : new THREE.MeshBasicMaterial({ color: '#22d3ee', wireframe: true });
-        const outerCube = new THREE.Mesh(new THREE.BoxGeometry(1.95, 1.95, 1.95), outerMat);
-        outerCube.position.set(bx, 2.85, bz);
+        const outerCube = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.9, 1.9), outerMat);
+        outerCube.position.set(bx, 2.88, bz);
         const innerCube = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.95), G('#a855f7', 1.75));
-        innerCube.position.set(bx, 2.85, bz);
+        innerCube.position.set(bx, 2.88, bz);
         const subCubes = new THREE.Group();
-        subCubes.position.set(bx, 2.85, bz);
+        subCubes.position.set(bx, 2.88, bz);
         for (let i = 0; i < 6; i++) {
           const a = (i / 6) * Math.PI * 2;
-          const sc = box(0.32, 0.32, 0.32, G(i % 2 ? '#22d3ee' : '#4ade80', 1.55));
-          sc.position.set(Math.cos(a) * 1.95, Math.sin(i * 1.5) * 0.75, Math.sin(a) * 1.95);
+          const sc = box(0.30, 0.30, 0.30, G(i % 2 ? '#22d3ee' : '#4ade80', 1.55));
+          sc.position.set(Math.cos(a) * 1.85, Math.sin(i * 1.5) * 0.72, Math.sin(a) * 1.85);
           subCubes.add(sc);
         }
         const streams = [];
         for (let i = 0; i < 4; i++) {
-          const sx = bx + (i < 2 ? -2.45 : 2.45);
-          const sz = bz + (i % 2 === 0 ? -0.85 : 0.85);
-          const col = box(0.24, 4.4, 0.24, M('#0f172a', 0.3, 0.7)); col.position.set(sx, 2.55, sz);
-          const pulse = box(0.30, 0.65, 0.30, G(i % 2 ? '#06b6d4' : '#4ade80', 1.8)); pulse.position.set(sx, 1.2, sz);
-          g.add(col, pulse);
+          const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+          const sx = bx + Math.cos(a) * 2.25;
+          const sz = bz + Math.sin(a) * 2.25;
+          const pulse = box(0.28, 0.62, 0.28, G(i % 2 ? '#06b6d4' : '#4ade80', 1.8)); pulse.position.set(sx, 1.2, sz);
+          g.add(pulse);
           streams.push({ mesh: pulse, phase: i * 1.5 });
         }
-        g.add(foot, plinth, rim, outerCube, innerCube, subCubes);
+        g.add(outerCube, innerCube, subCubes);
         if (!isGhost) {
           const pl = new THREE.PointLight('#06b6d4', 3.8, 26);
           pl.position.set(bx, 3.0, bz + 1.0);
           g.add(pl);
-          st.setpieceAnim = { kind: 'cyber', outerCube, innerCube, subCubes, streams, light: pl };
+          st.setpieceAnim = { kind: 'cyber', outerCube, innerCube, subCubes, streams, studioRings, studioBeams, light: pl };
         }
         break;
       }
 
       default: {
-        const b0 = box(1.2, 1.2, 1.2, M('#64748b')); b0.position.set(ax, 0.6, az); g.add(b0);
+        const b0 = box(1.2, 1.2, 1.2, M('#64748b')); b0.position.set(bx, 0.6, bz); g.add(b0);
       }
     }
     return g;
+  }
+
+  // ---- Hot-swap mounted floor structures seamlessly when async .glb models finish loading ----
+  function rebuildStructures() {
+    if (st.mountedFloor < 0 || (!st.inPads && !st.embedded)) return;
+    const th = activeTheme();
+    while (builtGroup.children.length) builtGroup.remove(builtGroup.children[0]);
+    while (ghostGroup.children.length) ghostGroup.remove(ghostGroup.children[0]);
+    st.builtMeshes.clear();
+    st.ghostMeshes.clear();
+    st.spinners = [];
+    st.stamps = [];
+    st.furnaceLight = null;
+    st.ladle = null;
+    st.pourStream = null;
+    st.moldGlow = null;
+    st.setpieceAnim = null;
+
+    for (const pad of th.pads) {
+      if (st.owned.has(pad.id)) {
+        const g = makeStructure(pad, false);
+        builtGroup.add(g);
+        st.builtMeshes.set(pad.id, { group: g, bornAt: 0 });
+      }
+    }
   }
 
   // ---- Build or sync all owned structures and unlocked buy pads for the active floor ----
@@ -2694,6 +3158,21 @@ export function createPads(ctx) {
           strm.mesh.position.y = 0.9 + ((t * 1.6 + strm.phase) % 3.6);
         }
       }
+      // Studio centerpiece multi-axis counter-rotating energy rings & pulsing volumetric light beams (all 10 themes)
+      if (a.studioRings) {
+        for (const sr of a.studioRings) {
+          sr.mesh.rotation.x += dt * sr.rx;
+          sr.mesh.rotation.y += dt * sr.ry;
+          sr.mesh.rotation.z += dt * sr.rz;
+        }
+      }
+      if (a.studioBeams) {
+        for (let bi = 0; bi < a.studioBeams.length; bi++) {
+          const sb = a.studioBeams[bi];
+          sb.mesh.rotation.y += dt * (bi === 0 ? 0.45 : -0.75);
+          sb.mat.opacity = sb.baseOp * (0.78 + 0.22 * Math.sin(t * sb.speed + bi * 1.3));
+        }
+      }
     }
 
     // In-world Lobby Robot Conveyor Kiosk: miniature glowing robot capsules sliding across counter
@@ -2712,8 +3191,21 @@ export function createPads(ctx) {
       const bob = Math.sin(t * 2.4 + r.phase) * 0.18;
       const swayX = Math.sin(t * 0.85 + r.phase) * 0.45;
       const swayZ = Math.cos(t * 0.72 + r.phase) * 0.22;
+      const velX = Math.cos(t * 0.85 + r.phase) * 0.38;
       r.group.position.set(r.baseX + swayX, r.baseY + bob, r.baseZ + swayZ);
       r.group.lookAt(r.baseX + swayX * 0.4, 0.75, 0);
+      if (r.bodyPivot) {
+        r.bodyPivot.rotation.z = -velX * 0.42; // smooth banking into horizontal drift
+        r.bodyPivot.rotation.x = Math.sin(t * 2.4 + r.phase) * 0.08;
+      }
+      if (r.hoverRing) {
+        const tp = 1 + Math.sin(t * 6.5 + r.phase) * 0.09;
+        r.hoverRing.scale.set(tp, tp, 1);
+      }
+      if (r.hoverCore) {
+        const cp = 0.92 + Math.sin(t * 7.2 + r.phase) * 0.14;
+        r.hoverCore.scale.set(cp, cp, 1);
+      }
       if (r.halo) r.halo.rotation.z += dt * 1.4;
       r.beam.visible = lineActive;
       if (lineActive) {
@@ -2850,6 +3342,17 @@ export function createPads(ctx) {
     tickOres(dt, t);
     updateHud();
   }
+
+  // Register async .glb hot-swap listener & start non-blocking preload
+  glbListeners.add((key) => {
+    if (key.startsWith('robot-')) {
+      st.robotSquadKey = '';
+      syncRobotSquad();
+    } else if (key.startsWith('pad-')) {
+      rebuildStructures();
+    }
+  });
+  preloadAllPadGlbs();
 
   return {
     enter,

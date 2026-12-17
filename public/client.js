@@ -26,6 +26,7 @@ import { buildFpHand } from './fphand.js';   // 🧤 first-person hand mesh (pub
 import { createBodyKit } from './body.js';   // 🧍 high-poly sculpted character body & hairstyles (public/body.js)
 import { createCosmeticsKit } from './cosmetics.js';   // 👑 sculpted 3D character cosmetics (public/cosmetics.js)
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { prop, createPropBatch, loadKenney, cullProps, loadBlasters, setStylized, deferPropLoads } from './models.js';
 deferPropLoads(true);   // ⚡ P8: show the world before fetching prop models; released right after first rendered frame
 let _firstFrameDone = false;
@@ -2007,33 +2008,228 @@ function buildCapital(H, grp) {
   updateWorksView();
 }
 // 🤖 BIG Shared Global Robot Conveyor in the Center of the Capital Hub (same live offers for every player)
-const capitalConv = { grp: null, beltTex: null, botsGrp: null, bots: [], key: '' };
+const capitalConv = { grp: null, beltTex: null, botsGrp: null, bots: [], rollers: [], railMat: null, beacons: [], key: '' };
 const CONV_LEN = 20, CONV_W = 3.2;
+const _convGltfLoader = new GLTFLoader();
+const _convRobotCache = new Map(); // kind -> { scene, h } | 'loading' | 'err'
+function getConvRobotKind(rarity) {
+  if (rarity === 'rare') return 'drone';
+  if (rarity === 'epic' || rarity === 'legendary' || rarity === 'mythic') return 'mech';
+  return 'worker';
+}
+function ensureConvRobot(kind) {
+  const cur = _convRobotCache.get(kind);
+  if (cur) return cur === 'loading' || cur === 'err' ? null : cur;
+  _convRobotCache.set(kind, 'loading');
+  _convGltfLoader.load(`/models/robot-${kind}.glb`, (gltf) => {
+    const root = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+    if (!root) { _convRobotCache.set(kind, 'err'); return; }
+    root.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(root);
+    const sz = new THREE.Vector3(), ctr = new THREE.Vector3();
+    bb.getSize(sz); bb.getCenter(ctr);
+    const wrap = new THREE.Group();
+    root.position.set(-ctr.x, -bb.min.y, -ctr.z);
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = true; o.receiveShadow = true;
+      if (o.geometry) o.geometry.userData.keep = true;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (!m) continue;
+        m.userData.keep = true;
+        for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) {
+          if (m[k]) m[k].userData.keep = true;
+        }
+      }
+    });
+    wrap.add(root);
+    _convRobotCache.set(kind, { scene: wrap, h: Math.max(0.25, sz.y) });
+    if (capitalConv.botsGrp) { capitalConv.key = ''; syncCapitalConveyor(); }
+  }, undefined, () => {
+    _convRobotCache.set(kind, 'err');
+  });
+  return null;
+}
+function tintConvRobotMaterial(mat, baseCol) {
+  const m = mat.clone();
+  m.userData.keep = false;
+  const rawName = (m.name || '').split('.')[0];
+  if (rawName === 'Armor') {
+    m.color.copy(baseCol);
+    m.metalness = 0.45; m.roughness = 0.30;
+  } else if (rawName === 'Trim') {
+    m.color.copy(baseCol).lerp(new THREE.Color('#ffffff'), 0.36);
+    m.metalness = 0.72; m.roughness = 0.24;
+  } else if (rawName === 'DarkMetal') {
+    m.color.set('#1e293b').lerp(baseCol, 0.14);
+    m.metalness = 0.76; m.roughness = 0.36;
+  } else if (rawName === 'VisorGlow') {
+    const vc = baseCol.clone().lerp(new THREE.Color('#e0f2fe'), 0.24);
+    m.color.copy(vc); m.emissive.copy(vc); m.emissiveIntensity = 2.4; m.roughness = 0.18;
+  } else if (rawName === 'CoreGlow') {
+    m.color.copy(baseCol); m.emissive.copy(baseCol); m.emissiveIntensity = 2.6; m.roughness = 0.18;
+  }
+  return m;
+}
+function mountConvRobot(kind, colHex) {
+  const entry = ensureConvRobot(kind);
+  const targetH = kind === 'mech' ? 1.65 : kind === 'drone' ? 1.20 : 1.35;
+  const hoverY = kind === 'drone' ? 0.22 : 0;
+  if (entry) {
+    const inst = entry.scene.clone(true);
+    const baseCol = new THREE.Color(colHex);
+    inst.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      o.castShadow = true; o.receiveShadow = true;
+      o.material = Array.isArray(o.material)
+        ? o.material.map((m) => tintConvRobotMaterial(m, baseCol))
+        : tintConvRobotMaterial(o.material, baseCol);
+    });
+    const s = targetH / entry.h;
+    inst.scale.setScalar(s);
+    inst.position.y = 0.18 + hoverY;
+    return { node: inst, topY: 0.18 + hoverY + targetH };
+  }
+  // Clean sculpted fallback while .glb streams in
+  const fb = new THREE.Group();
+  const armorMat = std(colHex, { metal: 0.45, rough: 0.28 });
+  const darkMat = std('#1e293b', { metal: 0.72, rough: 0.34 });
+  const visorMat = glow(colHex, 2.4);
+  const body = new THREE.Mesh(rbox(0.64, 0.78, 0.50, 0.12, 2), armorMat);
+  body.position.y = 0.58; body.castShadow = true; fb.add(body);
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.11), visorMat);
+  core.position.set(0, 0.62, 0.27); fb.add(core);
+  for (const sx of [-0.40, 0.40]) {
+    const pod = new THREE.Mesh(rbox(0.16, 0.34, 0.26, 0.05, 2), darkMat);
+    pod.position.set(sx, 0.78, 0); pod.castShadow = true; fb.add(pod);
+  }
+  const head = new THREE.Mesh(rbox(0.50, 0.38, 0.44, 0.10, 2), std('#e2e8f0', { metal: 0.38, rough: 0.24 }));
+  head.position.y = 1.18; head.castShadow = true; fb.add(head);
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.12, 0.06), visorMat);
+  visor.position.set(0, 1.20, 0.21); fb.add(visor);
+  fb.position.y = 0.18 + hoverY;
+  return { node: fb, topY: 0.18 + hoverY + 1.42 };
+}
 function buildCapitalConveyor(H, grp) {
   const cx = H.center.x, cz = H.center.y - 12;
   const g = new THREE.Group(); g.position.set(cx, 0, cz);
-  const deck = new THREE.Mesh(rbox(CONV_LEN + 0.8, 0.72, CONV_W + 0.6, 0.12, 2), std('#1e293b', { metal: 0.55, rough: 0.35 }));
-  deck.position.y = 0.40; deck.castShadow = deck.receiveShadow = true; g.add(deck);
+  const steelMat = std('#334155', { metal: 0.74, rough: 0.32 });
+  const chassisMat = std('#1e293b', { metal: 0.66, rough: 0.30 });
+  const darkSteel = std('#0f172a', { metal: 0.80, rough: 0.28 });
+  const chromeMat = std('#94a3b8', { metal: 0.84, rough: 0.22 });
+
+  // Stepped brushed-steel foundation plinth (no coplanar overlap)
+  const plinth1 = new THREE.Mesh(rbox(CONV_LEN + 2.2, 0.24, CONV_W + 1.8, 0.06, 2), steelMat);
+  plinth1.position.y = 0.12; plinth1.castShadow = plinth1.receiveShadow = true; g.add(plinth1);
+  const plinth2 = new THREE.Mesh(rbox(CONV_LEN + 1.4, 0.22, CONV_W + 1.1, 0.06, 2), std('#475569', { metal: 0.76, rough: 0.30 }));
+  plinth2.position.y = 0.35; plinth2.castShadow = plinth2.receiveShadow = true; g.add(plinth2);
+
+  // Beveled industrial chassis + structural side ribs
+  const deck = new THREE.Mesh(rbox(CONV_LEN + 0.6, 0.34, CONV_W + 0.5, 0.08, 2), chassisMat);
+  deck.position.y = 0.61; deck.castShadow = deck.receiveShadow = true; g.add(deck);
+  for (let rx = -9; rx <= 9; rx += 3) {
+    for (const sz of [-CONV_W / 2 - 0.28, CONV_W / 2 + 0.28]) {
+      const rib = new THREE.Mesh(rbox(0.24, 0.42, 0.14, 0.03, 1), darkSteel);
+      rib.position.set(rx, 0.56, sz); rib.castShadow = true; g.add(rib);
+    }
+  }
+
+  // Scrolling conveyor belt (sits cleanly 4 cm above chassis top 0.78)
   const bt = TEX.belt.clone(); bt.wrapS = bt.wrapT = THREE.RepeatWrapping; bt.repeat.set(10, 1.5); bt.needsUpdate = true;
   capitalConv.beltTex = bt;
-  const belt = new THREE.Mesh(new THREE.BoxGeometry(CONV_LEN, 0.08, CONV_W - 0.35), new THREE.MeshStandardMaterial({ map: bt, roughness: 0.45, metalness: 0.25 }));
-  belt.position.y = 0.80; belt.receiveShadow = true; g.add(belt);
-  for (const sz of [-CONV_W / 2 - 0.1, CONV_W / 2 + 0.1]) {
-    const rail = new THREE.Mesh(rbox(CONV_LEN + 0.6, 0.14, 0.14, 0.04, 2), glow('#38bdf8', 1.8));
-    rail.position.set(0, 0.88, sz); g.add(rail);
-  }
-  for (const ax of [-CONV_LEN / 2, CONV_LEN / 2]) {
-    for (const az of [-CONV_W / 2 - 0.15, CONV_W / 2 + 0.15]) {
-      const post = new THREE.Mesh(rbox(0.32, 3.6, 0.32, 0.06, 2), std('#0f172a', { metal: 0.7, rough: 0.3 }));
-      post.position.set(ax, 1.8, az); post.castShadow = true; g.add(post);
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(CONV_LEN, 0.08, CONV_W - 0.38), new THREE.MeshStandardMaterial({ map: bt, roughness: 0.45, metalness: 0.25 }));
+  belt.position.y = 0.82; belt.receiveShadow = true; g.add(belt);
+
+  // Rotating cylinder roller drums at both ends (x = ±10.2)
+  capitalConv.rollers = [];
+  for (const ex of [-10.2, 10.2]) {
+    const drumGrp = new THREE.Group();
+    drumGrp.position.set(ex, 0.63, 0);
+    const drum = new THREE.Mesh(cyl(0.22, 0.22, CONV_W - 0.22, 20), chromeMat);
+    drum.rotation.x = Math.PI / 2; drum.castShadow = true; drumGrp.add(drum);
+    for (let k = 0; k < 6; k++) {
+      const ang = (k / 6) * Math.PI * 2;
+      const bar = new THREE.Mesh(rbox(0.045, 0.045, CONV_W - 0.26, 0.01, 1), darkSteel);
+      bar.position.set(Math.cos(ang) * 0.22, Math.sin(ang) * 0.22, 0);
+      bar.rotation.z = ang;
+      drumGrp.add(bar);
     }
-    const bar = new THREE.Mesh(rbox(0.38, 0.36, CONV_W + 0.7, 0.08, 2), std('#1e293b', { metal: 0.6, rough: 0.3 }));
-    bar.position.set(ax, 3.55, 0); bar.castShadow = true; g.add(bar);
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, CONV_W + 0.4), glow('#facc15', 2.1));
-    strip.position.set(ax, 3.35, 0); g.add(strip);
+    g.add(drumGrp);
+    capitalConv.rollers.push(drumGrp);
+    // Bearing pillow blocks & axle caps
+    for (const sz of [-CONV_W / 2 - 0.12, CONV_W / 2 + 0.12]) {
+      const cap = new THREE.Mesh(rbox(0.46, 0.44, 0.22, 0.05, 2), darkSteel);
+      cap.position.set(ex, 0.63, sz); cap.castShadow = true; g.add(cap);
+      const hub = new THREE.Mesh(cyl(0.10, 0.10, 0.06, 14), glow('#38bdf8', 1.8));
+      hub.rotation.x = Math.PI / 2; hub.position.set(ex, 0.63, sz + Math.sign(sz) * 0.12); g.add(hub);
+    }
   }
+
+  // Translucent glass safety side-shields + pulsing neon status rails
+  const railMat = new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#38bdf8', emissiveIntensity: 1.8, roughness: 0.25, metalness: 0.2 });
+  capitalConv.railMat = railMat;
+  const glassMat = new THREE.MeshStandardMaterial({ color: '#bae6fd', roughness: 0.12, metalness: 0.18, transparent: true, opacity: 0.26, depthWrite: false });
+  for (const sz of [-CONV_W / 2 - 0.14, CONV_W / 2 + 0.14]) {
+    const rail = new THREE.Mesh(rbox(CONV_LEN + 0.4, 0.10, 0.11, 0.03, 2), railMat);
+    rail.position.set(0, 0.90, sz); g.add(rail);
+    const shield = new THREE.Mesh(new THREE.BoxGeometry(CONV_LEN - 0.4, 0.56, 0.04), glassMat);
+    shield.position.set(0, 1.25, sz); g.add(shield);
+    const capRail = new THREE.Mesh(rbox(CONV_LEN - 0.2, 0.06, 0.09, 0.02, 2), chromeMat);
+    capRail.position.set(0, 1.56, sz); g.add(capRail);
+    for (const sx of [-8, -4, 0, 4, 8]) {
+      const clamp = new THREE.Mesh(rbox(0.11, 0.68, 0.11, 0.02, 1), darkSteel);
+      clamp.position.set(sx, 1.24, sz); clamp.castShadow = true; g.add(clamp);
+    }
+  }
+
+  // Curved overhead steel gantry arches (TorusGeometry half-arches at x = -10, 0, +10)
+  capitalConv.beacons = [];
+  const archR = CONV_W / 2 + 0.55;
+  const archBaseY = 2.24;
+  for (const ax of [-10, 0, 10]) {
+    const accentHex = ax === 0 ? '#38bdf8' : '#facc15';
+    for (const az of [-archR, archR]) {
+      const post = new THREE.Mesh(rbox(0.42, 2.02, 0.42, 0.06, 2), darkSteel);
+      post.position.set(ax, 1.25, az); post.castShadow = true; g.add(post);
+      const collar = new THREE.Mesh(rbox(0.50, 0.14, 0.50, 0.03, 1), chromeMat);
+      collar.position.set(ax, archBaseY, az); g.add(collar);
+    }
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(archR, 0.16, 12, 36, Math.PI), steelMat);
+    arch.rotation.y = Math.PI / 2;
+    arch.position.set(ax, archBaseY, 0);
+    arch.castShadow = true; g.add(arch);
+
+    const innerNeon = new THREE.Mesh(new THREE.TorusGeometry(archR - 0.18, 0.035, 8, 36, Math.PI), glow(accentHex, 2.0));
+    innerNeon.rotation.y = Math.PI / 2;
+    innerNeon.position.set(ax, archBaseY, 0);
+    g.add(innerNeon);
+
+    // Glowing overhead spotlight housings beneath the arch crown
+    const crownY = archBaseY + archR;
+    for (const lz of [-0.72, 0.72]) {
+      const housing = new THREE.Mesh(cyl(0.13, 0.18, 0.22, 14), darkSteel);
+      housing.position.set(ax, crownY - 0.28, lz);
+      housing.rotation.x = lz > 0 ? 0.22 : -0.22;
+      housing.castShadow = true; g.add(housing);
+      const lens = new THREE.Mesh(cyl(0.15, 0.15, 0.04, 14), glow('#fef08a', 2.4));
+      lens.position.y = -0.12;
+      housing.add(lens);
+    }
+
+    // Animated beacon dome on top of arch crown
+    const bBase = new THREE.Mesh(cyl(0.18, 0.22, 0.10, 16), darkSteel);
+    bBase.position.set(ax, crownY + 0.18, 0); g.add(bBase);
+    const bMat = new THREE.MeshStandardMaterial({ color: accentHex, emissive: accentHex, emissiveIntensity: 2.2, roughness: 0.2, metalness: 0.15 });
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), bMat);
+    dome.position.set(ax, crownY + 0.23, 0); g.add(dome);
+    const bRing = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.022, 8, 20), glow(accentHex, 1.9));
+    bRing.rotation.x = Math.PI / 2;
+    bRing.position.set(ax, crownY + 0.28, 0); g.add(bRing);
+    capitalConv.beacons.push({ mat: bMat, ring: bRing });
+  }
+
   const sign = textSprite('🤖 GLOBAL ROBOT CONVEYOR · PRESS F TO HIRE', { color: '#7dd3fc', size: 72, scale: 3.1, bill: true, bg: 'rgba(15,23,42,.86)' });
-  sign.position.set(0, 4.9, 0); g.add(sign);
+  sign.position.set(0, 5.45, 0); g.add(sign);
   const botsGrp = new THREE.Group(); g.add(botsGrp);
   grp.add(g);
   capitalConv.grp = g; capitalConv.botsGrp = botsGrp; capitalConv.key = '';
@@ -2055,18 +2251,29 @@ function syncCapitalConveyor() {
   for (let i = 0; i < offers.length; i++) {
     const o = offers[i], col = RAR_COL[o.rarity] || '#38bdf8';
     const bg = new THREE.Group();
-    const base = new THREE.Mesh(cyl(0.55, 0.62, 0.14, 18), std('#0f172a', { metal: 0.7, rough: 0.3 }));
-    base.position.y = 0.07; bg.add(base);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.045, 8, 24), glow(col, 2.2));
-    ring.rotation.x = Math.PI / 2; ring.position.y = 0.15; bg.add(ring);
-    const body = new THREE.Mesh(rbox(0.68, 0.82, 0.56, 0.12, 2), std(col, { metal: 0.45, rough: 0.28 }));
-    body.position.y = 0.68; body.castShadow = true; bg.add(body);
-    const head = new THREE.Mesh(rbox(0.52, 0.42, 0.46, 0.1, 2), std('#e2e8f0', { metal: 0.35, rough: 0.25 }));
-    head.position.y = 1.32; head.castShadow = true; bg.add(head);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.06), glow('#38bdf8', 2.4));
-    visor.position.set(0, 1.34, 0.22); bg.add(visor);
+
+    // Illuminated circular hover-pallet with glowing rarity ring
+    const palletBase = new THREE.Mesh(cyl(0.58, 0.66, 0.10, 24), std('#0f172a', { metal: 0.78, rough: 0.28 }));
+    palletBase.position.y = 0.05; palletBase.castShadow = palletBase.receiveShadow = true; bg.add(palletBase);
+    const palletDeck = new THREE.Mesh(cyl(0.48, 0.52, 0.06, 24), std('#334155', { metal: 0.68, rough: 0.32 }));
+    palletDeck.position.y = 0.13; palletDeck.receiveShadow = true; bg.add(palletDeck);
+    const corePad = new THREE.Mesh(cyl(0.36, 0.36, 0.02, 24), glow(col, 1.55));
+    corePad.position.y = 0.17; bg.add(corePad);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.60, 0.045, 10, 32), glow(col, 2.3));
+    ring.rotation.x = Math.PI / 2; ring.position.y = 0.14; bg.add(ring);
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
+      const pod = new THREE.Mesh(cyl(0.06, 0.08, 0.06, 10), glow(col, 1.8));
+      pod.position.set(Math.cos(a) * 0.54, 0.03, Math.sin(a) * 0.54); bg.add(pod);
+    }
+
+    // Mount sculpted Blender .glb robot (or fallback while loading)
+    const kind = getConvRobotKind(o.rarity);
+    const mounted = mountConvRobot(kind, col);
+    bg.add(mounted.node);
+
     const lbl = textSprite(`${o.icon || '🤖'} ${o.name} · $${fmt(o.cost || 0)}`, { color: col, size: 52, scale: 0.95, bill: true, bg: 'rgba(15,23,42,.85)' });
-    lbl.position.y = 2.15; bg.add(lbl);
+    lbl.position.y = mounted.topY + 0.44; bg.add(lbl);
     capitalConv.botsGrp.add(bg);
     capitalConv.bots.push({ g: bg, phase: i / n });
   }
@@ -2074,11 +2281,22 @@ function syncCapitalConveyor() {
 function updateCapitalConveyor(dt, t) {
   if (!capitalConv.grp) return;
   if (capitalConv.beltTex) capitalConv.beltTex.offset.x = (capitalConv.beltTex.offset.x - dt * 0.55) % 1;
+  for (let i = 0; i < capitalConv.rollers.length; i++) {
+    capitalConv.rollers[i].rotation.z -= dt * 2.6;
+  }
+  if (capitalConv.railMat) {
+    capitalConv.railMat.emissiveIntensity = 1.45 + Math.sin(t * 2.6) * 0.55;
+  }
+  for (let i = 0; i < capitalConv.beacons.length; i++) {
+    const b = capitalConv.beacons[i];
+    b.mat.emissiveIntensity = 1.55 + Math.sin(t * 4.2 + i * 2.1) * 0.95;
+    b.ring.rotation.y = t * 2.4 + i;
+  }
   const span = CONV_LEN - 2.4;
   for (let i = 0; i < capitalConv.bots.length; i++) {
     const b = capitalConv.bots[i];
     const u = ((t * 0.055 + b.phase) % 1);
-    b.g.position.set(-span / 2 + u * span, 0.85 + Math.sin(t * 2.8 + i) * 0.06, 0);
+    b.g.position.set(-span / 2 + u * span, 0.88 + Math.sin(t * 2.8 + i) * 0.05, 0);
     b.g.rotation.y = Math.sin(t * 1.4 + i) * 0.25;
   }
 }
