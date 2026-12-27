@@ -273,6 +273,7 @@ export function createCosmeticsKit(THREE, D) {
 
   function handParts(g, h, mat, _skin, side) {
     const kind = h && h.kind;
+    g.userData.skin = _skin; if (D.bodyModels && D.bodyModels.hand(g, h, mat, side, D)) return;   /* 🧍 the Blender hand (bodyglb.js) */
     const add = (geo, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
       const o = new THREE.Mesh(geo, m);
       o.position.set(x, y, z);
@@ -2355,7 +2356,8 @@ export function createCosmeticsKit(THREE, D) {
   function dressShoe(knee, shoes, mShoe, mSole, side, put) {
     const soleMat = shoes.style === 'lightup' ? glow(shoes.col, 2.4) : mSole;
 
-    if (shoes.style === 'boots') {
+    if (D.bodyModels && D.bodyModels.M) { /* 🧍 the shoe itself is a Blender part (bodyglb.js); only the moving extras below are added */ }
+    else if (shoes.style === 'boots') {
       // Sculpted tall combat/work boot with rounded toe cap, collar cuff & lug sole
       put(knee, cyl(0.096, 0.102, 0.21, 18), mShoe, 0.0, -0.30, 0);
       put(knee, new THREE.TorusGeometry(0.098, 0.022, 10, 20), std('#1e293b', { rough: 0.72 }), 0.0, -0.20, 0).rotation.x = Math.PI / 2;

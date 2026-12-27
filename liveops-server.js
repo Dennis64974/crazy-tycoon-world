@@ -34,6 +34,7 @@ module.exports = function makeLiveOps(ctx) {
     p.keys[kind] = (Number(p.keys[kind]) || 0) + n;
   }
 
+  const rewardCash = ctx && typeof ctx.rewardCash === 'function' ? ctx.rewardCash : null;   // (p, fixed, secs) => cash scaled to tower income
   function grantReward(p, reward) {
     if (!p || !reward || typeof reward !== 'object') return;
     if (typeof reward.cash === 'number' && Number.isFinite(reward.cash) && reward.cash > 0) {
@@ -250,6 +251,7 @@ module.exports = function makeLiveOps(ctx) {
     p.lastDaily = p.liveOps.lastDay;
 
     if (res.changed && res.reward) {
+      if (rewardCash) res.reward = { ...res.reward, cash: rewardCash(p, res.reward.cash, res.reward.cash / 10) };
       grantReward(p, res.reward);
     }
 
@@ -399,7 +401,7 @@ module.exports = function makeLiveOps(ctx) {
       lo.clocks[id].lastClaimAt = tNow;
       lo.clocks[id].claims += 1;
 
-      const reward = entry.reward;
+      const reward = rewardCash ? { ...entry.reward, cash: rewardCash(s.p, entry.reward.cash, entry.reward.cash / 10) } : entry.reward;
       grantReward(s.p, reward);
 
       if (toast) {

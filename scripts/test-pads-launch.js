@@ -407,7 +407,7 @@ try {
     // Verify ALL game progress was erased
     assert.strictEqual(p.floors, 1);
     assert.deepStrictEqual(p.machines, []);
-    assert.strictEqual(p.cash, 500);
+    assert.strictEqual(p.cash, 100);
     assert.strictEqual(p.lifetime, 0);
     assert.strictEqual(p.net, 0);
     assert.strictEqual(p.stars, 0);

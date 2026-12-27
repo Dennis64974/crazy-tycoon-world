@@ -5,6 +5,7 @@
 // join, max-4, solo path, 24h expiry, tiered claims & anti-duplicate), Achievement Polish +35% cap,
 // and old-save compatibility.
 const assert = require('assert');
+process.env.SOCIAL_TEST = '1';   // 🤝 FUN-E: coopContribute is test-only now (real progress comes from play)
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
@@ -141,7 +142,7 @@ check('calcExpeditionRewards scales with biome, duration, and teamPower determin
   assert(r4h.cash > r15.cash * 10, '4h should pay substantially more cash than 15m');
   assert(rVoid.shards > r4h.shards, 'void sector should pay more shards than magma');
   assert(rVoid.robotXp > r15.robotXp, 'void 4h should award more Robot XP');
-  assert.strictEqual(rVoid.keyKind, 'epic');
+  assert.strictEqual(rVoid.keyKind, 'legendary');
 });
 
 check('B11 Achievement Polish Multiplier scales cleanly and caps strictly at +35% (1.35)', () => {
@@ -268,6 +269,8 @@ check('R&D Tech Tree: prereq gating, sample deduction, anti-duplicate, and full 
   // Verify aggregated effects
   const fx = emp.rdEffects(p);
   assert.strictEqual(fx.elevatorSpeedMult, 1.35);
+  assert.strictEqual(fx.refocusCostMult, 0.5, 'Turbo Elevator halves focus/way changes');
+  assert.strictEqual(fx.padIncomeMult, 1.05, 'Auto-Collector: +5% pad income');
   assert.strictEqual(fx.mergeCashDiscount, 0.20);
   assert.strictEqual(fx.expeditionSpeedMult, 1.15);
   assert.strictEqual(fx.globalValueMult, 1.15);
@@ -355,6 +358,16 @@ check('Expeditions: blocks equipped/missing/busy robots, blocks early & double c
   assert.strictEqual(p.empire.expeditions.length, 1);
 });
 
+check('FUN-I: the preview matches what a claim pays (±8%), scales with income and mine rank; me.exp counts trips', () => {
+  let t = 1e12; const rate = 1e6, mk = makeEmpire({ now: () => t, rng: () => 0.5, send() {}, err(s, x) { throw new Error(x); }, toast() {}, giveKey() {}, rankCost: () => 50000, rewardCash: (p, f, secs) => Math.round(Math.max(f, rate * secs)) });
+  for (const b of EMPIRE.BIOMES) {
+    const p = { id: 'x', cash: 0, dust: 0, mine: { shards: 0 }, robots: { equipped: [], inv: [1, 2, 3, 4].map((i) => ({ uid: 'q' + i, id: 'tower_marshal', tier: 1 })) } }, s = { p };
+    mk.handlers.expStart(s, { biomeId: b.id, durationKey: '1h', robotUids: ['q1', 'q2', 'q3', 'q4'] }); const ex = p.empire.expeditions[0], pv = EMPIRE.expeditionPreview(b.id, '1h', ex.teamPower, 50000);
+    assert.strictEqual(mk.meOf(p).n, 1); assert.strictEqual(mk.meOf(p).ready, 0); t += 3600e3; assert.strictEqual(mk.meOf(p).ready, 1);
+    mk.handlers.expClaim(s, { expId: ex.expId }); assert.ok(Math.abs(p.cash / (rate * pv.cashSecs) - 1) < 0.01, b.id + ' cash'); assert.ok(Math.abs(p.mine.shards / pv.shards - 1) < 0.02, b.id + ' shards ' + p.mine.shards + ' ' + pv.shards); assert.ok(Math.abs(p.dust / pv.dust - 1) < 0.02);
+  }
+});
+
 check('R&D robot_merge_discount shortens expedition duration by 15% speed boost', () => {
   const m = makeMockCtx();
   const emp = makeEmpire(m.ctx);
@@ -421,7 +434,7 @@ check('Co-Op Contracts: create, join up to 4 (reject 5th), contribute, tiered cl
   }
   assert.strictEqual(players[0].keys.common, 1);
   assert.strictEqual(players[0].keys.rare, 1);
-  assert.strictEqual(players[0].keys.epic, 1);
+  assert.strictEqual(players[0].keys.legendary, 1);
   assert.strictEqual(players[0].dust, 25 + 50 + 90);
   assert.strictEqual(players[0].stars, 0 + 1 + 3);
 
@@ -463,7 +476,7 @@ check('Co-Op Solo Path: blocks external joins, completes all 3 tiers solo, respe
   emp.handlers.coopClaim(sSolo, { tierIdx: 2 });
   assert.strictEqual(m.errs.length, 0);
   assert.strictEqual(soloP.stars, 2);
-  assert.strictEqual(soloP.keys.epic, 1);
+  assert.strictEqual(soloP.keys.rare, 2);
 
   // Advance 24h -> contract expires, further contributions rejected, but player can start a new contract
   m.advance(EMPIRE.COOP_DURATION_MS + 1000);
@@ -490,5 +503,38 @@ check('empireState reports polishMult, samples, rdEffects, expeditions, and coop
   assert.strictEqual(emp.polishMult(p), 1.10);
 });
 
+// FUN-F: robots away on an Expedition can't be merged or equipped; R&D Robot Merge Discount cuts slot fees by 20%.
+{
+  const makeRobots = require(path.join(ROOT, 'robots-server.js'));
+  const out = [];
+  const rb = makeRobots({ send: (s, m) => out.push(m), err: (s, t) => out.push({ err: t }), toast: () => {} });
+  const mk = () => { const p = { cash: 0, robots: ROBOTS.newRobots(), empire: { expeditions: [], rd: {} } }; rb.ensure(p); return p; };
+  const id = ROBOTS.CATALOG[0].id;
+  check('FUN-F: robots on an expedition are not merged', () => {
+    const p = mk(); p.robots.inv = [1, 2, 3].map((n) => ({ uid: 'u' + n, id, tier: 1 })); p.robots.equipped = [];
+    p.empire.expeditions.push({ expId: 'e1', robotUids: ['u1'], claimed: false });
+    rb.handlers.roboMerge({ p }, { id, tier: 1 });
+    assert.strictEqual(p.robots.inv.length, 3, 'busy robot was merged');
+    rb.handlers.roboMerge({ p }, { all: true });
+    assert.strictEqual(p.robots.inv.length, 3, 'merge-all consumed a busy robot');
+    p.empire.expeditions[0].claimed = true; rb.handlers.roboMerge({ p }, { id, tier: 1 });
+    assert.strictEqual(p.robots.inv.length, 1, 'merge works once the expedition is over');
+  });
+  check('FUN-F: Equip Best skips robots on an expedition', () => {
+    const p = mk(); p.robots.inv = [{ uid: 'a', id, tier: 3 }, { uid: 'b', id, tier: 1 }]; p.robots.equipped = [];
+    p.empire.expeditions.push({ expId: 'e2', robotUids: ['a'], claimed: false });
+    rb.handlers.roboEquipBest({ p }, {});
+    assert.ok(!p.robots.equipped.includes('a'), 'busy robot equipped');
+  });
+  check('FUN-F: Robot Merge Discount node cuts the slot fee by 20%', () => {
+    const p1 = mk(), p2 = mk(); p2.empire.rd = { drone_radar: true, robot_merge_discount: true };
+    p1.padProto = null; p2.padProto = null; rb.ensure(p1); rb.ensure(p2);
+    const big = 1e15; p1.padProto = require(path.join(ROOT, 'shared', 'pads.js')).newProto(Date.now()); p2.padProto = require(path.join(ROOT, 'shared', 'pads.js')).newProto(Date.now());
+    p1.padProto.cash = big; p2.padProto.cash = big;
+    rb.handlers.roboUnlockSlot({ p: p1 }); rb.handlers.roboUnlockSlot({ p: p2 });
+    const c1 = big - p1.padProto.cash, c2 = big - p2.padProto.cash;
+    assert.ok(c1 > 0 && Math.abs(c2 - c1 * 0.8) <= 1, `fees ${c1} vs ${c2}`);
+  });
+}
 console.log(`\nDone: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

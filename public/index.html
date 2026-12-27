@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
   <title>Crazy Tycoon World · free multiplayer tycoon game in your browser</title>
-  <meta name="description" content="Crazy Tycoon World is a free multiplayer tycoon game that runs in your browser. Build a tower of conveyor lines, dig your own prison mine, and play in one shared world with other players. No download, no payments.">
+  <meta name="description" content="Crazy Tycoon World is a free multiplayer tycoon game that runs in your browser. Build a tower of conveyor lines, dig your own mine 400 m deep, and play in one shared world with other players. No download, no payments.">
   <meta name="theme-color" content="#0b1222">
   <link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/icon.png"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta property="og:title" content="Crazy Tycoon World">
@@ -121,14 +121,16 @@
       <button data-act="prestige" title="Permanent perks (Prestige Shop)"><i><img src="ui/icons/perks.png" alt="🌟" draggable="false"></i>Perks<kbd>K</kbd></button>
       <span class="tb-sep"></span>
       <div class="tb-travel" id="tbTravelWrap">
-        <button id="tbTravel" class="tb-trig" title="Go somewhere: mine, Basement, parkour, Great Works, raids (number keys 1-8)"><i class="tb-svg">🧭</i>Travel</button>
+        <button id="tbTravel" class="tb-trig" title="Go somewhere: mine, Basement, parkour, Great Works, raids (number keys 1-8)"><i class="tb-svg">🧭</i>Travel<span class="dotc hidden" id="travelDot"></span></button>
         <div class="tb-pop" id="tbPop">
+          <button data-act="home" title="Back to your tower, from anywhere"><i class="tb-svg">🏠</i>My Tower<kbd>1</kbd></button>
           <button data-act="mine" title="Your mine"><i><img src="ui/icons/mine.png" alt="⛏️" draggable="false"></i>Mine<kbd>2</kbd></button>
           <button data-act="basement" title="The Basement shooter"><i><img src="ui/icons/basement.png" alt="🔫" draggable="false"></i>Basement<kbd>3</kbd></button>
           <button data-act="purr" title="Purr Tycoon: pet the cat, adopt units, catch Golden Laser Dots"><i class="tb-svg">🐱</i>Purr<kbd>4</kbd></button>
           <button data-act="pkr" title="Parkour: worlds of courses, time trials and the Endless Spire; unlock moves (menu: I)"><i><img src="ui/icons/run.png" alt="🏃" draggable="false"></i>Run<kbd>8</kbd></button>
           <button data-act="works" title="Great Works of the Capital"><i><img src="ui/icons/works.png" alt="🏛️" draggable="false"></i>Works<kbd>L</kbd></button>
-          <button data-act="raid" title="Raids: your laser door, blaster and cash crates"><i><img src="ui/icons/raid.png" alt="⚔️" draggable="false"></i>Raid</button>
+          <button data-act="raid" title="Raids: your laser door, blaster and cash crates"><i><img src="ui/icons/raid.png" alt="⚔️" draggable="false"></i>Raid<span class="dotc hidden" id="raidDot"></span></button>
+          <button data-act="exped" title="Expeditions: send spare robots out for cash, Shards, Dust and keys"><i class="tb-svg">🗺️</i>Explore<span class="dotc hidden" id="expDot"></span></button>
         </div>
       </div>
       <span class="tb-sep"></span>
@@ -136,6 +138,7 @@
       <button data-act="style" title="Your look and tower cosmetics"><i><img src="ui/icons/style.png" alt="🧍" draggable="false"></i>Style<kbd>G</kbd></button>
       <button data-act="profile" title="Level, daily quests, achievements, stats"><i><img src="ui/icons/profile.png" alt="⭐" draggable="false"></i>Profile<kbd>P</kbd></button>
       <button data-act="guild" title="Guilds"><i><img src="ui/icons/guild.png" alt="🛡️" draggable="false"></i>Guild<kbd>O</kbd></button>
+      <button data-act="links" title="Everything connects: what every mode gives you + the R&D Lab"><i class="tb-svg">🔗</i>Links<kbd>Y</kbd></button>
       <span class="tb-sep"></span>
       <button data-act="ranks" title="Leaderboards"><i><img src="ui/icons/ranks.png" alt="🏆" draggable="false"></i>Ranks<kbd>Tab</kbd></button>
       <button data-act="map" title="World map"><i><img src="ui/icons/map.png" alt="🌍" draggable="false"></i>Map<kbd>M</kbd></button>
@@ -185,7 +188,7 @@
       <div class="login-news"><div class="ln-h">📰 What's new</div><div id="loginNews"></div></div>
       <div class="feat">
         <div><b>🏙️ Tower tycoon</b>Fill floor after floor with conveyor lines, upgrade every machine and climb through 51 floor sets. Your tower keeps earning while you're away.</div>
-        <div><b>⛏️ Prison mine</b>Your own private mine: rank up A to Z, prestige, enchant your pickaxe, run contracts and chase Ore Rushes.</div>
+        <div><b>⛏️ The Mine</b>Your own shaft, 8 strata deep: dig up ore, sell it, buy better drills and crack the Core Heart at 400 m.</div>
         <div><b>🌍 One shared world</b>Build the Great Works together, fight the World Boss and join world events with everyone online.</div>
         <div><b>🧍 Make it yours</b>Hundreds of cosmetics for your character and your tower, earned from crates and bought as you climb.</div>
       </div>
@@ -194,6 +197,7 @@
   </div>
 
   <script src="/shared/game.js"></script>
+  <script src="/shared/discover.js"></script>
   <script src="/shared/raid.js"></script>
   <script src="/shared/prison.js"></script>
   <script src="/shared/parkour.js"></script>
@@ -206,6 +210,11 @@
   <script src="/shared/challenges.js"></script>
   <script src="/shared/mine.js"></script>
   <script src="/shared/skyline.js"></script>
+  <script src="/shared/fever.js"></script>
+  <script src="/shared/lucky.js"></script>
+  <script src="/shared/mastery.js"></script>
+  <script src="/shared/world-events.js"></script>
+  <script src="/shared/guild-wars.js"></script>
   <script type="module" src="icons.js"></script>
   <script type="module" src="client.js"></script>
 </body>

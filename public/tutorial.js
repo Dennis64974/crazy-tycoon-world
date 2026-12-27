@@ -248,8 +248,9 @@ function ensureBannerCss() {
       padding: 7px 10px;
     }
     @media (orientation: portrait) {
-      body.touch #tutBanner { top: 118px; }
+      body.touch #tutBanner { top: 276px; }   /* FUN-F: below the scaled stats panel (it ends ~263px) instead of over it */
     }
+    body:has(#modal:not(.hidden)) #tutBanner { display: none; }   /* FUN-F: never on top of an open menu */
   `;
   document.head.appendChild(style);
 }

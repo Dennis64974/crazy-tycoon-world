@@ -26,7 +26,7 @@ let passed = 0; const ok = (c, msg) => { assert.ok(c, msg); passed++; };
   r.n = [10, 5]; const b0 = P.basePps(r); r.aura = 'plenty'; ok(Math.abs(P.basePps(r) / b0 - 1.1) < 1e-9, 'plenty aura +10%');
   r.at.push('o1', 'g1'); ok(Math.abs(P.offBonus(r) - 0.1) < 1e-12 && Math.abs(P.goldLife(r) / P.GOLD.life - 1.05) < 1e-9, 'offline + gold nodes');
   const g = P.goldGap(() => 0, r); ok(Math.abs(g - P.GOLD.min / 1.05) < 1e-6, 'gold gap shorter');
-  ok(G.purrTowerMult({ purr: { pl: 9 } }) === 1 && Math.abs(G.purrTowerMult({ purr: { pl: 25 } }) - 1.01) < 1e-12 && G.purrTowerMult({ purrPl: 1e6 }) === 1.1, 'tower bonus capped');
+  ok(G.purrTowerMult({ purr: { pl: 9 } }) === 1 && Math.abs(G.purrTowerMult({ purr: { pl: 25 } }) - 1.01) < 1e-12 && G.purrTowerMult({ purrPl: 1e6 }) === 1.2, 'tower bonus capped');   // FUN-D raised the cap to 20%
   const rr = P.newPurr(0); rr.n = [1]; rr.er = 1e12; ok(P.available(rr, 'g0'), 'glob upgrades use the run total'); rr.er = 0; rr.e = 1e12; ok(!P.available(rr, 'g0'), '...not all-time');
 }
 

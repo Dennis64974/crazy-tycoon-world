@@ -12,7 +12,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const srv = spawn(process.execPath, ['server.js'], {
   cwd: ROOT,
   stdio: ['ignore', 'pipe', 'pipe'],
-  env: { ...process.env, PORT: String(PORT), SAVE_FILE: path.join(TMP, 'w.json'), DEV_CASH: '1e9', PERF_LOG: '1' }
+  env: { ...process.env, PORT: String(PORT), SAVE_FILE: path.join(TMP, 'w.json'), DEV_CASH: '1e9', LEGACY_LINES: '1', PERF_LOG: '1' }
 });
 
 let perfLines = [], errLines = [];

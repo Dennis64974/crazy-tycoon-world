@@ -313,8 +313,12 @@
   /* 🏃 Runner Mastery (Parkour, same formula as shared/parkour.js towerMult): +0.5% per star (120: +60%), +0.4% per trial medal tier,
      Endless Spire: 15% x log10(1 + best m / 50). parkour-server.js keeps p.pkr.stars / .med / .end. */
   const pkrTowerMult = (p) => { const r = p && p.pkr; return 1 + 0.005 * ((r && r.stars) || 0) + 0.004 * ((r && r.med) || 0) + 0.15 * Math.log10(1 + ((r && r.end) || 0) / 50); };
-  const purrTowerMult = (p) => { const l = (p && ((p.purr && p.purr.pl) || p.purrPl)) || 0; return 1 + Math.min(0.1, 0.005 * Math.floor(l / 10)); };   /* 🐱 +0.5% per 10 Purr prestige levels, max +10% */
+  const purrTowerMult = (p) => { const l = (p && ((p.purr && p.purr.pl) || p.purrPl)) || 0, a = (p && p.purr && p.purr.a && p.purr.a.length) || 0; return 1 + Math.min(0.2, 0.005 * Math.floor(l / 10) + 0.001 * a); };   /* 🐱 +0.5% per 10 Purr prestige levels + 0.1% per Purr achievement (FUN-D: pays from the first minutes), max +20% */
   const sideMult = (p) => 1 + (masteryMult(p.mine) - 1) + (bsmTowerMult(p) - 1) + (pkrTowerMult(p) - 1) + (purrTowerMult(p) - 1);
+  /* 🔗 FUN-B: the PAD tower gets the same side-mode bonuses (Mine, Basement, Parkour, Purr x R&D synergy), but their SUM is capped at
+     +LINK_SIDE_CAP so every mode helps and none is required. server.js linkTowerMult; shown in the 🔗 Links panel (public/links.js). */
+  const LINK_SIDE_CAP = 0.5;
+  const padSideMult = (p, purrSyn) => 1 + Math.min(LINK_SIDE_CAP, (masteryMult(p.mine) - 1) + (bsmTowerMult(p) - 1) + (pkrTowerMult(p) - 1) + (purrTowerMult(p) - 1) * (purrSyn || 1));
   const oreValue = (t, p, w) => ITEMS[t].price * (p ? valueMult(p, t, w) : 1);   /* 📊 T12: one factor per multiplier category (valueCats), w = server world buffs */
   // what the next floor costs you, with the Architect perk (server + client)
   const floorPrice = (p, f) => Math.round(TOWER.floorCost(absF(p.asc, f)) * 1);   /* Architect (cheaper floors) was removed: refunded once (archV1) */
@@ -408,8 +412,11 @@
   // Mine Mastery = every rank you have ever climbed (a prestige is worth 26 ranks). It only ever goes UP:
   // +2% tower sales per rank up to Z (+50%), then diminishing returns: P1 +60%, P10 x3, P100 x9, P1000 x33.
   const MASTERY_PER = 0.02;
-  const mineMastery = (M) => (M ? (M.prestige || 0) * 26 + (M.rank || 0) : 0);
-  const masteryMult = (M) => { const m = mineMastery(M), b = m <= 25 ? MASTERY_PER * m : 0.5 + 0.5 * Math.log10(1 + (m - 25) / 52);   /* slow growth after Z: P10 +87%, P100 +135% */ return 1 + b * (1 + 0.04 * ((M && M.pshop && M.pshop.link) || 0)); };   /* Tower Link perk grows the bonus */
+  const mineMastery = (M) => (M ? Math.max((M.prestige || 0) * 26 + (M.rank || 0), M.mp || 0) : 0);   /* M.mp: points from the dig-deeper Mine (shared/mine.js masteryPoints): 1 per 16 m, 26 per Core Prestige */
+  const mineRank = (M) => Math.max((M && M.rank) || 0, Math.min(25, (M && M.mp) || 0));
+  let MINE2 = true; const setMineV2 = (on) => { MINE2 = !!on; for (const q of QUESTS) { if (q.old === undefined) q.old = q.text; q.text = MINE2 && q.v2 ? q.v2 : q.old; } };
+  const mineTag = (M, V) => (MINE2 && V ? `${V.bestDepth || 0} m${V.prestige ? ` · P${V.prestige}` : ''}` : RANKS[M.rank] + (M.prestige ? ` P${M.prestige}` : ''));
+  const masteryMult = (M) => { const m = mineMastery(M), b = m <= 25 ? MASTERY_PER * m : 0.5 + 0.5 * Math.log10(1 + (m - 25) / 52);   /* slow growth after Z: P10 +87%, P100 +135% */ return 1 + b * (1 + 0.04 * Math.max((M && M.pshop && M.pshop.link) || 0, (M && M.mlk) || 0)); };   /* Tower Link perk grows the bonus */
   // Every rank is a new mine: its own rock (name + colour) and a featured ore that shows up far more often there.
   const MINE_THEMES = [
     ['Stone', '#7c7f86', 2], ['Cobblestone', '#6b6e75', 3], ['Sandstone', '#c9b27c', 5], ['Red Sand', '#c2703d', 4], ['Clay', '#9c6b55', 2],
@@ -495,36 +502,41 @@
   // ---------------- Quests ----------------
   // The quest chain walks a new player through every system, then keeps going for a long time
   const lvlOf = (p, k) => p.machines.reduce((a, m) => (m.k === k ? Math.max(a, m.lv || 0) : a), 0);
+  // FUN-A: pad tower progress for the objective chain (old conveyor-line checks still count for veterans)
+  const padF = (p) => (p.padProto && p.padProto.unlockedFloors) || 1;
+  const padN = (p, f) => { const fl = p.padProto && p.padProto.floors; if (!fl || typeof fl !== 'object') return 0; return f == null ? Object.values(fl).reduce((a, x) => a + ((x && Array.isArray(x.owned) && x.owned.length) || 0), 0) : ((fl[f] && Array.isArray(fl[f].owned) && fl[f].owned.length) || 0); };   /* floors is { '0': { owned } } */
+  const robN = (p) => (p.robots && Array.isArray(p.robots.inv) ? p.robots.inv.length : 0);
+  const padP = (p) => (p.padProto && p.padProto.prestige) || 0;
   const QUESTS = [
-    { text: 'Buy a second conveyor line (B, or the 🛒 console on your floor)', reward: 150, check: (p) => countOf(p.machines, 'dropper') >= 2 },
-    { text: "Upgrade a Dropper to Mk II (the 🏭 button on a line's console)", reward: 150, check: (p) => lvlOf(p, 'dropper') >= 1 },
-    { text: 'Add an Ore Upgrader to a line (the ➕ button on its console)', reward: 250, check: (p) => countOf(p.machines, 'upgrader') > 0 },
-    { text: 'Upgrade a Dropper to Mk VI: its conveyors speed up to Fast by themselves', reward: 300, check: (p) => lvlOf(p, 'belt') >= 1 },
-    { text: 'Upgrade an Export Dock (the 📦 button)', reward: 400, check: (p) => lvlOf(p, 'export') >= 1 },
-    { text: 'Own 5 conveyor lines', reward: 600, check: (p) => countOf(p.machines, 'dropper') >= 5 },
-    { text: 'Pull the ⚡ Overdrive lever on the Tower Core (middle of your ground floor, F)', reward: 500, check: (p) => (p.stats.overdrives || 0) > 0 },
-    { text: 'Visit your Prison Mine (2) and mine 30 blocks', reward: 400, check: (p) => (p.mine.mined || 0) >= 30 },
-    { text: 'Rank up your mine to B: Mine Mastery makes your tower sell for more', reward: 600, check: (p) => p.mine.rank >= 1 || p.mine.prestige > 0 },
+    { text: 'Build a working line on Floor 1: walk onto the glowing Dropper, Conveyor and Collector pads', reward: 150, check: (p) => padN(p) >= 3 || countOf(p.machines, 'dropper') >= 2 },
+    { text: 'Hire a Robot at the Robot Conveyor kiosk (corner of your floor, F): robots boost your whole tower', reward: 150, check: (p) => robN(p) >= 1 || lvlOf(p, 'dropper') >= 1 },
+    { text: 'Build 10 pads on Floor 1 (a pad lights up green when you can afford it)', reward: 250, check: (p) => padN(p, 0) >= 10 || countOf(p.machines, 'upgrader') > 0 },
+    { text: "Open Floor 2: build Floor 1's big set piece, then ride the elevator up", reward: 300, check: (p) => padF(p) >= 2 || lvlOf(p, 'belt') >= 1 },
+    { text: 'Open a crate (C): quests, dailies and achievements give you keys', reward: 400, check: (p) => (p.stats.crates || 0) >= 1 || lvlOf(p, 'export') >= 1 },
+    { text: 'Reach Floor 3 of your tower: every floor is a new theme with richer ore', reward: 600, check: (p) => padF(p) >= 3 || countOf(p.machines, 'dropper') >= 5 },
+    { text: 'Own 3 Robots (merge 3 of a kind into a better one)', reward: 500, check: (p) => robN(p) >= 3 || (p.stats.overdrives || 0) > 0 },
+    { text: 'Visit your Prison Mine (2) and mine 30 blocks', v2: 'Go to the Mine (2) and dig 30 blocks', reward: 400, check: (p) => (p.mine.mined || 0) >= 30 },
+    { text: 'Rank up your mine to B: Mine Mastery makes your tower sell for more', v2: 'Dig 16 m deep in the Mine: every 16 m makes your tower sell for +2% more', reward: 600, check: (p) => mineMastery(p.mine) >= 1 },
     { text: 'Reach Mining level 10 (every block you mine trains it)', reward: 2000, check: (p) => skillLevel(p.mine.xp || 0) >= 10 },
-    { text: 'Upgrade a Dropper to Mk III', reward: 3000, check: (p) => lvlOf(p, 'dropper') >= 2 },
-    { text: 'Build floor 2 (the 🏗️ console on your top floor, or V): every floor drops a richer ore', reward: 1500, check: (p) => (p.floors || 1) >= 2 },
+    { text: 'Reach Floor 5 of your tower', reward: 3000, check: (p) => padF(p) >= 5 || lvlOf(p, 'dropper') >= 2 },
+    { text: 'Fight your way to Basement floor B3 (3): Basement depth lifts your tower sales', reward: 1500, check: (p) => (p.bsm && p.bsm.best >= 3) || (p.floors || 1) >= 2 },
     { text: 'Pick a Great Work for your tower to build (L)', reward: 1500, check: (p) => !!p.pledgeChosen },
-    { text: 'Climb to floor 6: a new, richer ore (Frostshard)', reward: 2500, check: (p) => (p.floors || 1) >= 6 },
-    { text: 'Own 15 conveyor lines', reward: 3500, check: (p) => countOf(p.machines, 'dropper') >= 15 },
-    { text: 'Reach mine rank F', reward: 5000, check: (p) => p.mine.rank >= 5 || p.mine.prestige > 0 },
-    { text: 'Upgrade a Dropper to Mk V', reward: 8000, check: (p) => lvlOf(p, 'dropper') >= 4 },
+    { text: 'Climb to floor 6: Prestige opens up (Tower panel, V)', reward: 2500, check: (p) => padF(p) >= 6 || (p.floors || 1) >= 6 },
+    { text: 'Reach Floor 8 of your tower', reward: 3500, check: (p) => padF(p) >= 8 || countOf(p.machines, 'dropper') >= 15 },
+    { text: 'Reach mine rank F', v2: 'Dig 80 m deep in the Mine (Copper Cavern)', reward: 5000, check: (p) => mineMastery(p.mine) >= 5 },
+    { text: 'Own 8 Robots', reward: 8000, check: (p) => robN(p) >= 8 || lvlOf(p, 'dropper') >= 4 },
     { text: 'Help defeat the Scrap Titan in the Capital', reward: 10000, check: (p) => (p.stats.bossKills || 0) > 0 },
-    { text: 'Build a 10-floor tower', reward: 25000, check: (p) => (p.floors || 1) >= 10 || (p.asc || 0) > 0 },
-    { text: 'Build a 20-floor tower', reward: 60000, check: (p) => (p.floors || 1) >= 20 || (p.asc || 0) > 0 },
-    { text: 'Reach mine rank Z (+50% tower income from Mine Mastery)', reward: 50000, check: (p) => p.mine.rank >= 25 || p.mine.prestige > 0 },
-    { text: 'Reach floor 50 and Ascend your tower (Tower panel, V): your first ⭐ Prestige Stars', reward: 250000, check: (p) => (p.asc || 0) >= 1 },
+    { text: 'Build a 10-floor tower', reward: 25000, check: (p) => padF(p) >= 10 || padP(p) > 0 || (p.floors || 1) >= 10 || (p.asc || 0) > 0 },
+    { text: 'Build a 20-floor tower', reward: 60000, check: (p) => padF(p) >= 20 || padP(p) > 0 || (p.floors || 1) >= 20 || (p.asc || 0) > 0 },
+    { text: 'Reach mine rank Z (+50% tower income from Mine Mastery)', v2: 'Reach the Core: 400 m deep in the Mine (+50% tower income)', reward: 50000, check: (p) => mineMastery(p.mine) >= 25 },
+    { text: 'Prestige your tower (Tower panel, V): every run after that climbs faster', reward: 250000, check: (p) => padP(p) >= 1 || (p.asc || 0) >= 1 },
     { text: 'Spend your Prestige Stars on a perk in the Prestige Shop (K)', reward: 100000, check: (p) => Object.keys(p.shop || {}).length > 0 },
     { text: 'Earn a 🥇 Gold Floor Medal: buy 70% of every upgrade on one floor (V → Medals)', reward: 150000, check: (p) => Object.values(p.medals || {}).some((t) => t >= 3) },
     { text: 'Buy a cosmetic for your tower in the Style menu (G → Tower)', reward: 150000, check: (p) => sc(p, 'towerCosBought') >= 1 },
-    { text: 'Prestige your mine for the first time (rank Z, then Prestige): a 🔶 Prison Token', reward: 300000, check: (p) => (p.mine.prestige || 0) >= 1 },
+    { text: 'Prestige your mine for the first time (rank Z, then Prestige): a 🔶 Prison Token', v2: 'Crack the Core Heart at 400 m and Core Prestige in the Mine', reward: 300000, check: (p) => mineMastery(p.mine) >= 26 },
     { text: 'Unbox an Epic (or better) cosmetic from a crate', reward: 300000, check: (p) => sc(p, 'cos_epic') + sc(p, 'cos_legendary') + sc(p, 'cos_mythic') >= 1 },
     { text: 'Walk 10 km around the world', reward: 400000, check: (p) => sc(p, 'distance') >= 10000 },
-    { text: 'Ascend your tower 5 times', reward: 2000000, check: (p) => (p.asc || 0) >= 5 },
+    { text: 'Prestige your tower 5 times', reward: 2000000, check: (p) => padP(p) >= 5 || (p.asc || 0) >= 5 },
   ];
 
   // ---------------- Hub Traders: every district hub has a stall with 3 daily deals ----------------
@@ -632,6 +644,20 @@
     { id: 'midas_ledger',    branch: 'wealth',     tier: 4, icon: '👑', name: 'Midas Ledger',    max: 1,  cost: () => 20,                    desc: () => 'Capstone: Earn +15% more Prestige Stars on every Ascension & Prestige.' },
     { id: 'keeper_vault',    branch: 'automation', tier: 4, icon: '🏛️', name: 'Keeper Vault',    max: 2,  cost: (l) => (l === 0 ? 12 : 24),  desc: (l) => `Capstone: Preserves ${l || 1} chosen floor${(l || 1) > 1 ? 's' : ''} across Prestige (up to 2 Keeper Slots).` },
   ];
+  // 🏭 What the ⭐ Tower perks do on a pad tower (server: padPerkMult, Fever, offline cap). Perks not listed in PAD_PERKS and not in
+  // PAD_KEEP only made sense for the old conveyor lines: they are hidden there and refunded once (padPerksV1).
+  const PAD_PERKS = {
+    ore:   (l) => `+10% tower income per level (now +${l * 10}%)`,
+    drill: (l) => `Everything on your floors runs faster: +5% tower income per level (now +${l * 5}%)`,
+    gild:  (l) => `+4% tower income per level from gilded ore (now +${l * 4}%)`,
+    night: (l) => `Your tower keeps earning for ${24 + l * 3} hours while you're away (+3 h per level)`,
+    core:  (l) => `Hyper-Fever lasts 2 s longer per level (now ${30 + l * 2} s)`,
+    overdrive_chain: () => 'Capstone: Hyper-Fever charges 25% faster.',
+    midas_ledger: () => 'Capstone: +15% more Prestige Stars at Floor 50, 100, 150… (at least +1).',
+  };
+  const PAD_KEEP = ['study', 'keys', 'keeper_vault'];
+  const padPerkOk = (id) => !!PAD_PERKS[id] || PAD_KEEP.includes(id);
+  const padPerkMult = (p) => (1 + 0.1 * shopLv(p, 'ore')) * (1 + 0.05 * shopLv(p, 'drill')) * (1 + 0.04 * shopLv(p, 'gild'));
   const OLD_TOWER_PERKS = { sell: (l) => 1 + l, headStart: (l) => 2 + 2 * l, greased: (l) => 3 + 3 * l, architect: (l) => 1 + l, nightShift: (l) => 1 + l, lineRobot: () => 8 };   // refunded once (perksV2)
   const shopLv = (p, id) => (p && p.shop && p.shop[id]) || 0;
   // ---------------- Floor Medals: earned by FINISHING floors ----------------
@@ -848,7 +874,7 @@
     return poolOf(kind).filter(e=>{
       if (!poolW(kind,e)) return false;
       if (!p) return true;
-      if (e.id==='ptok'||e.id==='ptok3') return p.mine.prestige>0;
+      if (e.id==='ptok'||e.id==='ptok3') return mineMastery(p.mine)>=26;
       if (e.id==='core'||e.id==='core3') return p.bsm.best>=10;
       if (e.id==='star'||e.id==='star3') return p.asc>0;
       return true;
@@ -911,10 +937,10 @@
     { id: 'bossDmg',  cat: 'Capital', icon: '💥', name: 'Heavy Hitter',       desc: (n) => `Deal ${fmt(n)} damage to World Bosses`,     stat: (p) => p.stats.bossDmg || 0,          tiers: [1e3, 1e4, 1e5, 1e6, 1e7, 1e8] },
     { id: 'mined',    cat: 'Mine',    icon: '⛏️', name: 'Deep Delver',        desc: (n) => `Mine ${fmt(n)} blocks`,                    stat: (p) => p.mine.mined || 0,             tiers: [100, 1e3, 5e3, 2.5e4, 1e5, 5e5, 2e6, 1e7, 5e7] },
     { id: 'mastery',  cat: 'Mine',    icon: '🏅', name: 'Mine Master',        desc: (n) => `Reach Mine Mastery ${n}`,                  stat: (p) => mineMastery(p.mine),           tiers: [5, 10, 15, 20, 25, 51, 77, 129, 259, 519] },
-    { id: 'prestige', cat: 'Mine',    icon: '🌀', name: 'Born Again',         desc: (n) => `Prestige your mine ${n} time${n > 1 ? 's' : ''}`, stat: (p) => p.mine.prestige || 0,      tiers: [1, 3, 5, 10, 25, 50, 100, 200, 350, 500, 750, 1000] },
+    { id: 'prestige', cat: 'Mine',    icon: '🌀', name: 'Born Again',         desc: (n) => `Prestige your mine ${n} time${n > 1 ? 's' : ''}`, stat: (p) => Math.floor(mineMastery(p.mine) / 26), tiers: [1, 3, 5, 10, 25, 50, 100, 200, 350, 500, 750, 1000] },
     { id: 'overdrive', cat: 'Tower', icon: '⚡', name: 'Overclocker',       desc: (n) => `Pull the Overdrive lever ${n} time${n > 1 ? 's' : ''}`, stat: (p) => p.stats.overdrives || 0, tiers: [1, 10, 50, 200, 1000, 3000] },
     { id: 'mlevel',   cat: 'Mine',    icon: '⛏️', name: 'Miner',              desc: (n) => `Reach Mining level ${n}`,                  stat: (p) => skillLevel(p.mine.xp || 0),     tiers: [10, 20, 30, 40, 50, 60, 70, 80, 90, 99, 150, 250, 500] },
-    { id: 'lucky',    cat: 'Mine',    icon: '🍀', name: 'Lucky Strike',       desc: (n) => n > 1 ? `Break ${n} Lucky Blocks` : 'Break a Lucky Block',                  stat: (p) => p.stats.lucky || 0,            tiers: [1, 10, 50, 250, 1000, 5000] },
+    { id: 'lucky',    cat: 'Mine',    icon: '🍀', name: 'Lucky Strike',       desc: (n) => MINE2 ? `Open ${n} Supply Crate${n > 1 ? 's' : ''} in the Mine` : n > 1 ? `Break ${n} Lucky Blocks` : 'Break a Lucky Block',                  stat: (p) => p.stats.lucky || 0,            tiers: [1, 10, 50, 250, 1000, 5000] },
     { id: 'level',    cat: 'Player',  icon: '🎖️', name: 'Veteran',            desc: (n) => `Reach level ${n}`,                         stat: (p) => p.level || 1,                  tiers: [5, 10, 25, 50, 75, 100, 150, 200, 300] },
     { id: 'crates',   cat: 'Player',  icon: '🎁', name: 'Unboxer',            desc: (n) => n > 1 ? `Open ${n} crates` : 'Open a crate',                         stat: (p) => p.stats.crates || 0,           tiers: [1, 10, 50, 250, 1000, 5000] },
     { id: 'cosmetics',cat: 'Player',  icon: '🎩', name: 'Fashionista',        desc: (n) => n > 1 ? `Collect ${n} cosmetics` : 'Collect a cosmetic',             stat: (p) => ((p.cos && p.cos.own) || []).length + ((p.tcos && p.tcos.own) || []).length, tiers: [1, 5, 15, 40, 100, 250] },
@@ -977,13 +1003,13 @@
     { id: 'works',    text: (n) => `Give ${fmt(n)} points to the Great Works`, stat: (p) => p.contrib || 0,          target: (L) => 300 + L * 60 },
     { id: 'crates',   text: (n) => `Open ${n} crate${n > 1 ? 's' : ''}`,      stat: (p) => p.stats.crates,             target: () => 2 },
     { id: 'boss',     text: (n) => `Deal ${fmt(n)} damage to a World Boss`,  stat: (p) => p.stats.bossDmg,            target: (L) => 300 + L * 20 },
-    { id: 'lucky',    text: (n) => `Break ${n} Lucky Blocks`,               stat: (p) => p.stats.lucky || 0,         target: () => 3 },
+    { id: 'lucky',    text: (n) => (MINE2 ? `Open ${n} Supply Crates in the Mine` : `Break ${n} Lucky Blocks`),               stat: (p) => p.stats.lucky || 0,         target: () => 3 },
     { id: 'upgrades', text: (n) => `Buy ${n} upgrade levels`,               stat: (p) => sc(p, 'upgradesBought'),    target: (L) => 10 + Math.floor(L / 3) },
     { id: 'lines',    text: (n) => `Buy ${n} conveyor line${n > 1 ? 's' : ''}`, stat: (p) => sc(p, 'linesBought'),   target: () => 2 },
     { id: 'floor',    text: () => 'Build a new floor',                         stat: (p) => sc(p, 'floorsBuilt'),       target: () => 1 },
     { id: 'vault',    text: (n) => `Collect your Tower Core vault ${n} times`, stat: (p) => sc(p, 'vaultCollects'),   target: () => 2 },
     { id: 'overdrive',text: () => 'Pull the ⚡ Overdrive lever',                stat: (p) => sc(p, 'coreOverdrives'),    target: () => 1 },
-    { id: 'shards',   text: (n) => `Earn ${fmt(n)} Shards`,                  stat: (p) => sc(p, 'shardsEarned'),      target: (L, p) => Math.max(200, Math.round(rankCost((p && p.mine.rank) || 0, (p && p.mine.prestige) || 0) * 0.6)) },
+    { id: 'shards',   text: (n) => `Earn ${fmt(n)} Shards`,                  stat: (p) => sc(p, 'shardsEarned'),      target: (L, p) => Math.max(200, Math.round((MINE2 && p && p.mine.v2n ? p.mine.v2n : rankCost((p && p.mine.rank) || 0, (p && p.mine.prestige) || 0)) * 0.6)) },
     { id: 'sell',     text: (n) => `Sell your backpack ${n} times`,          stat: (p) => sc(p, 'backpackSales'),     target: () => 3 },
     { id: 'walk',     text: (n) => `Walk ${fmt(n)} m`,                        stat: (p) => sc(p, 'distance'),          target: () => 1500 },
     { id: 'jump',     text: (n) => `Jump ${n} times`,                        stat: (p) => sc(p, 'jumps'),             target: () => 30 },
@@ -993,6 +1019,10 @@
     { id: 'trade',    text: () => 'Buy a deal from a Hub Trader',               stat: (p) => sc(p, 'tradesMade'),        target: () => 1 },
     { id: 'chat',     text: (n) => `Say hi in chat (${n} messages)`,           stat: (p) => sc(p, 'chatMessages'),      target: () => 2 },
     { id: 'mtrips',   text: (n) => `Visit your mine ${n} times`,               stat: (p) => sc(p, 'mineTrips'),         target: () => 2 },
+    /* FUN-D: one daily for each side mode, so every mode has a reason to drop in today */
+    { id: 'bsmKills', text: (n) => `Defeat ${n} enemies in the Basement (key 3)`, stat: (p) => sc(p, 'bsmKills'),      target: (L) => 30 + Math.min(70, L * 2) },
+    { id: 'pkrRuns',  text: (n) => `Finish ${n} Parkour runs (key 8)`,          stat: (p) => sc(p, 'pkrRuns'),           target: () => 3 },
+    { id: 'purrPets', text: (n) => `Pet the cat ${fmt(n)} times in Purr Tycoon (key 4)`, stat: (p) => (p.purr && p.purr.pets) || 0, target: () => 150 },
   ];
 
   // ---------------- Guilds & World Boss ----------------
@@ -2113,8 +2143,77 @@
     dailyTips: 5,
     dailyLikes: 5,
     totwKey: 'legendary',
+    totwMin: 3,                // 🤝 FUN-E: likes a tower needs last week to place in the weekly payout
+    likeMinPlay: 900,          // 🤝 FUN-E: seconds played before your likes count (no throwaway-account voting)
+    coopTogether: 1.5,         // 🤝 FUN-E: Co-Op points x1.5 while a crewmate is online too
+    // 🤝 FUN-E: Co-Op contract points per stat bump (server.js bump): every mode fills the same contract
+    coopPts: { blocksMined: 1, mineContracts: 60, rankUps: 30, treasures: 40, bsmKills: 5, bsmElites: 25, bsmBounties: 80, bsmWardens: 150,
+      floorsBuilt: 60, linesBought: 25, upgradersAdded: 12, upgradesBought: 4, vipsMet: 40, shiniesFound: 100, skyClimbs: 150, dailyDone: 150 },
   };
   const CHANGELOG = [
+    { id: '2026-12-23-home-button', date: 'Dec 23, 2026', title: '🏠 My Tower button', items: ['Travel now has a My Tower button. It (and key 1) takes you home from anywhere, even from the Mine, the Basement or a Parkour course.'] },
+    { id: '2026-12-23-deep-mine', date: 'Dec 23, 2026', title: '⛏️ The Mine is a real mine now: dig to the Core', items: [
+      'Dig down through 8 strata, 400 m deep: ore-lined caves, shattering ice, spore rushes, gas blasts, living embers and more. Every one plays differently.',
+      'Fill your pack with ore, press R to go up, sell it, buy a better drill, ride the lift back down. The bar at the top always shows your next goal.',
+      'New gear: 10 drills and beams, a jet and shield suit, satchel charges (G), an ore scanner (Q), lift stops (E) and Auto-Drills that dig while you are away.',
+      'Crack the Core Heart at 400 m for Core Prestige, talents and a bigger tower bonus. Below it the Deep Abyss never ends.',
+      'Your old mine came with you: ranks became depth and gear, prestiges became Core Prestiges, Prison Tokens became Core Tokens. Your Shards and tower bonus did not drop.'
+    ] },
+    { id: '2026-12-23-everything-counts', date: 'Dec 23, 2026', title: '⭐ Perks, boosts and the Great Works count on your tower', items: [
+      'Prestige Star perks now work on pad towers: Golden Ore, Turbo Droppers and Gilded Touch raise your income, Night Shift lets it earn longer while you are away, Core Tuning makes Hyper-Fever longer. Perks that only helped the old conveyor lines are gone and their Stars are back in your pocket.',
+      'Factory and Sales boosts from crates, tips from other players and world events now speed up your pads.',
+      'New pad floors count toward the Great Works again, and finished stages raise everyone\'s income.',
+      'Tower panel (V): "Why am I earning this?" lists every bonus on your pad tower.'
+    ] },
+    { id: '2026-12-23-floor-ways', date: 'Dec 23, 2026', title: '🎛️ Every floor theme asks its own question', items: [
+      'Small crystals or one big harvest? Erupt or cast it cold? Share the cold or seal it in? Each of the 10 themes now has its own choice, and the machines visibly work differently.',
+      'The first CHOICE pad you walk onto decides. The best answer depends on whether you stay, your Focus, the floors around it and how far the floor is built. Switch later on the Floor card.',
+      'Your existing floors keep their income. Pick a way for them free, whenever you like.',
+      'Auto-Build now costs $25M (you keep it if you own it), and new pads from Floor 2 up cost 7 to 14% more to match the extra income.',
+      'R&D Lab: Turbo Elevator halves the price of changing a floor, Auto-Collector gives +5% tower income.'
+    ] },
+    { id: '2026-12-22-raids-expeditions', date: 'Dec 22, 2026', title: '⚔️ Raids and 🧭 Expeditions', items: [
+      'Your cash crates are visible again: they land in the gold Vault Bay by your front door on Floor 1. Walk over them to bank the cash.',
+      'The Raid menu (Travel → Raid) lists who you can raid, what you would get, and takes you to their door. Loot depends on your own income, new towers are protected until Floor 5, and nobody can rob the same tower twice in 2 hours.',
+      'Laser Doors and Blasters cost less. Every door level makes your crates 10% bigger, and knocking out a raider pays a minute of income.',
+      'Nobody online? Solo raids: five computer-run vaults with guard robots (Travel → Raid). Shoot the shield, dodge the red circles, grab the crate and get out.',
+      'Visiting a tower now shows the floors its owner really built.',
+      'New: Robot Expeditions (Travel → Explore, or the robot menu). Send spare robots away for 15 minutes to 4 hours and claim cash, Shards, Dust and keys.'
+    ] },
+    { id: '2026-12-22-one-wallet', date: 'Dec 22, 2026', title: '💰 One wallet for everything', items: [
+      'Cash is cash: raids, crates, quests, drones, expeditions and daily rewards now go into the same money that buys your pads. You kept the bigger of your two balances.',
+      'Those rewards grow with your tower income, so they stay worth doing on Floor 50.',
+      'Hyper-Fever no longer refills while it is burning, so it is a real burst again. Early floors take a little longer and matter more.',
+      'Reaching Floor 50, 100, 150 and so on for the first time now pays ⭐ Prestige Stars for Perks.'
+    ] },
+    { id: '2026-12-22-qa-fixes', date: 'Dec 22, 2026', title: '🔧 Fixes', items: [
+      'Robots away on an Expedition can no longer be merged or equipped at the same time.',
+      'R&D Robot Merge Discount now really makes robot slots 20% cheaper; R&D descriptions list only what each node does.',
+      'Phones: the tutorial banner no longer covers your stats panel or open menus. The Mountain Express card no longer shows a stray "null".',
+    ] },
+    { id: '2026-12-22-floor-focus', date: 'Dec 22, 2026', title: '⚡ Floor Focus: a real choice on every floor', items: [
+      'After a floor makes its first sale, pick its Focus (card on the right): ⚙️ Steady Line ×1.4 always, 🔥 Overdrive ×2.5 while you stand on that floor, or 🔗 Supply Chain (+35% to the floor above).',
+      'First pick is free; changing costs 1 minute of income. Overdrive belts run visibly faster. The elevator list shows every floor\'s focus, so old floors are worth a visit.',
+      'Tower floors are now paced for this: prices from Floor 2 up are higher, so each floor takes a few minutes and your choices matter.',
+    ] },
+    { id: '2026-12-22-things-to-do', date: 'Dec 22, 2026', title: '🧭 Things to do', items: [
+      'New in Goals (J): Things to do. Every side mode with what it gives your tower and a Go button. The first time you try each one you get a crate key and cash, and a bonus for trying them all.',
+      'Objectives now follow the pad tower (pads, robots, floors, Prestige) and pay cash. On your tower, the HUD shows how far the floor is built and your current objective.'
+    ] },
+    { id: '2026-12-22-links', date: 'Dec 22, 2026', title: '🔗 Everything connects', items: [
+      'Every mode now levels your 🏆 Account Mastery (+3% tower income per level) and earns 🧪 R&D Samples: mine, Basement, Parkour, Purr Tycoon, raids, expeditions, the Titan, dailies and VIPs.',
+      'New 🔗 Links panel (L): see what every mode gives you and spend Samples in the R&D Lab.'
+    ] },
+    { id: '2026-12-22-side-modes-pay', date: 'Dec 22, 2026', title: 'Side modes power your tower', items: [
+      'Your Mine, Basement, Parkour and Purr Tycoon bonuses now boost your pad tower income too (they used to only count for the old tower). Together they add up to +50% at most, so no mode is required.',
+      'Purr Tycoon: every achievement adds +0.1% tower income (up to +20% with prestige levels). Your bonus shows next to Affection.',
+      'New daily quests for the Basement, Parkour and Purr Tycoon.',
+    ] },
+    { id: '2026-12-22-together', date: 'Dec 22, 2026', title: '🤝 Co-Op Contracts & Tower of the Week prizes', items: [
+      '🤝 Co-Op Contracts are open: Fast Travel > Co-Op. Start a Solo contract or a Crew contract for up to 4 friends, or join an open crew. Mining, Basement kills, building floors, upgrades, Sky Climbs and dailies all fill the SAME contract, so everyone helps in the mode they like. x1.5 points while a crewmate is online.',
+      '🏆 Tower of the Week now pays out every week (3+ likes to place): #1 gets a Legendary key, #2-#5 Rare or Common keys, all plus cash. Liked the winner? You get a 💎 Rare key for your good eye.',
+      '🎲 Next tower: one click takes you to a tower you have not liked yet (Fast Travel and the visitor bar).'
+    ] },
     { id: '2026-12-15-workshop-light', date: 'Dec 15, 2026', title: 'Factory lighting and materials', items: [
       'Numbered production bays, marked aisles, recessed work lights and brushed floors give your tower a new look. Planar reflections now follow your floor.',
       'New skies, stronger contact shadows and sharper surface detail. The HUD has a matching industrial finish.'
@@ -2805,9 +2904,9 @@
     ITEMS, ITEM_IDS, LINES, LINE_SLOTS, V2_SLOTS, lineMachines, slotAt, usedSlots, lineCost, addonCost, MODULES, moduleFee, lineSpec, beltCap, lineThroughput, floorThroughput,
     absF, topFloorLines, topFloorReady, floorReqLv, floorReqUpg, floorReqExp, floorReqText, linePos, lineValueMult, floorOreMult, orePriceAt, beltTierFor, ORE_BASE, ERA_SETS, ORE_STEP, oreOfFloor, floorsInSet, maxFloorsFor, ascSellMult, oreValue, MACHINES, MACHINE_ORDER, machineCost, GILD_MULT, BELT_TIERS, TIER_COLORS, UPGRADER_MAX_PASSES, upgraderMult, exportBonus, holdBuyGap,
     canUpgrade, maxLevel, tierName, tierStat, upgradeCost, levelOf, upgradesSpent, countOf,
-    sideMult, pkrTowerMult, purrTowerMult, VALUE_CAPS, softCap, valueMult, valueCats,
-    PRISON_SHOP, OLD_TOWER_PERKS, BSM_SHOP, BSM_CORES, bsmLv, prisonLv, pmShards, pmDrops, pmSpeed, enchMax, COMBO, comboMult, MINE_CONTRACTS, contractTarget, RUSH, pickCost, MINE, BLOCKS, RANKS, rankCost, prestigeCost, rankQuota, rankReady, MINE_PACE, prestigeTier, MINING_MAX, MINE_XP_RATE, SKILL_XP, skillLevel, mineSellMult, mineMastery, masteryMult, mineComposition, ENCHANTS, BACKPACK, bpCap, mineSize, mineExpandCost, breakTime,
-    WEEK_TIERS, WEEK_JOBS, weekId, weekEnd, weeklyOrder, SOCIAL, freightOffer, freightTick, freightProject, freightForecast, QUESTS, walkSpeed, SPRINT, CORE, STAR_FLOOR_EVERY, ascendStars, ascendBonus, RUN_MARKS, runGoals, runGoalVal, PRESTIGE_BRANCHES, PRESTIGE_SHOP, shopLv, offlineRate, floorPrice,
+    sideMult, pkrTowerMult, purrTowerMult, LINK_SIDE_CAP, padSideMult, VALUE_CAPS, softCap, valueMult, valueCats,
+    PRISON_SHOP, OLD_TOWER_PERKS, BSM_SHOP, BSM_CORES, bsmLv, prisonLv, mineRank, mineTag, setMineV2, pmShards, pmDrops, pmSpeed, enchMax, COMBO, comboMult, MINE_CONTRACTS, contractTarget, RUSH, pickCost, MINE, BLOCKS, RANKS, rankCost, prestigeCost, rankQuota, rankReady, MINE_PACE, prestigeTier, MINING_MAX, MINE_XP_RATE, SKILL_XP, skillLevel, mineSellMult, mineMastery, masteryMult, mineComposition, ENCHANTS, BACKPACK, bpCap, mineSize, mineExpandCost, breakTime,
+    WEEK_TIERS, WEEK_JOBS, weekId, weekEnd, weeklyOrder, SOCIAL, freightOffer, freightTick, freightProject, freightForecast, QUESTS, walkSpeed, SPRINT, CORE, STAR_FLOOR_EVERY, ascendStars, ascendBonus, RUN_MARKS, runGoals, runGoalVal, PRESTIGE_BRANCHES, PRESTIGE_SHOP, PAD_PERKS, padPerkOk, padPerkMult, shopLv, offlineRate, floorPrice,
     MEDALS, MEDAL_BONUS, lineProgress, floorProgress, medalOfProgress, medalCount, mineTheme, blockColor, sc, xpForLevel, FLOOR_XP, levelReward, PICKAXES, BOOSTS, boostText, boostMult, pickBoost, CRATE_POOLS, rollPool, poolOdds, CRATES, LEVEL_UNLOCKS, ACH_TRACKS, achReward, ACH_TIERS, achPoints, DAILY_POOL, sumProduced, GUILD, BOSS, bossHitDamage, DAY_MS,
     fmt, bossComboMult,
     SHINY, VIP, VIP_IDS, vipSpot,

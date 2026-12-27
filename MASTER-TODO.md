@@ -18,7 +18,7 @@
 ## 2. Mine Rebuild — S&Miner Blueprint (`U10` / `B42`, design in `MINE-DESIGN.md`)
 *(All code awaits owner approval of the 5 `[ASK]` questions in `MINE-DESIGN.md`: private vs. shared shaft, hazard penalty tuning, veteran migration vs. fresh Mine start, Deepworks lantern pets, optional Robot synergy.)*
 - [x] **`[U10-P1]` Phase 1 Vertical Slice (`MINE_V2=1`)** — built `shared/mine.js`, `mine-server.js`, `public/mine.js`, and `scripts/test-mine-v2.js` (32/32): Surface Outpost, `20×20` seeded voxel shaft, Strata 1–3, Cargo Pack +25% Bulk Haul, `<4 KB` sparse/bitset delta saves, `±12` POM `InstancedMesh` streaming, wired into `server.js`.
-- [ ] **`[U10-P2]` Phase 2 Full 8 Strata, Gear & Talents** — Strata 4–8 (`150–400 m` + endless Deep Abyss: Frostbite Seam, Biolume Grotto, Obsidian Rift, Magma Mantle, Abyssal Core), 8+ digging tool tiers (Iron-Tipped Pick → Rotary Bore `1×2` → Plasma Cutter → Dual-Beam `2×2` → Core Resonator → Prestige Drills), Headlamp, Ore Scanner (`Q`), Recall Tether (`R`), Jump Thrusters, Satchel Charges (`G`), 3-branch Core Talent Tree (Excavation / Logistics / Spelunking), physical Auto-Drills at Elevator landings, Core Prestige at 400 m (`🔶 Core Tokens`).
+- [x] **`[U10-P2]` Phase 2 Full 8 Strata, Gear & Talents** — Strata 4–8 (`150–400 m` + endless Deep Abyss), multi-block drills (`1×2`, `cross`, `2×2`, Vein Resonance), Tool Overclock, Ore Scanner (`Q`), Satchel Charges (`G`), 3-branch Core Talent Tree, Auto-Drills, and Core Prestige (`test-mine-v2.js` 67/67).
 - [ ] **`[U10-P3]` Phase 3 Veteran Migration & Switchover** — lossless `sideMult(p)` Mastery floor migration, retire Prison Ranks A–Z / `rankQuota` / 5-currency soup (`🎟️ Tokens`, `✳️ Infuser XP`, `🔮 Mana`, Runes/Tomes/Charms), clean legacy Mine cleanup.
 
 ---

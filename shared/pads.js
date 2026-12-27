@@ -11,7 +11,7 @@
   const BUY_RADIUS = 2.6;   // server-authoritative max distance (m) from pad center
   const PRESTIGE_FLOORS = 50;     // each prestige raises max tower height by +50 floors (50 -> 100 -> 150...)
   const PRESTIGE_MIN_FLOORS = 6;  // must complete 6 floors to prestige
-  const AUTOBUILD_COST = 2500000;  // $2.5M one-time upgrade (Floor 4–5); survives prestige & cascades remembered pads
+  const AUTOBUILD_COST = 25000000;  // FUN-H: $2.5M -> $25M one-time upgrade (Floor 5); survives prestige & cascades remembered pads
   const FLOOR_SKIP_BASE_COST = 10000000; // R51: $10M base (×8/lvl) prestige upgrade to start future prestiges higher
   const FLOOR_SKIP_MAX = 10;           // max 10 auto-completed starting floors (start on Floor 11)
 
@@ -1492,13 +1492,164 @@
     const tier = Math.floor(floor / THEME_ORDER.length) + 1;
     const th = THEMES[themeId] || THEMES.foundry;
     const tierStyle = TIER_STYLES[Math.min(tier - 1, TIER_STYLES.length - 1)];
-    const costScale = floor === 0 ? 1 : Math.round(Math.pow(2.8, floor) * (1 + 4.5 * floor + 0.20 * floor * floor) * 100) / 100;
+    // FUN-C 2026-12-22: retuned so an active player using Floor Focus hits the approved targets (F6 ~11 min, F50 ~4.3 h;
+    // the old curve gave F2-F4 with zero waiting and ~2 h to F50 once Focus exists). Sim: scripts/sim-pads-focus.js.
+    // FUN-H: 50/10/0.30 -> 58/10.5/0.32 (+14% on Floor 2, +7% high up) pays for the ways (WAYS, ~x1.07 on average), so the pace stays the same.
+    const costScale = floor === 0 ? 1 : Math.round(Math.pow(2.884, floor) * (58 + 10.5 * floor + 0.32 * floor * floor) * 100) / 100;
     const incomeScale = floor === 0 ? 1 : Math.round(Math.pow(2.8, floor) * tierStyle.bonus * 100) / 100;
     const tint = tierStyle.trim || th.accent;
     const label = tier > 1
       ? `Floor ${floor + 1} · ${th.name} (Tier ${tier})`
       : `Floor ${floor + 1} · ${th.name}`;
     return { floor, themeId, tier, costScale, incomeScale, tint, label };
+  }
+
+  // =========================================================================
+  // FUN-C Floor Focus (2026-12-22 @fun-c): one real decision on every floor.
+  // After a floor's first sale you choose how it runs. The best pick depends on where you are:
+  // Overdrive only pays while you stand on that floor, Steady pays always, Supply Chain feeds the floor above.
+  // pr._here (floor you stand on, set by the server, never saved) drives Overdrive.
+  // =========================================================================
+  const FOCUS = {
+    steady:    { id: 'steady', icon: '⚙️', name: 'Steady Line', short: '×1.4 always', self: 1.4,
+      desc: '×1.4 on this floor, online or offline. Best for a floor you leave running.' },
+    overdrive: { id: 'overdrive', icon: '🔥', name: 'Overdrive', short: '×2.5 while you are here', here: 2.5,
+      desc: '×2.5 while you stand on this floor, ×1 when you are elsewhere or offline.' },
+    chain:     { id: 'chain', icon: '🔗', name: 'Supply Chain', short: 'Floor above +35%', up: 0.35,
+      desc: 'This floor ×1, but the floor above earns +35%. Chains stack up the tower.' },
+  };
+  const FOCUS_ORDER = ['steady', 'overdrive', 'chain'];
+  const REFOCUS_SECONDS = 60;   // changing a focus costs 60 s of tower income (the first pick is free)
+
+  function focusOf(pr, fi) {
+    const fl = pr && pr.floors && pr.floors[fi];
+    const id = fl && fl.focus;
+    return FOCUS[id] ? id : null;
+  }
+
+  function focusMult(pr, fi) {
+    const id = focusOf(pr, fi);
+    let m = 1;
+    if (id === 'steady') m = FOCUS.steady.self;
+    else if (id === 'overdrive' && pr && pr._here === fi) m = FOCUS.overdrive.here;
+    if (fi > 0 && focusOf(pr, fi - 1) === 'chain') m *= 1 + FOCUS.chain.up;
+    return m * wayMult(pr, fi);   // FUN-H: the theme's own decision
+  }
+
+  // =========================================================================
+  // FUN-H Ways (2026-12-22 @fun-h): every theme asks its own question. Option 'a' goes with the theme's first CHOICE pad
+  // (the extra dropper), 'b' with the second (the furnace); the first one you walk onto sets fl.way, switching later costs
+  // REFOCUS_SECONDS like a focus. A floor without a way (every floor from before this) stays exactly x1.
+  // One rule for all ten: floor x (base + per * min(max, count of `by`)); `adj` also gives +adj to both neighbour floors.
+  // `by` counts live in WAY_COUNT. `look` drives the belt in public/pads.js: size, rate, speed of the items plus
+  // burst (come in groups), lanes, grow (swell along the belt), bob, tick (stop-and-go), vary (mixed sizes), spin.
+  // =========================================================================
+  const WAYS = {
+    foundry: { ask: 'What feeds the fire?',
+      a: { icon: '⛏️', name: 'Pour More', short: 'Best while few machines stand', by: 'droppers', base: 1.06, per: 0.012, max: 5,
+        desc: '+1.2% per dropper here. Strong from the first minute.', look: { size: 0.72, rate: 1.7, speed: 1.15 } },
+      b: { icon: '🔥', name: 'Pour Purer', short: '+3% per furnace & upgrader', by: 'upgraders', base: 0.98, per: 0.03, max: 6,
+        desc: 'Weak at first, best once the machines on the line are built.', look: { size: 1.35, rate: 0.6, speed: 0.8, spin: 1 } } },
+    crystal: { ask: 'Small crystals or one big harvest?',
+      a: { icon: '✨', name: 'Small Crystals', short: '×1.14 while you are here', by: 'here', base: 0.98, per: 0.16, max: 1,
+        desc: 'Many quick shards that need someone to pick them.', look: { size: 0.5, rate: 2.2, speed: 1.3, spin: 3 } },
+      b: { icon: '💎', name: 'Big Harvest', short: '×1.14 while you are away', by: 'away', base: 0.98, per: 0.16, max: 1,
+        desc: 'Giant crystals grow best undisturbed, also while you are offline.', look: { size: 2.1, rate: 0.28, speed: 0.55, grow: 1, spin: 0.6 } } },
+    arcade: { ask: 'Second bank now, or finish the set?',
+      a: { icon: '🕹️', name: 'Open Bank B', short: '×1.14 until the line is full', by: 'lineDone', base: 1.14, per: -0.10, max: 1,
+        desc: 'Two banks earn early. Only ×1.04 once every line pad is built.', look: { size: 0.75, rate: 1.7, lanes: 2 } },
+      b: { icon: '🎰', name: 'Set Bonus', short: '×1.15 when the line is full', by: 'lineDone', base: 0.98, per: 0.17, max: 1,
+        desc: 'One perfect bank. Pays out when every line pad is built.', look: { size: 1.05, rate: 0.9, burst: 5, bob: 0.12 } } },
+    garden: { ask: 'Quick crops or long blooms?',
+      a: { icon: '🥬', name: 'Quick Crops', short: '×1.06 from day one', by: 'above', base: 1.06, per: 0, max: 0,
+        desc: 'Ready right away, always the same.', look: { size: 0.65, rate: 1.8, speed: 1.2 } },
+      b: { icon: '🌸', name: 'Long Blooms', short: '+4% per floor above (max 4)', by: 'above', base: 0.98, per: 0.04, max: 4,
+        desc: 'Slow start. Every floor you build above gives them more to climb.', look: { size: 1.8, rate: 0.38, speed: 0.6, grow: 1, bob: 0.08 } } },
+    ice: { ask: 'Share the cold or seal it in?',
+      a: { icon: '🌬️', name: 'Cold Spill', short: '×0.98 here, +3% floors next door', by: 'here', base: 0.98, per: 0, max: 0, adj: 0.03,
+        desc: 'Cools the floors directly above and below. Great under a big floor.', look: { size: 0.6, rate: 1.9, lanes: 3, bob: 0.1, spin: 2 } },
+      b: { icon: '🧊', name: 'Sealed Vault', short: '×1.06 on this floor', by: 'here', base: 1.06, per: 0, max: 0,
+        desc: 'Big clear blocks, all for this floor. Best on your top floor.', look: { size: 1.55, rate: 0.55, speed: 0.75 } } },
+    quantum: { ask: 'Entangle with the floor below?',
+      a: { icon: '🔗', name: 'Entangled Twins', short: '×1.14 if same Focus as floor below', by: 'twin', base: 0.98, per: 0.16, max: 1,
+        desc: 'Orbs travel in pairs. Needs this floor and the one below on the same Focus.', look: { size: 0.85, rate: 1.4, lanes: 2, burst: 2, spin: 4 } },
+      b: { icon: '🛡️', name: 'Stable Core', short: '×1.06 whatever happens', by: 'twin', base: 1.06, per: 0, max: 0,
+        desc: 'One calm beam. No conditions.', look: { size: 1.3, rate: 0.7 } } },
+    magma: { ask: 'Let it erupt or cast it cold?',
+      a: { icon: '🌋', name: 'Eruption', short: '×1.14 with Overdrive focus', by: 'hot', base: 0.98, per: 0.16, max: 1,
+        desc: 'Pressure builds, then lava jumps out. Wants an Overdrive floor.', look: { size: 0.95, rate: 1.3, burst: 6, bob: 0.3, speed: 1.25 } },
+      b: { icon: '⚫', name: 'Obsidian Cast', short: '×1.12 with Steady or Supply Chain', by: 'cool', base: 0.98, per: 0.14, max: 1,
+        desc: 'Heavy slabs cooled slowly. Wants a calm floor.', look: { size: 1.6, rate: 0.5, speed: 0.6 } } },
+    biolume: { ask: 'Wild spores or prize truffles?',
+      a: { icon: '🍃', name: 'Wild Spores', short: '×1.14, less per decor pad', by: 'decor', base: 1.14, per: -0.0125, max: 8,
+        desc: 'Spores fill an empty room. Each decor pad takes some of their space.', look: { size: 0.5, rate: 2.1, lanes: 3, bob: 0.28, speed: 0.85 } },
+      b: { icon: '🍄', name: 'Prize Truffles', short: '+2% per decor pad (max 8)', by: 'decor', base: 0.98, per: 0.02, max: 8,
+        desc: 'Truffles love a finished, cosy room.', look: { size: 1.75, rate: 0.42, speed: 0.6, grow: 0.6 } } },
+    clockwork: { ask: 'One rhythm or many?',
+      a: { icon: '🕰️', name: 'One Rhythm', short: '+4% per floor below, same Focus', by: 'same', base: 0.98, per: 0.04, max: 4,
+        desc: 'Counts the 4 floors below. Best in a tower that all runs one way.', look: { size: 0.8, rate: 1.4, tick: 1, spin: 3 } },
+      b: { icon: '⚙️', name: 'Complications', short: '+8% per extra Focus type nearby', by: 'mixed', base: 0.98, per: 0.08, max: 2,
+        desc: 'Counts different Focuses on this floor and the 4 below. Best in a mixed tower.', look: { size: 1.15, rate: 0.8, vary: 1, spin: 1.5 } } },
+    cyber: { ask: 'Join the network or lock the vault?',
+      a: { icon: '📡', name: 'Botnet', short: '+3.4% per mastered floor below', by: 'mastered', base: 0.98, per: 0.034, max: 5,
+        desc: 'Counts 100% Mastered floors among the 5 below. Rewards finishing floors.', look: { size: 0.55, rate: 2.1, lanes: 3, speed: 1.4 } },
+      b: { icon: '🔐', name: 'Cold Storage', short: '×1.07 on its own', by: 'mastered', base: 1.07, per: 0, max: 0,
+        desc: 'Encrypted blocks that need nobody. Best if you rush upwards.', look: { size: 1.45, rate: 0.55, tick: 0.6, speed: 0.8 } } },
+  };
+  const flOwned = (pr, fi) => { const f = pr && pr.floors && pr.floors[fi]; return f && Array.isArray(f.owned) ? f.owned : []; };
+  const countKind = (pr, fi, kinds) => {
+    const th = THEMES[THEME_ORDER[fi % THEME_ORDER.length]], own = ownedSet(flOwned(pr, fi));
+    let n = 0; for (const p of th.pads) if (kinds.includes(p.kind) && own.has(p.id)) n++; return n;
+  };
+  const WAY_COUNT = {
+    here: (pr, fi) => (pr._here === fi ? 1 : 0),
+    away: (pr, fi) => (pr._here === fi ? 0 : 1),
+    droppers: (pr, fi) => countKind(pr, fi, ['dropper']),
+    upgraders: (pr, fi) => countKind(pr, fi, ['furnace', 'upgrader']),
+    decor: (pr, fi) => countKind(pr, fi, ['decor']),
+    lineDone: (pr, fi) => (floorBreakpoints(flOwned(pr, fi), THEME_ORDER[fi % THEME_ORDER.length]).lineDone ? 1 : 0),
+    above: (pr, fi) => { let n = 0; for (let f = fi + 1; f <= fi + 4; f++) if (focusReady(flOwned(pr, f), THEME_ORDER[f % THEME_ORDER.length])) n++; return n; },
+    twin: (pr, fi) => { const a = focusOf(pr, fi); return a && fi > 0 && focusOf(pr, fi - 1) === a ? 1 : 0; },
+    hot: (pr, fi) => (focusOf(pr, fi) === 'overdrive' ? 1 : 0),
+    cool: (pr, fi) => { const a = focusOf(pr, fi); return a === 'steady' || a === 'chain' ? 1 : 0; },
+    same: (pr, fi) => { const a = focusOf(pr, fi); let n = 0; for (let f = fi - 4; a && f < fi; f++) if (f >= 0 && focusOf(pr, f) === a) n++; return n; },
+    mixed: (pr, fi) => { const u = new Set(); for (let f = fi - 4; f <= fi; f++) { const a = f >= 0 && focusOf(pr, f); if (a) u.add(a); } return Math.max(0, u.size - 1); },
+    mastered: (pr, fi) => { let n = 0; for (let f = fi - 5; f < fi; f++) if (f >= 0 && flOwned(pr, f).length >= THEMES[THEME_ORDER[f % THEME_ORDER.length]].pads.length) n++; return n; },
+  };
+  const wayThemeOf = (fi) => WAYS[THEME_ORDER[fi % THEME_ORDER.length]];
+
+  function wayOf(pr, fi) {
+    const fl = pr && pr.floors && pr.floors[fi];
+    return fl && (fl.way === 'a' || fl.way === 'b') ? fl.way : null;
+  }
+
+  // What option k is worth on floor fi right now (own floor only). Used for the payout and for the card's "now x1.14".
+  function wayValue(pr, fi, k) {
+    const w = wayThemeOf(fi)[k];
+    return Math.round((w.base + (w.per ? w.per * Math.min(w.max, WAY_COUNT[w.by](pr, fi)) : 0)) * 10000) / 10000;
+  }
+
+  function wayMult(pr, fi) {
+    const k = wayOf(pr, fi);
+    let m = k ? wayValue(pr, fi, k) : 1;
+    for (const f of [fi - 1, fi + 1]) {
+      const n = f >= 0 ? wayOf(pr, f) : null, adj = n && wayThemeOf(f)[n].adj;
+      if (adj) m *= 1 + adj;
+    }
+    return m;
+  }
+
+  // The first CHOICE pad: pads[] order is [a, b] in every theme.
+  function wayOfPad(pad, themeId) {
+    if (!pad || pad.group !== 'opening') return null;
+    return THEMES[themeId].pads.find((p) => p.group === 'opening') === pad ? 'a' : 'b';
+  }
+
+  // Focus unlocks with the floor's first sale (its collector).
+  function focusReady(owned, themeId) {
+    const th = THEMES[themeId || 'foundry'] || THEMES.foundry;
+    const set = ownedSet(owned);
+    return th.pads.some((p) => p.effect && p.effect.collect && set.has(p.id));
   }
 
   function padById(id, themeId) {
@@ -1708,7 +1859,7 @@
         const meta = floorMeta(fi);
         const em = (typeof getMult === 'function' ? getMult(meta.themeId, fi) : 1) * pMult;
         const tr = floorTrait(fi, tSeed);
-        sum += income(fl.owned, meta.themeId, fi, em, tr);
+        sum += income(fl.owned, meta.themeId, fi, em, tr) * focusMult(pr, fi);   // FUN-C Floor Focus (outside extraMult: no robot-synergy amplification)
       }
       const syn = activeSynergies(pr);
       return Math.round(sum * syn.mult * 100) / 100;
@@ -1867,7 +2018,8 @@
   function settle(pr, now, getMult) {
     if (!pr) return 0;
     const tNow = now || Date.now();
-    const dt = Math.max(0, Math.min(86400, (tNow - (pr.t || tNow)) / 1000));
+    const night = (pr._walletOf && pr._walletOf.shop && pr._walletOf.shop.night) || 0;   // ⭐ Night Shift: +3 h per level
+    const dt = Math.max(0, Math.min(86400 + 10800 * night, (tNow - (pr.t || tNow)) / 1000));
     pr.t = tNow;
     if (dt <= 0) return 0;
     const rate = totalIncome(pr, getMult);
@@ -1875,7 +2027,23 @@
     const gain = rate * dt;
     pr.cash = (pr.cash || 0) + gain;
     pr.earned = (pr.earned || 0) + gain;
+    if (PADS.onSettle) PADS.onSettle(gain);   // server telemetry
+    if (pr._walletOf) pr._walletOf.lifetime = (pr._walletOf.lifetime || 0) + gain;
     return gain;
+  }
+
+  // 💰 One wallet: p.padProto.cash is a live, unsaved view of p.cash, so every mode pays into the money that buys pads.
+  // Call after p.padProto is (re)placed. First call per save merges the two old wallets (keeps the larger, never loses cash).
+  function linkWallet(p) {
+    const pr = p && p.padProto; if (!pr || typeof pr !== 'object' || pr._walletOf === p) return;
+    const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+    if (!p.walletV1) {
+      p.cash = Math.max(num(p.cash), num(pr.cash));
+      if (p.padLaunchChoice && num(p.vault)) { p.cash += p.vault; p.vault = 0; }   // the old Tower Core is gone in pad towers
+      p.walletV1 = true;
+    }
+    Object.defineProperty(pr, '_walletOf', { value: p, writable: true, configurable: true, enumerable: false });
+    Object.defineProperty(pr, 'cash', { get: () => p.cash, set: (v) => { p.cash = v; }, configurable: true, enumerable: false });
   }
 
   const PADS = {
@@ -1891,10 +2059,12 @@
     MUTATIONS, MUTATION_BY_ID, MUTATION_CAP,
     mutationChance, mutationEV, rollOreMutations,
     floorBreakpoints,
+    WAYS, wayOf, wayValue, wayMult, wayOfPad,
+    FOCUS, FOCUS_ORDER, REFOCUS_SECONDS, focusOf, focusMult, focusReady,
     prestigeMult, floorSkipCost, nextAutoBuildTarget,
     floorMeta, padById, setpieceId, padCost, reqsMet,
     incomeBreakdown, income, totalIncome, padDelta, availablePads,
-    newProto, settle,
+    newProto, settle, linkWallet,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = PADS;

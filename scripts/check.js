@@ -55,14 +55,15 @@ const finish = (code) => { try { browser.kill(); } catch {} try { srv.kill(); } 
   (await ev(`!document.getElementById('hud').classList.contains('hidden')`)) ? ok('sign-up gets into the game') : fail('sign-up did not reach the game: ' + (await ev(`document.getElementById('loginStatus').textContent`)));
   (await modalText()).includes('Choose your plot') ? ok('plot picker opens for a new player') : fail('plot picker did not open');
   await click('Keep'); await wait(1200); await key('Escape');
-  // the Lines menu (B) is a Prestige Shop perk: a new player sees it locked and buys lines at the in-world console
+  // pad towers have no conveyor lines: B opens the Tower panel
   await key('b'); await wait(800);
-  (await modalText()).includes('Lines Menu perk') ? ok('Lines menu is locked for a new player (Lines Menu perk)') : fail('Lines menu should be locked for a new player');
+  (await modalText()).includes('walking over the pads') ? ok('B opens the Tower panel on a pad tower') : fail('B should open the Tower panel');
   await key('Escape');
-  const lines0 = await ev(`window.__ct.S.me.counts.dropper`);
-  await ev(`window.__ct.send({ t: 'buyLine', f: 0 }); true`); await wait(1200);   // what the 🛒 console sends; we spawn inside the tower
-  const lines1 = await ev(`window.__ct.S.me.counts.dropper`);
-  lines1 === lines0 + 1 ? ok(`buying a line in the tower works (${lines0} -> ${lines1} lines)`) : fail(`buying a line failed (${lines0} -> ${lines1})`);
+  // buy a pad, standing on it (the wallet itself: scripts/test-wallet.js); the old conveyor lines must refuse the money
+  const pad0 = JSON.parse(await ev(`(() => { const P = window.PADS, p = P.availablePads([], 'foundry').sort((a, b) => a.cost - b.cost)[0]; window.__ct.send({ t: 'padAttach', floor: 0 }); return JSON.stringify({ id: p.id, pos: p.pos, cash: window.__ct.S.me.cash, lines: window.__ct.S.me.counts.dropper }); })()`)); await wait(500);
+  await ev(`window.__ct.send({ t: 'padMove', x: ${pad0.pos[0]}, z: ${pad0.pos[1]} }); window.__ct.send({ t: 'padBuy', id: ${JSON.stringify(pad0.id)} }); window.__ct.send({ t: 'buyLine', f: 0 }); true`); await wait(1800);
+  const pad1 = JSON.parse(await ev(`JSON.stringify({ owned: window.__ct.pads().state().owned, cash: window.__ct.S.me.cash, lines: window.__ct.S.me.counts.dropper })`));
+  pad1.owned.includes(pad0.id) && pad1.lines === pad0.lines ? ok('buying a pad works, and the old conveyor lines refuse the money') : fail('buying a pad failed: ' + JSON.stringify([pad0, pad1]));
   await key('k'); await wait(700);
   (await modalText()).includes('Perks') ? ok('Perks menu opens') : fail('Perks menu did not open');
   await key('Escape');
@@ -70,7 +71,7 @@ const finish = (code) => { try { browser.kill(); } catch {} try { srv.kill(); } 
   (await ev(`!document.getElementById('mapHint').classList.contains('hidden')`)) ? ok('World Map opens') : fail('World Map did not open');
   { const z = await ev(`JSON.stringify(window.__ct.zAudit())`); const zl = JSON.parse(z || '[]'); zl.length ? fail('z-fighting: overlapping surfaces at the same height (use decal() and lift them):\n   ' + zl.slice(0, 8).join('\n   ')) : ok('no z-fighting surfaces in view'); }
   await key('m'); await key('v'); await wait(800);
-  (await modalText()).includes('Floor set') ? ok('Tower panel opens') : fail('Tower panel did not render');
+  (await modalText()).includes('Your tower') ? ok('Tower panel opens') : fail('Tower panel did not render');
   await key('Escape'); await wait(500);
   // every menu renders (catches menus that still use removed code)
   { const kinds = ['pkr', 'armory', 'boosts', 'crates', 'enchants', 'feedback', 'goals', 'guild', 'help', 'lines', 'medals', 'menu', 'news', 'prestige', 'profile', 'ranks', 'style', 'tower', 'travel', 'works'], empty = [];

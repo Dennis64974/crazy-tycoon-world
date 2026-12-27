@@ -71,11 +71,19 @@ export function createCodexUI(ctx) {
     const famBonus = []; for (let e = 0; e <= top; e++) for (let t = 0; t < G.ORE_BASE.length; t++) if (famDone(e, t)) famBonus.push([e, t]);
     let totStars = 0; for (let e = 0; e <= top; e++) for (let i = e * C.PER; i < (e + 1) * C.PER; i++) totStars += starsOf(i);
     const totFlash = now - barFlash < 900 ? ' cx-flash' : '', famPct = Math.round(C.FAM_BONUS * 100);
-    body.append(el('div', { class: 'cx-empire' },
-      el('div', {}, el('b', {}, `✨ Permanent Empire Value: `), el('span', {}, famBonus.length ? `+${famBonus.length * famPct}% across ${famBonus.length} mastered ore famil${famBonus.length === 1 ? 'y' : 'ies'}` : `Reach ★${C.FAM_STAR} on all 5 grades of any family for +${famPct}% permanent ore value`)),
-      el('div', { class: 'small muted' }, `★ ${fmt(totStars)} Mastery Stars earned · Page checkpoints grant Crate Keys & ⭐ Prestige Stars · Kept forever through Ascensions.`)),
+    const compPct = (found / Math.max(1, all) * 100).toFixed(1);
+    body.append(
+      el('div', { class: 'cx-hdr-pill' },
+        el('span', { class: 'cx-hdr-main' }, `📖 ${fmt(found)} / ${fmt(all)} Ores Discovered (${compPct}%)`),
+        el('span', { class: 'cx-hdr-sep' }, '·'),
+        el('span', { class: 'cx-hdr-fam' + (famBonus.length ? ' on' : '') },
+          famBonus.length
+            ? `★${C.FAM_STAR} ${famBonus.length} Family Bonus${famBonus.length === 1 ? '' : 'es'} Active (+${famBonus.length * famPct}%)`
+            : `★${C.FAM_STAR} Family Bonus: 0 Active`)),
+      el('div', { class: 'cx-empire' },
+        el('div', {}, el('b', {}, `✨ Permanent Empire Value: `), el('span', {}, famBonus.length ? `+${famBonus.length * famPct}% across ${famBonus.length} mastered ore famil${famBonus.length === 1 ? 'y' : 'ies'}` : `Reach ★${C.FAM_STAR} on all 5 grades of any family for +${famPct}% permanent ore value`)),
+        el('div', { class: 'small muted' }, `★ ${fmt(totStars)} Mastery Stars earned · Page checkpoints grant Crate Keys & ⭐ Prestige Stars · Kept forever through Ascensions.`)),
       el('div', { class: 'small muted' }, `Ship an ore to discover it; its ✨ gilded variant counts too. Mastery ★ at ${C.STARS.map((x) => fmt(x)).join(' / ')} shipped.`),
-      el('div', { class: 'cx-total' }, el('b', {}, `${fmt(found)} / ${fmt(all)} found (${(found / all * 100).toFixed(1)}%)`), el('span', { class: 'small muted' }, ` · 🏅 ${famBonus.length} family bonus${famBonus.length === 1 ? '' : 'es'} active`)),
       el('div', { class: 'bar cx-bar' + totFlash }, el('div', { style: `width:${Math.min(100, found / all * 100)}%;background:linear-gradient(90deg,#fbbf24,#f472b6)` })));
 
     // B19 & B21: Tower Ore Mutation Badges & Personal-Best Lobby Trophy
@@ -134,7 +142,9 @@ export function createCodexUI(ctx) {
         const baseP = it.price || 0, effP = done ? baseP * (1 + C.FAM_BONUS) : baseP;
         const next = C.STARS[k], priceLine = done ? `Value: $${fmt(baseP)} → $${fmt(effP)} (+${bonusPct}% family bonus)` : `Base value: $${fmt(baseP)}`;
         const tip = on ? `${it.name}\n${priceLine}\nShipped: ${fmt(n)}${next ? `\nNext ★ at ${fmt(next)}` : '\nFully mastered!'}${gd ? '\n✨ Gilded variant found' : '\n✨ Gilded variant: not seen yet (higher Mk droppers make more)'}` : 'Not discovered yet: ship it to fill this slot';
-        grid.append(el('div', { class: 'cx-cell' + (on ? ' on' : '') + (done && on ? ' fam-on' : ''), title: tip },
+        const sheen = on && (gd || g >= 3);
+        const cellCls = 'cx-cell' + (on ? ' on' : '') + (done && on ? ' fam-on' : '') + (gd ? ' gilded' : '') + (sheen ? ' sheen' : '');
+        grid.append(el('div', { class: cellCls, style: on ? `--rc:${it.color}` : '', title: tip },
           el('span', { class: 'cx-gem' + (on ? ' on' : ''), style: on ? `--c:${it.color};${anim('o' + idx)}` : '' }),
           el('span', { class: 'cx-gem gild' + (gd ? ' on' : ''), style: gd ? anim('g' + idx) : '' }),
           el('div', { class: 'cx-name' }, on ? it.name.replace(set.prefix, '') : '???'),
@@ -156,11 +166,17 @@ function injectStyle() {
   if (document.getElementById('codex-css')) return;
   const st = document.createElement('style'); st.id = 'codex-css';
   st.textContent = `
+.cx-hdr-pill{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;margin:4px 0 8px;padding:5px 12px;border-radius:999px;background:linear-gradient(135deg,rgba(15,23,42,.88),rgba(30,41,59,.78));border:1px solid rgba(251,191,36,.42);box-shadow:0 4px 14px rgba(0,0,0,.22);font-size:12px;font-weight:800}
+.cx-hdr-main{color:#f8fafc;font-variant-numeric:tabular-nums}
+.cx-hdr-sep{color:#64748b}
+.cx-hdr-fam{color:#94a3b8}
+.cx-hdr-fam.on{color:#fde047;text-shadow:0 0 8px rgba(250,204,21,.35)}
 .cx-empire{margin:6px 0 8px;padding:8px 11px;border-radius:10px;background:linear-gradient(135deg,rgba(251,191,36,.12),rgba(244,114,182,.08));border:1px solid rgba(251,191,36,.32);font-size:12.5px;line-height:1.4}
 .cx-mut-box{margin:6px 0 8px;padding:8px 11px;border-radius:10px;background:rgba(15,23,42,.55);border:1px solid rgba(56,189,248,.32);font-size:12px}
 .cx-mut-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
-.cx-mut-badge{padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.28);color:#94a3b8;opacity:.7}
-.cx-mut-badge.on{opacity:1;background:rgba(30,41,59,.95)}
+.cx-mut-badge{position:relative;overflow:hidden;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.28);color:#94a3b8;opacity:.7}
+.cx-mut-badge.on{opacity:1;background:linear-gradient(135deg,rgba(30,41,59,.96),rgba(51,65,85,.82));box-shadow:0 0 10px rgba(56,189,248,.16)}
+.cx-mut-badge.on::after{content:'';position:absolute;inset:0;background:linear-gradient(115deg,transparent 25%,rgba(255,255,255,.16) 50%,transparent 75%);pointer-events:none}
 .cx-total{margin-top:8px}
 .cx-pages{flex-wrap:wrap;max-height:84px;overflow:auto}
 .cx-bar > div{transition:width .55s cubic-bezier(.22,1,.36,1)}
@@ -174,9 +190,11 @@ function injectStyle() {
 .cx-grid{display:grid;grid-template-columns:110px repeat(5,minmax(0,1fr));gap:4px;align-items:stretch}
 .cx-fam{font-weight:700;font-size:12px;display:flex;flex-direction:column;justify-content:center;opacity:.85}
 .cx-fam.done{color:#fbbf24;opacity:1}
-.cx-cell{position:relative;background:rgba(0,0,0,.35);border-radius:8px;padding:6px 4px 4px;text-align:center;min-height:70px;border:1px solid transparent;transition:background .25s,border-color .25s}
-.cx-cell.on{background:rgba(255,255,255,.07)}
-.cx-cell.fam-on{border-color:rgba(251,191,36,.35);background:linear-gradient(180deg,rgba(251,191,36,.10),rgba(255,255,255,.05))}
+.cx-cell{position:relative;overflow:hidden;background:rgba(0,0,0,.35);border-radius:8px;padding:6px 4px 4px;text-align:center;min-height:70px;border:1px solid transparent;transition:background .25s,border-color .25s}
+.cx-cell.on{background:rgba(255,255,255,.07);border-color:color-mix(in srgb,var(--rc,#94a3b8) 26%,transparent)}
+.cx-cell.gilded{border-color:rgba(251,191,36,.42);background:linear-gradient(160deg,rgba(251,191,36,.12),rgba(255,255,255,.06) 55%,rgba(244,114,182,.08))}
+.cx-cell.fam-on{border-color:rgba(251,191,36,.5);background:linear-gradient(180deg,rgba(251,191,36,.14),rgba(255,255,255,.06))}
+.cx-cell.sheen::after{content:'';position:absolute;inset:-40% -60%;background:linear-gradient(120deg,transparent 38%,rgba(255,255,255,.16) 50%,transparent 62%);transform:translateX(-100%);animation:cxSheen 4.8s ease-in-out infinite;pointer-events:none}
 .cx-gem{display:inline-block;width:22px;height:22px;clip-path:polygon(50% 0,100% 38%,80% 100%,20% 100%,0 38%);background:#1b1f27;box-shadow:inset 0 0 0 2px #2a2f3a}
 .cx-gem.on{background:var(--c);filter:drop-shadow(0 0 4px var(--c));animation:cxIn 1.6s cubic-bezier(.22,1,.36,1) both}
 .cx-gem.gild{position:absolute;top:4px;right:4px;width:11px;height:11px}
@@ -189,8 +207,9 @@ function injectStyle() {
 .cx-stars.max{color:#f472b6;text-shadow:0 0 6px #f472b6}
 @keyframes cxIn{0%{background:#1b1f27;transform:scale(.55);filter:grayscale(1) brightness(.5)}42%{transform:scale(1.48);filter:drop-shadow(0 0 14px #fff) saturate(1.8) brightness(1.75)}100%{transform:scale(1);filter:drop-shadow(0 0 4px var(--c))}}
 @keyframes cxBarFlash{0%{filter:brightness(1.9)}100%{filter:brightness(1)}}
+@keyframes cxSheen{0%,62%{transform:translateX(-110%)}100%{transform:translateX(110%)}}
 @media (max-width:560px){.cx-grid{grid-template-columns:repeat(5,minmax(0,1fr))}.cx-fam{grid-column:1 / -1;flex-direction:row;justify-content:space-between;align-items:center;padding:4px 2px 0}}
-@media (prefers-reduced-motion:reduce){.cx-gem.on,.cx-gem.gild.on,.cx-bar.cx-flash{animation:none}.cx-bar > div{transition:none}}
+@media (prefers-reduced-motion:reduce){.cx-gem.on,.cx-gem.gild.on,.cx-bar.cx-flash,.cx-cell.sheen::after{animation:none}.cx-bar > div{transition:none}}
 `;
   document.head.append(st);
 }

@@ -26,7 +26,7 @@ const WebSocket = require(path.join(ROOT, 'node_modules', 'ws'));
 const PORT = +process.env.TEST_PORT || 4664, TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-inc-'));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let srvLog = '';
-const srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), SAVE_FILE: path.join(TMP, 'world.json'), DEV_CASH: '1e9' } });
+const srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LEGACY_LINES: '1', PORT: String(PORT), SAVE_FILE: path.join(TMP, 'world.json'), DEV_CASH: '1e9' } });
 srv.stdout.on('data', (d) => (srvLog += d)); srv.stderr.on('data', (d) => (srvLog += d));
 const finish = (code) => { try { srv.kill(); } catch {} setTimeout(() => { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch {} process.exit(code); }, 300); };
 (async () => {

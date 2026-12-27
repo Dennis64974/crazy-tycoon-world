@@ -15,6 +15,8 @@
     "test:recovery": "node scripts/test-recovery.js",
     "test:basement": "node scripts/test-basement-server.js",
     "test:pads": "node scripts/test-pads.js",
+    "test:mine": "node scripts/test-mine-v2.js && node scripts/test-mine-live.js",
+    "test:links": "node scripts/test-links.js",
     "test:robots": "node scripts/test-robots.js",
     "test:pads-launch": "node scripts/test-pads-launch.js",
     "test:bsm-augments": "node scripts/test-bsm-augments.js",
@@ -25,7 +27,12 @@
     "test:guest-mod": "node scripts/test-guest-mod.js",
     "test:prestige-depth": "node scripts/test-prestige-depth.js",
     "test:mine-v2": "node scripts/test-mine-v2.js",
-    "test:skyline-seasons": "node scripts/test-skyline-seasons.js"
+    "test:skyline-seasons": "node scripts/test-skyline-seasons.js",
+    "test:fever": "node scripts/test-fever.js",
+    "test:lucky": "node scripts/test-lucky.js",
+    "test:mastery": "node scripts/test-mastery.js",
+    "test:world-events": "node scripts/test-world-events.js",
+    "test:guild-wars": "node scripts/test-guild-wars.js"
   },
   "dependencies": {
     "three": "^0.170.0",

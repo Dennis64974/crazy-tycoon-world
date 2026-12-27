@@ -61,6 +61,8 @@ async function bot(name) {
 
   const A = await bot('alice'), B = await bot('bob'), C = await bot('cara');
   if (!A.id || !B.id || !C.id) { console.log('❌ bots failed signup\n' + srvLog); return finish(1); }
+  for (const b of [A, B, C]) b.send({ t: 'socialDev', playtime: G.SOCIAL.likeMinPlay + 60 });   // FUN-F: likes need 15 min of play (FUN-E)
+  await wait(800);
 
   // 1. Self-like & self-tip rejected
   const aXp0 = A.me.xp;

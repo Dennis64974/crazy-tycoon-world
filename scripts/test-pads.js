@@ -30,7 +30,7 @@ function startServer(port, saveFile, extraEnv = {}) {
   const srv = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, PORT: String(port), SAVE_FILE: saveFile, DEV_CASH: '1e9', LIVEOPS_HOT: '0', ...extraEnv },
+    env: { ...process.env, PORT: String(port), SAVE_FILE: saveFile, LIVEOPS_HOT: '0', ...extraEnv },
   });
   let log = '';
   srv.stdout.on('data', (d) => (log += d));
@@ -77,7 +77,9 @@ function connectBot(port) {
 }
 
 // Helper to mutate a player's saved JSON across both live player files and world snapshot
-function patchSavedPlayers(saveFile, liveDir, fn) {
+function patchSavedPlayers(saveFile, liveDir, seed) {
+  // one wallet: the pad cash a test seeds is the player's cash
+  const fn = (p) => { seed(p); p.cash = p.padProto && typeof p.padProto.cash === 'number' ? p.padProto.cash : PADS.START_CASH; };
   if (fs.existsSync(liveDir)) {
     for (const f of fs.readdirSync(liveDir)) {
       const fp = path.join(liveDir, f);
@@ -200,7 +202,7 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     assert.strictEqual(f9.themeId, 'cyber'); assert.strictEqual(f9.tier, 1);
     assert.strictEqual(f10.themeId, 'foundry'); assert.strictEqual(f10.tier, 2);
     assert(f10.costScale > f9.costScale, 'Tier 2 costScale must exceed Floor 9');
-    const expectedF10Cost = Math.round(Math.pow(2.8, 10) * (1 + 4.5 * 10 + 0.20 * 100) * 100) / 100;
+    const expectedF10Cost = Math.round(Math.pow(2.884, 10) * (58 + 10.5 * 10 + 0.32 * 10 * 10) * 100) / 100;   // FUN-H curve
     const expectedF10Inc = Math.round(Math.pow(2.8, 10) * 1.15 * 100) / 100;
     assert.strictEqual(f10.costScale, expectedF10Cost, 'Floor 10 uses polynomial costScale');
     assert.strictEqual(f10.incomeScale, expectedF10Inc, 'Tier 2 incomeScale includes 1.15x Tier 2 bonus');
@@ -257,7 +259,7 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
   check('Phase 5 pure math: prestige constants, prestigeMult (1+0.75*p), totalIncome scaling & nextAutoBuildTarget order', () => {
     assert.strictEqual(PADS.PRESTIGE_FLOORS, 50);
     assert.strictEqual(PADS.PRESTIGE_MIN_FLOORS, 6);
-    assert.strictEqual(PADS.AUTOBUILD_COST, 2500000);
+    assert.strictEqual(PADS.AUTOBUILD_COST, 25000000);
     assert.strictEqual(PADS.prestigeMult(0), 1);
     assert.strictEqual(PADS.prestigeMult(1), 1.75);
     assert.strictEqual(PADS.prestigeMult(2), 2.5);
@@ -352,7 +354,7 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     assert.deepStrictEqual(PADS.TIER_STYLES.map((t) => t.bonus), [1.00, 1.15, 1.30, 1.50, 1.75]);
     for (const fi of [1, 5, 10, 25, 49]) {
       const m = PADS.floorMeta(fi);
-      const expCost = Math.round(Math.pow(2.8, fi) * (1 + 4.5 * fi + 0.20 * fi * fi) * 100) / 100;
+      const expCost = Math.round(Math.pow(2.884, fi) * (58 + 10.5 * fi + 0.32 * fi * fi) * 100) / 100;   // FUN-H curve
       const tierBonus = PADS.TIER_STYLES[Math.min(m.tier - 1, PADS.TIER_STYLES.length - 1)].bonus;
       const expInc = Math.round(Math.pow(2.8, fi) * tierBonus * 100) / 100;
       assert.strictEqual(m.costScale, expCost, `floor ${fi} costScale mismatch`);
@@ -489,7 +491,7 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
       bot.send({ t: 'padEnter' });
       const ps = await bot.next((m) => m.t === 'padState');
       assert.strictEqual(ps.inPads, true);
-      assert.strictEqual(ps.cash, 100);
+      assert(ps.cash >= 100 && ps.cash <= 160, 'cash ' + ps.cash);   // + the first daily login reward
       assert.strictEqual(ps.owned.length, 0);
       assert.strictEqual(ps.justEntered, true);
       assert.strictEqual(ps.floor, 0);
@@ -534,14 +536,17 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     });
 
     await checkAsync('PADS.income(owned) matches what the server pays over elapsed time', async () => {
-      bot.send({ t: 'padSync' });
-      const s0 = await bot.next((m) => m.t === 'padState');
-      await wait(1200);
-      bot.send({ t: 'padSync' });
-      const s1 = await bot.next((m) => m.t === 'padState');
-      const dt = (s1.tNow - s0.tNow) / 1000;
-      const expected = PADS.income(s1.owned) * dt;
-      const actual = s1.cash - s0.cash;
+      let expected = 0, actual = 0;
+      for (let k = 0; k < 3; k++) {   // FUN-F: a one-off quest / first-try Tower Cash reward can land in a window; retry
+        bot.send({ t: 'padSync' });
+        const s0 = await bot.next((m) => m.t === 'padState');
+        await wait(1200);
+        bot.send({ t: 'padSync' });
+        const s1 = await bot.next((m) => m.t === 'padState');
+        const dt = (s1.tNow - s0.tNow) / 1000;
+        expected = PADS.income(s1.owned) * dt; actual = s1.cash - s0.cash;
+        if (Math.abs(actual - expected) < 0.35) break;
+      }
       assert(Math.abs(actual - expected) < 0.35, `expected ~${expected.toFixed(2)}, got ${actual.toFixed(2)}`);
     });
 
@@ -717,14 +722,17 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
         assert(Math.abs(lastGot.totalIncome - (floor0Income + expectedF1)) < 0.05);
 
         // Verify combined elapsed-time payout on server!
-        bot.send({ t: 'padSync' });
-        const s0 = await bot.next((m) => m.t === 'padState');
-        await wait(1100);
-        bot.send({ t: 'padSync' });
-        const s1 = await bot.next((m) => m.t === 'padState');
-        const dt = (s1.tNow - s0.tNow) / 1000;
-        const expectedGain = s1.totalIncome * dt;
-        const actualGain = s1.cash - s0.cash;
+        let expectedGain = 0, actualGain = 0;
+        for (let k = 0; k < 3; k++) {   // FUN-F: retry past a one-off reward payout
+          bot.send({ t: 'padSync' });
+          const s0 = await bot.next((m) => m.t === 'padState');
+          await wait(1100);
+          bot.send({ t: 'padSync' });
+          const s1 = await bot.next((m) => m.t === 'padState');
+          const dt = (s1.tNow - s0.tNow) / 1000;
+          expectedGain = s1.totalIncome * dt; actualGain = s1.cash - s0.cash;
+          if (Math.abs(actualGain - expectedGain) < expectedGain * 0.12 + 5) break;
+        }
         assert(Math.abs(actualGain - expectedGain) < expectedGain * 0.12 + 5,
           `combined settlement mismatch: expected ~${expectedGain.toFixed(1)}, got ${actualGain.toFixed(1)}`);
 
@@ -782,10 +790,10 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
         assert(e.text.toLowerCase().includes('6 floors') || e.text.toLowerCase().includes('prestige'));
       });
 
-      await checkAsync('Cannot buy Auto-Build without $2,500,000', async () => {
+      await checkAsync('Cannot buy Auto-Build without $25,000,000', async () => {
         bot.send({ t: 'padBuyAutoBuild' });
         const e = await bot.next((m) => m.t === 'toast' && m.kind === 'err');
-        assert(e.text.includes('2,500,000'));
+        assert(e.text.includes('25,000,000'));
       });
 
       bot.close();
@@ -808,7 +816,7 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     patchSavedPlayers(saveP5, liveDirP5, (p) => {
       p.robots = JSON.parse(JSON.stringify(seedRobots));
       const pr = PADS.newProto(Date.now());
-      pr.cash = 3000000;
+      pr.cash = 30000000;
       pr.unlockedFloors = 7;
       pr.floors = {
         0: { owned: allFoundryIds.slice() },
@@ -832,13 +840,13 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
       assert.strictEqual(psReady.canPrestige, true);
       assert.strictEqual(psReady.unlockedFloors, 7);
 
-      await checkAsync('Buy Auto-Build deducts $2,500,000 and enables toggle ON/OFF', async () => {
+      await checkAsync('Buy Auto-Build deducts $25,000,000 and enables toggle ON/OFF', async () => {
         const cashBefore = psReady.cash;
         bot.send({ t: 'padBuyAutoBuild' });
         const psAuto = await bot.next((m) => m.t === 'padState' && m.autoBuildBought);
         assert.strictEqual(psAuto.autoBuild, true);
         assert.strictEqual(psAuto.autoBuildOn, true);
-        assert(psAuto.cash <= cashBefore - 2490000, `expected ~$2.5M deducted (${cashBefore} -> ${psAuto.cash})`);
+        assert(psAuto.cash <= cashBefore - 24900000, `expected ~$25M deducted (${cashBefore} -> ${psAuto.cash})`);
 
         // Toggle OFF then ON
         bot.send({ t: 'padToggleAutoBuild' });
@@ -971,7 +979,7 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
 
       await checkAsync('B18/B19/B21 live: padBuyBulk, padRareOre trophy tracking & padPinTrophy', async () => {
         // Wait briefly for auto-completed Floors 1-2 (> $1000/s) to settle cash for Floor 3's scaled opening pads
-        await wait(450);
+        await wait(2500);   // FUN-C curve: Floor 3's opening costs ~$59k
         bot.send({ t: 'padBuyBulk', floor: 2, maxCount: 3 });
         const psBulk = await bot.next((m) => m.t === 'padState' && Array.isArray(m.bulkBought));
         assert.strictEqual(psBulk.bulkBought.length, 3, `expected 3 opening pads bulk-bought, got ${psBulk.bulkBought.length}`);
@@ -1007,8 +1015,8 @@ function patchSavedPlayers(saveFile, liveDir, fn) {
     }
   }
 
-  // Small simulation printout estimating when a normal player can first afford Auto-Build ($2.5M)
-  console.log('\n=== 7. Auto-Build ($2.5M) Economy Affordability Simulation ===');
+  // Small simulation printout estimating when a normal player can first afford Auto-Build ($25M)
+  console.log('\n=== 7. Auto-Build ($25M) Economy Affordability Simulation ===');
   {
     let cash = PADS.START_CASH;
     let totalSec = 0;

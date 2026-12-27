@@ -226,7 +226,7 @@ function makePadsLaunch(ctx) {
     pr.owned = activeOwned;
     pr.complete = activeComplete;
 
-    p.padProto = pr;
+    p.padProto = pr; PADS.linkWallet(p);
     return pr;
   }
 
@@ -320,7 +320,7 @@ function makePadsLaunch(ctx) {
     p.guild = null;
 
     // Erase Pad Tower progress
-    p.padProto = PADS.newProto(tNow);
+    p.cash = PADS.START_CASH; p.vault = 0; p.walletV1 = true; p.padProto = PADS.newProto(tNow); PADS.linkWallet(p);
 
     // Erase Mine progress
     p.mine = {
@@ -335,6 +335,7 @@ function makePadsLaunch(ctx) {
       mined: 0,
       ctr: null,
     };
+    delete p.mineV2;   /* the dig-deeper Mine starts over too */
     delete p.prison;
 
     // Erase Purr Tycoon progress
@@ -419,6 +420,7 @@ function makePadsLaunch(ctx) {
           ? (Number(getOldIncome(p)) || 0)
           : (typeof p.oldIncomePerSec === 'number' && Number.isFinite(p.oldIncomePerSec) ? p.oldIncomePerSec : 0);
 
+        if (p.vault > 0) { p.cash += p.vault; p.vault = 0; }   // the old Tower Core is gone in pad towers
         convertTowerToPads(p, oldIncome);
         p.padLaunchChoice = 'keep';
         p.padLaunchAt = now();

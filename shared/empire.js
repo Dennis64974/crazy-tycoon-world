@@ -19,8 +19,8 @@
       cost: 25,
       prereqs: [],
       icon: '🛗',
-      desc: '+35% elevator travel speed across all tower floors.',
-      effect: { elevatorSpeedMult: 1.35 },
+      desc: 'Crews reach any floor faster: changing a floor\'s Focus or theme choice costs half.',
+      effect: { elevatorSpeedMult: 1.35, refocusCostMult: 0.5 },
     },
     {
       id: 'drone_radar',
@@ -29,7 +29,7 @@
       cost: 35,
       prereqs: [],
       icon: '📡',
-      desc: '+50% supply drone detection range and +20% drone spawn rate.',
+      desc: '+20% supply drone spawn rate.',
       effect: { droneRadarRange: 1.5, droneSpawnBonus: 0.2 },
     },
     {
@@ -49,8 +49,8 @@
       cost: 75,
       prereqs: ['turbo_elevator'],
       icon: '⚡',
-      desc: '+25% auto-collector throughput on every floor.',
-      effect: { collectorSpeedMult: 1.25 },
+      desc: '+5% income on every tower floor, online and offline.',
+      effect: { collectorSpeedMult: 1.25, padIncomeMult: 1.05 },
     },
     {
       id: 'robot_merge_discount',
@@ -59,7 +59,7 @@
       cost: 90,
       prereqs: ['drone_radar'],
       icon: '🤖',
-      desc: '-20% robot merge & slot fees and +15% faster Robot Expeditions.',
+      desc: '-20% robot slot fees and +15% faster Robot Expeditions.',
       effect: { mergeCashDiscount: 0.20, expeditionSpeedMult: 1.15 },
     },
     {
@@ -69,7 +69,7 @@
       cost: 100,
       prereqs: ['drone_radar'],
       icon: '⛏️',
-      desc: '+2 mine ore-vein scanner radius and +12% Prison Mine Shards.',
+      desc: '+12% Prison Mine Shards.',
       effect: { mineScannerRadius: 2, mineShardBonus: 0.12 },
     },
     {
@@ -99,7 +99,7 @@
       cost: 220,
       prereqs: ['auto_collector_eff', 'robot_merge_discount'],
       icon: '🚀',
-      desc: 'Start every prestige with 2x seed cash and instant Floor 1 calibration.',
+      desc: 'Start every pad prestige with 2x seed cash.',
       effect: { prestigeStartCashMult: 2.0, prestigeStartFloor: 1 },
     },
     {
@@ -162,6 +162,8 @@
       prestigeStartCashMult: 1,
       prestigeStartFloor: 0,
       globalValueMult: 1,
+      refocusCostMult: 1,
+      padIncomeMult: 1,
     };
     for (let i = 0; i < RD_NODES.length; i++) {
       const n = RD_NODES[i];
@@ -181,6 +183,8 @@
       if (e.prestigeStartCashMult) out.prestigeStartCashMult *= e.prestigeStartCashMult;
       if (e.prestigeStartFloor) out.prestigeStartFloor += e.prestigeStartFloor;
       if (e.globalValueMult) out.globalValueMult *= e.globalValueMult;
+      if (e.refocusCostMult) out.refocusCostMult *= e.refocusCostMult;   /* FUN-H: pads-server refocusCost */
+      if (e.padIncomeMult) out.padIncomeMult *= e.padIncomeMult;         /* FUN-H: server.js linkTowerMult */
     }
     return out;
   }
@@ -230,6 +234,7 @@
       icon: '🌋',
       minPower: 0.15,
       rewardFocus: 'cash',
+      cashSecs: 60, shardShare: 0.004,   /* FUN-I: per reward unit: seconds of your income, share of your next mine rank */
       baseCash: 600,
       baseShards: 40,
       baseDust: 8,
@@ -244,6 +249,7 @@
       icon: '☁️',
       minPower: 0.50,
       rewardFocus: 'dust',
+      cashSecs: 40, shardShare: 0.004,
       baseCash: 1250,
       baseShards: 85,
       baseDust: 20,
@@ -258,6 +264,7 @@
       icon: '🧊',
       minPower: 1.20,
       rewardFocus: 'shards',
+      cashSecs: 40, shardShare: 0.012,
       baseCash: 2500,
       baseShards: 185,
       baseDust: 32,
@@ -272,10 +279,11 @@
       icon: '🌌',
       minPower: 2.50,
       rewardFocus: 'keys',
+      cashSecs: 40, shardShare: 0.004,
       baseCash: 5200,
       baseShards: 360,
       baseDust: 58,
-      keyKind: 'epic',
+      keyKind: 'legendary',   // 🤝 FUN-E: there is no 'epic' crate (the key was unusable)
       keyChance: 0.70,
       baseRobotXp: 165,
       desc: 'Uncharted rift yielding rare Crate Keys and elite Robot XP.',
@@ -330,6 +338,17 @@
     return Math.round(total * 10000) / 10000;
   }
 
+  /* FUN-I: what a team of this power will bring back (middle of the range), for the Expeditions screen. The roll is ±8%.
+     units = how many "reward units" the trip is worth; cash = the fixed amount, cashSecs = seconds of your income (the server pays by both). */
+  const expUnits = (dur, power) => dur.rewardMult * (1 + Math.min(4.0, Math.sqrt(Math.max(0, Number(power) || 0)) * 0.85));
+  function expeditionKeyChance(biome, dur, power) { return Math.min(1.0, biome.keyChance + dur.keyBonus + Math.min(0.20, Math.max(0, Number(power) || 0) * 0.04)); }
+  function expeditionPreview(biomeId, durationKey, teamPower, rankCost) {
+    const b = biomeById(biomeId), d = durationByKey(durationKey); if (!b || !d) return null;
+    const u = expUnits(d, teamPower);
+    return { units: u, cash: Math.round(b.baseCash * u), cashSecs: b.cashSecs * u, shards: Math.round(Math.max(b.baseShards, b.shardShare * (rankCost || 0)) * u),
+      dust: Math.round(b.baseDust * u), keyKind: b.keyKind, keyChance: expeditionKeyChance(b, d, teamPower), robotXp: Math.max(5, Math.round(b.baseRobotXp * d.xpMult * (1 + Math.min(2.0, (Number(teamPower) || 0) * 0.25)))) };
+  }
+
   function calcExpeditionRewards(biomeId, durationKey, teamPower, rng) {
     const biome = biomeById(biomeId);
     const dur = durationByKey(durationKey);
@@ -380,7 +399,7 @@
       milestones: [
         { idx: 0, pct: 0.30, target: 1050, rewards: { keyKind: 'common', keys: 1, dust: 15, stars: 0 } },
         { idx: 1, pct: 0.65, target: 2275, rewards: { keyKind: 'rare',   keys: 1, dust: 30, stars: 1 } },
-        { idx: 2, pct: 1.00, target: 3500, rewards: { keyKind: 'epic',   keys: 1, dust: 55, stars: 2 } },
+        { idx: 2, pct: 1.00, target: 3500, rewards: { keyKind: 'rare',   keys: 2, dust: 55, stars: 2 } },
       ],
     },
     bronze: {
@@ -392,7 +411,7 @@
       milestones: [
         { idx: 0, pct: 0.30, target: 3000,  rewards: { keyKind: 'common', keys: 1, dust: 25, stars: 0 } },
         { idx: 1, pct: 0.65, target: 6500,  rewards: { keyKind: 'rare',   keys: 1, dust: 50, stars: 1 } },
-        { idx: 2, pct: 1.00, target: 10000, rewards: { keyKind: 'epic',   keys: 1, dust: 90, stars: 3 } },
+        { idx: 2, pct: 1.00, target: 10000, rewards: { keyKind: 'legendary', keys: 1, dust: 90, stars: 3 } },
       ],
     },
     silver: {
@@ -404,7 +423,7 @@
       milestones: [
         { idx: 0, pct: 0.30, target: 12000, rewards: { keyKind: 'common', keys: 2, dust: 45,  stars: 1 } },
         { idx: 1, pct: 0.65, target: 26000, rewards: { keyKind: 'rare',   keys: 2, dust: 95,  stars: 2 } },
-        { idx: 2, pct: 1.00, target: 40000, rewards: { keyKind: 'epic',   keys: 2, dust: 160, stars: 5 } },
+        { idx: 2, pct: 1.00, target: 40000, rewards: { keyKind: 'legendary', keys: 2, dust: 160, stars: 5 } },
       ],
     },
     gold: {
@@ -415,7 +434,7 @@
       goal: 150000,
       milestones: [
         { idx: 0, pct: 0.30, target: 45000,  rewards: { keyKind: 'rare',   keys: 2, dust: 80,  stars: 2 } },
-        { idx: 1, pct: 0.65, target: 97500,  rewards: { keyKind: 'epic',   keys: 2, dust: 160, stars: 4 } },
+        { idx: 1, pct: 0.65, target: 97500,  rewards: { keyKind: 'legendary', keys: 2, dust: 160, stars: 4 } },
         { idx: 2, pct: 1.00, target: 150000, rewards: { keyKind: 'mythic', keys: 1, dust: 280, stars: 8 } },
       ],
     },
@@ -529,6 +548,7 @@
     durationByKey,
     expeditionDurationMs,
     expeditionTeamPower,
+    expeditionPreview,
     calcExpeditionRewards,
 
     // Co-Op Tower Contracts (B29/T37)

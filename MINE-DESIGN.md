@@ -1,6 +1,6 @@
 # Mine Rebuild — Design Document (`U10`)
 
-> **Status:** Proposal awaiting user approval (**no code written yet**).  
+> **Status:** BUILT 2026-12-23 (@fun-g), default ON; the code (shared/mine.js) is the truth where it differs from this proposal.  
 > **Direction (user, 2026-12-15, `TASKS.md` U10):** Rebuild the Mine entirely using the s&box mining game **S&Miner** as the mechanical blueprint — gather ore, sell it, upgrade tools, dig deeper, repeat across several distinct depth levels.  
 > **Rule:** Borrow **mechanics only** from S&Miner and classic dig-deeper games (*Motherload*, *SteamWorld Dig*, *Dome Keeper*, *Azure Mines*) — **never names, art, or text**.
 

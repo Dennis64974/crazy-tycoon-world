@@ -4,6 +4,9 @@
 // Player state p.robots = { slots: 3, inv: [], equipped: [] } lives at top-level on the player and survives prestige.
 const ROBOTS = require('./shared/robots.js');
 const PADS = require('./shared/pads.js');
+const EMPIRE = require('./shared/empire.js');   /* FUN-F: R&D slot discount */
+/* FUN-F: robots away on an unclaimed Expedition (empire-server.js) can't be merged or equipped */
+const expBusy = (p) => { const b = new Set(); for (const ex of (p && p.empire && Array.isArray(p.empire.expeditions) ? p.empire.expeditions : [])) if (ex && !ex.claimed && Array.isArray(ex.robotUids)) for (const u of ex.robotUids) b.add(u); return b; };
 
 module.exports = function makeRobots(ctx) {
   const { send, err, toast } = ctx || {};
@@ -117,6 +120,7 @@ module.exports = function makeRobots(ctx) {
     if (!p.padProto || typeof p.padProto !== 'object') {
       p.padProto = PADS.newProto(now());
     }
+    PADS.linkWallet(p);
     PADS.settle(p.padProto, now(), (tid) => multFor(p, tid));
     return p.padProto;
   }
@@ -202,7 +206,7 @@ module.exports = function makeRobots(ctx) {
       cost: ROBOTS.conveyorCostFor(o.cost, r.cards, abMults.costMult),
     }));
     const rawSlotCost = ROBOTS.nextSlotCost(r.slots);
-    const nextSlotCost = rawSlotCost === null ? null : Math.max(1, Math.round(rawSlotCost * abMults.costMult));
+    const nextSlotCost = rawSlotCost === null ? null : Math.max(1, Math.round(rawSlotCost * abMults.costMult * (1 - Math.min(0.5, EMPIRE.rdEffects(p.empire && p.empire.rd).mergeCashDiscount || 0))));   /* FUN-F: same R&D discount as roboUnlockSlot */
     const claimed = Math.max(r.draftsClaimed || 0, r.cards.length);
     return {
       t: 'roboState',
@@ -211,6 +215,7 @@ module.exports = function makeRobots(ctx) {
       maxSlots: ROBOTS.MAX_SLOTS,
       nextSlotCost,
       inv: r.inv.map((it) => ({ ...it })),
+      away: [...expBusy(p)],   /* 🧭 FUN-I: robots out on an Expedition */
       equipped: r.equipped.slice(),
       cards: r.cards.slice(),
       cardTotals: ROBOTS.cardTotals(r.cards),
@@ -229,10 +234,10 @@ module.exports = function makeRobots(ctx) {
   }
 
   // Performs one 3-into-1 merge for (id, tier) and keeps p.robots.equipped clean.
-  function mergeOneGroup(r, id, tier) {
+  function mergeOneGroup(r, id, tier, busy) {
     if (!ROBOTS.robotById(id) || !Number.isInteger(tier) || tier < 1 || tier >= ROBOTS.MAX_TIER) return null;
     const equippedSet = new Set(r.equipped);
-    const matches = r.inv.filter((it) => it.id === id && it.tier === tier);
+    const matches = r.inv.filter((it) => it.id === id && it.tier === tier && !(busy && busy.has(it.uid)));
     if (matches.length < ROBOTS.MERGE_COUNT) return null;
 
     // Prefer consuming unequipped duplicates first so equipped robots stay stable if >3 exist.
@@ -318,7 +323,8 @@ module.exports = function makeRobots(ctx) {
       ensure(s.p);
       const r = s.p.robots;
       const themeId = m && typeof m.theme === 'string' ? m.theme : undefined;
-      r.equipped = ROBOTS.equipBest(r.inv, r.slots, themeId);
+      const busy = expBusy(s.p);
+      r.equipped = ROBOTS.equipBest(r.inv.filter((it) => !busy.has(it.uid)), r.slots, themeId);
       send(s, statePayload(s, { action: 'equipBest' }));
     },
 
@@ -326,18 +332,18 @@ module.exports = function makeRobots(ctx) {
       if (!enabled) return err(s, 'Robot team is disabled on this server.');
       ensure(s.p);
       const r = s.p.robots;
-      const merged = [];
+      const merged = [], busy = expBusy(s.p);
 
       if (m && m.all === true) {
         // Cascade all eligible groups (e.g. 9x Tier 1 -> 3x Tier 2 -> 1x Tier 3) in one click.
         let guard = 0;
         while (guard++ < 500) {
-          const groups = ROBOTS.findMergeable(r.inv);
+          const groups = ROBOTS.findMergeable(r.inv.filter((it) => !busy.has(it.uid)));
           if (!groups.length) break;
           let didAny = false;
           for (let i = 0; i < groups.length; i++) {
             const g = groups[i];
-            const created = mergeOneGroup(r, g.id, g.tier);
+            const created = mergeOneGroup(r, g.id, g.tier, busy);
             if (created) {
               merged.push({ ...created });
               didAny = true;
@@ -351,7 +357,7 @@ module.exports = function makeRobots(ctx) {
         const tier = m && Number.isInteger(m.tier) ? m.tier : 1;
         if (!ROBOTS.robotById(id)) return err(s, 'Unknown robot type.');
         if (tier < 1 || tier >= ROBOTS.MAX_TIER) return err(s, 'Robot is already at maximum tier.');
-        const created = mergeOneGroup(r, id, tier);
+        const created = mergeOneGroup(r, id, tier, busy);
         if (!created) return err(s, 'Need 3 identical robots to merge.');
         merged.push({ ...created });
       }
@@ -367,7 +373,8 @@ module.exports = function makeRobots(ctx) {
       if (r.slots >= ROBOTS.MAX_SLOTS) return err(s, `All ${ROBOTS.MAX_SLOTS} robot slots are already unlocked.`);
       const rawCost = ROBOTS.nextSlotCost(r.slots);
       const abMults = ROBOTS.abilityMults(r, now());
-      const cost = Math.max(1, Math.round(rawCost * abMults.costMult));
+      const rdDisc = Math.min(0.5, EMPIRE.rdEffects(s.p.empire && s.p.empire.rd).mergeCashDiscount || 0);   /* FUN-F: R&D Robot Merge Discount */
+      const cost = Math.max(1, Math.round(rawCost * abMults.costMult * (1 - rdDisc)));
       const pr = ensureCashWallet(s.p);
       if (pr.cash + 1e-6 < cost) {
         return err(s, `Need $${cost} to unlock slot #${r.slots + 1} (you have $${Math.floor(pr.cash)}).`);

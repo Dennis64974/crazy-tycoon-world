@@ -6,13 +6,14 @@
 // projection; the portal surface samples that target at its own screen position. Everything in a place sits at z < 0, so
 // nothing lands between the camera and the doorway. Only open doors in view get drawn (at most 2 per frame), at a reduced
 // resolution.
+import { mineModel, minePart, mineGeo, MINE_MAT } from './mine-models.js';
 export function createPortals(ctx) {
   const { THREE, parent, camera, renderer, G, S } = ctx;
   const sfx = ctx.sfx || (() => {});
   const OPEN_W = 1.4, OPEN_H = 2.5, POST = 0.2, LEAF_T = 0.05;
   /* left of the entrance from the west, then right: x offsets in the 24-wide tower (front door is at 10..14) */
   const DOORS = [
-    { id: 'mine', act: 'mine', icon: '⛏️', name: 'Prison Mine', col: '#a78bfa', lx: 2.2 },
+    { id: 'mine', act: 'mine', icon: '⛏️', name: 'The Mine', col: '#a78bfa', lx: 2.2 },
     { id: 'basement', act: 'basement', icon: '🔫', name: 'Basement', col: '#ef4444', lx: 5.0 },
     { id: 'run', act: 'pkr', icon: '🏃', name: 'Sky Run', col: '#fb923c', lx: 21.8 },
   ];
@@ -89,31 +90,24 @@ export function createPortals(ctx) {
   const place = (id) => SCENES[id] || (SCENES[id] = BUILD[id]());
   const rng = (seed) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
   const BUILD = {
-    mine() {
-      const sc = new THREE.Scene(), R = rng(7); sc.background = new THREE.Color('#12111d'); sc.fog = new THREE.Fog('#12111d', 4, 24);
-      sc.add(new THREE.HemisphereLight('#a4acd8', '#29221d', 0.82));
-      const key = new THREE.DirectionalLight('#d8e4ff', 0.45); key.position.set(3, 8, 4); sc.add(key);
-      const cells = [];
-      for (let z = -1; z >= -16; z--) for (let x = -5; x <= 5; x++) cells.push([x, -0.5, z + 0.5]);                       // floor
-      for (let z = -1; z >= -16; z--) for (const x of [-6, 6]) for (let y = 0; y < 5; y++) cells.push([x, y + 0.5, z + 0.5]);   // walls
-      for (let z = -1; z >= -16; z--) for (let x = -6; x <= 6; x++) cells.push([x, 5.5, z + 0.5]);                        // ceiling
-      for (let i = 0; i < 12; i++) cells.push([Math.round(R() * 8 - 4), 0.5, -Math.round(5 + R() * 10) + 0.5]);           // loose blocks
-      for (let x = -5; x <= 5; x++) for (let y = 0; y < 5; y++) cells.push([x, y + 0.5, -16.5]);                           // back wall
-      const im = new THREE.InstancedMesh(BOX(1, 1, 1), M('#ffffff', { rough: 0.78, flat: true }), cells.length), m4 = new THREE.Matrix4(), c = new THREE.Color();
-      const STONE = ['#5c616a', '#50555e', '#686e78', '#474c54'], ORE = ['#fb923c', '#facc15', '#38bdf8', '#e879f9'];
-      cells.forEach(([x, y, z], i) => { m4.makeTranslation(x, y, z); im.setMatrixAt(i, m4); im.setColorAt(i, c.set(R() < 0.12 ? ORE[(R() * 4) | 0] : STONE[(R() * 4) | 0])); });
-      sc.add(im);
-      const wood = M('#7a502c', { rough: 0.72 });
-      for (const z of [-4, -10]) { for (const x of [-4.4, 4.4]) mesh(BOX(0.3, 4.6, 0.3), wood, x, 2.3, z, sc); mesh(BOX(9.1, 0.3, 0.3), wood, 0, 4.45, z, sc); }
-      for (let z = -0.6; z > -16; z -= 0.9) mesh(BOX(1.7, 0.06, 0.2), wood, 0, 0.03, z, sc);                               // rail sleepers
-      for (const x of [-0.55, 0.55]) mesh(BOX(0.06, 0.08, 15.6), M('#b0b8c4', { metal: 0.85, rough: 0.24 }), x, 0.1, -8.2, sc);
-      const cart = new THREE.Group(); cart.position.set(0, 0.2, -8); sc.add(cart);
-      mesh(BOX(1.3, 0.7, 1.6), M('#64605c', { metal: 0.55, rough: 0.42 }), 0, 0.45, 0, cart); mesh(BOX(1.1, 0.25, 1.4), M('#facc15', { em: '#a16207', ei: 0.55, rough: 0.35, flat: true }), 0, 0.85, 0, cart);
-      const crystals = [];
-      for (let i = 0; i < 10; i++) { const cc = ['#38bdf8', '#f472b6', '#a78bfa'][i % 3], side = i % 2 ? 1 : -1;
-        const k = mesh(new THREE.ConeGeometry(0.22, 0.9, 5), M(cc, { em: cc, ei: 1.45, rough: 0.25, flat: true }), side * 5.4, 1 + R() * 3, -2 - R() * 13, sc); k.rotation.z = side * (1.2 + R() * 0.5); crystals.push(k); }
-      const lamps = [[0, 3.6, -3], [-2, 3.6, -9], [2, 3.6, -14]].map(([x, y, z]) => { const l = new THREE.PointLight('#ffd096', 6.2, 11, 1.35); l.position.set(x, y, z); sc.add(l); mesh(new THREE.SphereGeometry(0.12, 12, 10), M('#ffe8c4', { em: '#ffc980', ei: 2.2 }), x, y, z, sc); return l; });
-      return { sc, tick: (t) => { lamps.forEach((l, i) => (l.intensity = 6.0 + Math.sin(t * 7 + i * 2) * 0.25 + Math.sin(t * 4.1 + i) * 0.3)); crystals.forEach((k, i) => (k.material.emissiveIntensity = 1.35 + Math.sin(t * 1.5 + i) * 0.35)); } };
+    mine() {   /* the surface outpost of the new Mine (public/mine.js): the same Blender stations, loaded when the doors are first drawn */
+      const sc = new THREE.Scene(), R = rng(7), spin = []; sc.background = new THREE.Color('#8fbfe6'); sc.fog = new THREE.Fog('#a9cbe2', 14, 60);
+      sc.add(new THREE.HemisphereLight('#dcebff', '#8a6a48', 1.5));
+      const key = new THREE.DirectionalLight('#fff1d6', 2.2); key.position.set(5, 9, 6); sc.add(key);
+      mesh(BOX(70, 1, 60), M('#a98b62', { rough: 0.95 }), 0, -0.5, -30, sc);
+      for (let x = -4; x <= 4; x++) mesh(BOX(0.94, 0.06, 1.5), M(R() < 0.5 ? '#8a623b' : '#6b4a2c', { rough: 0.8 }), x, 0.04, -0.95, sc);   // boards at the shaft edge
+      const spot = (name, x, z, ry, w, h, col, parts = []) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; sc.add(g); mesh(BOX(w, h, 1.4), M(col), 0, h / 2, 0, g);
+        mineModel(name).then((m) => { if (!m) return; g.clear(); const c = m.clone(true); g.add(c); for (const [n, a, v] of parts) { const o = minePart(c, n); if (o) spin.push([o, a, v]); } }); };
+      spot('refinery', 0.2, -7.2, 0, 2.7, 1.5, '#f0a92b', [['gear', 'z', 0.9]]);
+      spot('lift', -4.6, -7, 0.35, 2.4, 3, '#56616f', [['wheel', 'z', -1.6]]);
+      spot('forge', 5, -7, -0.35, 2.8, 1.2, '#74451f');
+      spot('core', 0, -13.5, 0, 2, 2, '#4a5060', [['core', 'y', 0.8], ['ring', 'y', -1.1]]);
+      const spots = []; for (let i = 0; i < 13; i++) { const a = -1.45 + (i / 12) * 2.9, r = 25 + R() * 5; spots.push([Math.sin(a) * r, -Math.cos(a) * r - 1, R() * 6.28, 0.85 + R() * 0.4]); }
+      const lumps = spots.map(([x, z, ry, k]) => { const o = mesh(new THREE.DodecahedronGeometry(5 * k, 0), M('#8d7454', { rough: 1, flat: true }), x, 2, z, sc); o.rotation.y = ry; return o; });
+      mineModel('rocks').then((m) => { if (!m) return; for (const o of lumps) { sc.remove(o); o.geometry.dispose(); }
+        ['cliffA', 'cliffB', 'cliffC'].forEach((n, j) => { const g = mineGeo(m, n), L = spots.filter((q, i) => i % 3 === j); if (!g) return; const im = new THREE.InstancedMesh(g, MINE_MAT.paint, L.length), o = new THREE.Object3D(); L.forEach(([x, z, ry, k], i) => { o.position.set(x, -0.3, z); o.rotation.y = ry; o.scale.setScalar(k); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }); im.frustumCulled = false; sc.add(im); }); });
+      let last = 0;
+      return { sc, tick: (t) => { const dt = Math.min(0.1, Math.max(0, t - last)); last = t; for (const [o, a, v] of spin) o.rotation[a] += v * dt; } };
     },
     basement() {
       const sc = new THREE.Scene(), R = rng(11); sc.background = new THREE.Color('#11131a'); sc.fog = new THREE.Fog('#11131a', 5, 24);

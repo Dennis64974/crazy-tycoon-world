@@ -25,7 +25,7 @@ module.exports = function makeEmpire(ctx) {
       };
 
   // Active & recently-expired Co-Op contracts keyed by uppercase 6-char code.
-  const contracts = (c.contracts instanceof Map) ? c.contracts : new Map();
+  const contracts = (c.contracts && typeof c.contracts.get === 'function') ? c.contracts : new Map();   /* 🤝 FUN-E: server.js passes a store over W.coops (saved) */
 
   let expSeq = 0;
   function nextExpId() {
@@ -188,6 +188,13 @@ module.exports = function makeEmpire(ctx) {
     }
   }
 
+  /* 🧭 FUN-I: the little `me.exp` field (badge + "your robots are back" toast): how many are out, how many wait, ms to the next one */
+  function meOf(p) {
+    const list = p && p.empire && Array.isArray(p.empire.expeditions) ? p.empire.expeditions : [], t = now(); let ready = 0, next = 0;
+    for (const ex of list) { if (ex.claimed) continue; const left = ex.endsAt - t; if (left <= 0) ready++; else if (!next || left < next) next = left; }
+    return { n: list.length, ready, next, rank: typeof c.rankCost === 'function' ? c.rankCost(p) : 0 };
+  }
+
   // ---- Server-authoritative handlers ----
   const handlers = {
     empireState(s) {
@@ -323,6 +330,9 @@ module.exports = function makeEmpire(ctx) {
       p.empire.expCompleted += 1;
 
       const rewards = EMPIRE.calcExpeditionRewards(exp.biomeId, exp.durationKey, exp.teamPower, rng);
+      const units = rewards.cash / EMPIRE.biomeById(exp.biomeId).baseCash, bio = EMPIRE.biomeById(exp.biomeId);   // FUN-I: same formula as EMPIRE.expeditionPreview (the screen shows it before sending)
+      if (typeof c.rewardCash === 'function') rewards.cash = c.rewardCash(p, rewards.cash, bio.cashSecs * units);   // scales with tower income
+      if (typeof c.rankCost === 'function') rewards.shards = Math.max(rewards.shards, Math.round(bio.shardShare * c.rankCost(p) * units));   // ...and with your mine rank
       p.cash = (p.cash || 0) + rewards.cash;
       awardShards(p, rewards.shards);
       p.dust = (p.dust || 0) + rewards.dust;
@@ -342,7 +352,8 @@ module.exports = function makeEmpire(ctx) {
         }
       }
 
-      toast(s, `🎁 Expedition complete! +$${rewards.cash}, +${rewards.shards} Shards, +${rewards.dust} Dust.`, 'good');
+      const fm = typeof c.fmt === 'function' ? c.fmt : String;
+      toast(s, `🎁 ${bio.icon} ${bio.name}: +$${fm(rewards.cash)} · +${fm(rewards.shards)} Shards · +${fm(rewards.dust)} Dust${rewards.keys ? ` · +${rewards.keys} ${rewards.keyKind} key${rewards.keys > 1 ? 's' : ''}` : ''}`, 'good');
       send(s, statePayload(s, { claimedExpId: expId, lastRewards: rewards }));
     },
 
@@ -395,6 +406,7 @@ module.exports = function makeEmpire(ctx) {
       p.empire.coopId = code;
 
       toast(s, `🤝 Created ${tierDef.name} (${code}).`, 'good');
+      if (typeof c.onCoopCreate === 'function') c.onCoopCreate(s, contract, tierDef);   /* 🤝 FUN-E: announce crews */
       send(s, statePayload(s, { createdCoop: code }));
     },
 
@@ -465,10 +477,43 @@ module.exports = function makeEmpire(ctx) {
       }
       const amount = Math.floor(rawAmount);
       if (amount <= 0) return err(s, 'Contribution amount must be at least 1.');
+      if (!process.env.SOCIAL_TEST) return err(s, 'Contracts fill up by playing: mining, Basement kills, floors, upgrades, climbs and dailies all count.');   /* 🤝 FUN-E: it used to add any amount for free */
 
       contract.progress += amount;
       contract.members[p.id].contributed += amount;
       send(s, statePayload(s, { contributed: amount }));
+    },
+
+    // 🤝 FUN-E: open crew contracts anyone can join (not solo, not full, not expired)
+    coopList(s) {
+      if (!s || !s.p) return;
+      ensure(s.p);
+      const tNow = now(), list = [];
+      for (const ct of Array.from(contracts.values())) {
+        if (!ct || tNow >= ct.expiresAt + 86400000) { if (ct) contracts.delete(ct.code); continue; }   // forget day-old expired ones
+        const n = Object.keys(ct.members).length;
+        if (ct.solo || tNow >= ct.expiresAt || n >= ct.maxPlayers || ct.progress >= ct.goal || ct.members[s.p.id]) continue;
+        const host = ct.members[ct.hostId];
+        list.push({ code: ct.code, tier: ct.tier, name: (EMPIRE.coopTierById(ct.tier) || {}).name || ct.tier, n, max: ct.maxPlayers, progress: ct.progress, goal: ct.goal, host: host ? host.name : '?', ends: ct.expiresAt });
+      }
+      list.sort((a, b) => b.n - a.n || b.progress / b.goal - a.progress / a.goal);
+      send(s, { t: 'coopList', list: list.slice(0, 8) });
+    },
+
+    // 🤝 FUN-E: leave your contract (its progress stays for the others; rewards you claimed stay claimed)
+    coopLeave(s) {
+      if (!s || !s.p) return;
+      const p = s.p;
+      ensure(p);
+      const ct = p.empire.coopId ? getContract(p.empire.coopId) : null;
+      p.empire.coopId = null;
+      if (ct && ct.members[p.id]) {
+        delete ct.members[p.id];
+        if (!Object.keys(ct.members).length) contracts.delete(ct.code);
+        else if (ct.hostId === p.id) ct.hostId = Object.keys(ct.members)[0];
+      }
+      toast(s, '🤝 You left the Co-Op contract.', 'info');
+      send(s, statePayload(s));
     },
 
     // B29 / T37: Claim tiered milestone reward { tierIdx: 0 | 1 | 2 }
@@ -515,8 +560,24 @@ module.exports = function makeEmpire(ctx) {
     },
   };
 
+  // 🤝 FUN-E: contract progress comes from real play (server.js bump -> here). Returns the milestones this crossed.
+  function coopCredit(p, pts) {
+    if (!p || !p.empire || !p.empire.coopId || !(pts > 0)) return null;
+    const ct = getContract(p.empire.coopId), mem = ct && ct.members[p.id];
+    if (!mem || now() >= ct.expiresAt || ct.progress >= ct.goal) return null;
+    const before = ct.progress;
+    ct.progress = Math.min(ct.goal, before + pts);
+    mem.contributed += ct.progress - before;
+    const tierDef = EMPIRE.coopTierById(ct.tier);
+    const crossed = tierDef ? tierDef.milestones.filter((m) => before < m.target && ct.progress >= m.target).map((m) => m.idx) : [];
+    return { ct, crossed };
+  }
+
   return {
     ensure,
+    meOf,
+    coopCredit,
+    statePayload,
     polishMult,
     rdEffects,
     getContract,

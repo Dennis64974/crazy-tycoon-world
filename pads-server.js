@@ -40,6 +40,17 @@ module.exports = function makePads(ctx) {
     };
   }
 
+  // FUN-C Floor Focus: remember which floor this player stands on (drives Overdrive). Not saved (non-enumerable),
+  // so offline players and server restarts never keep Overdrive on. Settles first so the change applies from now.
+  function markHere(s) {
+    const pr = s && s.p && s.p.padProto;
+    if (!pr) return;
+    const h = (s.inPads || s.inPadsTower) ? pr.floor : -1;
+    if (pr._here === h) return;
+    PADS.settle(pr, now(), multFor(s.p));
+    Object.defineProperty(pr, '_here', { value: h, writable: true, configurable: true, enumerable: false });
+  }
+
   function effectivePadCost(s, pr, pad, floorIdx) {
     const trait = PADS.floorTrait(floorIdx, (pr && pr.traitSeed) || 0);
     const base = PADS.padCost(pad, floorIdx, trait);
@@ -57,6 +68,23 @@ module.exports = function makePads(ctx) {
     if (!pr.buyOrder || typeof pr.buyOrder !== 'object' || Array.isArray(pr.buyOrder)) pr.buyOrder = {};
     if (!Array.isArray(pr.buyOrder[floorIdx])) pr.buyOrder[floorIdx] = [];
     if (!pr.buyOrder[floorIdx].includes(padId)) pr.buyOrder[floorIdx].push(padId);
+  }
+
+  // FUN-H: the first CHOICE pad you walk onto decides how the floor works. Auto-Build repeats last run's way, never invents one.
+  function setWayFromPad(s, pr, fi, pad, themeId, auto) {
+    const fl = pr.floors[fi], k = PADS.wayOfPad(pad, themeId);
+    if (!k || !fl || fl.way) return;
+    const w = auto ? (pr.prevWays && pr.prevWays[fi]) : k;
+    if (!w) return;
+    fl.way = w;
+    const W = PADS.WAYS[themeId][w];
+    if (toast && !auto) toast(s, `${W.icon} ${W.name}! ${W.short}. Switch any time on the Floor card.`, 'good');
+  }
+
+  // 1 min of tower income (R&D Turbo Elevator: half) to change a floor's focus or way.
+  function refocusCost(s, pr, gm) {
+    const half = typeof ctx.getRefocusMult === 'function' ? Number(ctx.getRefocusMult(s.p)) || 1 : 1;
+    return Math.max(100, Math.round(PADS.totalIncome(pr, gm) * PADS.REFOCUS_SECONDS * half));
   }
 
   function checkChallengeCompletion(s, pr) {
@@ -94,7 +122,7 @@ module.exports = function makePads(ctx) {
     if (!p.padProto || typeof p.padProto !== 'object') {
       p.padProto = PADS.newProto(now());
     }
-    const pr = p.padProto;
+    const pr = p.padProto; PADS.linkWallet(p);
     if (typeof pr.cash !== 'number' || !Number.isFinite(pr.cash) || pr.cash < 0) pr.cash = PADS.START_CASH;
     if (typeof pr.earned !== 'number' || !Number.isFinite(pr.earned) || pr.earned < 0) pr.earned = 0;
     if (typeof pr.t !== 'number' || !Number.isFinite(pr.t)) pr.t = now();
@@ -116,7 +144,8 @@ module.exports = function makePads(ctx) {
       const meta = PADS.floorMeta(fi);
       const fl = pr.floors[key];
       const owned = sanitizeOwned(fl && fl.owned, meta.themeId);
-      pr.floors[fi] = { owned };
+      pr.floors[fi] = (fl && PADS.FOCUS[fl.focus]) ? { owned, focus: fl.focus } : { owned };   // FUN-C keep Floor Focus
+      if (fl && (fl.way === 'a' || fl.way === 'b')) pr.floors[fi].way = fl.way;   // FUN-H keep the theme's way
       if (fi + 1 > minUnlocked) minUnlocked = fi + 1;
       if (owned.includes(PADS.setpieceId(meta.themeId)) && fi + 2 > minUnlocked) {
         minUnlocked = fi + 2;
@@ -151,6 +180,10 @@ module.exports = function makePads(ctx) {
         if (String(fi) !== key) delete pr.prevOwned[key];
       }
     }
+
+    // FUN-H: ways picked before the last prestige (used again by Auto-Build, skipped and kept floors)
+    if (!pr.prevWays || typeof pr.prevWays !== 'object' || Array.isArray(pr.prevWays)) pr.prevWays = {};
+    for (const key of Object.keys(pr.prevWays)) if (!/^\d+$/.test(key) || (pr.prevWays[key] !== 'a' && pr.prevWays[key] !== 'b')) delete pr.prevWays[key];
 
     if (typeof pr.floor !== 'number' || !Number.isInteger(pr.floor)) pr.floor = 0;
     pr.floor = clamp(pr.floor, 0, pr.unlockedFloors - 1);
@@ -269,8 +302,11 @@ module.exports = function makePads(ctx) {
       const owned = fl.owned || [];
       const complete = owned.includes(PADS.setpieceId(meta.themeId));
       const trait = PADS.floorTrait(fi, tSeed);
-      const inc = PADS.income(owned, meta.themeId, fi, gm(meta.themeId) * pMult, trait);
+      const inc = PADS.income(owned, meta.themeId, fi, gm(meta.themeId) * pMult, trait) * PADS.focusMult(pr, fi);
       list.push({
+        focus: PADS.focusOf(pr, fi),
+        way: PADS.wayOf(pr, fi),
+        focusReady: PADS.focusReady(owned, meta.themeId),
         floor: fi,
         themeId: meta.themeId,
         icon: th.icon,
@@ -318,8 +354,9 @@ module.exports = function makePads(ctx) {
     const traitSeed = pr.traitSeed || 0;
     const trait = PADS.floorTrait(pr.floor, traitSeed);
     const synergies = PADS.activeSynergies(pr);
-    const floorIncome = PADS.income(curOwned, meta.themeId, pr.floor, gm(meta.themeId) * pMult, trait);
+    const floorIncome = PADS.income(curOwned, meta.themeId, pr.floor, gm(meta.themeId) * pMult, trait) * PADS.focusMult(pr, pr.floor);
     const totalIncome = PADS.totalIncome(pr, gm);
+    const curFocus = PADS.focusOf(pr, pr.floor);
     const ch = pr.challenge || CHALLENGES.newChallenge();
     return {
       floor: pr.floor,
@@ -354,6 +391,13 @@ module.exports = function makePads(ctx) {
       income: totalIncome,
       floorIncome,
       totalIncome,
+      focus: curFocus,
+      focusReady: PADS.focusReady(curOwned, meta.themeId),
+      focusMult: PADS.focusMult(pr, pr.floor),
+      focusBelow: pr.floor > 0 ? PADS.focusOf(pr, pr.floor - 1) : null,
+      refocusCost: refocusCost(s, pr, gm),
+      way: PADS.wayOf(pr, pr.floor),   // FUN-H
+      wayNow: { a: PADS.wayValue(pr, pr.floor, 'a'), b: PADS.wayValue(pr, pr.floor, 'b') },
       owned: curOwned.slice(),
       complete: !!pr.complete,
       breakpoints: PADS.floorBreakpoints(curOwned, meta.themeId),
@@ -397,6 +441,7 @@ module.exports = function makePads(ctx) {
     PADS.settle(s.p.padProto, now(), multFor(s.p));
     s.inPads = false;
     s.inPadsTower = false;
+    markHere(s);
     if (!silent) {
       send(s, { t: 'padState', enabled, inPads: false, embedded: false });
       send(s, meState(s));
@@ -422,6 +467,7 @@ module.exports = function makePads(ctx) {
         s.padZ = R.spawn[1];
       }
       PADS.settle(pr, now(), multFor(s.p));
+      markHere(s);
       syncRealTowerFloors(s);
       send(s, statePayload(s, { inPads: false, embedded: true, justEntered: true }));
     },
@@ -431,6 +477,7 @@ module.exports = function makePads(ctx) {
       ensure(s.p);
       PADS.settle(s.p.padProto, now(), multFor(s.p));
       s.inPadsTower = false;
+      markHere(s);
     },
 
     padEnter(s) {
@@ -445,6 +492,7 @@ module.exports = function makePads(ctx) {
       s.padZ = R.spawn[1];
       s.padEnteredAt = now();
       PADS.settle(s.p.padProto, now(), multFor(s.p));
+      markHere(s);
       send(s, meState(s));
       send(s, statePayload(s, { justEntered: true }));
     },
@@ -482,6 +530,7 @@ module.exports = function makePads(ctx) {
       PADS.settle(pr, now(), multFor(s.p));
 
       syncActiveFloorMirrors(pr, target);
+      markHere(s);
 
       // Teleport player to the elevator spawn on the destination floor
       s.padX = R.spawn[0];
@@ -523,6 +572,7 @@ module.exports = function makePads(ctx) {
       pr.cash = Math.max(0, pr.cash - cost);
       curFloor.owned.push(id);
       recordBuyOrder(pr, pr.floor, id);
+      setWayFromPad(s, pr, pr.floor, pad, meta.themeId, false);
       pr.owned = curFloor.owned;
 
       const nextBp = PADS.floorBreakpoints(curFloor.owned, meta.themeId);
@@ -570,6 +620,7 @@ module.exports = function makePads(ctx) {
         pr.cash = Math.max(0, pr.cash - pickedCost);
         fl.owned.push(picked.id);
         recordBuyOrder(pr, floorIdx, picked.id);
+        setWayFromPad(s, pr, floorIdx, picked, meta.themeId, true);
         bulkBought.push({
           id: picked.id,
           label: picked.label,
@@ -724,6 +775,7 @@ module.exports = function makePads(ctx) {
         if (!Number.isInteger(fi) || fi < 0) continue;
         const owned = (pr.floors[fi] && pr.floors[fi].owned) || [];
         if (!owned.length) continue;
+        if (pr.floors[fi].way) pr.prevWays[fi] = pr.floors[fi].way;
         preFloorsSnap[fi] = owned.slice();
         const merged = new Set(Array.isArray(pr.prevOwned[fi]) ? pr.prevOwned[fi] : []);
         for (const id of owned) merged.add(id);
@@ -748,6 +800,7 @@ module.exports = function makePads(ctx) {
         const th = PADS.THEMES[fm.themeId];
         const allIds = th ? th.pads.map((p) => p.id) : [];
         pr.floors[fi] = { owned: allIds };
+        if (pr.prevWays[fi]) pr.floors[fi].way = pr.prevWays[fi];
         pr.buyOrder[fi] = allIds.slice();
       }
       pr.floors[skip] = { owned: [] };
@@ -772,6 +825,7 @@ module.exports = function makePads(ctx) {
           const owned = sanitizeOwned(rawOwned, fm.themeId);
           if (!owned.length) continue;
           pr.floors[fi] = { owned };
+          if (pr.prevWays[fi]) pr.floors[fi].way = pr.prevWays[fi];
           pr.buyOrder[fi] = owned.slice();
           if (fi + 1 > pr.unlockedFloors) pr.unlockedFloors = fi + 1;
           if (owned.includes(PADS.setpieceId(fm.themeId)) && fi + 2 > pr.unlockedFloors) {
@@ -793,6 +847,7 @@ module.exports = function makePads(ctx) {
       s.padZ = R.spawn[1];
       if (s.inPadsTower && gotoRealFloor) gotoRealFloor(s, pr.floor);
       syncRealTowerFloors(s);
+      markHere(s);   // FUN-C: Overdrive follows the new starting floor
       const challengeCompleted = checkChallengeCompletion(s, pr);
       if (toast) {
         const skipTxt = skip > 0 ? ` · Starting on Floor ${skip + 1} (Floors 1–${skip} auto-completed!)` : '';
@@ -965,6 +1020,7 @@ module.exports = function makePads(ctx) {
         pr.cash = Math.max(0, pr.cash - cost);
         fl.owned.push(pad.id);
         recordBuyOrder(pr, fi, pad.id);
+        setWayFromPad(s, pr, fi, pad, meta.themeId, true);
         bulkBought.push({
           id: pad.id,
           label: pad.label,
@@ -1067,6 +1123,7 @@ module.exports = function makePads(ctx) {
       pr.cash = Math.max(0, pr.cash - cost);
       fl.owned.push(pad.id);
       recordBuyOrder(pr, targetFloor, pad.id);
+      setWayFromPad(s, pr, targetFloor, pad, targetMeta.themeId, true);
       if (targetFloor === pr.floor) pr.owned = fl.owned;
 
       const nextBp = PADS.floorBreakpoints(fl.owned, targetMeta.themeId);
@@ -1077,10 +1134,62 @@ module.exports = function makePads(ctx) {
       send(s, padGotPayload(s, pr, gm, pad, { unlockedNext, autoBuilt: true, builtFloor: targetFloor, breakpointHit, challengeCompleted }));
     },
 
+    // FUN-C Floor Focus: pick how the current floor runs. First pick free; changing costs REFOCUS_SECONDS of tower income.
+    padFocus(s, m) {
+      if (!enabled) return err(s, 'Pad prototype is disabled on this server.');
+      if (!isActive(s)) return err(s, 'Enter your pad tower first.');
+      ensure(s.p);
+      const pr = s.p.padProto;
+      const id = m && typeof m.focus === 'string' ? m.focus : '';
+      if (!PADS.FOCUS[id]) return err(s, 'Unknown focus.');
+      const fi = pr.floor;
+      const fl = pr.floors[fi] || (pr.floors[fi] = { owned: [] });
+      const meta = PADS.floorMeta(fi);
+      if (!PADS.focusReady(fl.owned, meta.themeId)) return err(s, 'Make the first sale on this floor first (build its collector).');
+      if (fl.focus === id) return;
+      const gm = multFor(s.p);
+      PADS.settle(pr, now(), gm);
+      let cost = 0;
+      if (fl.focus) {
+        cost = refocusCost(s, pr, gm);
+        if (pr.cash + 1e-6 < cost) return err(s, `Changing focus costs $${cost.toLocaleString()}.`);
+        pr.cash = Math.max(0, pr.cash - cost);
+      }
+      fl.focus = id;
+      const F = PADS.FOCUS[id];
+      if (toast) toast(s, `${F.icon} Floor ${fi + 1} focus: ${F.name}. ${F.short}${cost ? ` (-$${cost.toLocaleString()})` : ''}`, 'good');
+      send(s, statePayload(s, { embedded: !!s.inPadsTower, focusSet: id }));
+    },
+
+    // FUN-H: switch how this floor's theme works. Free while it has no way yet (floors from before 2026-12-22).
+    padWay(s, m) {
+      if (!enabled) return err(s, 'Pad prototype is disabled on this server.');
+      if (!isActive(s)) return err(s, 'Enter your pad tower first.');
+      ensure(s.p);
+      const pr = s.p.padProto, k = m && m.way, fi = pr.floor, meta = PADS.floorMeta(fi);
+      if (k !== 'a' && k !== 'b') return err(s, 'Unknown choice.');
+      const fl = pr.floors[fi] || (pr.floors[fi] = { owned: [] });
+      if (!PADS.THEMES[meta.themeId].pads.some((p) => p.group === 'opening' && fl.owned.includes(p.id))) return err(s, 'Build one of the CHOICE pads on this floor first.');
+      if (fl.way === k) return;
+      const gm = multFor(s.p);
+      PADS.settle(pr, now(), gm);
+      let cost = 0;
+      if (fl.way) {
+        cost = refocusCost(s, pr, gm);
+        if (pr.cash + 1e-6 < cost) return err(s, `Switching costs $${cost.toLocaleString()}.`);
+        pr.cash = Math.max(0, pr.cash - cost);
+      }
+      fl.way = k;
+      const W = PADS.WAYS[meta.themeId][k];
+      if (toast) toast(s, `${W.icon} Floor ${fi + 1}: ${W.name}. ${W.short}${cost ? ` (-$${cost.toLocaleString()})` : ''}`, 'good');
+      send(s, statePayload(s, { embedded: !!s.inPadsTower, waySet: k }));
+    },
+
     padReset(s) {
       if (!enabled) return err(s, 'Pad prototype is disabled on this server.');
       ensure(s.p);
-      s.p.padProto = PADS.newProto(now());
+      s.p.cash = PADS.START_CASH; s.p.padProto = PADS.newProto(now()); ensure(s.p);
+      markHere(s);   // FUN-C
       s.padX = R.spawn[0];
       s.padZ = R.spawn[1];
       if (toast) toast(s, '🏭 Pad tower reset to Floor 1 ($100).', 'good');
@@ -1088,5 +1197,8 @@ module.exports = function makePads(ctx) {
     },
   };
 
-  return { enabled, ensure, leave, handlers };
+  // for the main server: total income per second right now, and paying it out
+  const incomeOf = (p) => PADS.totalIncome(p.padProto, multFor(p));
+  const settle = (p) => PADS.settle(p.padProto, now(), multFor(p));
+  return { enabled, ensure, leave, handlers, incomeOf, settle };
 };

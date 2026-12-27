@@ -17,8 +17,14 @@ const BSM_AUG = require('./shared/bsm-augments.js');   // 🔫 Basement Augments
 const makeBsmAugments = require('./bsm-augments-server.js');   // 🔫 Basement Augments, Tactical Strike & Auto-Turret (R52/R53)
 const makeLiveOps = require('./liveops-server.js');   // 🔥 Hot Ores, Mini-Emergencies, Streak Protection, Check-In Clocks & R50
 const makeEmpire = require('./empire-server.js');   // 🧪 R&D Tech Tree, Robot Expeditions, Co-Op Contracts & Achievement Polish
-const makeMineV2 = require('./mine-server.js');   // ⛏️ U10-P1 Mine v2 Vertical Slice (MINE_V2=1)
+const MINE_RULES = require('./shared/mine.js');
+const makeMineV2 = require('./mine-server.js');   // ⛏️ U10-P1/P2 Mine v2 Full 8 Strata (MINE_V2=1)
 const makeSkyline = require('./skyline-server.js');   // 🔷 B10 Second Prestige Layer (Skyline / Relics)
+const makeFever = require('./fever-server.js');   // 🔥 Hyper-Fever & Pad Streak Combo Engine
+const makeLucky = require('./lucky-server.js');   // 🎰 Lucky Spin Wheel & Pad Jackpots
+const makeMastery = require('./mastery-server.js');   // 🏆 Account Mastery Lv 1->100+ & Next-Unlock
+const makeWorldEvents = require('./world-events-server.js');   // ☄️ Server-Wide Live Hype Events
+const makeGuildWars = require('./guild-wars-server.js');   // 🛡️ Guilds 2.0 Weekly Wars & Perks
 const makeRaid = require('./raid-server.js');   /* ⚔️ base defence & PvP raiding (all of it lives in raid-server.js) */
 const { createSaveStore } = require('./save-store.js');   /* 💾 the save: one file per player (TASKS P2) */
 const makeSafety = require('./safety.js');   /* 🛡️ going public: per-IP limits, chat/name filter, mod commands, errors.log, events.log (TASKS P4/P5/P10/P13) */
@@ -140,12 +146,12 @@ const EVENTS = {
   boom:      { name: 'Gold Rush',     icon: '💰', desc: 'All ore is worth +50%!' },
   meteor:    { name: 'Meteor Shower', icon: '☄️', desc: 'Star Ore is crashing into the Capital. Run over it for cash!' },
   overclock: { name: 'Overclock',     icon: '⚡', desc: 'Every machine in the world runs 50% faster!' },
-  goldvein:  { name: 'Gold Vein',     icon: '⛏️', desc: 'Prison mines pay double for every block!' },
+  goldvein:  { name: 'Gold Vein',     icon: '⛏️', desc: 'Mines pay double for all ore!' },
   xpstorm:   { name: 'Knowledge Storm', icon: '📚', desc: 'Everyone earns double XP!' },
-  lucky:     { name: 'Lucky Strikes', icon: '🍀', desc: 'Every block you mine has a 4% chance to burst like a Lucky Block!' },
+  lucky:     { name: 'Lucky Strikes', icon: '🍀', desc: 'Every block you mine has a 4% chance to burst open like a Supply Crate!' },
   keyfall:   { name: 'Key Fall',      icon: '🗝️', desc: 'Crate keys are raining on the Capital. Run over them!' },
   golden:    { name: 'Golden Hour',   icon: '✨', desc: 'Gilded ore is three times as common in every tower!' },
-  shards:    { name: 'Shard Storm',   icon: '💠', desc: 'Prison mines pay +50% Shards!' },
+  shards:    { name: 'Shard Storm',   icon: '💠', desc: 'Mines pay +50% Shards!' },
   scrapstorm: { name: 'Scrap Surge',  icon: '🔩', desc: 'Basement enemies drop double Scrap!' },
   rally:     { name: "Builders' Rally", icon: '🏛️', desc: 'Every Great Works point counts double, from every mode!' },
   frenzy:    { name: 'Combo Frenzy',  icon: '🔥', desc: 'Mining combos build twice as fast and every Ore Rush lasts longer!' },
@@ -156,7 +162,7 @@ const EVENT_GAP = [6 * 60000, 11 * 60000], EVENT_LEN = 90000;   /* more events, 
 /* 📊 T3 telemetry: every stat bump + cash in/out by source, summed per hour (flushed in the Telemetry section) */
 const TEL = { h: '', at: Date.now(), c: {}, ctx: '', peak: 0 };
 const telAdd = (k, n) => { if (n > 0 && isFinite(n)) TEL.c[k] = (TEL.c[k] || 0) + n; };
-const bump = (p, k, n = 1) => { if (!p || !(n > 0)) return; telAdd(k, n); if (k === 'cashSpent') telAdd('cash-' + (TEL.ctx || 'other'), n); const c = p.stats.c || (p.stats.c = {}); c[k] = (c[k] || 0) + n; };
+const bump = (p, k, n = 1) => { if (!p || !(n > 0)) return; telAdd(k, n); if (k === 'cashSpent') telAdd('cash-' + (TEL.ctx || 'other'), n); const c = p.stats.c || (p.stats.c = {}); c[k] = (c[k] || 0) + n; if (G.SOCIAL.coopPts[k]) coopBump(p, k, n); linkOnBump(p, k, n); };
 const bumpMax = (p, k, v) => { if (!p) return; const c = p.stats.c || (p.stats.c = {}); if (!(c[k] >= v)) c[k] = v; };
 // messages that are a stat just by being sent
 const timeBucket = (s) => s.inPkr ? 'secPkr' : s.inBsm ? 'secBsm' : s.inMine ? 'secMine'
@@ -276,7 +282,7 @@ function newMineBlocks(rank, size = G.MINE.W) {
 function newPlayer(name) {
   const id = crypto.randomUUID(), home = findHomestead();
   const p = {
-    id, name, color: randColor(), cash: 500, lifetime: 0, home, claims: [G.ck(home[0], home[1])], machines: [],
+    id, name, color: randColor(), cash: pads.enabled ? 100 : 500, lifetime: 0, home, claims: [G.ck(home[0], home[1])], machines: [],
     quest: 0, playtime: 0, stars: 0, starFloor: 0, shop: {}, pledge: null,
     stats: { produced: {}, sold: 0, delivered: 0, project: 0 }, rates: { exp: {}, imp: {} }, rateSince: 0,
     mine: { rank: 0, prestige: 0, shards: 0, ench: {}, bp: {}, bpLvl: 0, mined: 0, blocks: Buffer.from(newMineBlocks(0)).toString('base64') },
@@ -326,7 +332,7 @@ function ensurePlayer(p) {
     if (p.workSrc) delete p.workSrc.lab;
     const c = p.stats && p.stats.c; if (c) for (const k of Object.keys(c)) if (/^(rush|isle|lab)[A-Z]/.test(k) || k === 'keys_lab' || k === 'keys_isle') delete c[k];
   }
-  prison.ensure(p); pkr.ensure(p); purr.ensure(p); pads.ensure(p); robots.ensure(p); padsLaunch.ensure(p); bsmAug.ensure(p); liveOps.ensure(p); empire.ensure(p); mineV2.ensure(p); skyline.ensure(p);
+  prison.ensure(p); pkr.ensure(p); purr.ensure(p); pads.ensure(p); robots.ensure(p); padsLaunch.ensure(p); bsmAug.ensure(p); liveOps.ensure(p); empire.ensure(p); skyline.ensure(p); fever.ensure(p); lucky.ensure(p); mastery.ensure(p); guildWars.ensure(p);
   p.bsm ??= {}; { const b = p.bsm;
     if (b.scrap !== undefined && !b.v2) {
       let back = 0; for (let i = 0; i < (b.rank || 0); i++) back += Math.round(250 * Math.pow(1.55, i));
@@ -416,6 +422,11 @@ function ensurePlayer(p) {
   p.runBest ??= { f: {} }; p.runLast ??= null;
   if (!p.medalsV2) { p.medalsV2 = true; const o = p.medals || {}, n = {}; for (const [k, v] of Object.entries(o)) { const a = Math.floor(k / 50); n[G.absF(a, k - a * 50)] = v; } p.medals = n; }
   if (!p.archV1) { p.archV1 = true; const l = (p.shop && p.shop.build) || 0; if (l) { for (let i = 0; i < l; i++) p.stars = (p.stars || 0) + 1 + Math.floor(i / 2); delete p.shop.build; p.archRefund = l; } }   /* Architect removed (user) */
+  if (p.padLaunchChoice && p.walletV1 && !p.padPerksV1) {   /* ⭐ perks that only helped the old conveyor lines: refunded once */
+    p.padPerksV1 = true; let back = 0;
+    for (const d of G.PRESTIGE_SHOP) if (!G.padPerkOk(d.id)) { const l = p.shop[d.id] || 0; for (let i = 0; i < l; i++) back += d.cost(i); delete p.shop[d.id]; }
+    if (back > 0) { p.stars = (p.stars || 0) + back; p.padPerkBack = back; }
+  }
   if (!p.perksV2) {   /* Perks 2.0: refund every ⭐ / 🔶 spent on perks that were removed, once */
     p.perksV2 = true;
     for (const [id, cost] of Object.entries(G.OLD_TOWER_PERKS)) { const l = p.shop[id] || 0; for (let i = 0; i < l; i++) p.stars += cost(i); delete p.shop[id]; }
@@ -447,6 +458,7 @@ function ensurePlayer(p) {
     delete p.style;
   }
   if (p.mine.shards === undefined) { p.mine.shards = Math.round((p.mine.tokens || 0) * 20); delete p.mine.tokens; delete p.mine.shipOres; }   // 💠 Shards replace tokens
+  mineV2.ensure(p);   /* ⛏️ after every old-mine migration: it converts what they left */
   if (!p.econV3) {
     p.econV3 = true; let pay = 0;
     for (const [k, n] of Object.entries(p.warehouse || {})) if (G.ITEMS[k] && n > 0) pay += G.ITEMS[k].price * n;
@@ -536,7 +548,7 @@ function gainXP(p, amt, s) {
   p.xp += amt * bm(p, 'xp') * (1 + 0.1 * G.shopLv(p, 'study')) * (event && event.type === 'xpstorm' ? 2 : 1);
   while (p.xp >= G.xpForLevel(p.level)) {
     p.xp -= G.xpForLevel(p.level); p.level++;
-    const r = G.levelReward(p.level); r.cash = rewardCash(p, r.cash, 60); p.cash += r.cash; if (r.key) giveKey(p, r.key);
+    const r = G.levelReward(p.level); r.cash = rewardCash(p, r.cash, padPlayer(p) ? 8 : 60);   /* levels come fast early on: a small bonus, not a free floor */ p.cash += r.cash; if (r.key) giveKey(p, r.key);
     if (Math.random() < 0.08 * G.shopLv(p, 'keys')) { giveKey(p, 'common'); if (s) toast(s, '🗝️ Key Collector: +1 📦 common key', 'good'); }
     if (G.LEVEL_UNLOCKS[p.level]) unlockCosmetic(p, G.LEVEL_UNLOCKS[p.level], s);
     if (s) send(s, { t: 'levelUp', level: p.level, cash: r.cash, key: r.key });
@@ -590,7 +602,7 @@ function chunkPayload(c, lite) {
   const b = baseOf(p), [cx, cy] = G.parseCk(c), home = p.home[0] === cx && p.home[1] === cy;
   return {
     t: 'chunk', k: c, machines: home && !lite ? p.machines : [], lite: !!lite,
-    owner: { id: p.id, name: p.name, color: p.color, online: sessions.has(p.id), asc: p.asc || 0, med: home ? medalStr(p) : '', tc: home ? towerLookOf(p) : {}, likes: p.likes || 0, wLikes: home ? weeklyLikesOf(p, socialNow()) : 0, star: home ? towerStarSummary(p).s : 0 },
+    owner: { id: p.id, name: p.name, color: p.color, online: sessions.has(p.id), pad: padPlayer(p) || undefined /* FUN-I: visitors draw the pad floors, not the old lines */, asc: p.asc || 0, med: home ? medalStr(p) : '', tc: home ? towerLookOf(p) : {}, likes: p.likes || 0, wLikes: home ? weeklyLikesOf(p, socialNow()) : 0, star: home ? towerStarSummary(p).s : 0 },
     vault: home ? b.vault : null, floors: home ? p.floors : 0,
   };
 }
@@ -652,13 +664,33 @@ const pkr = makeParkour({ G, send, toast, err, meState: (...a) => meState(...a),
 const purr = makePurr({ G, send, err, sessions });   /* 🐱 */
 const robots = makeRobots({ G, send, err, toast, onConveyorChange: (offers) => { const msg = { t: 'roboConveyor', conveyor: offers, tNow: Date.now() }; for (const ss of sessions.values()) send(ss, msg); } });   /* 🤖 PADS_PROTO=1 */
 const bsmAug = makeBsmAugments({ send, err, toast });   /* 🔫 R52/R53 */
-const liveOps = makeLiveOps({ send, err, toast });   /* 🔥 B14/B15/B34/B35/R50 */
-const empire = makeEmpire({ send, err, toast });   /* 🧪 B11/B16/B29/B32 */
-const mineV2 = makeMineV2({ send, err, toast });   /* ⛏️ U10-P1 MINE_V2=1 */
+const liveOps = makeLiveOps({ send, err, toast, rewardCash: (p, f, n) => rewardCash(p, f, n) });   /* 🔥 B14/B15/B34/B35/R50 */
+/* 🤝 FUN-E: Co-Op contracts live in W.coops (saved with the world) */
+const coopStore = {
+  get: (k) => (W.coops || (W.coops = {}))[k], has: (k) => !!(W.coops && W.coops[k]), set: (k, v) => { (W.coops || (W.coops = {}))[k] = v; },
+  delete: (k) => { if (W.coops) delete W.coops[k]; }, values: () => Object.values(W.coops || {}), get size() { return Object.keys(W.coops || {}).length; },
+};
+const empire = makeEmpire({ send, err, toast, fmt: (v) => G.fmt(v), rankCost: (p) => (p.mine ? mineNext(p) : 0) /* FUN-I: Shards grow with your mine rank */, rewardCash: (p, f, n) => rewardCash(p, f, n), contracts: coopStore, onCoopCreate: coopAnnounce });   /* 🧪 B11/B16/B29/B32 · 🤝 FUN-E: contracts saved in W.coops */
+/* ⛏️ The dig-deeper Mine (mine-server.js, default ON; MINE_V2=0 = the old prison mine). Everything it earns goes through the same doors as the old one. */
+const mineEvMult = (p) => (event && event.type === 'goldvein' ? 2 : 1) * (event && event.type === 'shards' ? 1.5 : 1) * bm(p, 'shards') * (1 + linkRd(p).mineShardBonus);
+const mineV2 = makeMineV2({ send, err, toast, bump, bumpMax, fmt: G.fmt, giveKey, keyOk: (s) => mineKeyOk(s), sfx: (s, n) => sfxTo(s, n), announce: (t) => sysChat(t, 'rare'),
+  onBlock: (s, B, y, st) => { const p = s.p; p.mine.mined = (p.mine.mined || 0) + 1; bump(p, 'blocksMined'); gainXP(p, 1 + st * 0.6, s); pledgePoints(p, MODE_PTS.block * (1 + ((p.mineV2 && p.mineV2.prestige) || 0) * 0.05), 'mine'); },
+  onDig: (s) => weekly.add(s.p, 1, 1, Date.now()), addXp: (s, x) => mineSkillXP(s, x * bm(s.p, 'mxp') * (1 + 0.05 * G.prisonLv(s.p, 'scholar'))),
+  luckyChance: (p) => (event && event.type === 'lucky' ? 0.04 : 0) + (bm(p, 'lucky') > 1 ? 0.025 : 0),
+  shardMult: mineEvMult, sellMult: (p) => mineEvMult(p) * (1 + 0.01 * (G.skillLevel(p.mine.xp || 0) - 1)), surgeLong: () => (event && event.type === 'frenzy' ? 1.5 : 1),
+  /* conversion: unsold ore is paid out at the old price; perk tokens come back as 🔶 Core Tokens (Tower Link moves over as a talent) + 1 per 10 enchant levels */
+  oldPackValue: (p) => Object.entries(p.mine.bp || {}).reduce((a, [id, n]) => a + (G.BLOCKS[id] ? G.BLOCKS[id].value * n * G.mineSellMult(p.mine.rank, p.mine.prestige, G.skillLevel(p.mine.xp)) * (1 + 0.25 * ((p.mine.ench && p.mine.ench.greed) || 0)) * G.pmShards(p) : 0), 0),
+  spentTokens: (p) => { let n = 0; for (const d of G.PRISON_SHOP) if (d.id !== 'link') for (let i = 0; i < G.prisonLv(p, d.id); i++) n += d.cost(i); for (const v of Object.values(p.mine.ench || {})) n += (v || 0) / 10; return n; } });
+G.setMineV2(mineV2.enabled);
 const skyline = makeSkyline({ send, err, toast });   /* 🔷 B10 Skyline Relics */
-const pads = makePads({ G, send, err, toast, meState: (...a) => meState(...a), leavePkr: (s) => pkr.leave(s), getRobotMult: (p, themeId) => robots.multFor(p, themeId) * liveOps.activeMult(p, themeId) * empire.polishMult(p) * skyline.incomeMult(p), getCostMult: (p) => robots.abilityMults(p).costMult, onFloorsChanged: (s) => { pushPlayerChunks(s.p); send(s, meState(s)); }, gotoRealFloor: (s, f) => { const F = G.footOf(s.p.home); s.f = f; send(s, { t: 'tp', x: F.spawn.x, y: F.spawn.y, f }); send(s, meState(s)); } });   /* 🏭 PADS_PROTO=1 */
-const padsLaunch = makePadsLaunch({ send, err, toast, meState: (...a) => meState(...a), backupDir: path.join(path.dirname(SAVE_FILE), 'backups'), getOldIncome: (p) => prodRate(p), getRobotMult: (p, themeId) => robots.multFor(p, themeId), onReset: (s) => { const sim = sims.get(s.p.id); if (sim) sim.rebuild(); pushPlayerChunks(s.p); } });   /* 🚀 PADS_PROTO=1 */
-const raid = makeRaid({ setPos: (s, x, y) => setPos(s, x, y), G, send, toast, err, meState, sfxTo, bump, sessions, db, gain: (p, a, s) => gain(p, a, s, 'raid'), prodRate, giveKey, sysChat: (t) => sysChat(t), ownerOfTile,
+const fever = makeFever({ send, err, toast, grantOrbCash: (s) => { const p = s.p; const c = Math.max(150, Math.round(prodRate(p) * 15)); gain(p, c, s, 'orb'); return c; } });   /* 🔥 Hyper-Fever */
+const lucky = makeLucky({ send, err, toast, giveKey, getIncome: (p) => prodRate(p) });   /* 🎰 Lucky Spin Wheel */
+const mastery = makeMastery({ send, err, toast });   /* 🏆 Account Mastery */
+const worldEvents = makeWorldEvents({ send, err, toast, getIncomeRate: (p) => prodRate(p), capCash: (p, v) => (padPlayer(p) ? Math.min(v, padFixedCap(p)) : v), sessions, sysChat: (t) => sysChat(t) });   /* ☄️ Live World Events */
+const guildWars = makeGuildWars({ send, err, toast, getWorld: () => W });   /* 🛡️ Guild Wars */
+const pads = makePads({ G, send, err, toast, meState: (...a) => meState(...a), leavePkr: (s) => pkr.leave(s), getRobotMult: (p, themeId) => linkTowerMult(p) /* FUN-B (replaces FUN-D softCap(sideMult)): side modes boost the pad tower ONCE, capped +50% (G.padSideMult), x R&D Global Value Lab */ * robots.multFor(p, themeId) * liveOps.activeMult(p, themeId) * empire.polishMult(p) * skyline.incomeMult(p) * padSteadyMult(p) * (process.env.LIVEOPS_HOT === '0' ? 1 : padBoostMult(p) * fever.multFor(p) * mastery.multFor(p) * worldEvents.activeMods().incomeMult * guildWars.memberPerks(p).incomeMult), getCostMult: (p) => robots.abilityMults(p).costMult, getRefocusMult: (p) => linkRd(p).refocusCostMult, onFloorsChanged: (s) => { pushPlayerChunks(s.p); send(s, meState(s)); }, gotoRealFloor: (s, f) => { const F = G.footOf(s.p.home); s.f = f; send(s, { t: 'tp', x: F.spawn.x, y: F.spawn.y, f }); send(s, meState(s)); } });   /* 🏭 PADS_PROTO=1 */
+const padsLaunch = makePadsLaunch({ send, err, toast, meState: (...a) => meState(...a), backupDir: path.join(path.dirname(SAVE_FILE), 'backups'), getOldIncome: (p) => lineRate(p), getRobotMult: (p, themeId) => robots.multFor(p, themeId), onReset: (s) => { const sim = sims.get(s.p.id); if (sim) sim.rebuild(); pushPlayerChunks(s.p); } });   /* 🚀 PADS_PROTO=1 */
+const raid = makeRaid({ setPos: (s, x, y) => setPos(s, x, y), G, send, toast, err, meState, sfxTo, bump, sessions, db, gain: (p, a, s) => gain(p, a, s, 'raid'), prodRate, padPlayer: (p) => padPlayer(p), fixedCap: (p) => padFixedCap(p), tp: (s, x, y) => tpTo(s, x, y, 0) /* FUN-I */, soloSite: (p) => { /* the nearest empty plot */ const [hx, hy] = p.home; for (let r = 1; r <= 10; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (Math.max(Math.abs(dx), Math.abs(dy)) === r && claimable(hx + dx, hy + dy)) return { x: (hx + dx) * G.CHUNK + 16, y: (hy + dy) * G.CHUNK + 16 }; return null; }, giveKey, sysChat: (t) => sysChat(t), ownerOfTile,
   goHome: (s) => { const { x, y } = homeSpawn(s.p); tpTo(s, x, y, 0); }, defendHome: (s) => { const { x, y } = homeSpawn(s.p); tpTo(s, x, y, 0); }, nearby: (s) => (s.chunk ? nearbySessions(s).filter((o) => !o.inMine) : [s]) });
 const prison = makePrison({ G, send, toast, err, meState, sfxTo, bump, sessions, world: W, sysChat: (t, k) => sysChat(t, k), geo: () => ({ MW: MW_, MD: MD_, MI, exposed, H: G.MINE.H }) });
 class BaseSim {
@@ -700,7 +732,7 @@ class BaseSim {
     p.rates.exp = exp; p.rates.bonus = bonus / od;
     const now = Date.now();
     if (dt <= 0) { p.rateSince = p.lastSim = now; return; }
-    const earn = cash * dt * (1 - share) * factor * bm(p, 'cash');
+    const earn = padPlayer(p) ? 0 : cash * dt * (1 - share) * factor * bm(p, 'cash');   /* pad towers earn from pads; the hidden old lines only feed ore counts and the Great Works */
     if (earn > 0) { if (online) gain(p, earn, s, 'tower'); else { telAdd('cash+offline', earn); p.lifetime += earn; p.vault = (p.vault || 0) + earn; p.awayEarned = (p.awayEarned || 0) + earn; } }
     if (pts > 0) pledgePoints(p, pts * dt * factor * bm(p, 'works'));
     if (online && xp > 0) { const cap = G.xpForLevel(p.level) / 300; gainXP(p, ((xp * cap) / (xp + cap)) * dt, s); }   /* soft cap: ore value grows x1.3 per floor, levels don't; production alone is at most ~1 level per 5 min */
@@ -727,11 +759,11 @@ function settleOffline(p, now = Date.now()) {
   const secs = Math.min(now - since, 24 * 3600 * 1000) / 1000; p.rateSince = p.lastSim = now;
   if (secs < 1) return 0;
   const online = sessions.has(p.id), factor = online ? 1 : G.offlineRate(p), before = p.cash, share = p.workShare || 0;
-  if (p.rates.bonus > 0) gain(p, p.rates.bonus * secs * factor * (1 - share), null, 'catchup');
+  const pad = padPlayer(p); if (!pad && p.rates.bonus > 0) gain(p, p.rates.bonus * secs * factor * (1 - share), null, 'catchup');
   for (const [k, r] of Object.entries(p.rates.exp)) {
     if (!G.ITEMS[k] || !(r > 0)) continue;
     const raw = r * secs * factor, n = Math.floor(raw);
-    gain(p, sellPrice(k, p) * raw * (1 - share), null, 'catchup');
+    if (!pad) gain(p, sellPrice(k, p) * raw * (1 - share), null, 'catchup');
     if (share > 0) pledgePoints(p, G.workPoints(k) * G.WORK_POINT_RATE * share * raw);
     if (n > 0) { const b0 = p.stats.produced[k] || 0; p.stats.produced[k] = b0 + n; codexShip(p, k, b0, n); p.stats.sold += n; }
   }
@@ -746,11 +778,27 @@ function catchUpPlayer(p, now = Date.now()) {
 }
 // Production per second (learned rates, so rewards don't feed on themselves). Cash rewards are "N seconds of your
 // production" with the listed amount as a floor, so a quest or crate is worth the same at floor 2 and floor 50.
-function prodRate(p) { let v = p.rates.bonus || 0; for (const [k, r] of Object.entries(p.rates.exp || {})) if (G.ITEMS[k]) v += r * sellPrice(k, p); return v; }
+function lineRate(p) { let v = p.rates.bonus || 0; for (const [k, r] of Object.entries(p.rates.exp || {})) if (G.ITEMS[k]) v += r * sellPrice(k, p); return v; }
 // ...and never less than a slice of your next floor's price (secs/2400: a 60 s reward = 2.5% of it), so rewards still matter
 // right after an Ascension, when production starts again from scratch.
 const nextFloorPrice = (p) => (p.home && (p.floors || 1) < G.maxFloorsFor(p.asc) ? G.floorPrice(p, p.floors || 1) : 0);
-const rewardCash = (p, fixed, secs) => Math.round(Math.max(fixed, prodRate(p) * secs, nextFloorPrice(p) * secs / 2400));
+// 🏭 Pad towers: production is the pad income without the short bursts (Fever, world events). Fixed amounts are capped early on
+// so a crate can't buy a whole floor. LEGACY_LINES=1 (tests only) keeps the old conveyor-line economy.
+require('./shared/pads.js').onSettle = (g) => telAdd('cash+pads', g);
+const padPlayer = (p) => pads.enabled && process.env.LEGACY_LINES !== '1' && !!p.padProto && !!p.padLaunchChoice;
+const padRates = new WeakMap();
+const padBurst = (p) => (process.env.LIVEOPS_HOT === '0' || (p.padProto.challenge && p.padProto.challenge.active === 'no_boosts') ? 1 : Math.max(1, padBoostMult(p) * fever.multFor(p) * worldEvents.activeMods().incomeMult));
+// ⭐ Perks and the Great Works raise pad income for good; boosts, tips and the Boom / Overclock events for a while
+const padWorks = () => { const w = G.worksEffects(workStages()); return (1 + w.sell) * (1 + w.drill) * (1 + 0.2 * w.gild); };
+const padSteadyMult = (p) => G.padPerkMult(p) * padWorks();
+const padBoostMult = (p) => bm(p, 'prod') * bm(p, 'cash') * ((p.tipBoostUntil || 0) > socialNow() ? G.SOCIAL.tipBoostMult : 1) * (event && event.type === 'boom' ? 1.5 : event && event.type === 'overclock' ? 1.5 : 1);
+function padRate(p) {
+  const c = padRates.get(p), now = Date.now(); if (c && now - c[0] < 1000) return c[1];
+  const v = pads.incomeOf(p) / padBurst(p); padRates.set(p, [now, v]); return v;
+}
+const padFixedCap = (p) => 50 + padRate(p) * 60;
+function prodRate(p) { return padPlayer(p) ? padRate(p) : lineRate(p); }
+const rewardCash = (p, fixed, secs) => Math.round(padPlayer(p) ? Math.max(Math.min(fixed, padFixedCap(p)), padRate(p) * secs) : Math.max(fixed, prodRate(p) * secs, nextFloorPrice(p) * secs / 2400));
 function gain(p, amt, s, src) { telAdd('cash+' + (src || TEL.ctx || 'other'), amt); p.cash += amt; p.lifetime += amt; if (s && s.earn) s.earn[Math.floor(Date.now() / 1000) % 30] += amt; }
 const incomeRate = (s) => (s && s.earn ? s.earn.reduce((a, b) => a + b, 0) / 30 : 0);
 
@@ -816,17 +864,18 @@ function refreshMedals(p, s, silent) {
 function runMedals(p) { const out = [], b = G.absF(p.asc, 0); for (let f = 0; f < (p.floors || 1); f++) out.push((p.medals && p.medals[b + f]) | 0); return out; }
 function medalStr(p) { return runMedals(p).map((t) => Math.min(5, t)).join(''); }
 function meState(s) {
-  const p = s.p, now = Date.now(), M = p.mine;
+  const p = s.p, now = Date.now(), M = p.mine, pad = padPlayer(p);
+  if (pad && now - (s.padPaidAt || 0) >= 950) { s.padPaidAt = now; pads.settle(p); }   /* one wallet: keep the HUD's cash current in every mode */
   return {
     t: 'me', name: p.name, isGuest: !!p.isGuest, isMod: safety.isMod(p), mustRename: p.mustRename || null, tut: p.tut, keeper: { slots: keeperMaxSlots(p), saved: (p.keeper && p.keeper.saved) || [] },
-    cash: p.cash, income: incomeRate(s), prod: prodRate(p), prodOre: Object.entries(p.rates.exp || {}).reduce((a, [k, r]) => a + r * G.workPoints(k), 0), net: netWorth(p), stars: p.stars, shop: p.shop, workToday: p.workDay && p.workDay.d === today() ? Math.floor(p.workDay.pts) : 0, vault: Math.floor(p.vault || 0), coreIn: Math.max(0, (p.coreReady || 0) - now), pledge: p.pledge || pledgeDefault(),
+    cash: p.cash, income: pad ? padRate(p) * padBurst(p) : incomeRate(s), prod: prodRate(p), pad, prodOre: Object.entries(p.rates.exp || {}).reduce((a, [k, r]) => a + r * G.workPoints(k), 0), net: netWorth(p), stars: p.stars, shop: p.shop, workToday: p.workDay && p.workDay.d === today() ? Math.floor(p.workDay.pts) : 0, vault: Math.floor(p.vault || 0), coreIn: Math.max(0, (p.coreReady || 0) - now), pledge: p.pledge || pledgeDefault(),
     contrib: Math.round(p.contrib || 0), workVote: (W.workVote && W.workVote.votes[p.id]) || null, contribRank: p.contribRank ?? -1, workShare: p.workShare ?? G.WORK_SHARE_DEFAULT, myWorks: Object.fromEntries(G.WORK_IDS.map((id) => [id, Math.round(W.workBy[id][p.id] || 0)])),
     freight: freightView(p, now), social: socialMe(p, socialNow()),
     claims: p.claims, home: p.home, quest: p.quest, medals: runMedals(p), medalN: p.medalN || 0, towerStar: towerStarSummary(p),
-    stunLeft: Math.max(0, s.stunUntil - now), raid: raid.meOf(s),
+    stunLeft: Math.max(0, s.stunUntil - now), raid: raid.meOf(s), exp: empire.meOf(p) /* 🧭 FUN-I */,
     counts: Object.fromEntries(G.MACHINE_ORDER.map((k) => [k, G.countOf(p.machines, k)])),
     topLines: G.topFloorLines(p),
-    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm, inBsm: !!s.inBsm, bsm: bsmView(s), bsmAug: bsmAug.ensure(p), inPkr: !!s.inPkr, pkr: pkr.view(s), inPads: !!s.inPads, padsProto: pads.enabled, padLaunchPrompt: padsLaunch.needsPrompt(p) ? { erased: padsLaunch.RESET_ERASED_LIST, kept: padsLaunch.RESET_KEPT_LIST } : null, purrPl: (p.purr && p.purr.pl) || 0, floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0, run: p.run, rs: p.rs, vip: p.vip ? { q: p.vip.q, gf: p.vip.gf, ge: p.vip.ge } : null,
+    rates: p.rates.exp, inMine: !!s.inMine && !s.inBsm, inBsm: !!s.inBsm, bsm: bsmView(s), bsmAug: bsmAug.ensure(p), inPkr: !!s.inPkr, pkr: pkr.view(s), inPads: !!s.inPads, padsProto: pads.enabled, disc: p.disc || {}, padLaunchPrompt: padsLaunch.needsPrompt(p) ? { erased: padsLaunch.RESET_ERASED_LIST, kept: padsLaunch.RESET_KEPT_LIST } : null, purrPl: (p.purr && p.purr.pl) || 0, floors: p.floors, f: s.f, pickPlot: !p.plotPicked, asc: p.asc || 0, run: p.run, rs: p.rs, vip: p.vip ? { q: p.vip.q, gf: p.vip.gf, ge: p.vip.ge } : null,
     level: p.level, xp: p.xp, xpNext: G.xpForLevel(p.level), pick: p.pick, keys: p.keys, cos: p.cos, tcos: p.tcos, ach: p.ach, daily: p.daily,
     dust: p.dust || 0, pity: p.pity || {},
     boostInv: p.boostInv,
@@ -835,7 +884,7 @@ function meState(s) {
     stats: { crates: p.stats.crates, bossDmg: p.stats.bossDmg, bossKills: p.stats.bossKills, lucky: p.stats.lucky || 0, sold: p.stats.sold || 0, boosted: Math.floor(p.stats.boosted || 0), produced: G.sumProduced(p), playtime: p.playtime || 0, created: p.created || 0, c: p.stats.c || {} },
     achStat: Object.fromEntries(G.ACH_TRACKS.map((t) => [t.id, t.stat(p)])),
     qstat: Object.fromEntries(G.DAILY_POOL.map((d) => [d.id, d.stat(p)])),
-    mine: { rank: M.rank, prestige: M.prestige, rq: Math.floor(M.rq || 0), size: M.size || 0, shards: Math.floor(M.shards || 0), ench: M.ench, ptok: M.ptok || 0, pshop: M.pshop || {}, ctr: M.ctr, rush: s.rushUntil && s.rushUntil > Date.now() ? s.rushUntil - Date.now() : 0, bp: M.bp, bpLvl: M.bpLvl, mined: M.mined, xp: Math.floor(M.xp || 0), ...prison.view(s) }, polls: prison.pollsView(p), runeRule: W.runeRule,
+    mine: { rank: M.rank, prestige: M.prestige, rq: Math.floor(M.rq || 0), size: M.size || 0, shards: Math.floor(M.shards || 0), ench: M.ench, ptok: M.ptok || 0, pshop: M.pshop || {}, ...mineV2.meView(p), ctr: M.ctr, rush: s.rushUntil && s.rushUntil > Date.now() ? s.rushUntil - Date.now() : 0, bp: M.bp, bpLvl: M.bpLvl, mined: M.mined, xp: Math.floor(M.xp || 0), ...prison.view(s) }, polls: prison.pollsView(p), runeRule: W.runeRule,
   };
 }
 function worksState() {
@@ -926,7 +975,7 @@ function lbCandidates(now) {
 function leaderboard() {
   const { list: all, total } = lbCandidates(Date.now()), row = (p) => ({ n: p.name, c: p.color, lv: p.level || 1, on: sessions.has(p.id), tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null });
   const miners = all.filter((p) => p.mine.mined > 0).sort((a, b) => G.mineMastery(b.mine) - G.mineMastery(a.mine) || b.mine.mined - a.mine.mined).slice(0, 100)
-    .map((p) => ({ ...row(p), v: G.mineMastery(p.mine), x: G.masteryMult(p.mine), ml: G.skillLevel(p.mine.xp), r: G.RANKS[p.mine.rank] + (p.mine.prestige ? ` P${p.mine.prestige}` : ''), m: p.mine.mined }));
+    .map((p) => ({ ...row(p), v: G.mineMastery(p.mine), x: G.masteryMult(p.mine), ml: G.skillLevel(p.mine.xp), r: G.mineTag(p.mine, p.mineV2), m: p.mine.mined }));
   const builders = all.filter((p) => p.contrib > 0).sort((a, b) => b.contrib - a.contrib).slice(0, 100).map((p) => ({ ...row(p), v: Math.round(p.contrib), ws: Object.fromEntries(Object.entries(p.workSrc || {}).map(([k, v]) => [k, Math.round(v)])), r: p.contribRank >= 0 ? G.CONTRIB_RANKS[p.contribRank].name : '' }));
   const kills = (p) => Object.values((p.bsm && p.bsm.kills) || {}).reduce((a, n) => a + n, 0);
   const delvers = all.filter((p) => p.bsm && p.bsm.best > 0).sort((a, b) => b.bsm.best - a.bsm.best || kills(b) - kills(a)).slice(0, 100)
@@ -948,7 +997,7 @@ function leaderboard() {
     G.RANKS[p.mine.rank] + (p.mine.prestige ? ' P' + p.mine.prestige : ''), G.skillLevel(p.mine.xp || 0), (p.bsm && p.bsm.best) || 0, G.combatLevel((p.bsm && p.bsm.xp) || 0), p.playtime || 0, where(sessions.get(p.id)), p.lastSeen || 0,
     p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : '', 0, 0, climbsOf(p), 0, (p.pkr && p.pkr.stars) || 0]]));
   return { t: 'lb', online: sessions.size, total, districts: W.districts, miners, builders, delvers, runners, climbers, played, pkDay: G.PARKOUR.day, info,
-    top: all.slice().sort((a, b) => netWorth(b) - netWorth(a)).slice(0, 300).map((p) => ({ n: p.name, c: p.color, v: netWorth(p), lv: p.level || 1, tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null, m: G.RANKS[p.mine.rank] + (p.mine.prestige ? `·P${p.mine.prestige}` : '') + ` ⛏${G.skillLevel(p.mine.xp)}`, on: sessions.has(p.id) })),
+    top: all.slice().sort((a, b) => netWorth(b) - netWorth(a)).slice(0, 300).map((p) => ({ n: p.name, c: p.color, v: netWorth(p), lv: p.level || 1, tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null, m: G.mineTag(p.mine, p.mineV2) + ` ⛏${G.skillLevel(p.mine.xp)}`, on: sessions.has(p.id) })),
     players: all.slice().sort((a, b) => (sessions.has(b.id) ? 1 : 0) - (sessions.has(a.id) ? 1 : 0) || (b.level || 1) - (a.level || 1)).slice(0, 300)
       .map((p) => { const ss = sessions.get(p.id); return { n: p.name, c: p.color, lv: p.level || 1, on: !!ss, tg: p.guild && W.guilds[p.guild] ? W.guilds[p.guild].tag : null, w: where(ss), seen: p.lastSeen || 0 }; }) };   /* 👥 everyone: online first */
 }
@@ -1121,6 +1170,8 @@ function attach(ws, p, token) {
   ensurePlayer(p); ensureDaily(p); unparkTower(p);   /* 🏚️ an idle account whose plot was freed gets one back (P6) */
   const s = { ws, p, x: 0, y: 0, chunk: null, cx: 0, cy: 0, subs: new Set(), lastMove: Date.now(), lastChat: 0, earn: new Array(30).fill(0),
     stunUntil: 0, inMine: false, mineNext: 0, lastHit: 0, f: 0, towerId: null, wOff: wOffSeq++ };
+  padsLaunch.needsPrompt(p);   /* marks fresh accounts as pad players before the first reward */
+  if (p.padPerkBack) { const n = p.padPerkBack; delete p.padPerkBack; setTimeout(() => { const s2 = sessions.get(p.id); if (s2) toast(s2, `⭐ ${n} Prestige Stars refunded for perks that only helped the old conveyor lines. Spend them in Perks (K)!`, 'good'); }, 4000); }
   catchUpPlayer(p); purr.login(p); liveOps.onLogin(p, s); const offlineGain = p.awayEarned || 0; p.awayEarned = 0;   /* catchUpPlayer adds offline earnings to awayEarned (also after a server restart) */
   bump(p, 'logins'); bump(p, 'offlineCash', offlineGain);   // downtime catch-up + what the tower made while you were away
   ws.session = s; sessions.set(p.id, s);
@@ -1132,7 +1183,7 @@ function attach(ws, p, token) {
   if (p.lastDaily !== d) {
     const y = new Date(now - 86400000).toISOString().slice(0, 10);
     p.streak = p.lastDaily === y ? (p.streak || 0) + 1 : 1; p.lastDaily = d; bump(p, 'daysPlayed'); bumpMax(p, 'bestStreak', p.streak);
-    const amt = rewardCash(p, 50 * Math.min(p.streak, 7) * (1 + p.mine.rank * 0.2), 120 * Math.min(p.streak, 7));   // 2 min of production per streak day (max 7)
+    const amt = rewardCash(p, 50 * Math.min(p.streak, 7) * (1 + G.mineRank(p.mine) * 0.2), 120 * Math.min(p.streak, 7));   // 2 min of production per streak day (max 7)
     p.cash += amt; daily = { streak: p.streak, amount: amt };
   }
   p.lastSeen = now;
@@ -1163,6 +1214,12 @@ function attach(ws, p, token) {
   if (p.roadMoved) { delete p.roadMoved; setTimeout(() => toast(s, '🛣️ The city got streets! Your tower stood where a street now runs, so it moved to the closest free plot (everything came with it). Menu → Account → Move my tower to pick another spot.', 'good'), 3500); }
   send(s, meState(s)); send(s, worksState()); lbSend(s);
   if (robots.enabled) send(s, { t: 'roboConveyor', conveyor: robots.getConveyor(), tNow: now });
+  send(s, fever.statePayload(s));
+  send(s, lucky.statePayload(s));
+  send(s, mastery.statePayload(s));
+  send(s, worldEvents.statePayload(s));
+  send(s, guildWars.statePayload(s));
+  if (p.socNote) { const n = p.socNote; delete p.socNote; setTimeout(() => toast(s, n, 'good'), 4500); }   /* 🤝 FUN-E: Tower of the Week prizes won while away */
   if (p.bsm && p.bsm.gunRefund4) { const v = p.bsm.gunRefund4 - 1; delete p.bsm.gunRefund4; setTimeout(() => toast(s, `🔫 Guns 4.0: new Rivet Carbine, Steam Spinner and Boom Tube grenade launcher, with their own upgrades${v > 0 ? `. Your gun upgrades were reset: 🔩 ${G.fmt(v)} Scrap back` : ''}. Check the Armory!`, 'good'), 6500); }
   if (p.bsm && p.bsm.gunRefund) { const v = p.bsm.gunRefund; delete p.bsm.gunRefund; setTimeout(() => toast(s, `🔫 Guns 3.0: every gun now plays differently, so gun upgrades were reset and you got 🔩 ${G.fmt(v)} Scrap back. Re-spend it in the Armory!`, 'good'), 6000); }
   if (p.sideScrapKeys || p.sideScrapLost) { const k = p.sideScrapKeys || 0, lost = p.sideScrapLost || 0; delete p.sideScrapKeys; delete p.sideScrapLost; setTimeout(() => toast(s, `🛠️ Sky Isles and Reactor Rush are gone for good${lost ? `, and so is the +${lost}% tower bonus they gave` : ''}. ${k ? `Your ${k} leftover mode keys became Common Crate keys. ` : ''}A brand-new side mode is on its way.`, 'info'), 7000); }
@@ -1224,6 +1281,10 @@ let MW_ = G.MINE.W, MD_ = G.MINE.D;   /* width/depth of the mine being worked on
 const useMine = (p) => { MW_ = MD_ = G.mineSize(p.mine); };
 const MI = (x, y, z) => (y * MD_ + z) * MW_ + x;
 const mineBufs = new Map(); // playerId -> Uint8Array (live copy; persisted as base64 in p.mine.blocks)
+/* 💠 what "your next mine goal" costs: crates, drones and contracts size their Shards by it */
+const mineNext = (p) => (mineV2.enabled && p.mineV2 ? MINE_RULES.nextCost(p.mineV2) : G.rankCost(p.mine.rank || 0, p.mine.prestige || 0));
+const giveTok = (p, n) => { if (mineV2.enabled && p.mineV2) p.mineV2.coreTokens += n; else p.mine.ptok = (p.mine.ptok || 0) + n; };
+const TOK_NAME = () => (mineV2.enabled ? 'Core Token' : 'Prison Token');
 function mineBlocks(p) {
   useMine(p); let b = mineBufs.get(p.id);
   if (!b) { b = new Uint8Array(Buffer.from(p.mine.blocks, 'base64')); if (b.length !== MW_ * MD_ * G.MINE.H) b = newMineBlocks(p.mine.rank, MW_); mineBufs.set(p.id, b); storeMine(p); }   // the mine got deeper: refill
@@ -1273,7 +1334,7 @@ function rollCrate(p,kind,s) {
 function crateReward(p, kind, s) {
   const e = G.rollPool(kind,Math.random,p);
   const C = G.CRATES[kind], tower = !C.mine && !C.bsm, mult = tower ? C.mult : 1, rnd = Math.random;
-  const M = p.mine, rk = M.rank || 0, pr = M.prestige || 0, next = G.rankCost(rk, pr), b = p.bsm, sbase = G.bountyReward(Math.max(1, b.best || 0));
+  const M = p.mine, rk = M.rank || 0, pr = M.prestige || 0, next = mineNext(p), b = p.bsm, sbase = G.bountyReward(Math.max(1, b.best || 0));
   const out = (type, label, extra = {}, rarity = e.r) => ({ type, label, rarity, ...extra });
   const dur = (id) => G.BOOSTS[id].mins * (kind === 'legendary' ? 3 : kind === 'rare' ? 2 : 1);
   const zone = kind === 'mine' ? 'mine' : kind === 'bsm' ? 'bsm' : 'tower', side = () => { const z = ['mine']; if ((b.best || 0) > 0) z.push('bsm'); return z[Math.floor(rnd() * z.length)]; };
@@ -1292,7 +1353,7 @@ function crateReward(p, kind, s) {
   switch (e.id) {
     case 'star': case 'star3': { const n = e.id === 'star3' ? 3 : 1; p.stars = (p.stars || 0) + n; return out('star', `⭐ ${n} Prestige Star${n > 1 ? 's' : ''}`); }
     case 'core': case 'core3': { const n = e.id === 'core3' ? 3 : 1; b.cores = (b.cores || 0) + n; return out('core', `🔥 ${n} Boss Core${n > 1 ? 's' : ''}`); }
-    case 'ptok3': { M.ptok = (M.ptok || 0) + 3; return out('ptok', '🔶 3 Prison Tokens'); }
+    case 'ptok3': { giveTok(p, 3); return out('ptok', `🔶 3 ${TOK_NAME()}s`); }
     case 'key_leg': return key('legendary');
     case 'key_myth': { sysChat(`🌈 ${p.name} found a MYTHIC CRATE KEY!`, 'rare'); return key('mythic'); }
     case 'works': { const v = Math.round(G.WORK_TARGETS[0] * 0.02 * (1 + p.level / 20)); p.contrib = (p.contrib || 0) + v; return out('works', `🏛️ ${G.fmt(v)} Great Works points`); }
@@ -1310,12 +1371,12 @@ function crateReward(p, kind, s) {
     case 'sh_s': return shards(0.04 + rnd() * 0.04);
     case 'sh_m': return shards(0.1 + rnd() * 0.08);
     case 'sh_l': return shards(0.25 + rnd() * 0.15);
-    case 'lode': { const t = Math.round(next + G.rankCost(rk + 1, pr) + G.rankCost(rk + 2, pr)); M.shards += t; sysChat(`🌋 ${p.name} struck a MOTHER LODE in a Miner's Crate: 💠 ${G.fmt(t)} Shards!`, 'rare'); return out('shards', `🌋 Mother Lode: 💠 ${G.fmt(t)} Shards`, { amt: t }); }
+    case 'lode': { const t = mineV2.enabled ? Math.round(next * 3) : Math.round(next + G.rankCost(rk + 1, pr) + G.rankCost(rk + 2, pr)); M.shards += t; sysChat(`🌋 ${p.name} struck a MOTHER LODE in a Miner's Crate: 💠 ${G.fmt(t)} Shards!`, 'rare'); return out('shards', `🌋 Mother Lode: 💠 ${G.fmt(t)} Shards`, { amt: t }); }
     case 'mxp': return mxp(0.1 + rnd() * 0.1);
     case 'mxp_l': return mxp(0.4 + rnd() * 0.2);
-    case 'ctr': { ensureContracts(M); const i = Math.floor(rnd() * 3), c = M.ctr.list[i]; c.prog = c.n; const t = s ? finishContract(s, i) : null; return out('shards', `📜 Contract done: ${t || 'reward paid'}`); }
-    case 'rushnow': { if (s) { startRush(s, Date.now()); } else M.rushTok = (M.rushTok || 0) + 1; return out('rush', '⚡ Ore Rush!'); }
-    case 'ptok': { M.ptok = (M.ptok || 0) + 1; sysChat(`🔶 ${p.name} found a PRISON TOKEN in a Miner's Crate!`, 'rare'); return out('ptok', '🔶 Prison Token! (Prestige Shop → Prison)'); }
+    case 'ctr': { if (mineV2.enabled) return shards(0.15); ensureContracts(M); const i = Math.floor(rnd() * 3), c = M.ctr.list[i]; c.prog = c.n; const t = s ? finishContract(s, i) : null; return out('shards', `📜 Contract done: ${t || 'reward paid'}`); }
+    case 'rushnow': { if (mineV2.enabled) { if (s && s.mineV2 && s.mineV2.active) mineV2.startSurge(s); else M.rushTok = (M.rushTok || 0) + 1; return out('rush', '⚡ Vein Surge (starts in your mine)'); } if (s) { startRush(s, Date.now()); } else M.rushTok = (M.rushTok || 0) + 1; return out('rush', '⚡ Ore Rush!'); }
+    case 'ptok': { giveTok(p, 1); sysChat(`🔶 ${p.name} found a ${TOK_NAME().toUpperCase()} in a Miner's Crate!`, 'rare'); return out('ptok', `🔶 ${TOK_NAME()}!`); }
     case 'key_up': { const up = kind === 'common' ? 'rare' : 'legendary'; return { ...key(up), rarity: up }; }
     case 'key_mine': return key('mine');
     case 'key_bsm': return key('bsm');
@@ -1348,12 +1409,12 @@ function mineSkillXP(s, xp) {
   const M = s.p.mine, before = G.skillLevel(M.xp || 0); M.xp = (M.xp || 0) + xp; const after = G.skillLevel(M.xp);
   if (after > before) {
     const keys = Math.floor(after / 5) - Math.floor(before / 5); if (keys > 0) { giveKey(s.p, 'mine', keys); toast(s, `🎁 +${keys} ⛏️ Miner's key${keys > 1 ? 's' : ''} for Mining level ${after}`, 'good'); }
-    toast(s, `⛏️ Mining level ${after}!${G.PICKAXES.find((k) => k.lvl === after) ? ` You can now use the ${G.PICKAXES.find((k) => k.lvl === after).name}.` : ''}`, 'good'); send(s, { t: 'sfx', n: 'level' });
+    toast(s, `⛏️ Mining level ${after}!${!mineV2.enabled && G.PICKAXES.find((k) => k.lvl === after) ? ` You can now use the ${G.PICKAXES.find((k) => k.lvl === after).name}.` : ''}`, 'good'); send(s, { t: 'sfx', n: 'level' });
     if (after % 10 === 0 || after === G.MINING_MAX) sysChat(`⛏️ ${s.p.name} reached Mining level ${after}!${after === G.MINING_MAX ? ' A true master of the mine!' : ''}`, 'rare');
   }
 }
 function sellBlock(s, id, n) {
-  const p = s.p, v = mineValue(p, id, n) * (1 + 0.25 * (p.mine.ench.greed || 0)) * G.pmShards(p) * prison.shardMult(p); p.mine.shards += v; bump(p, 'shardsEarned', v); return v;
+  const p = s.p, v = mineValue(p, id, n) * (1 + 0.25 * (p.mine.ench.greed || 0)) * G.pmShards(p) * prison.shardMult(p) * (1 + linkRd(p).mineShardBonus); p.mine.shards += v; bump(p, 'shardsEarned', v); return v;
 }
 // every block in a sphere (bombs, meteors) that isn't already in the list
 function sphereBlocks(b, x, y, z, r, out) {
@@ -1610,7 +1671,7 @@ const floorPrice = G.floorPrice;
 // 🤖 Line Robot perk: buys the next line on your highest floor as soon as you can afford it
 function lineRobot() {
   for (const s of sessions.values()) {
-    const p = s.p; if (!G.shopLv(p, 'robot')) continue;
+    const p = s.p; if (!G.shopLv(p, 'robot') || padPlayer(p)) continue;
     const f = p.floors - 1, F = G.footOf(p.home), used = G.usedSlots(p.machines, F, f); if (used.size >= G.LINES.PER_FLOOR) continue;
     const cost = G.lineCost(G.absF(p.asc, f), used.size); if (p.cash < cost) continue;
     let slot = 0; while (used.has(slot)) slot++;
@@ -2097,7 +2158,7 @@ function bsmKill(s, e, gid, fromNuke = false) {
   }
   const comboM = r ? G.bsmComboMult(r.combo) : 1, doubleM = r && r.pu && r.pu.double > now ? 2 : 1;
   const before = G.bestTier(b.kills[e.k]); b.kills[e.k] = (b.kills[e.k] || 0) + 1; const after = G.bestTier(b.kills[e.k]);
-  const MD = r.mod && G.BSM_MODS[r.mod], scrap = (event && event.type === 'scrapstorm' ? 2 : 1) * bm(p, 'scrap') * E.scrap * G.bsmScrapMult(r.depth) * (1 + 0.1 * (b.perks.scavenger || 0)) * (1 + 0.1 * G.bsmLv(b, 'scav')) * (1 + 0.05 * after) * ((MD && MD.scrap) || 1) * (e.el ? 6 : 1) * comboM * doubleM;
+  const MD = r.mod && G.BSM_MODS[r.mod], scrap = (event && event.type === 'scrapstorm' ? 2 : 1) * bm(p, 'scrap') * linkRd(p).basementScrapMult * E.scrap * G.bsmScrapMult(r.depth) * (1 + 0.1 * (b.perks.scavenger || 0)) * (1 + 0.1 * G.bsmLv(b, 'scav')) * (1 + 0.05 * after) * ((MD && MD.scrap) || 1) * (e.el ? 6 : 1) * comboM * doubleM;
   if (e.el) { bump(p, 'bsmElites'); bountyProg(s, 'elite'); if (Math.random() < 0.08 * (1 + 0.25 * G.bsmLv(b, 'magnet'))) { giveKey(p, 'bsm'); send(s, { t: 'bsmKey' }); } else send(s, { t: 'bsmElite' }); }
   if (b.perks.leech) r.hp = Math.min(r.max, r.hp + r.max * 0.015 * b.perks.leech);
   if (!E.boss && Math.random() < 0.004 * (1 + 0.25 * G.bsmLv(b, 'magnet'))) { giveKey(p, 'bsm'); send(s, { t: 'bsmKey' }); }
@@ -2378,7 +2439,73 @@ const handlers = {
   ...empire.handlers,
   ...mineV2.handlers,
   ...skyline.handlers,
+  ...fever.handlers,
+  ...lucky.handlers,
+  ...mastery.handlers,
+  ...worldEvents.handlers,
+  ...guildWars.handlers,
+  padBuy(s, m) {
+    const before = s.p.padProto && s.p.padProto.floors && s.p.padProto.floors[s.p.padProto.floor] ? s.p.padProto.floors[s.p.padProto.floor].owned.length : 0;
+    pads.handlers.padBuy(s, m);
+    const after = s.p.padProto && s.p.padProto.floors && s.p.padProto.floors[s.p.padProto.floor] ? s.p.padProto.floors[s.p.padProto.floor].owned.length : 0;
+    if (after > before) {
+      fever.recordAction(s, 'padBuy', 1);
+      lucky.onPadBought(s, 1);
+      mastery.grantXp(s, 'padBuy', 1);
+      worldEvents.contribute(s, 1);
+      guildWars.recordGuildAction(s.p, 'padBulk', 1);
+    }
+  },
+  padBuyBulk(s, m) {
+    const pr = s.p && s.p.padProto;
+    const reqFloor = m && m.floor !== undefined ? Number(m.floor) : (pr ? pr.floor : 0);
+    const floorIdx = Number.isInteger(reqFloor) ? reqFloor : (pr ? pr.floor : 0);
+    const before = pr && pr.floors && pr.floors[floorIdx] && Array.isArray(pr.floors[floorIdx].owned)
+      ? pr.floors[floorIdx].owned.length
+      : 0;
+    pads.handlers.padBuyBulk(s, m);
+    const prAfter = s.p && s.p.padProto;
+    const after = prAfter && prAfter.floors && prAfter.floors[floorIdx] && Array.isArray(prAfter.floors[floorIdx].owned)
+      ? prAfter.floors[floorIdx].owned.length
+      : 0;
+    const boughtCount = Math.max(0, after - before);
+    if (boughtCount > 0) {
+      fever.recordAction(s, 'padBuy', boughtCount);
+      lucky.onPadBought(s, boughtCount);
+      mastery.grantXp(s, 'padBuy', boughtCount);
+      worldEvents.contribute(s, boughtCount);
+      guildWars.recordGuildAction(s.p, 'padBulk', boughtCount);
+    }
+  },
+  roboBuy(s, m) {
+    const before = s.p && s.p.robots && Array.isArray(s.p.robots.inv) ? s.p.robots.inv.length : 0;
+    robots.handlers.roboBuy(s, m);
+    const after = s.p && s.p.robots && Array.isArray(s.p.robots.inv) ? s.p.robots.inv.length : 0;
+    if (after > before) {
+      fever.recordAction(s, 'robotBuy');
+      mastery.grantXp(s, 'robotBuy');
+    }
+  },
+  roboMerge(s, m) {
+    const before = s.p && s.p.robots && Array.isArray(s.p.robots.inv) ? s.p.robots.inv.length : 0;
+    robots.handlers.roboMerge(s, m);
+    const after = s.p && s.p.robots && Array.isArray(s.p.robots.inv) ? s.p.robots.inv.length : 0;
+    if (after < before) {
+      const mergedCount = Math.max(1, Math.floor((before - after) / 2));
+      fever.recordAction(s, 'robotBuy');
+      mastery.grantXp(s, 'robotMerge', mergedCount);
+    }
+  },
   ...raid.handlers,
+  raidVaultCollect(s, m) {
+    const before = s.p && s.p.raid && Array.isArray(s.p.raid.crates) ? s.p.raid.crates.length : 0;
+    raid.handlers.raidVaultCollect(s, m);
+    const after = s.p && s.p.raid && Array.isArray(s.p.raid.crates) ? s.p.raid.crates.length : 0;
+    if (before > 0 && after < before) {
+      fever.recordAction(s, 'orbCollect');
+      mastery.grantXp(s, 'padBuy', 2);
+    }
+  },
   ...prison.handlers,
   // New players choose where their tower stands: { cx, cy } moves the starter plot there, { keep: true } keeps it.
   // Allowed once, before you build anything on your plot (so nothing can be lost by moving).
@@ -2659,6 +2786,7 @@ const handlers = {
   calendar(s) { const now = Date.now(); if (now - (s.calAt || 0) < 1000) return; s.calAt = now; send(s, calendarState()); },
   incomeInfo(s) {   /* 📊 T12 "Why am I earning this?" (Tower panel) */
     const now = Date.now(); if (now - (s.incAt || 0) < 1000) return; s.incAt = now;
+    if (padPlayer(s.p)) return send(s, { t: 'incomeInfo', pad: padIncomeRows(s.p), prod: pads.incomeOf(s.p) });
     const p = s.p, w = worldBuffs(), eff = effects(), t = G.oreOfFloor(G.absF(p.asc, (p.floors || 1) - 1));
     send(s, { t: 'incomeInfo', ore: t, base: G.ITEMS[t].price * G.floorOreMult((p.floors || 1) - 1), total: G.valueMult(p, t, w), cats: G.valueCats(p, t, w), prod: prodRate(p), cash: bm(p, 'cash'),
       speed: { turbo: 0.05 * G.shopLv(p, 'drill'), works: eff.drill, boost: bm(p, 'prod') }, shiny: (p.machines || []).filter((q) => q.k === 'dropper' && q.sh).length });
@@ -2692,6 +2820,7 @@ const handlers = {
   // Prestige Shop: spend ⭐ Stars on permanent perks
   buyPerk(s, m) {
     const p = s.p, def = G.PRESTIGE_SHOP.find((d) => d.id === m.id); if (!def) return;
+    if (padPlayer(p) && !G.padPerkOk(def.id)) return err(s, 'That perk was for the old conveyor lines.');
     const lv = G.shopLv(p, def.id); if (lv >= def.max) return err(s, 'Already maxed!');
     const cost = def.cost(lv); if ((p.stars || 0) < cost) return err(s, `${def.name} costs ⭐ ${cost}. You have ⭐ ${p.stars || 0}.`);
     p.stars -= cost; p.shop[def.id] = lv + 1; bump(p, 'starsSpent', cost);
@@ -2699,6 +2828,7 @@ const handlers = {
     toast(s, `${def.icon} ${def.name}${def.max > 1 ? ` level ${lv + 1}` : ''} unlocked!`, 'good');
   },
   travel(s, m) {
+    if (m.to === 'home') { if (s.inMine) handlers.leaveMine(s); if (s.inPkr) handlers.pkrLeave(s); }   /* home works from every mode (the Basement: see the message loop) */
     if (s.inMine) return;
     let x, y;
     if (m.to === 'home') ({ x, y } = homeSpawn(s.p));
@@ -2988,6 +3118,7 @@ const handlers = {
       giveKey(p, 'common', 1);
       safety.event('tut', { id: p.id, action: 'complete', play: p.playtime || 0 });
       toast(s, '🎓 Tutorial complete! +1 📦 Common Crate Key!', 'good');
+      setTimeout(() => toast(s, '🧭 Next: open Goals (J) → Things to do. Try each mode once for a crate key and cash!', 'info'), 4000);   /* 🧭 FUN-A */
       sfxTo(s, 'achievement');
     }
     send(s, meState(s));
@@ -3082,7 +3213,7 @@ function ensureDaily(p) {
   const d = today(); if (p.daily && p.daily.day === d && p.daily.quests.every((q) => G.DAILY_POOL.some((x) => x.id === q.id))) return;
   let seed = [...(p.id + d)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
   const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
-  const pool = G.DAILY_POOL.slice().sort(() => rnd() - 0.5).slice(0, 3);
+  const pool = G.DAILY_POOL.filter((q) => !padPlayer(p) || !OLD_DAILIES.has(q.id)).sort(() => rnd() - 0.5).slice(0, 3);
   p.daily = { day: d, quests: pool.map((q, i) => ({ id: q.id, target: q.target(p.level, p), base: q.stat(p), done: false, key: i === 2 ? 'rare' : 'common' })), bonus: false };
 }
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'];
@@ -3315,7 +3446,7 @@ setInterval(() => {
       const mt = meteors[k];
       if (now - mt.born > 1200 && dist(s.x, s.y, mt.x, mt.y) < 1.2) {
         if (event && event.type === 'keyfall') { const kind = Math.random() < 0.08 ? 'rare' : Math.random() < 0.3 ? 'mine' : 'common'; meteors.splice(k, 1); giveKey(s.p, kind); bump(s.p, 'keysCaught'); send(s, { t: 'fx', kind: 'pickup', x: mt.x, y: mt.y, text: `+1 ${G.CRATES[kind].icon} ${G.CRATES[kind].name} key` }); send(s, meState(s)); continue; }
-        const n = 1 + Math.floor(Math.random() * 3), cash = sellPrice('star_ore', s.p) * n * (1 + (s.p.floors || 1) / 10); meteors.splice(k, 1); gain(s.p, cash, s, 'meteor'); bump(s.p, 'starOre', n); bump(s.p, 'meteorCash', cash);
+        const n = 1 + Math.floor(Math.random() * 3), cash = padPlayer(s.p) ? rewardCash(s.p, 60, 10 * n) : sellPrice('star_ore', s.p) * n * (1 + (s.p.floors || 1) / 10); meteors.splice(k, 1); gain(s.p, cash, s, 'meteor'); bump(s.p, 'starOre', n); bump(s.p, 'meteorCash', cash);
         send(s, { t: 'fx', kind: 'pickup', x: mt.x, y: mt.y, text: `+${n} Star Ore: $${G.fmt(cash)}` });
       }
     }
@@ -3379,11 +3510,11 @@ setInterval(() => {
     for (const s of sessions.values()) {
       const p = s.p; p.playtime += 1; if (p.playtime % 5 === 2) grantMilestoneCos(p, s);   /* 🏅 milestone cosmetics arrive by themselves */ 
       const gm = G.prisonLv(p, 'ghost'); if (gm) { const v = G.rankCost(p.mine.rank, p.mine.prestige) * 0.0004 * gm * G.pmShards(p); p.mine.shards += v; bump(p, 'shardsEarned', v); bump(p, 'ghostShards', v); }   /* 👻 Ghost Miner: idle Shards in every mode */
-      if ((s.inMine || gm) && p.playtime % 5 === 0) autoRank(s); bump(p, timeBucket(s));
+      if (mineV2.enabled) mineV2.tick(s); else if ((s.inMine || gm) && p.playtime % 5 === 0) autoRank(s); bump(p, timeBucket(s));
       s.earn[Math.floor(now / 1000 + 1) % 30] = 0;
       const q = G.QUESTS[p.quest];
-      if (q && q.check(p)) { const cash = rewardCash(p, q.reward, 120); p.quest++; gain(p, cash, s, 'quest'); gainXP(p, 60 + p.quest * 30, s); toast(s, `✅ Quest complete: +$${G.fmt(cash)}`, 'good'); send(s, meState(s)); }
-      checkProgress(s);
+      if (q && q.check(p)) { const cash = padPlayer(p) ? Math.round(Math.max(q.reward, padRate(p) * 60)) : rewardCash(p, q.reward, 120); p.quest++; gain(p, cash, s, 'quest'); gainXP(p, 60 + p.quest * 30, s); toast(s, `✅ Quest complete: +$${G.fmt(cash)}`, 'good'); send(s, meState(s)); }
+      checkProgress(s); discTick(s);   /* 🧭 FUN-A */
     }
     flushPledges(); lineRobot(); workVoteTick(Date.now());
     if (worksDirty) { worksDirty = false; broadcast(worksState()); }
@@ -3421,7 +3552,7 @@ function vipTick() {
     const p = s.p, V = p.vip; if (!V || !p.home) continue;
     V.q = V.q.filter((v) => v.f < (p.floors || 1));   /* floors gone after an Ascension */
     V.left = Math.min(V.left, VIP_EVERY[1]) - 1000; if (V.left > 0) continue;
-    V.left = VIP_EVERY[0] + Math.random() * (VIP_EVERY[1] - VIP_EVERY[0]);
+    V.left = (VIP_EVERY[0] + Math.random() * (VIP_EVERY[1] - VIP_EVERY[0])) / (1 + linkRd(p).vipChanceBonus);   /* 🔬 R&D VIP Magnet */
     if (V.q.length >= G.VIP.max) continue;
     const fs = [...new Set(p.machines.filter((m) => m.k === 'dropper' && (m.f || 0) < (p.floors || 1)).map((m) => m.f || 0))], f = fs.length ? fs[Math.floor(Math.random() * fs.length)] : 0;
     let i = 0; while (V.q.some((v) => v.f === f && v.i === i)) i++;
@@ -3447,7 +3578,6 @@ handlers.vipClaim = (s, m) => {
       PADS_MOD.settle(p.padProto, Date.now(), gm);
       const ips = PADS_MOD.totalIncome(p.padProto, gm);
       const c = Math.max(250, Math.round(ips * 30));
-      p.padProto.cash = (p.padProto.cash || 0) + c;
       gain(p, c, s, 'vip');
       if (pads.handlers.padSync) pads.handlers.padSync(s);
       return c;
@@ -3462,7 +3592,6 @@ handlers.vipClaim = (s, m) => {
       PADS_MOD.settle(p.padProto, Date.now(), gm);
       const ips = PADS_MOD.totalIncome(p.padProto, gm);
       c = Math.max(500, Math.round(ips * G.VIP.spendSecs));
-      p.padProto.cash = (p.padProto.cash || 0) + c;
       gain(p, c, s, 'vip');
       if (pads.handlers.padSync) pads.handlers.padSync(s);
     } else {
@@ -3473,7 +3602,7 @@ handlers.vipClaim = (s, m) => {
     text = `💼 Big Spender paid $${G.fmt(c)} (90 s of tower income)!`; big = true;
   } else if (v.k === 'prospector') {
     V.gf = v.f; V.ge = Date.now() + G.VIP.gildMs;
-    if (p.boosts) { p.boosts.prod = Math.max(p.boosts.prod || 0, Date.now() + G.VIP.gildMs); }
+    if (p.boosts) { p.boosts.overdrive = Math.max(p.boosts.overdrive || 0, Date.now() + G.VIP.gildMs); }
     text = `⛏️ Surge Tech activated a 60 s ×2 tower surge & gilded boost!`; big = true;
   } else if (v.k === 'inspector') {
     const PADS_MOD = require('./shared/pads.js');
@@ -3503,6 +3632,8 @@ handlers.vipClaim = (s, m) => {
   } else if (Math.random() < G.VIP.keyChance) { giveKey(p, 'common'); text = '🗝️ Keymaster handed you a 📦 Common crate key!'; big = true; }
   else text = `🗝️ Keymaster: no spare keys today, but here's a $${G.fmt(padTip())} bonus!`;
   bump(p, 'vipsMet'); bump(p, 'vip_' + v.k);
+  fever.recordAction(s, 'vipGreet');
+  mastery.grantXp(s, 'vipGreet');
   send(s, { t: 'vipGot', id: v.id, k: v.k, f: v.f, i: v.i, text, big }); send(s, meState(s));
 };
 
@@ -3549,11 +3680,12 @@ handlers.likeTower = (s, m) => {
   const ownerId = String((m && m.owner) || ''), target = db.players[ownerId];
   if (!target || !target.home) return err(s, 'Tower not found.');
   if (target.id === p.id) return err(s, "You can't like your own tower!");
-  if (!p.likedW || p.likedW.w !== w || !Array.isArray(p.likedW.ids)) p.likedW = { w, ids: [] };
+  if ((p.playtime || 0) < G.SOCIAL.likeMinPlay) return err(s, `Play ${Math.ceil((G.SOCIAL.likeMinPlay - (p.playtime || 0)) / 60)} more min before your likes count.`);   /* 🤝 FUN-E: no throwaway-account likes */
+  if (!p.likedW || p.likedW.w !== w || !Array.isArray(p.likedW.ids)) { if (p.likedW && Array.isArray(p.likedW.ids) && p.likedW.ids.length) p.likedWPrev = p.likedW; p.likedW = { w, ids: [] }; }
   if (p.likedW.ids.includes(target.id)) return err(s, `You already liked ${target.name}'s tower this week!`);
   p.likedW.ids.push(target.id);
   target.likes = (target.likes || 0) + 1;
-  if (!target.wLikes || target.wLikes.w !== w) target.wLikes = { w, n: 0 };
+  if (!target.wLikes || target.wLikes.w !== w) { if (target.wLikes && target.wLikes.n) target.wLikesPrev = target.wLikes; target.wLikes = { w, n: 0 }; }   /* 🤝 FUN-E: keep last week's count for the payout */
   target.wLikes.n++;
   totwCache = null;
   if (!p.likeDay || p.likeDay.d !== d) p.likeDay = { d, n: 0 };
@@ -3601,8 +3733,82 @@ handlers.visitTotw = (s) => {
   tpTo(s, sp.x, sp.y, 0);
   toast(s, `🏆 Visiting Tower of the Week: ${target.name}'s tower!`, 'good');
 };
+/* 👀 FUN-I: read-only look at another tower's pad floor: only which pads are built (no cash, income, robots or focus). The client asks when
+   it stands in (or right in front of) that tower and again every few seconds with what it has (n); no change = no answer. */
+handlers.padView = (s, m) => {
+  const t0 = now0(); if (t0 - (s.padViewAt || 0) < 250 || s.inMine || s.inBsm || s.inPkr) return; s.padViewAt = t0;
+  const id = m && (typeof m.id === 'string' || typeof m.id === 'number') && Object.prototype.hasOwnProperty.call(db.players, m.id) ? m.id : null, o = id !== null && db.players[id], f = m && m.f; if (!o || !o.home || !padPlayer(o) || !Number.isInteger(f) || f < 0 || f !== (s.f || 0)) return;
+  const F = G.footOf(o.home); if (f > 0 ? s.towerId !== o.id : s.x < F.x0 - 14 || s.x > F.x1 + 14 || s.y < F.y0 - 14 || s.y > F.y1 + 14) return;
+  const fl = f < (o.padProto.unlockedFloors || 1) && o.padProto.floors && o.padProto.floors[f], own = fl && Array.isArray(fl.owned) ? fl.owned : [];
+  if (m.n === own.length) return; send(s, { t: 'padView', id: o.id, f, owned: own.slice(0, 200) });
+};
+/* 🤝 FUN-E: "what do I do right now?" for likes: jump to a tower you haven't liked this week (owners online first) */
+handlers.visitRandom = (s) => {
+  if (s.inMine || s.inBsm || s.inPkr) return err(s, 'Go back to the world first.');
+  if (now0() - (s.visitRndAt || 0) < 1500) return; s.visitRndAt = now0();
+  const p = s.p, w = G.weekId(socialNow()), liked = p.likedW && p.likedW.w === w && Array.isArray(p.likedW.ids) ? p.likedW.ids : [];
+  const pool = Object.values(db.players).filter((o) => o && o.home && o.id !== p.id && !o.parked && (o.floors || 1) >= 2 && !liked.includes(o.id) && o.id !== s.lastVisitRnd);
+  const on = pool.filter((o) => sessions.has(o.id)), pick = (on.length ? on : pool)[Math.floor(Math.random() * (on.length || pool.length))];
+  if (!pick) return err(s, liked.length ? "You've liked every tower around this week! New week, new likes." : 'No other towers to visit yet.');
+  s.lastVisitRnd = pick.id;
+  const sp = homeSpawn(pick); tpTo(s, sp.x, sp.y, 0);
+  toast(s, `🎲 Visiting ${pick.name}'s tower${sessions.has(pick.id) ? ' (online now)' : ''}: ❤️ Like it if you do (+${G.SOCIAL.likeXp} XP)`, 'info');
+};
+function now0() { return Date.now(); }
+/* 🏆 FUN-E: Tower of the Week pays out once per week: top 5 by last week's likes get keys + cash, everyone who liked the winner gets a Rare key */
+function totwPayout() {
+  const prev = G.weekId(socialNow() - 7 * 86400000);
+  if (W.totwPaid === prev) return;
+  if (W.totwPaid === undefined && !Object.keys(db.players).length) { W.totwPaid = prev; return; }
+  W.totwPaid = prev;
+  const likesIn = (o) => (o.wLikes && o.wLikes.w === prev ? o.wLikes.n | 0 : o.wLikesPrev && o.wLikesPrev.w === prev ? o.wLikesPrev.n | 0 : 0);
+  const rows = Object.values(db.players).filter((o) => o && o.home && likesIn(o) >= G.SOCIAL.totwMin).map((o) => [o, likesIn(o)]).sort((a, b) => b[1] - a[1] || (b[0].likes || 0) - (a[0].likes || 0)).slice(0, 5);
+  if (!rows.length) return;
+  const keys = [G.SOCIAL.totwKey, 'rare', 'rare', 'rare', 'common'];
+  rows.forEach(([o, n], i) => {
+    giveKey(o, keys[i]); const cash = rewardCash(o, 5000, i ? 900 : 3600); o.cash += cash;
+    if (!i) o.totwWins = (o.totwWins || 0) + 1;
+    const note = `🏆 Tower of the Week: your tower placed #${i + 1} with ❤️ ${n} likes! +${G.CRATES[keys[i]].name} key and +$${G.fmt(cash)}`;
+    const ts = sessions.get(o.id); if (ts) { toast(ts, note, 'good'); sfxTo(ts, 'achievement'); send(ts, meState(ts)); } else o.socNote = note;
+  });
+  const win = rows[0][0];
+  let scouts = 0;
+  for (const o of Object.values(db.players)) {
+    const lw = o.likedW && o.likedW.w === prev ? o.likedW : o.likedWPrev && o.likedWPrev.w === prev ? o.likedWPrev : null;
+    if (!lw || !Array.isArray(lw.ids) || !lw.ids.includes(win.id)) continue;
+    giveKey(o, 'rare'); scouts++;
+    const note = `🔭 Good eye! You liked ${win.name}'s tower and it won Tower of the Week: +💎 Rare key`;
+    const ts = sessions.get(o.id); if (ts) { toast(ts, note, 'good'); send(ts, meState(ts)); } else if (!o.socNote) o.socNote = note;
+  }
+  sysChat(`🏆 Tower of the Week: ${win.name}'s tower won with ❤️ ${rows[0][1]} like${rows[0][1] === 1 ? '' : 's'}!${scouts ? ` ${scouts} scout${scouts > 1 ? 's' : ''} who liked it early got a 💎 Rare key.` : ''} Like towers this week to pick the next winner.`, 'rare');
+  totwCache = null;
+}
+setTimeout(totwPayout, 20000); setInterval(totwPayout, 60000);
+/* 🤝 FUN-E: Co-Op points come from bump() (G.SOCIAL.coopPts), x1.5 while a crewmate is online */
+function coopBump(p, k, n) {
+  if (!p.empire || !p.empire.coopId || !sessions.has(p.id)) return;   // only live play counts (no offline sim)
+  const ct = coopStore.get(p.empire.coopId); if (!ct || !ct.members[p.id]) return;
+  const together = Object.keys(ct.members).some((id) => id !== p.id && sessions.has(id));
+  const res = empire.coopCredit(p, Math.min(G.SOCIAL.coopPts[k] * n, 400) * (together ? G.SOCIAL.coopTogether : 1));
+  if (!res || !res.crossed.length) return;
+  const tier = coopTierName(res.ct.tier);
+  for (const id of Object.keys(res.ct.members)) {
+    const ts = sessions.get(id); if (!ts) continue;
+    toast(ts, `🤝 ${tier}: milestone ${res.crossed.map((i) => i + 1).join(' & ')} reached${id === p.id ? '' : ` thanks to ${p.name}`}! Claim it in the Co-Op card (Fast Travel).`, 'good');
+    sfxTo(ts, 'achievement'); send(ts, empire.statePayload(ts));
+  }
+}
+function coopTierName(t) { return ({ solo: 'Solo Contract', bronze: 'Bronze Crew', silver: 'Silver Crew', gold: 'Gold Crew' })[t] || 'Co-Op'; }
+function coopAnnounce(s, ct, tierDef) {
+  if (ct.solo) return;
+  const g = s.p.guild && W.guilds[s.p.guild];
+  if (g) guildSay(g, `${s.p.name} started a ${tierDef.name}: join with code ${ct.code} (Fast Travel > Co-Op).`);
+  sysChat(`🤝 ${s.p.name} started a ${tierDef.name} (code ${ct.code}): ${ct.maxPlayers - 1} spots open. Join it in Fast Travel > Co-Op.`, 'sys');
+}
 handlers.socialDev = (s, m) => {
   if (!process.env.SOCIAL_TEST || !m) return;
+  if (m.payout) { W.totwPaid = null; totwPayout(); }
+  if (typeof m.playtime === 'number') s.p.playtime = m.playtime;   /* FUN-F: tests skip the 15 min like rule */
   if (typeof m.addMs === 'number') { socialTimeOffset += m.addMs; totwCache = null; }
   send(s, meState(s)); send(s, totwState(socialNow()));
 };
@@ -3627,7 +3833,7 @@ handlers.droneClaim = (s, m) => {
   const p = s.p, now = Date.now();
   if (!p || !p.home) return;
   if (s.inMine || s.inBsm || s.inPkr) return;
-  if (now - (s.droneAt || 0) < DRONE_CD_MS) return;
+  if (now - (s.droneAt || 0) < DRONE_CD_MS / (1 + linkRd(p).droneSpawnBonus)) return;   /* 🔬 R&D Drone Radar */
   s.droneAt = now;
   const roll = Math.random();
   let kind = 'cash', label = '';
@@ -3638,7 +3844,7 @@ handlers.droneClaim = (s, m) => {
   } else if (roll < 0.90) {
     kind = 'shards';
     const M = p.mine || (p.mine = { rank: 0, prestige: 0, shards: 0 });
-    const sh = Math.max(12, Math.round(G.rankCost(M.rank || 0, M.prestige || 0) * 0.03));
+    const sh = Math.max(12, Math.round(mineNext(p) * 0.03));
     M.shards = (M.shards || 0) + sh;
     label = `💠 +${G.fmt(sh)} Shards`;
   } else {
@@ -3654,6 +3860,151 @@ handlers.droneClaim = (s, m) => {
   sfxTo(s, kind === 'key' ? 'lucky' : 'coin');
   toast(s, `🛸 Sky Drone intercepted! ${label}`, 'good');
 };
+
+// ===================== Everything connects (FUN-B) =====================
+const EMPIRE_RULES = require('./shared/empire.js');   /* R&D node list + sample budget for the Links panel */
+// Every mode feeds the account hub: 🏆 Mastery XP (+3% tower income per level, chests) and 🧪 R&D Samples (p.empire.bonusSamples,
+// spent in the R&D Lab, public/links.js). Two sources: bump() stat keys (LINK_BUMP, called from every mode) and a 2 s watcher
+// for things with no bump (pad floors/prestige, Purr ascensions, expeditions, spins). Online only; batched (one mastery send / 2 s).
+// The pad tower also gets the side-mode bonuses (G.padSideMult, capped) and the R&D global value node (linkTowerMult).
+const LINK_BUMP = {   // bump key -> [mode, mastery XP, samples]
+  blocksMined: ['mine', 1, 0], backpackSales: ['mine', 30, 0], rankUps: ['mine', 60, 4], mineContracts: ['mine', 40, 3], corePrestiges: ['mine', 250, 15],
+  bsmKills: ['bsm', 6, 0], bsmFloors: ['bsm', 20, 1], bsmWardens: ['bsm', 150, 5],
+  pkrLevels: ['pkr', 60, 3], pkrTrials: ['pkr', 40, 1], pkrEndless: ['pkr', 30, 1],
+  raidSteals: ['raid', 60, 2], raidKOs: ['raid', 25, 1], soloRaids: ['raid', 30, 1], doorsBroken: ['raid', 20, 0],
+  bossKOs: ['world', 50, 2], dailyDone: ['world', 80, 3], vipsMet: ['world', 50, 1], supplyDrops: ['world', 20, 0],
+};
+const LINK_WATCH = { fl: ['tower', 120, 5], pp: ['tower', 350, 30], pa: ['purr', 150, 10], ex: ['exp', 100, 5], sp: ['world', 25, 0] };
+const LINK_MODES = [   // the Links panel rows: what you do there -> what it gives everywhere else
+  { id: 'tower', icon: '🏭', name: 'Pad Tower', earn: 'pad buys, new floors, prestige' },
+  { id: 'mine', icon: '⛏️', name: 'The Mine', earn: 'dig, sell full packs, reach new depths, contracts, Core Prestige', side: 'mine' },
+  { id: 'bsm', icon: '🔫', name: 'The Basement', earn: 'kills, cleared floors, wardens', side: 'bsm' },
+  { id: 'pkr', icon: '🏃', name: 'Parkour', earn: 'first clears, trials, Endless Spire', side: 'pkr' },
+  { id: 'purr', icon: '🐱', name: 'Purr Tycoon', earn: 'Nine-Lives ascensions, prestige levels', side: 'purr' },
+  { id: 'raid', icon: '⚔️', name: 'Raids', earn: 'steal crates, knock raiders out, break doors' },
+  { id: 'exp', icon: '🧭', name: 'Expeditions', earn: 'claim a robot expedition' },
+  { id: 'world', icon: '🌍', name: 'World', earn: 'Titan KOs, daily quests, VIPs, supply drops, spins' },
+];
+var linkPend = null;   /* var: bump() may run before this section is reached */
+const linkRd = (p) => empire.rdEffects(p);
+function linkTowerMult(p) { const rd = linkRd(p); return G.padSideMult(p, rd.purrSynergyMult) * rd.globalValueMult * rd.padIncomeMult; }
+// 📊 "Why am I earning this?" on a pad tower: every multiplier outside the floors themselves [label, x]
+function padIncomeRows(p) {
+  const rd = linkRd(p), tid = p.padProto.theme, R = [
+    ['🏙️ Pad Prestige', PADS_R.prestigeMult(p.padProto.prestige || 0)], ['🤖 Robot team', robots.multFor(p, tid)], ['🎮 Side modes (Mine, Basement, Parkour, Purr)', G.padSideMult(p, rd.purrSynergyMult)],
+    ['⭐ Prestige perks', G.padPerkMult(p)], ['🏛️ Great Works', padWorks()], ['🔬 R&D Lab', rd.globalValueMult * rd.padIncomeMult], ['🏆 Account Mastery', mastery.multFor(p)],
+    ['🔷 Skyline Relics', skyline.incomeMult(p)], ['✨ Floor polish', empire.polishMult(p)], ['📈 Market trend', liveOps.activeMult(p, tid)], ['🛡️ Guild', guildWars.memberPerks(p).incomeMult],
+    ['🚀 Boosts, tips and events', padBoostMult(p) * worldEvents.activeMods().incomeMult], ['🔥 Combo and Fever', fever.multFor(p)]];
+  return R.filter((r) => r[1] > 1.0001 || r[1] < 0.9999).map((r) => [r[0], +r[1].toPrecision(4)]);
+}
+function linkOf(p) {
+  const L = p.links || (p.links = { src: {} }); L.src ||= {};
+  return L;
+}
+function linkGive(p, mode, xp, smp, n) {
+  if (!(n > 0)) return;
+  const x = xp * n, sm = smp * n, L = linkOf(p), r = L.src[mode] || (L.src[mode] = { x: 0, s: 0 });
+  r.x += x; r.s += sm;
+  if (sm > 0) { p.empire ||= {}; p.empire.bonusSamples = (p.empire.bonusSamples || 0) + sm; }
+  if (x > 0) { const q = linkPend.get(p.id) || {}; q[mode] = (q[mode] || 0) + x; linkPend.set(p.id, q); }
+}
+function linkOnBump(p, k, n) {
+  const d = linkPend && LINK_BUMP[k];
+  if (d && sessions.has(p.id)) linkGive(p, d[0], d[1], d[2], n);
+}
+function linkWatchVals(p) {
+  const pr = p.padProto || {};
+  return { fl: pr.unlockedFloors || 0, pp: pr.prestige || 0, pa: (p.purr && p.purr.asc) || 0, ex: (p.empire && p.empire.expCompleted) || 0, sp: (p.lucky && p.lucky.totalSpins) || 0 };
+}
+function linkWatch(s) {
+  const p = s.p, L = linkOf(p), v = linkWatchVals(p);
+  // ⭐ Pad towers can't Ascend: Floor 50, 100, 150... pay the same Prestige Stars once each (Ascensions already done count)
+  if (padPlayer(p) && v.fl >= G.maxFloorsFor(p.padStarHi ??= p.asc || 0) && p.padStarHi < G.TOWER.MAX_ASC) {
+    const st0 = G.ascendBonus(p.padStarHi, 0, 0).total, st = st0 + (G.shopLv(p, 'midas_ledger') ? Math.max(1, Math.round(st0 * 0.15)) : 0), at = G.maxFloorsFor(p.padStarHi); p.padStarHi++; p.stars = (p.stars || 0) + st; bump(p, 'starsEarned', st);
+    toast(s, `⭐ Floor ${at} reached: +${st} Prestige Stars! Spend them on Perks (K).`, 'good'); sfxTo(s, 'achievement');
+  }
+  if (!L.w) { L.w = v; return; }   /* first sight: baseline only, no back pay */
+  for (const k in LINK_WATCH) {
+    const d = v[k] - Math.max(L.w[k] || 0, k === 'fl' ? (L.flHi || 0) : k === 'pp' ? (L.ppHi || 0) : 0);   /* FUN-F: high-water marks, so a pad reset can't re-farm */
+    if (k === 'fl' && v.pp !== L.w.pp) continue;   /* a prestige resets floors: re-baseline below */
+    if (k === 'fl' && d > 0 && d <= 3) { floorsBuiltWorld(d); p.stats.c ||= {}; p.stats.c.floorsBuilt = (p.stats.c.floorsBuilt || 0) + d; weekly.add(p, 2, d, Date.now()); }   /* 🏛️ pad floors build the Great Works too */
+    if (d > 0 && d < 1000) linkGive(p, LINK_WATCH[k][0], LINK_WATCH[k][1], LINK_WATCH[k][2], d);
+  }
+  if (v.pp > (L.w.pp || 0) && p.padProto) {   /* 🔬 R&D Prestige Headstart: seed cash x mult */
+    const m = linkRd(p).prestigeStartCashMult;
+    if (m > 1) { p.padProto.cash = (p.padProto.cash || 0) + 100 * (m - 1); toast(s, `🔬 Prestige Headstart: +$${G.fmt(100 * (m - 1))} seed cash`, 'good'); }
+  }
+  if (v.pp > (L.ppHi || 0)) L.flHi = 0;   /* FUN-F: a new best prestige starts a new floor climb */
+  L.flHi = Math.max(L.flHi || 0, v.fl); L.ppHi = Math.max(L.ppHi || 0, v.pp);
+  L.w = v;
+}
+function linkFlush() {
+  for (const s of sessions.values()) if (s.p) linkWatch(s);
+  const pend = linkPend; linkPend = new Map();
+  for (const [id, q] of pend) {
+    const s = sessions.get(id); if (!s) continue;
+    for (const mode in q) mastery.grantXp(s, mode, q[mode]);
+  }
+}
+linkPend = new Map();
+setInterval(linkFlush, 2000).unref();
+function linkState(s) {
+  const p = s.p, L = linkOf(p), rd = linkRd(p), smp = EMPIRE_RULES.codexSampleBudget(p), m = mastery.ensure(p);
+  const sideOf = { mine: G.masteryMult(p.mine) - 1, bsm: G.bsmTowerMult(p) - 1, pkr: G.pkrTowerMult(p) - 1, purr: (G.purrTowerMult(p) - 1) * rd.purrSynergyMult };
+  const rows = LINK_MODES.map((d) => ({ ...d, side: d.side ? sideOf[d.side] : null, x: Math.round((L.src[d.id] || {}).x || 0), s: Math.round((L.src[d.id] || {}).s || 0) }));
+  return { t: 'linkState', rows, cap: G.LINK_SIDE_CAP, padSide: G.padSideMult(p, rd.purrSynergyMult) - 1, global: rd.globalValueMult - 1,
+    mLv: m.lv, mMult: mastery.multFor(p), samples: smp, rd: { ...p.empire.rd }, nodes: EMPIRE_RULES.RD_NODES,
+    perXp: Object.fromEntries(Object.entries(LINK_BUMP).map(([k, d]) => [k, d.slice(1)])), watch: LINK_WATCH };
+}
+handlers.linkState = (s) => send(s, linkState(s));
+handlers.linkRdBuy = (s, m) => { handlers.rdBuy(s, m); send(s, linkState(s)); };
+
+// 🏭 The old conveyor lines are hidden in pad towers and earn nothing there, so nothing may spend the shared wallet on them.
+for (const k of ['buyLine', 'buyAllLines', 'buyAddon', 'upgrade', 'upgradeMany', 'buildFloor', 'ascend']) {
+  const old = handlers[k]; if (!old) throw new Error('no handler ' + k);
+  handlers[k] = (s, m) => (padPlayer(s.p) ? err(s, 'Your tower runs on pads now. Walk over the pads on your floor to build.') : old(s, m));
+}
+
+// ⛏️ The new Mine uses the same doors (enterMine / leaveMine, s.inMine); the old mine's own actions are closed while it is on.
+if (mineV2.enabled) {
+  handlers.enterMine = mineHandlers.enterMine = (s) => {
+    if (s.inMine) return; s.inMine = true; s.view = null; leaveWorldGrid(s); s.chunk = null;
+    mineV2.handlers.mineV2Enter(s); if (s.p.mine.rushTok > 0) { s.p.mine.rushTok--; setTimeout(() => s.inMine && s.mineV2 && s.mineV2.active && mineV2.startSurge(s), 3000); } send(s, meState(s));
+  };
+  const leaveOld = mineHandlers.leaveMine;
+  handlers.leaveMine = mineHandlers.leaveMine = (s) => { if (s.mineV2) s.mineV2.active = false; leaveOld(s); };
+  for (const k of ['mine', 'nuke', 'mineSell', 'rankupMax', 'rankup', 'prestige', 'buyPrisonPerk', 'enchant', 'buyPick', 'mineExpand', 'backpack', 'deepworks', 'tokenEnchant', 'charmBuy', 'tomeBuy', 'runeApply', 'runeScrap']) { if (!handlers[k]) throw new Error('no handler ' + k); handlers[k] = mineHandlers[k] = (s) => err(s, 'The Mine was rebuilt: gear is bought at the outpost (key 2).'); }
+}
+handlers.mineV2Enter = (s) => handlers.enterMine(s); handlers.mineV2Leave = (s) => handlers.leaveMine(s);   /* one way in, one way out */
+
+// ===================== Discovery (FUN-A) =====================
+// "Things to do" (rules: shared/discover.js): the first time a player tries each side mode they get a crate key + cash
+// (+ a bonus for all). discTick runs every second from the 1 Hz loop. p.disc = { [id]: 1 } (created here; old saves: veterans
+// with 2 h+ playtime get what they already did marked silently, so they are not flooded with rewards).
+const DISC = require('./shared/discover.js'), PADS_R = require('./shared/pads.js');
+const OLD_DAILIES = new Set(['upgrades', 'lines', 'floor', 'vault', 'overdrive']);   // need the old conveyor tower
+function padBonus(p, secs, min) {   // cash for pad players: max(min, secs of the pad tower's base income); returns the amount
+  const pr = p.padProto; if (!pads.enabled || !pr || typeof pr.cash !== 'number') return 0;
+  const v = Math.round(Math.max(min || 0, (PADS_R.totalIncome(pr) || 0) * secs)); if (!(v > 0)) return 0; pr.cash += v; return v;
+}
+function discTick(s) {
+  const p = s.p; if (!p) return;
+  if (!p.disc || typeof p.disc !== 'object') { p.disc = {}; if ((p.playtime || 0) > 7200) { for (const d of DISC.LIST) if (d.check(p)) p.disc[d.id] = 1; if (DISC.count(p.disc) >= DISC.LIST.length) p.disc.all = 1; return; } }
+  let got = false;
+  for (const d of DISC.LIST) {
+    if (p.disc[d.id]) continue;
+    let ok = false; try { ok = d.check(p); } catch { ok = false; }
+    if (!ok) continue;
+    p.disc[d.id] = 1; got = true; giveKey(p, d.key); const tc = padBonus(p, 120, 200); gainXP(p, 100 + (p.level || 1) * 10, s);
+    toast(s, `🧭 First try: ${d.name}! +1 ${G.CRATES[d.key] ? G.CRATES[d.key].name : d.key} key${tc ? ` and +$${G.fmt(tc)} cash` : ''} (${DISC.count(p.disc)}/${DISC.LIST.length} Things to do, J)`, 'good');
+    sfxTo(s, 'achievement'); safety.event('disc', { id: p.id, stop: d.id, play: p.playtime || 0 });
+  }
+  if (got && !p.disc.all && DISC.count(p.disc) >= DISC.LIST.length) {
+    p.disc.all = 1; for (const [k, n] of DISC.DONE_KEYS) giveKey(p, k, n); const tc = padBonus(p, 600, 1000);
+    toast(s, `🧭 You tried everything! +${DISC.DONE_KEYS.map(([k, n]) => n + ' ' + (G.CRATES[k] ? G.CRATES[k].name : k)).join(' + ')} keys${tc ? ` and +$${G.fmt(tc)} cash` : ''}`, 'good');
+  }
+  if (got) send(s, meState(s));
+}
 
 // ===================== WebSocket =====================
 const ANYWHERE = { buyBsmPerk: 1, buyPrisonPerk: 1 };

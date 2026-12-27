@@ -1,136 +1,447 @@
 {
-    "asset" : {
-        "generator" : "Khronos glTF Blender I/O v3.4.50",
-        "version" : "2.0"
-    },
-    "scene" : 0,
-    "scenes" : [
-        {
-            "name" : "Scene",
-            "nodes" : [
-                0
-            ]
-        }
-    ],
-    "nodes" : [
-        {
-            "mesh" : 0,
-            "name" : "banner_patternA_red"
-        }
-    ],
-    "materials" : [
-        {
-            "name" : "texture",
-            "pbrMetallicRoughness" : {
-                "baseColorTexture" : {
-                    "index" : 0
-                },
-                "metallicFactor" : 0,
-                "roughnessFactor" : 0.44999998807907104
-            }
-        }
-    ],
-    "meshes" : [
-        {
-            "name" : "banner_patternA_red",
-            "primitives" : [
-                {
-                    "attributes" : {
-                        "POSITION" : 0,
-                        "TEXCOORD_0" : 1,
-                        "NORMAL" : 2
-                    },
-                    "indices" : 3,
-                    "material" : 0
-                }
-            ]
-        }
-    ],
-    "textures" : [
-        {
-            "sampler" : 0,
-            "source" : 0
-        }
-    ],
-    "images" : [
-        {
-            "mimeType" : "image/png",
-            "name" : "dungeon_texture",
-            "uri" : "dungeon_texture.png"
-        }
-    ],
-    "accessors" : [
-        {
-            "bufferView" : 0,
-            "componentType" : 5126,
-            "count" : 220,
-            "max" : [
-                0.7500076293945312,
-                3.7274699211120605,
-                0.6895275712013245
-            ],
-            "min" : [
-                -0.749992847442627,
-                0.5313930511474609,
-                0.3776381015777588
-            ],
-            "type" : "VEC3"
-        },
-        {
-            "bufferView" : 1,
-            "componentType" : 5126,
-            "count" : 220,
-            "type" : "VEC2"
-        },
-        {
-            "bufferView" : 2,
-            "componentType" : 5126,
-            "count" : 220,
-            "type" : "VEC3"
-        },
-        {
-            "bufferView" : 3,
-            "componentType" : 5123,
-            "count" : 330,
-            "type" : "SCALAR"
-        }
-    ],
-    "bufferViews" : [
-        {
-            "buffer" : 0,
-            "byteLength" : 2640,
-            "byteOffset" : 0,
-            "target" : 34962
-        },
-        {
-            "buffer" : 0,
-            "byteLength" : 1760,
-            "byteOffset" : 2640,
-            "target" : 34962
-        },
-        {
-            "buffer" : 0,
-            "byteLength" : 2640,
-            "byteOffset" : 4400,
-            "target" : 34962
-        },
-        {
-            "buffer" : 0,
-            "byteLength" : 660,
-            "byteOffset" : 7040,
-            "target" : 34963
-        }
-    ],
-    "samplers" : [
-        {
-            "magFilter" : 9729,
-            "minFilter" : 9987
-        }
-    ],
-    "buffers" : [
-        {
-            "byteLength" : 7700,
-            "uri" : "banner_patternA_red.bin"
-        }
-    ]
+	"asset":{
+		"generator":"Khronos glTF Blender I/O v5.3.43",
+		"version":"2.0"
+	},
+	"scene":0,
+	"scenes":[
+		{
+			"name":"Scene",
+			"nodes":[
+				0
+			]
+		}
+	],
+	"nodes":[
+		{
+			"mesh":0,
+			"name":"banner_patternA_red"
+		}
+	],
+	"materials":[
+		{
+			"doubleSided":true,
+			"name":"red",
+			"pbrMetallicRoughness":{
+				"baseColorFactor":[
+					0.577580451965332,
+					0.0382043719291687,
+					0.026241222396492958,
+					1
+				],
+				"metallicFactor":0,
+				"roughnessFactor":0.8500000238418579
+			}
+		},
+		{
+			"doubleSided":true,
+			"name":"cream",
+			"pbrMetallicRoughness":{
+				"baseColorFactor":[
+					0.8962693810462952,
+					0.7912979125976562,
+					0.577580451965332,
+					1
+				],
+				"metallicFactor":0,
+				"roughnessFactor":0.6000000238418579
+			}
+		},
+		{
+			"doubleSided":true,
+			"name":"gold",
+			"pbrMetallicRoughness":{
+				"baseColorFactor":[
+					0.8879231214523315,
+					0.4677838087081909,
+					0.03189603239297867,
+					1
+				],
+				"roughnessFactor":0.3499999940395355
+			}
+		},
+		{
+			"doubleSided":true,
+			"name":"red_dk",
+			"pbrMetallicRoughness":{
+				"baseColorFactor":[
+					0.2746773064136505,
+					0.016807375475764275,
+					0.014443843625485897,
+					1
+				],
+				"metallicFactor":0,
+				"roughnessFactor":0.8500000238418579
+			}
+		},
+		{
+			"doubleSided":true,
+			"name":"wood_dk",
+			"pbrMetallicRoughness":{
+				"baseColorFactor":[
+					0.15592646598815918,
+					0.05126945674419403,
+					0.017641954123973846,
+					1
+				],
+				"metallicFactor":0,
+				"roughnessFactor":0.800000011920929
+			}
+		},
+		{
+			"doubleSided":true,
+			"name":"iron_dk",
+			"pbrMetallicRoughness":{
+				"baseColorFactor":[
+					0.1441284716129303,
+					0.16826939582824707,
+					0.20507873594760895,
+					1
+				],
+				"metallicFactor":0.8500000238418579,
+				"roughnessFactor":0.5
+			}
+		}
+	],
+	"meshes":[
+		{
+			"name":"banner_patternA_red",
+			"primitives":[
+				{
+					"attributes":{
+						"POSITION":0,
+						"NORMAL":1
+					},
+					"indices":2,
+					"material":0
+				},
+				{
+					"attributes":{
+						"POSITION":3,
+						"NORMAL":4
+					},
+					"indices":5,
+					"material":1
+				},
+				{
+					"attributes":{
+						"POSITION":6,
+						"NORMAL":7
+					},
+					"indices":8,
+					"material":2
+				},
+				{
+					"attributes":{
+						"POSITION":9,
+						"NORMAL":10
+					},
+					"indices":11,
+					"material":3
+				},
+				{
+					"attributes":{
+						"POSITION":12,
+						"NORMAL":13
+					},
+					"indices":14,
+					"material":4
+				},
+				{
+					"attributes":{
+						"POSITION":15,
+						"NORMAL":16
+					},
+					"indices":17,
+					"material":5
+				}
+			]
+		}
+	],
+	"accessors":[
+		{
+			"bufferView":0,
+			"componentType":5126,
+			"count":1044,
+			"max":[
+				0.5720548033714294,
+				3.5672075748443604,
+				0.602800726890564
+			],
+			"min":[
+				-0.5714146494865417,
+				0.7832468152046204,
+				0.5129270553588867
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":1,
+			"componentType":5126,
+			"count":1044,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":2,
+			"componentType":5123,
+			"count":2040,
+			"type":"SCALAR"
+		},
+		{
+			"bufferView":3,
+			"componentType":5126,
+			"count":896,
+			"max":[
+				0.5719794631004333,
+				3.567202091217041,
+				0.6001490354537964
+			],
+			"min":[
+				-0.5713984370231628,
+				0.6661829352378845,
+				0.5129358172416687
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":4,
+			"componentType":5126,
+			"count":896,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":5,
+			"componentType":5123,
+			"count":1752,
+			"type":"SCALAR"
+		},
+		{
+			"bufferView":6,
+			"componentType":5126,
+			"count":751,
+			"max":[
+				0.7500076293945312,
+				3.6974127292633057,
+				0.6578866243362427
+			],
+			"min":[
+				-0.749992847442627,
+				0.5313929915428162,
+				0.49516165256500244
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":7,
+			"componentType":5126,
+			"count":751,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":8,
+			"componentType":5123,
+			"count":2442,
+			"type":"SCALAR"
+		},
+		{
+			"bufferView":9,
+			"componentType":5126,
+			"count":133,
+			"max":[
+				0.6048639416694641,
+				3.7124414443969727,
+				0.6895275712013245
+			],
+			"min":[
+				-0.6048491597175598,
+				2.602748155593872,
+				0.4816012382507324
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":10,
+			"componentType":5126,
+			"count":133,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":11,
+			"componentType":5123,
+			"count":486,
+			"type":"SCALAR"
+		},
+		{
+			"bufferView":12,
+			"componentType":5126,
+			"count":160,
+			"max":[
+				0.697272539138794,
+				3.6657674312591553,
+				0.5931717157363892
+			],
+			"min":[
+				-0.6972577571868896,
+				3.589449167251587,
+				0.5237154960632324
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":13,
+			"componentType":5126,
+			"count":160,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":14,
+			"componentType":5123,
+			"count":660,
+			"type":"SCALAR"
+		},
+		{
+			"bufferView":15,
+			"componentType":5126,
+			"count":384,
+			"max":[
+				0.47045138478279114,
+				3.7274696826934814,
+				0.5584436058998108
+			],
+			"min":[
+				-0.47043660283088684,
+				3.5270888805389404,
+				0.3776381015777588
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":16,
+			"componentType":5126,
+			"count":384,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":17,
+			"componentType":5123,
+			"count":1296,
+			"type":"SCALAR"
+		}
+	],
+	"bufferViews":[
+		{
+			"buffer":0,
+			"byteLength":12528,
+			"byteOffset":0,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":12528,
+			"byteOffset":12528,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":4080,
+			"byteOffset":25056,
+			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":10752,
+			"byteOffset":29136,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":10752,
+			"byteOffset":39888,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":3504,
+			"byteOffset":50640,
+			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":9012,
+			"byteOffset":54144,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":9012,
+			"byteOffset":63156,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":4884,
+			"byteOffset":72168,
+			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":1596,
+			"byteOffset":77052,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1596,
+			"byteOffset":78648,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":972,
+			"byteOffset":80244,
+			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":1920,
+			"byteOffset":81216,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1920,
+			"byteOffset":83136,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":1320,
+			"byteOffset":85056,
+			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":4608,
+			"byteOffset":86376,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":4608,
+			"byteOffset":90984,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":2592,
+			"byteOffset":95592,
+			"target":34963
+		}
+	],
+	"buffers":[
+		{
+			"byteLength":98184,
+			"uri":"banner_patternA_red.bin"
+		}
+	]
 }

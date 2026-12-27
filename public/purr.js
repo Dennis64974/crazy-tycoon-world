@@ -322,7 +322,7 @@ export function createPurrMode({ S, send, fmt, toast, sfx, music, store, audio }
   }
   function renderAchs() {
     const box = q('puAchs');
-    box.innerHTML = `<b>🏆 Achievements ${r.a.length} / ${P.ACH.length}</b> · each one adds 4% Affection (tap to close)<div class="g">`
+    box.innerHTML = `<b>🏆 Achievements ${r.a.length} / ${P.ACH.length}</b> · each one adds 4% Affection and +0.1% to your tower income (tap to close)<div class="g">`
       + P.ACH.map((A) => { const got = r.a.includes(A.id); return `<div class="pu-ach ${got ? '' : 'lock'}"><b>${A.ic} ${got ? A.name : '???'}</b>${A.shadow && !got ? '🌑 A shadow achievement (no Affection).' : A.d}</div>`; }).join('') + '</div>';
   }
 
@@ -356,7 +356,7 @@ export function createPurrMode({ S, send, fmt, toast, sfx, music, store, audio }
     setTxt('puB', fmt(Math.floor(r.b))); setTxt('puPs', `${fmt(netRate(ps, r))} per second`); setTxt('puPc', `🖐️ +${fmt(pc)} per pet`);
     setTxt('puBuffs', r.bf.filter((b) => b[1] > t && P.BUFFS[b[0]]).map(([id, u]) => { const B = P.BUFFS[id]; return `<span class="pu-buff" title="${B.d}">${B.ic} ${B.name} ×${B.m} · ${Math.ceil((u - t) / 1000)}s</span>`; }).join(''));
     const aff = P.affection(r), yarn = r.u.reduce((m, id) => (P.UP[id] && P.UP[id].k === 'yarn' ? m * (1 + aff * P.UP[id].f) : m), 1);
-    setTxt('puAff', `💗 Affection <b>${Math.round(aff * 100)}%</b> · ${r.a.length} / ${P.ACH.length} achievements${yarn > 1 ? ` · 🧶 ×${yarn.toFixed(2)}` : ''}`);
+    setTxt('puAff', `💗 Affection <b>${Math.round(aff * 100)}%</b> · ${r.a.length} / ${P.ACH.length} achievements · 🏙️ tower +${+Math.min(20, 0.5 * Math.floor((r.pl || 0) / 10) + 0.1 * r.a.length).toFixed(1)}% <span style="opacity:.7">(side modes together: max +${Math.round((window.G.LINK_SIDE_CAP || 0.5) * 100)}%, 🔗 Links: Y)</span>${yarn > 1 ? ` · 🧶 ×${yarn.toFixed(2)}` : ''}`);
     q('puBowl').style.height = Math.min(100, r.a.length / P.ACH.length * 100) + '%';
     if (now - sigAt > 120) { sigAt = now; const s = signature(); if (s !== sig) { sig = s; renderLists(); } }
     ascTick(now); cpTick(now); miniTick(now); newsTick(now);
@@ -406,7 +406,7 @@ export function createPurrMode({ S, send, fmt, toast, sfx, music, store, audio }
       <div>Prestige level <b>${pl}</b> · potency <b>${Math.round(P.potency(r) * 100)}%</b> · purrs ×<b>${P.prestigeMult(r).toFixed(2)}</b> · 🟡 <b>${r.gh || 0}</b> Golden Hairballs · ascended ${r.asc || 0}×</div>
       <div>All-time purrs ${fmt(r.e)} · next level at ${fmt(next)}${pend ? ` · <b style="color:#fde68a">ascend now for +${pend} level${pend > 1 ? 's' : ''} and +${pend} 🟡</b>` : ''}</div>
       <div class="row"><button class="pu-btn ${pend ? 'on' : ''}" data-asc="1" ${pend ? '' : 'disabled'}>🌟 Ascend${pend ? ` (+${pend})` : ''}</button>
-      <small>Keeps achievements, the tree, hairballs and Keepsakes. Every level = +1% purrs × potency; every 10 levels also +0.5% tower ore value (max +10%).</small></div>`;
+      <small>Keeps achievements, the tree, hairballs and Keepsakes. Every level = +1% purrs × potency; every 10 levels also +0.5% tower income (with achievements: max +20%).</small></div>`;
   }
   function renderAsc() {
     const o = q('puAsc'); if (!r || o.classList.contains('hidden')) return;

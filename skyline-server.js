@@ -157,7 +157,7 @@ module.exports = function makeSkyline(ctx) {
       if (!p.padProto || typeof p.padProto !== 'object') {
         p.padProto = PADS.newProto(tNow);
       }
-      const pr = p.padProto;
+      const pr = p.padProto; PADS.linkWallet(p);
       const keepBlueprints = Array.isArray(pr.blueprints) ? pr.blueprints : [];
       const keepCompleted = (pr.challenge && Array.isArray(pr.challenge.completed))
         ? pr.challenge.completed.slice()

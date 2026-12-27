@@ -16,14 +16,20 @@ import { createSfx } from './sfx.js';
 import { createLife } from './life.js';
 import { createPortals } from './portals.js';
 import { createVips } from './vip.js';   // 🎩 Tower VIPs + ✨ Shiny droppers (F3/F4)   // 🌿 ambient life: townsfolk, pigeons, birds, butterflies, motes (public/life.js)
+import { createDiscover } from './discover.js';   // 🧭 FUN-A Things to do (Goals card + pad HUD rows)
 import { createTutorial } from './tutorial.js';   // 🧭 P7/B46 First-5-Minutes Guided Tutorial
+import { createDopamineUI } from './dopamine-ui.js';   // 🔥🎰🏆 Dopamine HUD, Spin Wheel & World Events
+import { createExpeditionsUI } from './expeditions.js';   // 🧭 robot expeditions screen (FUN-I)
+import { createLinksUI } from './links.js';   // 🔗 Everything connects panel (public/links.js, FUN-B)
 import { createCodexUI } from './codex.js';   // 📖 Ore Codex menu (public/codex.js, F2)
 import { createPurrMode } from './purr.js';   // 🐱 Purr Tycoon: full-screen clicker panel (public/purr.js, rules shared/purr.js)
 import { createParkourMode } from './parkour.js';   // 🏃 Parkour: courses, moves, HUD and menu (public/parkour.js)
+import { createMine } from './mine.js';   // ⛏️ The dig-deeper Mine (public/mine.js, rules shared/mine.js)
 import { createPads } from './pads.js';   // 🏭 Tower Pad Prototype (PADS_PROTO=1; public/pads.js)
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildFpHand } from './fphand.js';   // 🧤 first-person hand mesh (public/fphand.js)
 import { createBodyKit } from './body.js';   // 🧍 high-poly sculpted character body & hairstyles (public/body.js)
+import { createBodyModels } from './bodyglb.js';   // 🧍 the Blender player body (public/models/people), replaces body.js parts once loaded
 import { createCosmeticsKit } from './cosmetics.js';   // 👑 sculpted 3D character cosmetics (public/cosmetics.js)
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -882,7 +888,7 @@ function std(color, o = {}) {
   const key = color + JSON.stringify(o);
   if (matCache.has(key)) return matCache.get(key);
   const m = keep(new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.6, metalness: o.metal ?? 0.1, emissive: o.emissive ?? 0x000000, emissiveIntensity: o.ei ?? 1, transparent: !!o.opacity, opacity: o.opacity ?? 1, depthWrite: !o.opacity }));
-  if (!o.emissive && !o.opacity) detailMat(m);
+  if (!o.emissive && !o.opacity && !o.plain) detailMat(m);   /* plain: no surface grain (people: it swims over moving skin) */
   matCache.set(key, m); return m;
 }
 const glow = (color, ei = 2.5) => std(color, { emissive: color, ei, rough: 0.4 });
@@ -1477,7 +1483,7 @@ function treeRebuild() {
   for (const [rk, r] of treeRegs) {
     if (!r.dirty) continue; r.dirty = false; for (const m of r.meshes) { worldRoot.remove(m); m.dispose(); } r.meshes = [];
     const all = [{ m: [], c: [] }, { m: [], c: [] }];
-    for (const e of treeByChunk.values()) if (e.rk === rk) for (let kd = 0; kd < 2; kd++) { const d = e.data[kd]; if (!d) continue; for (const v of d.m) all[kd].m.push(v); for (const v of d.c) all[kd].c.push(v); }
+    for (const [tk, e] of treeByChunk) if (e.rk === rk && tk !== SOLOV.clear /* 🤖 FUN-I: no trees in a solo raid's plot */) for (let kd = 0; kd < 2; kd++) { const d = e.data[kd]; if (!d) continue; for (const v of d.m) all[kd].m.push(v); for (const v of d.c) all[kd].c.push(v); }
     all.forEach((d, kd) => { const n = d.c.length / 3; if (!n) return;
       const im = new THREE.InstancedMesh(kd ? TREE_GEO2 : TREE_GEO, TREE_MAT, n); im.instanceMatrix.array.set(d.m); im.setColorAt(0, _c); im.instanceColor.array.set(d.c);
       im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; im.castShadow = true; im.computeBoundingSphere(); worldRoot.add(im); r.meshes.push(im); });
@@ -1611,7 +1617,7 @@ class ChunkView {
       this.parts.push({ mesh, part: { geo: AO_GEO, mat: AO_MAT, m: new THREE.Matrix4().makeTranslation(0, 0.025, 0) }, list, cum }); this.machineGroup.add(mesh);
     }
     this.buildLineVisuals(); this.vis = this.computeVis(); for (const e of this.parts) this.writeMatrices(e, performance.now() / 1000);
-    if (this.machineGroup && S.me && S.me.padsProto && this.owner && this.owner.id === S.myId) this.machineGroup.visible = false;
+    if (this.machineGroup && padOwned(this.owner)) this.machineGroup.visible = false;
     this.oreSigns = [];   /* no sign over the droppers: the line's console header says ore, value, Mk and income */
     this.machineMap = new Map(this.machines.map((m) => [m.x + ',' + m.y + ',' + (m.f || 0), m]));
     if (prev) for (const [key, m] of this.machineMap) {   // what's new or upgraded since the last update?
@@ -1781,7 +1787,7 @@ class ChunkView {
     const inside = this.foot && S.towerChunk === this.k;
     const cut = inside && S.map && !S.map.height && S.map.dist < 150 ? S.f : Infinity;
     const inT = this.foot && S.towerChunk === this.k;
-    const padHide = !!(S.me && S.me.padsProto && this.owner && this.owner.id === S.myId);
+    const padHide = padOwned(this.owner);
     this.floorGroups.forEach((g, f) => { if (g) g.visible = !padHide && f <= cut && inT && f === S.f; });   // floor groups now hold the ore signs
     const vis = this.computeVis(); if (cut !== Infinity) vis[1] = Math.min(vis[1], cut);
     if (!this.vis || vis[0] !== this.vis[0] || vis[1] !== this.vis[1]) { this.vis = vis; for (const e of this.parts) this.writeMatrices(e, performance.now() / 1000); }
@@ -1789,7 +1795,7 @@ class ChunkView {
     if (this.shell) for (const e of this.shell) e.mesh.count = Math.max(0, shown - e.from - (e.top && cut !== Infinity ? 1 : 0)) * e.per;   /* cut away: the ceiling of the floor you look into goes too */
     if (this.lines) this.lines.geometry.setDrawRange(0, shown * this.linesPerFloor * 2 > 0 ? shown * this.linesPerFloor : 0);
     if (this.roof) this.roof.visible = cut === Infinity;
-    if (this.machineGroup) this.machineGroup.visible = !(S.me && S.me.padsProto && this.owner && this.owner.id === S.myId);
+    if (this.machineGroup) this.machineGroup.visible = !padOwned(this.owner);
     this.cut = cut;
   }  // the ore riding the belts is drawn from these (see renderLineItems): one entry per line
   buildLineVisuals() {
@@ -1822,7 +1828,7 @@ class ChunkView {
   }
   setNear(near) {
     if (this.near === near) return; this.near = near;
-    const padHide = !!(S.me && S.me.padsProto && this.owner && this.owner.id === S.myId);
+    const padHide = padOwned(this.owner);
     if (this.machineGroup) this.machineGroup.visible = near && !padHide;
     if (this.vaultGroup) this.vaultGroup.visible = near && !(S.me && S.me.padsProto);   // the Tower Core (hidden in Pad Rework)
     for (const o of this.nearOnly || []) o.visible = near;
@@ -2416,6 +2422,7 @@ function squircle(a, b, c, n, ws = 32, hs = 24, shape) {   /* shape(nx, ny, nz) 
   g.userData.keep = true; return g;
 }
 const BODY = createBodyKit(THREE, { std, glow, canvasTex, keep, AV, HEAD });
+const BODYM = createBodyModels(THREE, { AV, G }), pstd = (c, o) => std(c, { ...o, plain: 1 });   /* 🧍 BODYM.M = the Blender parts once loaded; pstd = std without surface grain */
 const HEAD_GEO = BODY.HEAD_GEO;
 const headX = (y, z) => HEAD.x * Math.pow(Math.max(0, 1 - Math.abs(y / HEAD.y) ** HEAD.n - Math.abs(z / HEAD.z) ** HEAD.n), 1 / HEAD.n);   /* the skin surface in front of (y, z) */
 const EYE_TEX = (() => { const t = canvasTex(128, 64, (g) => {   /* sphere UVs: the front of the eye is the middle of the texture */
@@ -2439,7 +2446,7 @@ const capsule = (r, len) => { const k = r + '|' + len; let g = _capCache.get(k);
 const _patternMats = new Map();
 // a top's material: plain colour, stripes, or a glowing mythic gradient
 function topMat(c) {
-  if (!c.pattern) return std(c.col, { rough: 0.75 });
+  if (!c.pattern) return pstd(c.col, { rough: 0.75 });
   const k = c.id; if (_patternMats.has(k)) return _patternMats.get(k);
   const tex = canvasTex(32, 64, (g, w, h) => {
     if (c.pattern === 'stripes') { for (let y = 0; y < h; y += 8) { g.fillStyle = (y / 8) % 2 ? c.col2 : c.col; g.fillRect(0, y, w, 8); } }
@@ -2450,16 +2457,16 @@ function topMat(c) {
 }
 // a hand cosmetic's material (gloves, metals, crystal, glowing ones) or plain skin
 function handMat(h, skin) {
-  if (!h) return std(skin, { rough: 0.6 });
+  if (!h) return pstd(skin, { rough: 0.6 });
   switch (h.kind) {
-    case 'ring': case 'watch': case 'wrist': return std(skin, { rough: 0.6 });
+    case 'ring': case 'watch': case 'wrist': return pstd(skin, { rough: 0.6 });
     case 'diamond': case 'crystal': return std(h.col, { rough: 0.05, metal: 0.3, opacity: 0.75, emissive: h.col, ei: 0.25 });
     case 'ghost': return std(h.col, { rough: 0.4, opacity: 0.45, emissive: h.col, ei: 0.6 });
     case 'void': return std(h.col, { rough: 0.3, emissive: '#7c3aed', ei: 1.2 });
     case 'lava': return std('#3f1d0b', { rough: 0.7, emissive: h.col, ei: 1.1 });
     case 'dragon': return std(h.col, { rough: 0.35, metal: 0.35, emissive: h.col, ei: 0.7 });
     case 'mitten': case 'boxing': return std(h.col, { rough: 0.9 });
-    default: return std(h.col, { rough: h.metal ? 0.25 : 0.7, metal: h.metal || 0.05 });
+    default: return pstd(h.col, { rough: h.metal ? 0.25 : 0.7, metal: h.metal || 0.05 });
   }
 }
 // face shell helper (shared with public/cosmetics.js)
@@ -2467,7 +2474,7 @@ const _faceShells = new Map();
 function faceShell(key, puff, w) { let g = _faceShells.get(key); if (!g) { g = squircle(HEAD.x, HEAD.y, HEAD.z, HEAD.n, 56, 40, (x, y, z) => 0.95 + (puff - 0.95) * w(x, y, z)); _faceShells.set(key, g); } return g; }
 const EYE_Y = 0.045, EYE_Z = 0.082, eyeX = headX(EYE_Y, EYE_Z);
 const { makeHat, makeFace, makeBack, makeAura, handParts, dressTop, dressLeg, dressShoe } = createCosmeticsKit(THREE, {
-  G, std, glow, box, sbox, rbox, mbox, cyl, ball, capsule, faceShell, headX, EYE_GEO, EYE_Y, EYE_Z, eyeX, AV,
+  G, std: pstd, glow, box, sbox, rbox, mbox, cyl, ball, capsule, faceShell, headX, EYE_GEO, EYE_Y, EYE_Z, eyeX, AV, bodyModels: BODYM,
 });
 class PlayerView {
   constructor(name, color, opts = {}) {
@@ -2486,6 +2493,7 @@ class PlayerView {
     this.styleKey = ''; this.lookK = ''; this.limbs = []; this.yaw = 0; this.walk = 0; this.trailT = 0; this.spd = 0; this.swing = 0; this.lean = 0; this.squash = 0; this.rag = null;
     this.blink = 0; this.blinkT = 2 + Math.random() * 3; this.auraMeshes = []; this.auraParts = [];
     this.applyLook(defaultLook(color));
+    if (!BODYM.M) { BODYM.load(); this.offModels = BODYM.whenReady(() => { this.lookK = ''; this.applyLook(this.look); }); }   /* 🧍 swap to the Blender body when it arrives */
   }
   setName(name) {
     if (!name || name === this.name) return;
@@ -2505,11 +2513,13 @@ class PlayerView {
     for (const grp of [this.upper, this.lower]) { for (const o of [...grp.children]) { grp.remove(o); disposeTree(o); } }
     this.limbs = []; const eq = L.eq || {}, skin = G.SKIN_TONES[L.sk] || G.SKIN_TONES[1], C = (id) => (id ? G.COS[id] : null);
     const top = C(eq.top) || { style: 'tee', col: L.col || this.color, id: 'base' }, legs = C(eq.legs) || { style: 'pants', col: '#2b4c7e' }, shoes = C(eq.shoes) || { style: 'sneakers', col: '#f1f5f9' }, hand = C(eq.hand);
-    const mSkin = std(skin, { rough: 0.6 }), mTop = topMat(top), mTop2 = std(top.col2 || '#f8fafc', { rough: 0.7 }), mLegs = std(legs.col, { rough: 0.8, emissive: legs.glow ? '#6366f1' : '#000000', ei: legs.glow ? 0.6 : 1 }), mShoe = std(shoes.col, { rough: 0.45, metal: shoes.col === '#fbbf24' ? 0.8 : 0.05 }), mSole = std('#e5e7eb', { rough: 0.8 }), mHand = handMat(hand, skin);
+    const M3 = BODYM.M, mSkin = pstd(skin, { rough: 0.6 }), mTop = topMat(top), mTop2 = pstd(top.col2 || '#f8fafc', { rough: 0.7 }), mLegs = pstd(legs.col, { rough: 0.8, emissive: legs.glow ? '#6366f1' : '#000000', ei: legs.glow ? 0.6 : 1 }), mShoe = pstd(shoes.col, { rough: 0.45, metal: shoes.col === '#fbbf24' ? 0.8 : 0.05 }), mSole = pstd('#e5e7eb', { rough: 0.8 }), mHand = handMat(hand, skin);
     const sl = SLEEVES[top.style] ?? 1; this.mats = { mSkin, mTop, mLegs, sleeve: sl ? mTop : mSkin, fore: sl >= 2 ? mTop : mSkin, shin: legs.style === 'shorts' ? mSkin : mLegs, mShoe, mHand };
     const put = (grp, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; grp.add(m); return m; };
+    const A = BODY.ANCHORS, hm = pstd(G.HAIR_COLORS[L.hc] || G.HAIR_COLORS[1], { rough: 0.7 }), hs = L.hs | 0;
+    const ctx = M3 && { L, top, legs, shoes, hand, skin, sl, mSkin, mTop, mTop2, mLegs, mShoe, mSole, mHand, hm, std: pstd, glow, put, handParts, dressShoe, eye: { geo: EYE_GEO, mat: EYE_MAT, x: headX(0.045, 0.082) - 0.008 }, mouth: MOUTH_MAT };
+    if (M3) BODYM.trunk(this, ctx); else {   /* 🧍 the Blender body, or (still loading) the code-built one */
     // torso + pelvis + belt
-    const A = BODY.ANCHORS;
     put(this.lower, HIPS_GEO, mLegs, 0, AV.hip, 0);
     put(this.lower, BODY.BELT_GEO, std('#1f2937', { rough: 0.52 }), 0, A.beltY, 0);
     put(this.lower, BODY.BUCKLE_GEO, std('#fbbf24', { metal: 0.85, rough: 0.22 }), A.buckleX, A.beltY + 0.002, 0);
@@ -2520,7 +2530,6 @@ class PlayerView {
     this.head = new THREE.Group(); this.head.position.y = AV.head; this.upper.add(this.head);
     put(this.head, HEAD_GEO, mSkin, 0, 0, 0);
     for (const s of [-1, 1]) { const ear = put(this.head, BODY.EAR_GEO, mSkin, A.earX, A.earY, s * A.earZ); ear.scale.z = s; }   /* sculpted ears */
-    const hm = std(G.HAIR_COLORS[L.hc] || G.HAIR_COLORS[1], { rough: 0.7 }), hs = L.hs | 0;
     this.eyes = []; this.faceMesh = null;
     for (const s of [-1, 1]) {   /* eyes follow the curve of the face; brows sit above them in the hair colour */
       const e = put(this.head, EYE_GEO, EYE_MAT, headX(0.045, 0.082) - 0.008, 0.045, s * 0.082); e.scale.set(0.022, 0.05, 0.037); e.rotation.y = -s * 0.32; e.castShadow = false; this.eyes.push(e);
@@ -2529,11 +2538,12 @@ class PlayerView {
     put(this.head, BODY.NOSE_GEO, mSkin, A.noseX, A.noseY, 0);   /* sculpted nose */
     put(this.head, MOUTH_GEO, MOUTH_MAT, headX(-0.1, 0) - 0.003, A.mouthY, 0).castShadow = false;   /* smile */
     BODY.buildHair(this.head, hs, hm, std);
+    }
     this.hatSlot = new THREE.Group(); this.hatSlot.position.y = A.hatY; this.head.add(this.hatSlot, this.mask); this.mask.position.y = 0.05;
     if (eq.hat && C(eq.hat)) this.hatSlot.add(makeHat(eq.hat));
     if (eq.face && C(eq.face)) this.head.add(makeFace(C(eq.face)));
     // arms (shoulder and elbow pivots) and legs (hip and knee pivots)
-    for (const side of [-1, 1]) {
+    if (M3) BODYM.limbs(this, ctx); else for (const side of [-1, 1]) {
       const a = new THREE.Group(); a.position.set(0, AV.shoulder, side * A.shoulderZ); this.upper.add(a);
       put(a, BODY.LIMB_GEOS.shoulderCap, sl >= 1 ? mTop : mSkin, 0, -0.01, -side * 0.01);   /* sculpted deltoid shoulder cap */
       put(a, BODY.LIMB_GEOS.upperArm, sl >= 1 ? mTop : mSkin, 0, -0.16, 0);
@@ -2648,7 +2658,7 @@ class PlayerView {
     const limb = (r, len, mat, end) => { const g = new THREE.Group(), geo = new THREE.CapsuleGeometry(r, Math.max(0.01, len - 2 * r), 4, 12); own.push(geo); mesh(g, geo, mat, 0); end(g, len / 2); grp.add(g); return g; };
     const L = (a, b) => links.find((l) => l[0] === a && l[1] === b)[2];
     const head = this.head.clone(true); head.userData.shared = true; grp.add(head);   // the real head (hair, face, hat), shared geometry
-    const torso = new THREE.Group(), tl = L(1, 2); mesh(torso, TORSO_GEO, M.mTop, 0).scale.y = Math.max(0.3, tl / 0.6); mesh(torso, HIPS_GEO, M.mLegs, -tl / 2 - 0.02); grp.add(torso);
+    const torso = new THREE.Group(), tl = L(1, 2); mesh(torso, (BODYM.M || {}).torso || TORSO_GEO, M.mTop, 0).scale.y = Math.max(0.3, tl / 0.6); mesh(torso, (BODYM.M || {}).hips || HIPS_GEO, M.mLegs, -tl / 2 - 0.02); grp.add(torso);
     /* two segments per limb that bend at the elbow / knee, like the standing character */
     const upper = (a, b) => limb(0.08, L(a, b), M.sleeve, (g, e) => { mesh(g, ball(0.082), M.sleeve, -e); });
     const fore = (a, b) => limb(0.072, L(a, b), M.fore || M.sleeve, (g, e) => { mesh(g, ball(0.073), M.fore || M.sleeve, -e); mesh(g, ball(0.07, 14, 10), M.mHand || M.mSkin, e + 0.05).scale.set(0.85, 1.1, 1.02); });
@@ -2684,7 +2694,7 @@ class PlayerView {
     put(R.parts.torso, P[2], P[1]); const A = R.parts.arms, Lg = R.parts.legs; put(A[0], P[3], P[11]); put(A[1], P[11], P[5]); put(A[2], P[4], P[12]); put(A[3], P[12], P[6]); put(Lg[0], P[7], P[13]); put(Lg[1], P[13], P[9]); put(Lg[2], P[8], P[14]); put(Lg[3], P[14], P[10]);
     if (R.t * 1000 > RAG_MS && !f.self) this.endRagdoll();
   }
-  dispose() { this.endRagdoll(); scene.remove(this.g); for (const grp of [this.upper, this.lower]) for (const o of grp.children) disposeTree(o); }
+  dispose() { if (this.offModels) this.offModels(); this.endRagdoll(); scene.remove(this.g); for (const grp of [this.upper, this.lower]) for (const o of grp.children) disposeTree(o); }
 }
 const playerViews = new Map();
 let myView = null;
@@ -2699,13 +2709,28 @@ const myLook = () => (S.me ? { sk: S.me.cos.sk | 0, hs: S.me.cos.hs | 0, hc: S.m
 const meteorMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.45), new THREE.MeshStandardMaterial({ color: 0xfff27a, emissive: 0xffc400, emissiveIntensity: 3 }), 40);
 meteorMesh.count = 0; meteorMesh.frustumCulled = false; worldRoot.add(meteorMesh);
 
+/* 👀 FUN-I: a pad tower (yours, or anyone's: owner.pad) shows its pad floor instead of the old conveyor lines */
+function padOwned(owner) { return !!(S.me && S.me.padsProto && owner && (owner.id === S.myId || owner.pad)); }
+/* the floor of someone else's tower you are standing on (or the ground floor of the one you stand in front of), read-only */
+const VISIT = { pads: null, key: '', at: -1e9, v: null };
+function visitTowers(dt, now, t, own) {
+  let cv = null; if (!own && !S.map && !S.inPads) {
+    if (S.towerChunk && S.chunks.get(S.towerChunk)) cv = S.chunks.get(S.towerChunk);
+    else if (S.f === 0) { let bd = 9; for (const [cx, cy] of [G.chunkOf(S.x, S.y), G.chunkOf(S.x, S.y - 9), G.chunkOf(S.x - 9, S.y), G.chunkOf(S.x + 9, S.y), G.chunkOf(S.x, S.y + 9)]) { const c = S.chunks.get(G.ck(cx, cy)); if (!c || !c.foot) continue; const F = c.foot, d = Math.hypot(Math.max(F.x0 - S.x, 0, S.x - F.x1), Math.max(F.y0 - S.y, 0, S.y - F.y1)); if (d < bd) { bd = d; cv = c; } } }
+    if (cv && !(cv.foot && cv.owner && cv.owner.pad && cv.owner.id !== S.myId)) cv = null; }
+  if (!cv) { if (VISIT.key) { VISIT.key = ''; VISIT.v = null; VISIT.pads.viewFloor(dt, t, null, null); } return; }
+  const f = S.f || 0, key = cv.owner.id + ':' + f; VISIT.pads ||= createPads({ S, send: () => {}, el, fmt, toast: () => {}, sfx: () => {}, scene, camera, std, glow, box, cyl, decal, glowDecal, moveFR, footsteps, addFloat: null, modalOpen: () => false, typing: () => false });
+  if (key !== VISIT.key) { VISIT.key = key; VISIT.v = null; VISIT.at = -1e9; }
+  if (now - VISIT.at > 4000) { VISIT.at = now; send({ t: 'padView', id: cv.owner.id, f, n: VISIT.v ? VISIT.v.owned.length : -1 }); }
+  VISIT.pads.viewFloor(dt, t, cv.foot, VISIT.v);
+}
 // ⚔️ RAIDS (rules shared/raid.js, server raid-server.js): laser doors, Collector Pad crates, Capital supply drops, zap beams.
 // S.raid = { ownerId: [crates on the pad, door level, door hp 0..1, home cx, home cy] } for towers near you; S.drops = supply drops.
 const RAIDV = { doors: new Map(), pads: new Map(), beams: [], zapAt: 0 };
 const RAID_PAD_GEO = new THREE.RingGeometry(0.85, 1.2, 32).rotateX(-Math.PI / 2);
 const raidCrateMesh = new THREE.InstancedMesh(box(0.5, 0.5, 0.5), std('#facc15', { emissive: '#b45309', ei: 0.6 }), 64); raidCrateMesh.count = 0; raidCrateMesh.frustumCulled = false; worldRoot.add(raidCrateMesh);
 const dropMesh = new THREE.InstancedMesh(box(0.9, 0.9, 0.9), std('#f97316', { emissive: '#c2410c', ei: 0.8 }), 4); dropMesh.count = 0; dropMesh.frustumCulled = false; worldRoot.add(dropMesh);
-const dropBeam = new THREE.InstancedMesh(cyl(0.18, 0.18, 1, 8, 1), new THREE.MeshBasicMaterial({ color: 0xfdba74, transparent: true, opacity: 0.35, depthWrite: false }), 4); dropBeam.count = 0; dropBeam.frustumCulled = false; worldRoot.add(dropBeam);
+const dropBeam = new THREE.InstancedMesh(cyl(0.18, 0.18, 1, 8, 1), new THREE.MeshBasicMaterial({ color: 0xfdba74, transparent: true, opacity: 0.35, depthWrite: false }), 8); dropBeam.count = 0; dropBeam.frustumCulled = false; worldRoot.add(dropBeam);
 for (let i = 0; i < 8; i++) { const b = new THREE.Mesh(box(0.06, 0.06, 1), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0, depthWrite: false })); b.visible = false; b.userData.life = 0; worldRoot.add(b); RAIDV.beams.push(b); }
 function raidBeam(m) {   /* server 'zap': a beam from the shooter to what they hit */
   const o = m.from === S.myId ? { rx: S.x, ry: S.y } : S.players.get(m.from); if (!o) return;
@@ -2722,21 +2747,60 @@ function raidZap() {
     const ang = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dy * fz) / (dd * fl)))), sc = ang * (1 + dd / 20); if (ang < 0.45 && (!best || sc < best.sc)) best = { sc, msg }; };
   for (const [id, b] of Object.entries(S.raid || {})) if (String(id) !== String(S.myId) && b[1] > 0 && b[2] > 0) { const F = G.footOf([b[3], b[4]]); cand((F.doorX0 + F.doorX1) / 2, F.y1, { t: 'zap', door: id }); }
   const myF = S.me.home && G.footOf(S.me.home); if (myF) for (const [id, o] of S.players) if (G.inFoot(myF, o.rx, o.ry)) cand(o.rx, o.ry, { t: 'zap', id });
-  if (!best) { toast('⚡ Aim at a laser door, or at a raider inside your tower.'); return; }
+  const bnt = R.bounty && R.bounty.from, esc = new Set((S.escapes || []).map((e) => e.id));   /* FUN-I: a thief who is outside with a crate, or the one you have a bounty on (the server checks whose crate it is) */
+  for (const [id, o] of S.players) if ((esc.has(id) && R.underRaid && R.underRaid.by === id) || id === bnt) cand(o.rx, o.ry, { t: 'zap', id });
+  if (S.solo) { const q = S.solo; if (q.hp > 0) cand(q.x, q.y, { t: 'zap', solo: 'v' }); q.g.forEach((hp, i) => { if (hp > 0) { const g = RAID.soloGuard(q, i, q.g.length, performance.now() - q.t0); cand(g.x, g.y, { t: 'zap', solo: i }); } }); }   /* 🤖 */
+  if (!best) { toast(S.solo ? '⚡ Aim at the shield or a guard (within 12 tiles).' : '⚡ Aim at a laser door, a raider inside your tower, or a thief running off with your crate.'); return; }
   RAIDV.zapAt = now; send(best.msg);
 }
 /* 🛸 Quaternius SciFi props for the loot: a chest per supply drop, a crate per crate on a Collector Pad (pooled; they move, so no distance cull).
    Until a model has loaded the old box is drawn instead. */
 const RAID_PROPS = { drop: [], crate: [] };
 function raidProp(kind, i) { const L = RAID_PROPS[kind]; if (!L[i]) { const h = prop(worldRoot, kind === 'drop' ? 'sfChest' : 'sfCrate', 0, 0, 0, { h: kind === 'drop' ? 0.85 : 0.48 }); h.userData.noCull = true; h.visible = false; L[i] = h; } return L[i]; }
+/* 🤖 FUN-I: the solo raid vault (S.solo from the server, only you see it): bay + shield + circling guard robots + red rings where shots land */
+const SOLOV = { clear: '', grp: null, shots: [], rings: [], bots: [], key: '' };
+function soloTrees(k) { if (SOLOV.clear === k) return; for (const c of [SOLOV.clear, k]) { const e = c && treeByChunk.get(c), r = e && treeRegs.get(e.rk); if (r) { r.dirty = true; treeDirty = true; } } SOLOV.clear = k; }
+function soloFrame(t, dt) {
+  const q = S.solo; if (!q || S.f > 0 || S.inMine) { if (SOLOV.grp) SOLOV.grp.visible = false; return; }
+  if (!SOLOV.grp) {
+    const g = SOLOV.grp = new THREE.Group(); worldRoot.add(g); const bay = raidBayMesh(); bay.position.y = 0.34; g.add(bay);
+    SOLOV.crate = new THREE.Mesh(box(0.7, 0.7, 0.7), std('#facc15', { emissive: '#b45309', ei: 0.6 })); SOLOV.crate.position.y = 0.72; g.add(SOLOV.crate);
+    SOLOV.shield = new THREE.Mesh(new THREE.SphereGeometry(2.3, 24, 14), new THREE.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide })); SOLOV.shield.position.y = 0.6; g.add(SOLOV.shield);
+    SOLOV.edge = new THREE.Mesh(new THREE.RingGeometry(RAID.SOLO_R - 0.35, RAID.SOLO_R, 72).rotateX(-Math.PI / 2), Object.assign(decal(glow('#38bdf8', 0.9).clone()), { transparent: true, depthWrite: false })); SOLOV.edge.position.y = 0.2; g.add(SOLOV.edge);
+    for (let i = 0; i < 8; i++) { const r = new THREE.Mesh(new THREE.CircleGeometry(RAID.SOLO_SHOT_R, 28).rotateX(-Math.PI / 2), Object.assign(decal(new THREE.MeshBasicMaterial({ color: 0xff2244 })), { transparent: true, depthWrite: false })); r.visible = false; r.position.y = 0.24 + i * 0.02; g.add(r); SOLOV.rings.push(r); }
+  }
+  const g = SOLOV.grp, now = performance.now(), ms = now - q.t0; g.visible = true; g.position.set(q.x, 0, q.y); const T = RAID.SOLO[q.tier];
+  SOLOV.shield.visible = q.hp > 0; SOLOV.shield.material.opacity = 0.14 + 0.24 * (q.hp / T.hp) + 0.04 * Math.sin(t * 7);
+  SOLOV.crate.visible = !q.carry; SOLOV.crate.rotation.y = t; SOLOV.edge.material.color.set(q.carry ? '#4ade80' : '#38bdf8');
+  const kind = q.tier >= 3 ? 'mech' : q.tier >= 1 ? 'drone' : 'worker', src = ensureConvRobot(kind), key = q.t0 + kind + (src ? 1 : 0);
+  if (SOLOV.key !== key) { SOLOV.key = key; for (const b of SOLOV.bots) g.remove(b); SOLOV.bots = q.g.map(() => { const b = new THREE.Group(); if (src) { const m = src.scene.clone(true); m.scale.setScalar(1.7 / src.h); b.add(m); } else { const m = new THREE.Mesh(box(0.8, 1.5, 0.6), std('#475569')); m.position.y = 0.75; b.add(m); }
+    const eye = new THREE.Mesh(box(0.7, 0.1, 0.1), glow('#ff3355', 2)); eye.position.set(0, 2, 0); b.add(eye); g.add(b); return b; }); }
+  SOLOV.bots.forEach((b, i) => { b.visible = q.g[i] > 0; const p = RAID.soloGuard({ x: 0, y: 0 }, i, q.g.length, ms); b.position.set(p.x, 0.1, p.y); b.rotation.y = Math.atan2(S.x - q.x - p.x, S.y - q.y - p.y); });
+  SOLOV.shots = SOLOV.shots.filter((z) => now - z.at < z.ms + 180); SOLOV.rings.forEach((r, i) => { const z = SOLOV.shots[i]; r.visible = !!z; if (!z) return; const k = (now - z.at) / z.ms; r.position.x = z.x - q.x; r.position.z = z.y - q.y; r.scale.setScalar(k < 1 ? 0.35 + 0.65 * k : 1); r.material.opacity = k < 1 ? 0.35 + 0.3 * k : 0.9; });
+}
+/* 🏦 FUN-I: the Vault Bay (the thing to defend / steal) by the front door: a gold-rimmed podium + a sign with the crate count */
+let _bayGeo = null;
+function raidBayMesh() {
+  _bayGeo ||= { base: cyl(1.35, 1.5, 0.2, 28), rim: cyl(1.38, 1.38, 0.04, 28), post: box(0.1, 1.5, 0.1), dark: std('#27324a'), gold: std('#facc15', { emissive: '#b45309', ei: 0.45 }) };
+  const g = new THREE.Group(), add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); };
+  add(_bayGeo.base, _bayGeo.dark, 0, -0.14, 0); add(_bayGeo.rim, _bayGeo.gold, 0, -0.035, 0);
+  for (const sx of [-1, 1]) add(_bayGeo.post, _bayGeo.gold, sx * 1.15, 0.7, 0.75);
+  return g;
+}
+function raidBaySign(pm, id, n) {
+  const own = id === String(S.myId), R = own && S.me && S.me.raid, txt = own ? `🏦 ${n}/${RAID.CRATE_MAX}${n && R ? ` · $${fmt(R.crateV)}` : ' crates'}` : n ? `💰 ${n} crate${n > 1 ? 's' : ''}` : '🏦 Vault Bay';
+  if (pm.userData.signT === txt) return; const old = pm.userData.sign; if (old) { pm.remove(old); old.material.map.dispose(); old.material.dispose(); }
+  const sp = textSprite(txt, { color: n ? '#fde047' : '#cbd5e1', size: 40, scale: 0.55, bill: true, bg: 'rgba(15,23,42,.8)' }); sp.position.set(0, 1.75, 0.3); pm.add(sp); pm.userData.sign = sp; pm.userData.signT = txt;
+}
 function raidFrame(t, dt) {
+  soloFrame(t, dt);
   const seen = new Set(), FH = G.TOWER.FH; let cn = 0, cp = 0;
   for (const [id, b] of Object.entries(S.raid || {})) {
-    seen.add(id); const [n, lv, hp, hx, hy] = b, F = G.footOf([hx, hy]), pad = RAID.padOf(G.vaultOf([hx, hy]));
-    let pm = RAIDV.pads.get(id); if (!pm) { pm = new THREE.Mesh(RAID_PAD_GEO, Object.assign(decal(glow('#facc15', 0.9).clone()), { transparent: true, depthWrite: false })); pm.position.set(pad.x, 0.145, pad.y); worldRoot.add(pm); RAIDV.pads.set(id, pm); }
-    pm.visible = !(S.me && S.me.padsProto);
+    seen.add(id); const [n, lv, hp, hx, hy] = b, F = G.footOf([hx, hy]), pad = RAID.padOf(G.vaultOf([hx, hy]), F);
+    let pm = RAIDV.pads.get(id); if (!pm) { pm = new THREE.Mesh(RAID_PAD_GEO, Object.assign(decal(glow('#facc15', 0.9).clone()), { transparent: true, depthWrite: false })); pm.position.set(pad.x, 0.145, pad.y); pm.position.y = 0.32; pm.add(raidBayMesh()); worldRoot.add(pm); RAIDV.pads.set(id, pm); }
+    pm.visible = S.f === 0; raidBaySign(pm, id, n);
     pm.material.opacity = n ? 0.6 + 0.3 * Math.sin(t * 5) : 0.35;
-    if (!(S.me && S.me.padsProto)) for (let i = 0; i < n && cn + cp < 64; i++) { const px = pad.x + (i % 2 ? 0.3 : -0.3), py = 0.4 + (i >= 2 ? 0.5 : 0), pz = pad.y + (i % 2 ? -0.1 : 0.15), h = raidProp('crate', cp);
+    if (S.f === 0) for (let i = 0; i < n && cn + cp < 64; i++) { const px = pad.x + (i % 2 ? 0.3 : -0.3), py = 0.57 + (i >= 2 ? 0.5 : 0), pz = pad.y + (i % 2 ? -0.1 : 0.15), h = raidProp('crate', cp);
       if (h.children.length) { h.position.set(px, py - 0.25, pz); h.rotation.y = 0.3 * i; h.visible = true; cp++; continue; }
       _m.makeRotationY(0.3 * i); _m.setPosition(px, py, pz); raidCrateMesh.setMatrixAt(cn++, _m); }
     let dm = RAIDV.doors.get(id);
@@ -2745,23 +2809,27 @@ function raidFrame(t, dt) {
       dm.visible = true; dm.material.opacity = (0.18 + 0.32 * hp) * (0.85 + 0.15 * Math.sin(t * 9 + hx)); dm.material.color.setHSL(0.995, 1, 0.42 + 0.12 * hp);
     } else if (dm) dm.visible = false;
   }
-  for (const [id, m] of RAIDV.pads) if (!seen.has(id)) { worldRoot.remove(m); m.material.dispose(); RAIDV.pads.delete(id); }
+  for (const [id, m] of RAIDV.pads) if (!seen.has(id)) { worldRoot.remove(m); m.material.dispose(); if (m.userData.sign) { m.userData.sign.material.map.dispose(); m.userData.sign.material.dispose(); } RAIDV.pads.delete(id); }
   for (const [id, m] of RAIDV.doors) if (!seen.has(id)) { worldRoot.remove(m); m.material.dispose(); RAIDV.doors.delete(id); }
   flushInst(raidCrateMesh, cn); for (let i = cp; i < RAID_PROPS.crate.length; i++) RAID_PROPS.crate[i].visible = false;
   let dn = 0, db = 0; for (const d of S.drops || []) { if (dn >= 4) break; const age = (d.age || 0) / 1000, fall = Math.max(0, 1 - age / RAID.DROP_LAND); d.age = (d.age || 0) + dt * 1000; const k = dn, h = raidProp('drop', k);
     if (h.children.length) { h.position.set(d.x, fall * 50, d.y); h.rotation.y = fall * 6; h.visible = true; } else { _m.makeRotationY(fall * 6); _m.setPosition(d.x, 0.45 + fall * 50, d.y); dropMesh.setMatrixAt(db++, _m); h.visible = false; }
     _m.makeScale(1, 60, 1); _m.setPosition(d.x, 30, d.y); dropBeam.setMatrixAt(k, _m); dn++; }
   for (let i = dn; i < RAID_PROPS.drop.length; i++) RAID_PROPS.drop[i].visible = false;
-  flushInst(dropMesh, db); flushInst(dropBeam, dn);
+  let bn = dn; for (const e of S.escapes || []) { if (bn >= 8) break; const o = e.id === S.myId ? null : S.players.get(e.id); if (!o) continue; _m.makeScale(1, 24, 1); _m.setPosition(o.rx, 14, o.ry); dropBeam.setMatrixAt(bn++, _m); }   /* FUN-I: a light over every thief on the run */
+  flushInst(dropMesh, db); flushInst(dropBeam, bn);
   for (const b of RAIDV.beams) if (b.visible) { b.userData.life -= dt; b.material.opacity = Math.max(0, b.userData.life / 0.18) * 0.9; if (b.userData.life <= 0) b.visible = false; }
   const R = S.me && S.me.raid, hud = $('raidHud');
   if (hud) {
-    let txt = '';
+    let txt = ''; if (R && RAIDV.meR !== R) { RAIDV.meR = R; RAIDV.off = (R.now || Date.now()) - Date.now(); }   /* the server's clock, not this PC's */
     if (R && R.carry) {
-      const escLeft = R.escapeUntil ? Math.max(0, Math.ceil((R.escapeUntil - Date.now()) / 1000)) : 0;
+      const escLeft = R.escapeUntil ? Math.max(0, Math.ceil((R.escapeUntil - Date.now() - RAIDV.off) / 1000)) : 0;
       txt = escLeft > 0 ? `💰 Escaping with $${fmt(R.carry)} — survive ${escLeft}s!` : `💰 Stolen crate ($${fmt(R.carry)}): run out the front door! (-25% speed)`;
+    } else if (S.solo) { const q = S.solo, sec = Math.max(0, Math.ceil((RAID.SOLO_MS - (performance.now() - q.t0)) / 1000)), T = RAID.SOLO[q.tier];
+      txt = `${T.icon} ${sec}s · ${'❤️'.repeat(Math.max(0, q.lives - q.hits))} · ${q.carry ? `Run out of the ring with $${fmt(q.loot)}!` : q.hp > 0 ? `Shoot the shield (${TOUCH ? '⚡' : 'Q'}): ${Math.ceil(100 * q.hp / T.hp)}%` : 'Grab the crate!'}`;
     } else if (R && R.underRaid) {
-      txt = `🚨 RAID ALERT: ${R.underRaid.name || 'Raider'} is hitting your lobby!`;
+      const el2 = R.underRaid.escapeUntil ? Math.max(0, Math.ceil((R.underRaid.escapeUntil - Date.now() - RAIDV.off) / 1000)) : 0, nm = R.underRaid.name || 'A raider';
+      txt = R.underRaid.escapeUntil ? `🏃 ${nm} is running off with $${fmt(R.underRaid.carry)}! Zap them (${TOUCH ? '⚡' : 'Q'}): ${el2}s` : R.underRaid.carry ? `🚨 ${nm} has your crate ($${fmt(R.underRaid.carry)})! Zap them ${RAID.KO_HITS}× (${TOUCH ? '⚡' : 'Q'})` : `🚨 ${nm} is at your front door!`;
     }
     if (hud.dataset.t !== txt) {
       hud.dataset.t = txt;
@@ -2769,7 +2837,7 @@ function raidFrame(t, dt) {
       if (txt) {
         hud.append(document.createTextNode(txt));
         if (R && R.underRaid && !R.carry) {
-          hud.append(el('button', { class: 'btn primary', style: 'margin-left:10px;padding:3px 10px;font-size:12px', onclick: () => send({ t: 'raidDefend' }) }, '🚨 Defend Lobby'));
+          hud.append(el('button', { class: 'btn primary', style: 'pointer-events:auto;margin-left:10px;padding:3px 10px;font-size:12px', onclick: () => send({ t: 'raidDefend' }) }, '🚨 Defend Lobby'));
         }
       }
       hud.classList.toggle('hidden', !txt);
@@ -3311,8 +3379,21 @@ function mineMove(dt) {
   else { if (MP.vy < 0) { MP.ground = true; const top = Math.floor(ny) + 1; if (top <= MP.y + 0.6 && !mineCollides(MP.x, top, MP.z)) MP.y = Math.max(MP.y > top ? top : MP.y, top); if (wasAir && fall < -6) sfx('land'); } MP.vy = 0; }
 }
 const lantern = new THREE.PointLight(0xffd9a0, 0, 18, 1.2); lantern.visible = false; scene.add(lantern);   // a light that exists only in the mine
+/* ⛏️ the new Mine (public/mine.js): the server says so with me.mine.v2; the old prison mine below stays for MINE_V2=0 */
+let _mine2 = null, mine2Tab = 'forge';
+const mine2On = () => !!(S.me && S.me.mine && S.me.mine.v2);
+const mine2 = () => _mine2 || (_mine2 = createMine({ MINE: window.MINE, G, S, scene, camera, send, el, fmt, toast, sfx, footsteps, moveFR, moveK, holdFire, box, cyl, std, glow, decal, textSprite, prop, mergeStatic, TOUCH, addFloat, setFov,
+  modalOpen: () => !!modalKind, typing: () => document.activeElement === chatInput, voxelMat: mineVoxelMat, CRACK_TEX, vmCam, hemi, sun, sky, lantern, dust: dust.p, tickDust: tickMineFx, hudRoot: $('hud'), where: (t) => setText('where', t),
+  pick: { group: fpPick, build: (lv) => { fpPickLv = -1; buildPickTool(lv); }, swing: (dt, t, holding, d) => { const L = myLook(); if (L) buildGrip(L); mining.swing = d.swing; pickSwing(dt, t, holding); d.swing = mining.swing; } },
+  panelOpen: () => modalKind === 'mine2', redraw: () => liveRefresh(), close: () => closeModal(), open: (tab) => { mine2Tab = tab; openModal('mine2'); }, openNote: (c) => { mine2Tab = 'forge'; S.mine2Note = c; openModal('mine2'); } }));
 function enterMineView(on) {
   if (on && S.map) toggleMap(false);
+  if (mine2On() || (_mine2 && _mine2.on())) {
+    S.inMine = on; worldRoot.visible = !on; mineRoot.visible = false; for (const v of playerViews.values()) v.g.visible = !on;
+    setAutoFire(false); $('lb').classList.toggle('hidden', on); $('minimapWrap').classList.toggle('hidden', on); if (on) fpHand.visible = false; if (modalKind === 'mine2' && !on) closeModal();
+    if (!on) { scene.fog = FOG_WORLD; scene.background = null; sky.visible = true; hemi.intensity = 0.8; sun.intensity = 2.3; scene.environmentIntensity = 0.5; lantern.intensity = 0; lantern.visible = false; }
+    mine2().enter(on); return;
+  }
   S.inMine = on; mineRoot.visible = on; worldRoot.visible = !on;
   for (const v of playerViews.values()) v.g.visible = !on;
   scene.fog = on ? FOG_MINE : FOG_WORLD; sky.visible = !on; hemi.intensity = on ? 0.55 : 0.8; sun.intensity = on ? 0.6 : 2.3;
@@ -4144,7 +4225,9 @@ function updatePkr(dt, now, t) {
 // ===================== 🏭 TOWER PAD PROTOTYPE (PADS_PROTO=1; public/pads.js) =====================
 let _padsMode = null;
 const padsMode = () => _padsMode || (_padsMode = createPads({ S, send, el, fmt, toast, sfx, scene, camera, std, glow, box, cyl, decal, glowDecal, moveFR, footsteps, addFloat,
-  modalOpen: () => !!modalKind, typing: () => document.activeElement === chatInput }));
+  modalOpen: () => !!modalKind, openModal: (k) => openModal(k), expLabel: () => expUI().label(S.me), typing: () => document.activeElement === chatInput }));
+let _expUI = null; const expUI = () => _expUI || (_expUI = createExpeditionsUI({ S, send, el, fmt, toast, sfx, renderModal, closeModal, modalKind: () => modalKind, openRobots: () => padsMode().openRobotShop('robots') }));   /* 🧭 FUN-I */
+let _discover = null; const discover = () => _discover || (_discover = createDiscover({ el, fmt, action, closeModal, openModal, padsMode, $, setText, G }));   /* 🧭 FUN-A */
 function enterPadsView(on) {
   if (on && S.map) toggleMap(false);
   if (on && S.free) S.free = null;
@@ -4269,6 +4352,7 @@ function momentumHud(now) {
   MOMO.hud.querySelector('.mo-tok').textContent = `🎟️ ${fmt(M.tok || 0)} Tokens · ✳️ ${fmt(M.ixp || 0)} Infuser XP`;
 }
 function throwNuke() {
+  if (_mine2 && _mine2.on()) return;
   const M = S.me && S.me.mine, P0 = window.PRISON; if (!S.inMine || S.inBsm || !M) return;
   if (!P0.tLv(M, 'nuke')) return toast('☢️ Unlock the Nuke enchant first: Workshop → 🎟️ Tokens.', 'bad');
   if (!mining.aim) return toast('Aim at a block, then press N.', 'bad');
@@ -4295,6 +4379,11 @@ function pollCards(me) {
 // =====================================================================
 // Network
 // =====================================================================
+let _dopUI = null;
+function dopUI() {
+  if (!_dopUI) _dopUI = createDopamineUI({ send, toast, sfx, fmt });
+  return _dopUI;
+}
 let _tutCtrl = null;
 function tutCtrl() {
   if (!_tutCtrl) _tutCtrl = createTutorial({ send, store, toast });
@@ -4396,7 +4485,15 @@ connect(true);
 function handle(m) {
   if (m.t && m.t.startsWith('pkr')) { pkMode().onMsg(m); return; }   /* 🏃 public/parkour.js */
   if (m.t && m.t.startsWith('purr')) { purrMode().onMsg(m); return; }   /* 🐱 public/purr.js */
+  if (m.t === 'feverState' || m.t === 'luckyState' || m.t === 'luckySpinResult' || m.t === 'masteryState' || m.t === 'worldEventState' || m.t === 'worldEvent' || m.t === 'guildWarState') {
+    const norm = m.t === 'worldEvent' ? { ...m, t: 'worldEventState' } : m;
+    dopUI().onMsg(norm);
+    if (m.t === 'feverState' && typeof padsMode === 'function') padsMode().setFever(!!m.feverActive, m.combo || 0);
+    if (m.sfx) sfx(m.sfx, m.combo ? { n: m.combo } : undefined);
+    return;
+  }
   if (m.t === 'roboConveyor') { S.globalConveyor = m.conveyor || []; syncCapitalConveyor(); return; }
+  if (m.t === 'roboState') { S.robo = m; if (modalKind === 'exped') expUI().onMsg(m); }   /* 🧭 FUN-I */
   if (m.t === 'padState' || m.t === 'padGot' || m.t === 'roboState') { if (m.t === 'roboState' && Array.isArray(m.conveyor)) { S.globalConveyor = m.conveyor; syncCapitalConveyor(); } padsMode().onMsg(m); if (m.t === 'padState' && !m.embedded && !!S.inPads !== !!m.inPads) enterPadsView(!!m.inPads); tickTutorial(); return; }   /* 🏭🤖 public/pads.js */
   switch (m.t) {
     case 'authErr': reconnecting = false; netNotice(null); if (!m.silent) { $('loginStatus').textContent = m.text; $('recStatus').textContent = m.text; } else { sess.del('ct3_token'); store.del('ct3_guest_token'); } $('login').classList.remove('hidden'); break;
@@ -4464,7 +4561,7 @@ function handle(m) {
     }
     case 'me': {
       if (m.d) { const b = S.me ? { ...S.me } : {}; for (const k in m) if (k !== 'd' && k !== 'del') b[k] = m[k]; if (m.del) for (const k of m.del) delete b[k]; m = b; }   /* 📉 only the changed fields came (server sendMe) */
-      if (m.mine) { const sz = G.mineSize(m.mine); if (S.mineSzShown && sz > S.mineSzShown) toast(`⛏️ Your mine grew to ${sz} × ${sz} blocks!`, 'good'); S.mineSzShown = sz; if (sz !== MW) resizeMine(sz); if (!S.reMineDone) { S.reMineDone = true; let re = null; try { re = sessionStorage.getItem('ct3_reMine'); sessionStorage.removeItem('ct3_reMine'); } catch {} if (re && !m.inMine) setTimeout(() => send({ t: 'enterMine' }), 800); } }
+      if (m.mine) { const sz = G.mineSize(m.mine); if (S.mineSzShown && sz > S.mineSzShown) m.mine.v2 || toast(`⛏️ Your mine grew to ${sz} × ${sz} blocks!`, 'good'); S.mineSzShown = sz; if (sz !== MW && !m.mine.v2) resizeMine(sz); if (!S.reMineDone) { S.reMineDone = true; let re = null; try { re = sessionStorage.getItem('ct3_reMine'); sessionStorage.removeItem('ct3_reMine'); } catch {} if (re && !m.inMine) setTimeout(() => send({ t: 'enterMine' }), 800); } }
       if (!S.newsChecked) {
         S.newsChecked = true;
         setTimeout(() => {
@@ -4483,18 +4580,20 @@ function handle(m) {
       }   /* 📰 B37: non-blocking What's New banner once per update */
       const prev = S.me; S.me = m;
       if (modalKind==='dust' && prev && (prev.dust!==m.dust || prev.cos.v!==m.cos.v || prev.cos.own.length!==m.cos.own.length)) renderModal();
-      if (m.inMine && !m.inBsm && m.mine) deepHud(m.mine);
+      if (m.mine && S.mineRules !== !!m.mine.v2) { S.mineRules = !!m.mine.v2; G.setMineV2(S.mineRules); }
+      if (m.inMine && !m.inBsm && m.mine && !m.mine.v2) deepHud(m.mine);
       if (modalKind === 'deepworks') {
         if (!m.inMine || m.inBsm) closeModal();
         else if (JSON.stringify(prev?.mine?.deep) !== JSON.stringify(m.mine.deep)) renderModal();
         else if ($('dwEvent')) setText('dwEvent', deepEvent(m.mine) + ' · Pool charge with other miners for 60s of double Tokens.');
       }
       if (prev?.freight !== m.freight) updateFreight(m.freight);
-      if (!S.pollNudged && m.polls && m.polls.some((q) => !q.closed && q.mine === null) && (m.level || 1) >= 3) { S.pollNudged = true; setTimeout(() => toast('🗳️ There is a player poll open! Vote in 📰 News (or at the 🔮 Infuser in your mine).', 'good'), 6000); }
+      if (!S.pollNudged && m.polls && m.polls.some((q) => !q.closed && q.mine === null) && (m.level || 1) >= 3) { S.pollNudged = true; setTimeout(() => toast('🗳️ There is a player poll open! Vote in 📰 News.', 'good'), 6000); }
       if (!prev || prev.inMine !== m.inMine) enterMineView(m.inMine);
       if (!prev || !!prev.inBsm !== !!m.inBsm) enterBsmView(!!m.inBsm);
       if (!!S.inPkr !== !!m.inPkr) enterPkrView(!!m.inPkr);
       if (!!S.inPads !== !!m.inPads) enterPadsView(!!m.inPads);
+      if (m.pad) padsMode().syncCash(m.cash);
       if (m.padLaunchPrompt && !S.padLaunchShown) S.padLaunchPending = true;
       if (m.tut) tutCtrl().sync(m.tut);
       tickTutorial();
@@ -4518,6 +4617,8 @@ function handle(m) {
       break;
     case 'incomeInfo': S.income = { ...m, at: Date.now() }; if (modalKind === 'tower') renderModal(); break;   /* 📊 T12 */
     case 'totw': S.totw = { ...m, _at: Date.now() }; if (modalKind === 'travel' || modalKind === 'ranks') renderModal(); break;   /* 🏆 T18 */
+    case 'empireState': S.empire = { ...m, _at: Date.now() }; expUI().onMsg(m); if (modalKind === 'travel' || modalKind === 'ranks') renderModal(); break;   /* 🤝 FUN-E */
+    case 'coopList': S.coopList = m.list || []; if (modalKind === 'travel' || modalKind === 'ranks') renderModal(); break;   /* 🤝 FUN-E */
     case 'chunk': if (chunkQueue.has(m.k)) chunkQueue.set(m.k, m); else if (S.chunks.has(m.k)) { setChunk(m); if (modalKind === 'config' || modalKind === 'tower' || modalKind === 'lines') renderModal(); } break;
     case 'w': {
       const seen = new Set();
@@ -4535,7 +4636,7 @@ function handle(m) {
         if (!playerViews.has(p.id)) playerViews.set(p.id, new PlayerView(p.n, p.c));
       }
       for (const id of [...S.players.keys()]) if (!seen.has(id)) { S.players.delete(id); playerViews.get(id)?.dispose(); playerViews.delete(id); }
-      S.meteors = m.meteors; S.raid = m.raid || {}; S.drops = m.drops || []; const now = performance.now(); S.shields = {}; for (const [id, ms] of Object.entries(m.shields)) S.shields[id] = now + ms;
+      S.meteors = m.meteors; S.raid = m.raid || {}; S.drops = m.drops || []; S.escapes = m.escapes || []; const now = performance.now(); S.shields = {}; for (const [id, ms] of Object.entries(m.shields)) S.shields[id] = now + ms;
       break;
     }
     case 'works': S.works = m; updateWorksView(); if (modalKind === 'works') liveRefresh(); break;
@@ -4570,11 +4671,16 @@ function handle(m) {
     case 'ascBeam': if (m.id !== S.myId) ascBeam(m.x, m.y, m.k || 0.75); break;
     case 'moment': { const w = crateSpin ? Math.max(0, crateSpin.start + crateSpin.dur - performance.now()) + 500 : 0; setTimeout(() => bigMoment(m, !w && m.k !== 'diamond'), w); break; }   /* the medal sound already came with the medal */   /* T22 (after a crate reel ends) */   /* someone else ascended: their sky beam */
     case 'zap': raidBeam(m); break;
+    case 'padView': if (VISIT.key === m.id + ':' + m.f) VISIT.v = m; break;   /* 👀 FUN-I */
+    case 'solo': S.solo = m.s ? { ...m.s, t0: performance.now() - m.s.ms } : null; if (!S.solo) SOLOV.shots.length = 0; soloTrees(S.solo ? G.ck(...G.chunkOf(S.solo.x, S.solo.y)) : ''); break;   /* 🤖 FUN-I */
+    case 'soloShot': SOLOV.shots.push({ x: m.x, y: m.y, at: performance.now(), ms: m.ms, i: m.i }); break;
+    case 'raidTargets': S.raidTargets = m.list || []; if (modalKind === 'raid') liveRefresh(); break;   /* 🎯 FUN-I */
     case 'feedbackOk': feedbackDraft.text = ''; if (modalKind === 'feedback') closeModal(); break;
     case 'toast': toast(m.text, m.kind); if (m.kind === 'alarm') { flashAlarm(); sfx('alarm'); } else if (m.kind === 'err') sfx('error'); else if (m.kind === 'good') { if (/ medal! /.test(m.text)) JUICE.medalToast = { at: performance.now(), dia: /Diamond medal!/.test(m.text) }; sfx(/^⭐ Ascended/.test(m.text) ? 'prestige' : /^🛒 Bought/.test(m.text) ? 'buy' : /^🏗️ (Floor \d+ is built|Built \d+ floors)/.test(m.text) ? 'none' : 'notify'); } break;   /* J5: a new floor plays its own chord (juiceFloorBuilt) */
     case 'event': setEvent(m.event); if (modalKind === 'calendar' && !!m.event !== !!(S.cal && S.cal.event)) send({ t: 'calendar' }); break;
     case 'vipNew': case 'vipGot': case 'shiny': vips.onMsg(m); if (m.t === 'vipGot') showVipReveal(m); if (m.t === 'shiny') tickerPush('✨ BREAKING: A rare Shiny Dropper just rolled in the tower!'); break;   /* 🎩 ✨ F3/F4 (public/vip.js) + B26/B28 */
     case 'droneGot': onDroneGot(m); break;   /* 🛸 B25 Sky Delivery Drone */
+    case 'linkState': linksUI().onMsg(m); break;   /* 🔗 FUN-B */
     case 'codex': case 'codexEv': codexUI().onMsg(m); break;   /* 📖 Ore Codex (F2) */
     case 'calendar': S.cal = { ...m, got: performance.now() }; if (modalKind === 'calendar') renderModal(); break;   /* 📅 T6 */
     case 'tp': { const df = (m.f ?? S.f) !== S.f;
@@ -4582,6 +4688,7 @@ function handle(m) {
       if (m.z !== undefined || df || Math.hypot(m.x - S.x, m.y - S.y) > 3) { S.jz = +m.z || 0; S.air = false; S.jvz = 0; S.pkOn = -1; if (S.vel) S.vel.x = S.vel.y = 0; if (m.z !== undefined) { S.pkRun = null; sfx('quest'); } } S.x = m.x; S.y = m.y; S.f = m.f ?? S.f; if (df || Math.hypot(S.cam.tx - S.x, S.cam.ty - S.y) > 8) { S.cam.tx = S.x; S.cam.ty = S.y; } if (S.f > 0) S.towerChunk = G.ck(...G.chunkOf(S.x, S.y)); if (df) sfx('elevator'); if (m.ding) sfx('quest'); break; }
     case 'fx': if (m.kind === 'collect') { sfx('collect'); addFloat(m.x, 3, m.y, m.text, '#fde047'); burstWorld(m.x, m.y, '#ffd23f', 50, 2); burstWorld(m.x, m.y, '#fde68a', 25, 3); } else if (m.kind === 'pickup') addFloat(m.x, 1.5, m.y, m.text, '#fff27a'); break;
     case 'mapInfo': if (m.plot) { plotData = m; if (modalKind === 'plot') drawPlotMap(); break; } mapData = m; if (modalKind === 'base') drawLandMap(); break;
+    case 'mineV2State': case 'mineV2Dug': case 'mineV2Blasted': case 'mineV2No': case 'mineV2Fix': case 'mineV2Hurt': case 'mineV2Scanned': case 'mineV2Surge': case 'mineV2Stratum': case 'mineV2Sold': case 'mineV2Upgraded': case 'mineV2Teleport': case 'mineV2Refreshed': case 'mineV2Prestiged': case 'mineV2Left': mine2().onMessage(m); break;
     case 'mineState': { const nb = new Uint8Array(Uint8Array.from(atob(m.blocks), (c) => c.charCodeAt(0))); if (nb.length !== MW * MD * MH) resizeMine(Math.round(Math.sqrt(nb.length / MH))); if (nb.length !== MW * MD * MH) break; mineBlocks = nb; } rebuildMine(); mining.target = null; mining.pending = false; mining.opt = []; mining.inst = -1; break;
     case 'mineHit': {
       if (m.art !== undefined) {
@@ -4840,7 +4947,7 @@ function renderLineItems(now, t, dt) {
   let nearDrop = null, nearDock = null, belt = 0; const hear = (cur, x, z, extra) => { const g = audioFx.nearGain(Math.hypot(x - S.x, z - S.y)); return g > 0.01 && (!cur || g > cur.g) ? { g, x, z, ...extra } : cur; };
   for (const cv of S.chunks.values()) {
     if (!cv.vlines || !cv.vlines.length || !cv.foot || cv.near === false) continue;
-    if (S.me && S.me.padsProto && cv.owner && cv.owner.id === S.myId) continue;   // 🏭 Phase 6: real tower uses pad-built floors instead of legacy lines
+    if (padOwned(cv.owner)) continue;   // 🏭 Phase 6: real tower uses pad-built floors instead of legacy lines
     const inside = S.towerChunk === cv.k, dx = cv.foot.x0 + 12 - cam.x, dz = cv.foot.y0 + 12 - cam.z;
     if (!inside && dx * dx + dz * dz > LINE_VIS_DIST * LINE_VIS_DIST) continue;
     const [f0, f1] = cv.visibleFloors(), mine = cv.owner && cv.owner.id === S.myId, od = mine && S.me && S.me.boosts ? G.boostMult(Object.fromEntries(Object.keys(S.me.boosts).map((k) => [k, Infinity])), 'prod') : 1;
@@ -4985,20 +5092,21 @@ function juiceMe(me) {
 // =====================================================================
 const etaText = (s) => (s < 60 ? `${Math.ceil(s)}s` : s < 3600 ? `${Math.ceil(s / 60)}m` : s < 86400 ? `${(s / 3600).toFixed(1)}h` : `${(s / 86400).toFixed(1)}d`);
 function updateHUD() {
-  const me = S.me; if (!me) return;
+  const me = S.me; if (!me) return; document.body.classList.toggle('pad-player', !!me.pad);
   $('cash').title = '$' + Math.floor(me.cash).toLocaleString();
-  { const v = Math.floor(me.vault || 0), chip = $('chipVault'); if (chip) { chip.classList.toggle('hidden', !(v > 0)); if (v > 0) chip.textContent = `💰 $${fmt(v)} waiting in your Core`; } }
+  { const v = Math.floor(me.vault || 0), chip = $('chipVault'); if (chip) { chip.classList.toggle('hidden', !(v > 0)); if (v > 0) chip.textContent = `💰 $${fmt(v)} waiting in your ${me.pad ? 'Vault Bay' : 'Core'}`; } }
+  { const R = me.raid, full = !!(R && R.crates >= RAID.CRATE_MAX); expUI().badge(me); $('raidDot').classList.toggle('hidden', !full); $('travelDot').classList.toggle('hidden', !(full || (me.exp && me.exp.ready))); }   /* 🧭 FUN-I */
   { const prevCash = S.cashPrev; S.cashPrev = me.cash;   // the counter itself rolls in updateCommon
     if (prevCash !== undefined) { const d = me.cash - prevCash; if (d < -0.5) cashChip(-d, false); else if (d > Math.max(25, prevCash * 0.04)) cashChip(d, true); if (d > 0) cashPulse(d, me.income, (performance.now() - (S.cashPrevAt || 0)) / 1000); } S.cashPrevAt = performance.now(); } setText('income', '$' + fmt(me.income) + '/s'); setText('net', '$' + fmt(me.net));
   { const cap = G.maxFloorsFor(me.asc), row = $('nextFloorRow');
     if (row) { if (me.floors < cap) { const c = G.floorPrice(me, me.floors), have = 0, full = true; setText('nextFloor', `$${fmt(c)}${me.cash < c && me.income > 0 ? ' · ' + etaText((c - me.cash) / me.income) : ''}`); row.style.setProperty('--p', `${Math.round(Math.min(1, full ? me.cash / c : have / G.LINES.PER_FLOOR) * 100)}%`); row.classList.toggle('ready', full && me.cash >= c); setText('nextFloorLbl', full ? `🏗️ Floor ${me.floors + 1}` : `🔒 Floor ${me.floors + 1}`); row.title = full ? '' : `Complete floor ${me.floors}: every line needs a ${G.floorReqText(me.floors - 1)}`; } else { setText('nextFloor', 'Ascend!'); row.classList.add('ready'); setText('nextFloorLbl', '⭐ Set complete'); } } }
-  nextGoalHUD(me); juiceMe(me);   /* J5 floor built, J6 medals */
+  nextGoalHUD(me); discover().hud(me); juiceMe(me);   /* J5 floor built, J6 medals */
   setText('chipStars', `⭐ ${me.stars || 0}`); $('chipStars').classList.toggle('hidden', !(me.stars > 0) && !Object.keys(me.shop || {}).length);
   { const ts = me.towerStar; if (ts) { let sc = $('chipTowerStar'); if (!sc) { sc = el('span', { id: 'chipTowerStar', class: 'chip star-chip', onclick: () => openModal('tower') }); $('chipStars').parentElement.prepend(sc); }
     setText(sc, `${'★'.repeat(ts.s)}${'☆'.repeat(5 - ts.s)} ${ts.s}★`);
     const pt = ts.parts || [0, 0, 0, 0, 0];
     sc.title = `Tower Rating: ${ts.s}/5 ★ (${ts.score}/100)\nFloors ${pt[0]}/25 · Medals ${pt[1]}/25 · Ascensions ${pt[2]}/20 · Style & Modules ${pt[3]}/15 · Likes ${pt[4]}/15` + (ts.s < 5 ? `\nNext ★ at ${ts.next}/100` : '\nMaximum 5★ Landmark!'); } }
-  setText('chipRank', `⛏️ ${G.RANKS[me.mine.rank]}${me.mine.prestige ? ' P' + me.mine.prestige : ''} · +${Math.round((G.masteryMult(me.mine) - 1) * 100)}% tower`); $('chipRank').title = 'Mine Mastery: every mine rank and prestige boosts what your tower sells';
+  setText('chipRank', `⛏️ ${me.mine.v2 ? (me.mine.v2d || 0) + ' m' + (me.mine.v2pr ? ' P' + me.mine.v2pr : '') : G.RANKS[me.mine.rank] + (me.mine.prestige ? ' P' + me.mine.prestige : '')} · +${Math.round((G.masteryMult(me.mine) - 1) * 100)}% tower`); $('chipRank').title = 'Mine Mastery: the deeper you dig in the Mine, the more your tower sells for';
   { const r = me.pkr, ch = $('chipPkr'); if (ch) { const on = !!(r && (r.stars || r.end)); ch.classList.toggle('hidden', !on); if (on) setText(ch, `🏃 ⭐ ${r.stars} · +${Math.round((G.pkrTowerMult(me) - 1) * 100)}% tower`); } }
   { const bb = me.bsm && me.bsm.best || 0, ch = $('chipBsm'); if (ch) { ch.classList.toggle('hidden', !bb); setText(ch, `🔫 B${bb} · +${Math.round((G.bsmTowerMult(me) - 1) * 100)}% tower`); } }
   $('lvlBadge').textContent = me.level; $('xpFill').style.width = `${Math.min(100, (me.xp / me.xpNext) * 100)}%`; $('xpText').textContent = `Level ${me.level} · ${fmt(me.xp)} / ${fmt(me.xpNext)} XP`;
@@ -5038,7 +5146,7 @@ function updateHUD() {
 }
 $('boostChips').addEventListener('click', (e) => { if (e.target.closest('[data-boosts]')) openModal('boosts'); });
 $('mpSell').onclick = () => send({ t: 'mineSell' });
-$('chipVault').onclick = () => { if (S.inMine) send({ t: 'leaveMine' }); else send({ t: 'travel', to: 'home' }); toast('💰 Walk up to the Tower Core in the middle of your ground floor and press F to collect.', 'info'); };
+$('chipVault').onclick = () => { if (S.inMine) send({ t: 'leaveMine' }); else send({ t: 'travel', to: 'home' }); toast(S.me && S.me.pad ? '💰 Walk over the gold Vault Bay by your front door on Floor 1 to collect.' : '💰 Walk up to the Tower Core in the middle of your ground floor and press F to collect.', 'info'); };
 $('nextFloorRow').onclick = () => openModal('tower');
 /* 🎯 Next goal (R8): the cheapest thing left to buy in your tower (a machine level, an Ore Upgrader, a new line or the next floor)
    and how long until you can afford it. The pick walks every machine, so it is redone every 2 s; the ETA updates every HUD tick. */
@@ -5248,7 +5356,7 @@ function freightCard(job) {
     };
     card.append(note(rateLine),
       el('div', { class: 'routes' }, route(job.local, fc?.local), route(job.summit, fc?.summit)),
-      fc?.boostSplit ? el('div', { class: 'fr-warn' }, '⚡ A production boost expires during this route — estimates split at expiry.') : null,
+      fc?.boostSplit ? el('div', { class: 'fr-warn' }, '⚡ A production boost expires during this route — estimates split at expiry.') : '',   /* FUN-F: DOM append() prints null as text */
       note('Starting locks the server\'s load. Upgrading before starting also raises the target; upgrade after starting to beat Summit. Stay online and finish before ascending. One departure every 10 min.'));
     return card;
   }
@@ -5405,7 +5513,7 @@ function updateVisitorBar(c, tcH) {
     tipped ? '💡 Tipped ✓' : (tipsLeft > 0 ? `💡 Tip Tower (+25%)` : '💡 0 tips left'));
   bar.replaceChildren(
     el('div', { class: 'vb-info' }, el('span', { class: 'vb-name', style: o.color ? `color:${o.color}` : '' }, `🏙️ ${o.name}'s Tower`, el('span', { class: 'vb-stars', title: `Tower Rating: ${oStar}/5 ★` }, `${'★'.repeat(oStar)} ${oStar}★`)), el('span', { class: 'small muted' }, wLikes ? `❤️ ${wLikes} this week · ${likes} total` : `❤️ ${likes} total`)),
-    el('div', { class: 'vb-acts' }, likeBtn, tipBtn)
+    el('div', { class: 'vb-acts' }, likeBtn, tipBtn, el('button', { class: 'btn small-btn', title: 'Jump to another tower you have not liked yet', onclick: () => { sfx('click'); send({ t: 'visitRandom' }); } }, '🎲 Next'))
   );
 }
 function totwCard() {
@@ -5428,6 +5536,43 @@ function totwCard() {
         el('div', { class: 't' }, '🏆 Tower of the Week · ', el('span', { style: w.color ? `color:${w.color}` : '' }, `${w.name}'s Tower`)),
         el('div', { class: 'small muted' }, sub)),
       el('button', { class: 'btn primary', onclick: () => { sfx('click'); send({ t: 'visitTotw' }); closeModal(); } }, '🚀 Visit')));
+  card.append(el('div', { class: 'totw-row small muted' }, el('span', {}, `Top 5 (${G.SOCIAL.totwMin}+ likes) win keys every Monday, #1 a Legendary. Liked the winner? +💎 Rare key.`),
+    el('button', { class: 'btn small-btn', onclick: () => { sfx('click'); send({ t: 'visitRandom' }); closeModal(); } }, '🎲 Find a tower to like')));
+  return card;
+}
+
+// ===== 🤝 FUN-E: Co-Op Contract card (Fast Travel + Ranks): progress comes from play on the server (G.SOCIAL.coopPts)
+function coopCard() {
+  if (!S.empire || Date.now() - (S.empire._at || 0) > 8000) {
+    if (!S.coopAsk || Date.now() - S.coopAsk > 3000) { S.coopAsk = Date.now(); send({ t: 'empireState' }); send({ t: 'coopList' }); }
+  }
+  const card = el('div', { class: 'card totw-card coop-card' }), E = S.empire, c = E && E.coop, T = (globalThis.EMPIRE && globalThis.EMPIRE.COOP_TIERS) || {};
+  card.append(el('div', { class: 't' }, '🤝 Co-Op Contract'));
+  if (!E) { card.append(el('div', { class: 'small muted' }, 'Loading…')); return card; }
+  const rw = (r) => `${r.keys}× ${(G.CRATES[r.keyKind] || {}).name || r.keyKind} key · ${r.dust} Dust${r.stars ? ` · ⭐ ${r.stars}` : ''}`;
+  const open = c && (!c.expired || c.milestones.some((m) => m.unlocked && !m.claimed));
+  if (open) {
+    const left = Math.max(0, c.expiresAt - Date.now()), h = Math.floor(left / 3600000), mi = Math.floor((left % 3600000) / 60000), pct = Math.min(100, Math.round((c.progress / c.goal) * 100));
+    card.append(
+      el('div', { class: 'small' }, `${(T[c.tier] || {}).name || c.tier} · ${G.fmt(c.progress)} / ${G.fmt(c.goal)} pts (${pct}%) · ${c.expired ? 'ended' : `${h}h ${mi}m left`}${c.solo ? '' : ` · code ${c.code}`}`),
+      el('div', { class: 'coop-bar' }, el('div', { style: `width:${pct}%` })),
+      el('div', { class: 'small muted' }, c.members.map((m) => `${m.name} ${G.fmt(m.contributed)}`).join(' · ') + (c.solo ? '' : ` · ${c.members.length}/${c.maxPlayers} players`)),
+      el('div', { class: 'coop-ms' }, ...c.milestones.map((m, i) => el('button', { class: 'btn small-btn' + (m.unlocked && !m.claimed ? ' primary' : ''), disabled: !m.unlocked || m.claimed, title: rw(m.rewards),
+        onclick: () => { sfx('click'); send({ t: 'coopClaim', tierIdx: i }); } }, m.claimed ? `✓ ${i + 1}` : m.unlocked ? `🎁 Claim ${i + 1}` : `🔒 ${G.fmt(m.target)}: ${rw(m.rewards)}`))),
+      el('div', { class: 'small muted' }, `Every mode counts: mining, Basement kills, floors, upgrades, Sky Climbs, dailies.${c.solo ? '' : ` x${G.SOCIAL.coopTogether} points while a crewmate is online.`}`),
+      el('button', { class: 'btn small-btn', onclick: () => { if (confirm('Leave this contract? Its progress stays with the crew.')) { sfx('click'); send({ t: 'coopLeave' }); } } }, 'Leave'));
+    return card;
+  }
+  const code = el('input', { class: 'coop-code', maxlength: 8, placeholder: 'CODE', value: S.coopCode || '', oninput: (e) => { S.coopCode = e.target.value; } });
+  card.append(
+    el('div', { class: 'small muted' }, `A 24 h goal you fill by playing ANY mode (mining, Basement, floors, upgrades, climbs, dailies). Crew contracts take up to 4 players, pay more and give x${G.SOCIAL.coopTogether} points while a crewmate is online.`),
+    el('div', { class: 'coop-ms' }, ...['solo', 'bronze', 'silver', 'gold'].map((t) => el('button', { class: 'btn small-btn' + (t === 'bronze' ? ' primary' : ''), title: T[t] ? `Goal ${G.fmt(T[t].goal)} pts · last reward: ${rw(T[t].milestones[2].rewards)}` : '',
+      onclick: () => { sfx('click'); send({ t: 'coopCreate', tier: t }); } }, t === 'solo' ? 'Solo' : `👥 ${t[0].toUpperCase() + t.slice(1)} Crew`))),
+    el('div', { class: 'coop-ms' }, code, el('button', { class: 'btn small-btn', onclick: () => { const v = code.value.trim(); if (v) { sfx('click'); send({ t: 'coopJoin', code: v }); } } }, 'Join by code')));
+  const list = S.coopList || [];
+  if (list.length) card.append(el('div', { class: 'small' }, 'Open crews:'), ...list.map((o) => el('div', { class: 'totw-row small' },
+    el('span', {}, `${o.name} · host ${o.host} · ${o.n}/${o.max} · ${Math.round((o.progress / o.goal) * 100)}%`),
+    el('button', { class: 'btn small-btn primary', onclick: () => { sfx('click'); send({ t: 'coopJoin', code: o.code }); } }, 'Join'))));
   return card;
 }
 // ===== 📰 Live Comedic Server News Ticker (B28) =====
@@ -5502,7 +5647,7 @@ function buildDroneMesh() {
   const hit = new THREE.Mesh(new THREE.SphereGeometry(1.45, 10, 8), new THREE.MeshBasicMaterial({ visible: false }));
   const rotors = [];
   for (const [rx, rz] of [[-0.68, -0.52], [0.68, -0.52], [-0.68, 0.52], [0.68, 0.52]]) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 0.08), std('#334155', { metal: 0.8 })); arm.position.set(rx * 0.72, 0.14, rz * 0.72);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 0.08), std('#334155', { metal: 0.8 })); arm.position.set(rx * 0.72, 0.16, rz * 0.72);   /* FUN-C: arm top was flush with the body top (z-fight) */
     const rot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.03, 12), glow('#bae6fd', 1.2)); rot.position.set(rx, 0.22, rz);
     g.add(arm, rot); rotors.push(rot);
   }
@@ -5577,7 +5722,7 @@ function renderRanks(body) {
   const lb = S.lb; if (!lb || lb.lite) { body.append(el('div', { class: 'small muted' }, 'Loading…')); return; }
   const cur = LB_TABS[ranksTab || lbTab] ? ranksTab || lbTab : 'top', T = LB_TABS[cur] || LB_TABS.top, list = lbList(lb, cur), myName = S.me && S.me.name;
   body.append(el('div', { class: 'lbtabs' }, ...Object.entries(LB_TABS).map(([k, X]) => el('button', { class: 'lbtab' + (cur === k ? ' on' : ''), onclick: () => { ranksTab = k; sfx('click'); renderModal(); } }, `${X.icon} ${X.title}`))),
-    totwCard(),
+    totwCard(), coopCard(),
     el('h2', {}, `${T.icon} Top ${T.title}`), el('div', { class: 'small muted' }, `Ranked by ${T.by} · 🟢 ${lb.online} online · ${lb.total} players`));
   if (!list.length) { body.append(el('div', { class: 'notice' }, 'Nobody on this board yet. Be the first!')); return; }
   const tb = el('table', { class: 'lbtable' }), cols = T.full ? LB_INFO_COLS.map(([h, f]) => [h, (r) => (lbInfo(r.n) ? f(lbInfo(r.n)) : '—')]) : T.cols;
@@ -5612,17 +5757,17 @@ function addFloat(x, h, y, text, color) { const d = document.createElement('div'
 // Modals
 // =====================================================================
 let modalKind = null, welcomeData = null, configTarget = null, mapData = null;
-const LIVE_MODALS = ['pkr', 'raid', 'armory', 'prestige', 'works', 'enchants', 'base', 'travel', 'profile', 'tower', 'config', 'lines', 'medals', 'style'];
+const LIVE_MODALS = ['pkr', 'raid', 'exped', 'armory', 'prestige', 'works', 'enchants', 'base', 'travel', 'profile', 'tower', 'config', 'lines', 'medals', 'style'];
 const feedbackDraft = { cat: 'idea', text: '' };
 const ODDS_OPEN = new Set();   /* which crate odds lists are open (survives the menu re-rendering) */
 let armoryTab = 'guns', workshopTab = 'ench', profileTab = 'daily', guildForm = { name: '', tag: '' };
 // menu hotkeys (used inside menus too: same key closes, another key switches)
 // ---------- Hotkeys: ONE table drives the keys, the toolbar badges, the Menu key list and the help ----------
 // Menus are letters (mostly their first letter), places are numbers 1-5 (in the Basement Q / E switch guns), Tab = leaderboard, M = map.
-const KEY_MODAL = { j: 'goals', b: 'lines', v: 'tower', k: 'prestige', c: 'crates', g: 'style', p: 'profile', o: 'guild', l: 'works', tab: 'ranks' };
+const KEY_MODAL = { j: 'goals', b: 'lines', v: 'tower', k: 'prestige', c: 'crates', g: 'style', p: 'profile', o: 'guild', l: 'works', y: 'links', tab: 'ranks' };
 const TRAVEL_KEYS = { '1': 'home', '2': 'mine', '3': 'basement', '4': 'purr', '5': 'capital', '8': 'pkr' };
 const KEY_GROUPS = [
-  ['📋 Menus', [['J', '📜 Goals (objective & daily quests)'], ['B', '🛒 Lines'], ['V', '🏙️ Tower & medals'], ['K', '🌟 Perks (Prestige Shop)'], ['C', '🎁 Crates & boosts'], ['G', '🧍 Style'], ['P', '⭐ Profile & quests'], ['O', '🛡️ Guild'], ['L', '🏛️ Great Works'], ['Tab', '🏆 Leaderboard'], ['M', '🌍 World map'], ['Esc', 'close a menu']]],
+  ['📋 Menus', [['J', '📜 Goals (objective & daily quests)'], ['B', '🛒 Lines'], ['V', '🏙️ Tower & medals'], ['K', '🌟 Perks (Prestige Shop)'], ['C', '🎁 Crates & boosts'], ['G', '🧍 Style'], ['P', '⭐ Profile & quests'], ['O', '🛡️ Guild'], ['L', '🏛️ Great Works'], ['Y', '🔗 Links: what every mode gives you'], ['Tab', '🏆 Leaderboard'], ['M', '🌍 World map'], ['Esc', 'close a menu']]],
   ['🧭 Go to', [['1 · H', '🏠 Your tower'], ['2', '⛏️ Mine'], ['3', '🔫 Basement'], ['4', '🐱 Purr Tycoon'], ['5', '👑 Capital'], ['8', '🏃 Parkour']]],
   ['🎮 Play', [['WASD', 'walk'], ['Shift', 'sprint'], ['Space', 'jump (twice: ragdoll)'], ['F', 'use / collect / hit the boss'], ['R', 'dodge-roll · mine: back to the top'], ['U · Shift+U', 'upgrade machine · max'], ['Q / E', 'turn · Basement: switch gun'], ['T', 'auto-fire / mine / tap'], ['C', 'Basement: slide'], ['PgUp · PgDn', 'tower floor up / down'], ['Enter', 'chat (/g = guild)'], ['F5 · wheel', '📷 third person'], ['N', '🎥 free camera'], ['Right mouse', 'free the cursor']]],
 ];
@@ -5637,6 +5782,7 @@ function uiRemember() {
 }
 function openModal(kind, arg) {
   if (S.mustRename && kind !== 'forceRename') return;
+  if (kind === 'lines' && S.me && S.me.pad) kind = 'tower';   /* pad towers have no conveyor lines */
   if (modalKind === 'reccode' && kind !== 'reccode' && S.recCode) S.recPending = true;   /* 🔑 another menu pushed the unsaved code away: show it again after */
   const box = document.querySelector('#modal .modal-box'), switching = kind !== modalKind; if (modalKind && switching) modalScroll[modalKind] = box.scrollTop; if (kind === 'project') kind = 'works'; unlockLook(); if (!modalKind) sfx('open'); if (kind === 'lines' && modalKind !== 'lines') linesFloor = null; modalKind = kind; configTarget = arg || null; $('modal').classList.remove('hidden'); document.querySelector('#modal .close')?.classList.toggle('hidden', !!S.mustRename); renderModal(); if (switching) box.scrollTop = modalScroll[kind] || 0; if (kind === 'base') requestMap(); }
 function closeModal() { if (S.mustRename) return; if (modalKind === 'reccode' && S.recCode) toast('🔑 Didn’t save your recovery code? Your Base → Account security → "Show my new code again".', 'info'); if (modalKind) { sfx('close'); modalScroll[modalKind] = document.querySelector('#modal .modal-box').scrollTop; } modalKind = null; document.querySelector('#modal .close')?.classList.remove('hidden'); $('modal').classList.add('hidden'); }
@@ -5656,7 +5802,7 @@ addEventListener('pointerup', () => { if (!modalPress) return; modalPress = fals
 function liveRefresh() {
   if (!modalKind) { livePending = false; return; }
   const now = performance.now();
-  if (modalPress || now - liveAt < 650 || now - modalScrollAt < 900) { if (!livePending) { livePending = true; setTimeout(() => { livePending = false; liveRefresh(); }, 700); } return; }
+  if (modalPress || now - liveAt < 650 || now - modalScrollAt < 900 || (document.activeElement && document.activeElement.classList.contains('coop-code'))) {   /* 🤝 FUN-E: not while typing a Co-Op code */ if (!livePending) { livePending = true; setTimeout(() => { livePending = false; liveRefresh(); }, 700); } return; }
   liveAt = now; livePending = false; renderModal();
 }
 document.querySelector('#modal .close').onclick = closeModal;
@@ -5674,6 +5820,7 @@ function worksShareSlider(me) {
   return el('div', { class: 'card share-card' }, el('div', { class: 't' }, '⚖️ Where your profit goes'), lab, input, est);
 }
 let _purr = null; const purrMode = () => _purr || (_purr = createPurrMode({ S, send, fmt, toast, sfx, music, store, audio }));   /* 🐱 Purr Tycoon */
+let _linksUI = null; const linksUI = () => _linksUI || (_linksUI = createLinksUI({ send, el, fmt, renderModal, closeModal, action, modalKind: () => modalKind }));   /* 🔗 FUN-B */
 let _codexUI = null; const codexUI = () => _codexUI || (_codexUI = createCodexUI({ S, send, el, fmt, toast, sfx, renderModal, modalKind: () => modalKind }));   /* 📖 F2 */
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -6627,7 +6774,7 @@ function renderStats(body, me) {
     ['⏱️ Time', [['Played', H(st.playtime)], ['In towers', H(n('secTower'))], ['Outdoors', H(n('secOutside'))], ['In the mine', H(n('secMine'))], ['Logins', n('logins')], ['Days played', n('daysPlayed')], ['Best login streak', n('bestStreak')], ['Current streak', me.streak || 0], ['Account age', st.created ? etaText((Date.now() - st.created) / 1000) : '-']]],
     ['💰 Economy', [['Earned in total', money(me.net)], ['Cash now', money(me.cash)], ['Spent on upgrades & more', money(n('cashSpent'))], ['Earned while away', money(n('offlineCash'))], ['Vault collections', n('vaultCollects')], ['Collected from the vault', money(n('vaultCash'))], ['Trader deals', n('tradesMade')], ['Star Ore caught', n('starOre')], ['Cash from meteors', money(n('meteorCash'))], ['Income now', money(me.income) + '/s']]],
     ['🏙️ Tower', [['Floors now', me.floors], ['Floors built (all time)', n('floorsBuilt')], ['Ascensions', me.asc || 0], ['Climb', G.gateText(G.climbOf(me))], ['Lines bought', n('linesBought')], ['Upgrade levels bought', n('upgradesBought')], ['Ore Upgraders added', n('upgradersAdded')], ['✨ Shinies found', n('shiniesFound')], ['🎩 VIPs welcomed', n('vipsMet')], ['Core Overdrives', n('coreOverdrives')], ['Ore shipped', fmt(st.produced)], ['Ore sold', fmt(st.sold)], ['Boosted / gilded ore', fmt(st.boosted)], ['Floor Medals', me.medalN || 0], ['Elevator rides', n('elevatorRides')]]],
-    ['⛏️ Mine', [['Rank', G.RANKS[M.rank] + (M.prestige ? ` · P${M.prestige}` : '')], ['Mining level', G.skillLevel(M.xp || 0)], ['Mine trips', n('mineTrips')], ['Blocks mined', fmt(n('blocksMined'))], ...G.BLOCKS.map((b, i) => (b && n('mined_' + i) ? [`  ${b.name}`, fmt(n('mined_' + i))] : null)).filter(Boolean), ['Lucky Blocks opened', st.lucky || 0], ['Reached the bottom', n('bedrockReached')], ['Shards earned', fmt(n('shardsEarned'))], ['Shards spent', fmt(n('shardsSpent'))], ['Shards now', fmt(M.shards || 0)], ['Rank-ups', n('rankUps')], ['Prestiges', M.prestige || 0], ['Enchant levels bought', n('enchantsBought')], ['Backpack upgrades', n('backpackUpgrades')], ['Backpacks sold', n('backpackSales')], ['Pickaxe', G.PICKAXES[me.pick].name], ['Best combo', n('bestCombo')], ['Quakes', n('proc_quake')], ['Ore Beams', n('proc_beam')], ['Meteors', n('proc_meteor')], ['Shard Pouches', n('pouches')], ['Keysmith keys', n('keysmithKeys')], ['Bombs thrown', n('bombsThrown')], ['Shards from the Ghost Miner', fmt(n('ghostShards'))], ['Mine Contracts', n('mineContracts')], ['Ore Rushes', n('oreRushes')]]],
+    ['⛏️ Mine', [...(M.v2 ? [['Deepest', `${M.v2d || 0} m`], ['Core Prestige', M.v2pr || 0], ['Contracts done', n('mineContracts')], ['Supply Crates opened', n('treasures')]] : [['Rank', G.RANKS[M.rank] + (M.prestige ? ` · P${M.prestige}` : '')]]), ['Mining level', G.skillLevel(M.xp || 0)], ['Mine trips', n('mineTrips')], ['Blocks mined', fmt(n('blocksMined'))], ...G.BLOCKS.map((b, i) => (b && n('mined_' + i) ? [`  ${b.name}`, fmt(n('mined_' + i))] : null)).filter(Boolean), ['Lucky Blocks opened', st.lucky || 0], ['Reached the bottom', n('bedrockReached')], ['Shards earned', fmt(n('shardsEarned'))], ['Shards spent', fmt(n('shardsSpent'))], ['Shards now', fmt(M.shards || 0)], ['Rank-ups', n('rankUps')], ['Prestiges', M.prestige || 0], ['Enchant levels bought', n('enchantsBought')], ['Backpack upgrades', n('backpackUpgrades')], ['Backpacks sold', n('backpackSales')], ['Pickaxe', G.PICKAXES[me.pick].name], ['Best combo', n('bestCombo')], ['Quakes', n('proc_quake')], ['Ore Beams', n('proc_beam')], ['Meteors', n('proc_meteor')], ['Shard Pouches', n('pouches')], ['Keysmith keys', n('keysmithKeys')], ['Bombs thrown', n('bombsThrown')], ['Shards from the Ghost Miner', fmt(n('ghostShards'))], ['Mine Contracts', n('mineContracts')], ['Ore Rushes', n('oreRushes')]]],
     ['🎁 Crates & cosmetics', [['Crates opened', st.crates || 0], ...Object.keys(G.CRATES).map((k) => [`  ${G.CRATES[k].name}s`, n('crates_' + k)]), ...Object.keys(G.CRATES).map((k) => [`${G.CRATES[k].icon} keys earned`, n('keys_' + k)]), ['Keys caught in Key Fall', n('keysCaught')], ['Cosmetics unboxed', n('cosUnboxed')], ...G.RARITY_ORDER.map((r) => [`  ${G.COS_RARITY[r].name}`, n('cos_' + r)]), ['Character cosmetics owned', `${cosOwn} / ${G.COS_LIST.filter((x) => G.PLAYER_SLOTS.includes(x.slot)).length}`], ['Tower cosmetics owned', `${tOwn} / ${G.COS_LIST.filter((x) => G.TOWER_SLOTS.includes(x.slot)).length}`], ['Tower cosmetics bought', n('towerCosBought')], ['Outfit changes', n('outfitChanges')], ['Look changes', n('lookChanges')]]],
     ['🌍 World', [['Distance walked', `${(n('distance') / 1000).toFixed(2)} km`], ['Jumps', n('jumps')], ['Ragdolls', n('ragdolls')], ['Fast travels', n('travels')], ['Basement kills', n('bsmKills')], ['Basement floors cleared', n('bsmFloors')], ['Deepest floor', 'B' + n('bsmBest')], ['Knocked out', n('bsmDeaths')], ['Shots fired', n('bsmShots')], ['Scrap earned', fmt(n('bsmScrap'))], ['Furnace Wardens', n('bsmWardens')], ['Bounties done', n('bsmBounties')], ['Boss swings', n('bossSwings')], ['Dodge rolls', n('dodgeRolls')], ['Perfect dodges', n('perfectDodges')], ['Best boss combo', n('bossBestCombo')], ['Weak-point hits', n('bossWeakHits')], ['Boss hits taken', n('bossHitsTaken')], ['Boss damage', fmt(st.bossDmg || 0)], ['Bosses defeated', st.bossKills || 0]]],
     ['⭐ Progress & social', [['Level', me.level], ['Prestige Stars now', me.stars || 0], ['Stars earned', n('starsEarned')], ['Stars spent', n('starsSpent')], ['Story quests done', me.quest || 0], ['Chat messages', n('chatMessages')], ['Guilds joined', n('guildsJoined')], ['Feedback sent', n('feedbackSent')]]],
@@ -6663,7 +6810,7 @@ function renderModal() {
         card('🏙️ Your tower', `Every floor holds 10 conveyor lines (Dropper → conveyors → Export Dock). Buy and upgrade them at the consoles or in Lines (B). Finish a floor to build the next: each one drops ore ${G.ORE_STEP}x richer. Top out the set and Ascend for ⭐ Stars.`),
         card('🌟 Perks & medals', 'Spend ⭐ Stars on permanent perks (K). Fully upgraded floors earn medals (V → Medals): each one is +0.5% ore value forever.'),
         card('⚡ Tower Core', 'The reactor on your ground floor stores what you earn offline (F to collect). Its Overdrive lever doubles your tower for 2 minutes.'),
-        card('⛏️ Mine (2)', 'Mine blocks for 💠 Shards, rank A → Z, prestige for 🔶 tokens and perks. Your mine starts 12 × 12 and grows as you rank up and prestige. Mine Mastery raises what your tower sells, forever.'),
+        card('⛏️ Mine (2)', S.me && S.me.mine && !S.me.mine.v2 ? 'Mine blocks for 💠 Shards, rank A → Z, prestige for 🔶 tokens and perks. Mine Mastery raises what your tower sells, forever.' : 'Dig down through 8 strata, fill your pack with ore, press R to go up, sell it for 💠 Shards and buy better gear. At 400 m the Core Heart opens Core Prestige. Every 16 m of depth makes your tower sell for more, forever.'),
         card('🔫 Basement (3)', 'A shooter under your tower: 10 zones with their own enemies and a unique boss every 10th floor. Clear floors for 🔩 Scrap to unlock and upgrade 12 guns, rank them up with kills and unlock variants from bosses. Your deepest floor boosts your tower.'),
         card('🏃 Parkour (8)', 'Run 40 courses in 5 worlds (3 ⭐ each: finish, beat the star time, find the 3 💎 gems), race the time trials for medals and climb the Endless Spire. Beat levels to learn moves (double jump, wall jump, dash, glide, grapple); spend 🪙 Run Coins on upgrades and parkour-only cosmetics. Stars, medals and your Spire height lift your tower sales.'),
         card('🏡 Your plot', 'Towers stand in blocks of 4 between streets. Move yours any time (free, every 10 minutes): Menu → Account → Move my tower.'),
@@ -6813,15 +6960,20 @@ function renderModal() {
     return;
   }
   if (!me) return;
+  if (K === 'mine2') {   /* ⛏️ the Mine's outpost shops (public/mine.js panel) */
+    const c = S.mine2Note; if (c) { body.append(el('div', { class: 'card m2-core ready' }, el('div', { class: 't' }, '⛏️ The Mine was rebuilt: dig deeper!'), el('div', { class: 'small' }, `Your old progress came with you: you start at ${c.depth} m with the gear for it${c.prestige ? `, Core Prestige ${c.prestige}` : ''}${c.tokens ? ` and 🔶 ${fmt(c.tokens)} Core Tokens for Talents` : ''}. Your Shards and your tower bonus are unchanged.${c.back > 0 ? ` Your old backpack was sold for 💠 ${fmt(c.back)}.` : ''}`), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { S.mine2Note = null; closeModal(); } }, 'Start digging')))); }
+    mine2().panel(body, mine2Tab, (t) => { mine2Tab = t; S.mine2Note = null; renderModal(); sfx('click'); }); boxEl.scrollTop = scroll; return;
+  }
   if (K === 'prestige') {
     // 🌟 Perks: permanent upgrades for every mode, each paid with that mode's prestige currency
     if (prestigeTab === 'prison') prestigeTab = 'mine';
     const b = me.bsm || {}, M = me.mine;
     const TABS = {
-      tower: { label: '🏙️ Tower', cur: '⭐', curName: 'Prestige Stars', have: me.stars || 0, how: `Earn ⭐ by Ascending your tower (Ascend now: ⭐ ${ascPreview(me).total} incl. run bonus).`, list: G.PRESTIGE_SHOP.map((d) => ({ ...d, lv: G.shopLv(me, d.id), text: d.desc(G.shopLv(me, d.id)) })), buy: (d) => send({ t: 'buyPerk', id: d.id }) },
+      tower: { label: '🏙️ Tower', cur: '⭐', curName: 'Prestige Stars', have: me.stars || 0, how: me.pad ? 'Earn ⭐ the first time you reach Floor 50, 100, 150…' : `Earn ⭐ by Ascending your tower (Ascend now: ⭐ ${ascPreview(me).total} incl. run bonus).`, list: G.PRESTIGE_SHOP.filter((d) => !me.pad || G.padPerkOk(d.id)).map((d) => ({ ...d, lv: G.shopLv(me, d.id), text: ((me.pad && G.PAD_PERKS[d.id]) || d.desc)(G.shopLv(me, d.id)) })), buy: (d) => send({ t: 'buyPerk', id: d.id }) },
       mine: { label: '⛏️ Mine', cur: '🔶', curName: 'Prison Tokens', have: M.ptok || 0, how: `Earn 🔶 by prestiging your mine at rank Z (you're at ${G.RANKS[M.rank]}${M.prestige ? ' · P' + M.prestige : ''}).`, list: G.PRISON_SHOP.map((d) => ({ ...d, lv: G.prisonLv(me, d.id), text: d.desc(G.prisonLv(me, d.id)) })), buy: (d) => send({ t: 'buyPrisonPerk', id: d.id }) },
       bsm: { label: '🔫 Basement', cur: '🔥', curName: 'Boss Cores', have: b.cores || 0, how: `Earn 🔥 ${G.BSM_CORES.n} for every new ${G.BSM_CORES.every}-floor record (B5, B10, B15...; your best is B${b.best || 0}).`, list: G.BSM_SHOP.map((d) => ({ ...d, lv: G.bsmLv(b, d.id), text: d.desc(G.bsmLv(b, d.id)) })), buy: (d) => send({ t: 'buyBsmPerk', id: d.id }) },
     };
+    if (M.v2) delete TABS.mine;   /* the new Mine sells its upgrades at its own outpost */
     if (!TABS[prestigeTab]) prestigeTab = 'tower';
     body.append(navTabs('prestige', [['tower', '🏙️ Tower'], ['prestige', '🌟 Perks'], ['goals', '📜 Goals'], ['profile', '⭐ Profile']]));
     body.append(el('div', { class: 'slot-tabs prog-subtabs' }, ...Object.entries(TABS).map(([k, T]) => {
@@ -6942,13 +7094,14 @@ function renderModal() {
     body.append(el('div', { class: 'btnrow' }, el('button', { class: 'btn danger', onclick: () => { send({ t: 'logout', token: sess.get('ct3_token') }); sess.del('ct3_token'); store.del('ct3_guest_token'); location.reload(); } }, '⎋ Log out')));
     refreshBaseText(); drawLandMap();
   } else if (K === 'travel') {
-    body.append(el('h2', {}, '🗺️ Fast Travel'), el('div', { class: 'small muted' }, 'Go anywhere in one click. The number keys do the same from anywhere.'), totwCard());
+    body.append(el('h2', {}, '🗺️ Fast Travel'), el('div', { class: 'small muted' }, 'Go anywhere in one click. The number keys do the same from anywhere.'), totwCard(), coopCard());
     const grid = el('div', { class: 'grid' }), place = (key, t, txt, a, btn = 'Go') => el('div', { class: 'card' }, el('div', { class: 't' }, `${t} `, el('kbd', {}, key)), el('div', { class: 'small muted' }, txt),
       el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { closeModal(); action(a); } }, btn)));
-    grid.append(place('2', '⛏️ Mine', `Your private mine: ${G.RANKS[me.mine.rank]} rank, ${G.mineSize ? G.mineSize(me.mine) + ' × ' + G.mineSize(me.mine) : ''} blocks`, 'mine'),
+    grid.append(place('2', '⛏️ Mine', me.mine.v2 ? `Dig deeper, sell ore, upgrade. Your best: ${me.mine.v2d || 0} m` : `Your private mine: ${G.RANKS[me.mine.rank]} rank, ${G.mineSize ? G.mineSize(me.mine) + ' × ' + G.mineSize(me.mine) : ''} blocks`, 'mine'),
       place('3', '🔫 Basement', `The shooter under your tower: floor B${(me.bsm && me.bsm.cur) || 1}, best B${(me.bsm && me.bsm.best) || 0}`, 'basement'),
       place('8', '🏃 Parkour', `Courses, time trials and the Endless Spire: ⭐ ${(me.pkr && me.pkr.stars) || 0} / 120 stars`, 'pkr'),
-      place('4', '🐱 Purr Tycoon', 'Pet the cat, adopt units, catch Golden Laser Dots: a cosy clicker panel', 'purr', 'Open'));
+      place('4', '🐱 Purr Tycoon', 'Pet the cat, adopt units, catch Golden Laser Dots: a cosy clicker panel', 'purr', 'Open'),
+      el('div', { class: 'card' }, el('div', { class: 't' }, '🗺️ Expeditions'), el('div', { class: 'small muted' }, expUI().label(me)), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => openModal('exped') }, me.exp && me.exp.ready ? '🎁 Claim' : 'Open'))));   /* 🧭 FUN-I */
     grid.prepend(el('div', { class: 'card' }, el('div', { class: 't' }, '🏠 Home ', el('kbd', {}, '1')), el('div', { class: 'small muted' }, 'Your tower'), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { send({ t: 'travel', to: 'home' }); closeModal(); } }, 'Go'))),
       el('div', { class: 'card' }, el('div', { class: 't' }, `👑 ${G.districtName(0)} `, el('kbd', {}, '5')), el('div', { class: 'small muted' }, 'Great Works, the World Boss and everyone else'), el('div', { class: 'btnrow' }, el('button', { class: 'btn primary', onclick: () => { send({ t: 'travel', to: 0 }); closeModal(); } }, 'Travel'))));
     body.append(grid);
@@ -7146,6 +7299,10 @@ function renderModal() {
     }
   } else if (K === 'ranks') {
     renderRanks(body);
+  } else if (K === 'exped') {
+    expUI().renderModal(body, me);   /* 🧭 public/expeditions.js (FUN-I) */
+  } else if (K === 'links') {
+    linksUI().renderModal(body, me);   /* 🔗 public/links.js (FUN-B) */
   } else if (K === 'codex') {
     codexUI().renderModal(body, me, navTabs);   /* 📖 public/codex.js (F2) */
   } else if (K === 'medals') {
@@ -7169,53 +7326,58 @@ function renderModal() {
     const asc = me.asc || 0, cap = G.maxFloorsFor(asc), set = G.ERA_SETS[Math.min(asc, G.ERA_SETS.length - 1)], inSet = G.floorsInSet(me), pct = Math.min(100, (inSet / cap) * 100);
     body.append(
       navTabs('tower', [['tower', '🏙️ Tower'], ['prestige', '🌟 Perks'], ['goals', '📜 Goals'], ['profile', '⭐ Profile']]),
-      el('div', { class: 'slot-tabs prog-subtabs' },
+      me.pad ? el('span') : el('div', { class: 'slot-tabs prog-subtabs' },
         ...[['tower', '🏙️ Overview'], ['medals', '🏅 Medals'], ['codex', '📖 Ore Codex']].map(([k, lbl]) => el('button', { class: 'lbtab' + (k === 'tower' ? ' on' : ''), onclick: () => { openModal(k); sfx('click'); } }, lbl))),
       el('div', { class: 'prog-kpis' },
         el('div', { class: 'kpi' }, el('span', { class: 'small muted' }, 'Floors'), el('b', {}, `${me.floors} / ${cap}`), el('span', { class: 'small muted' }, `${fmt(G.floorsBuiltOf(me))} all-time`)),
-        el('div', { class: 'kpi' }, el('span', { class: 'small muted' }, 'Ascension'), el('b', {}, `${asc} · ${set.name}`), el('span', { class: 'small muted' }, `+${Math.round((G.ascSellMult(asc) - 1) * 100)}% value`)),
-        el('div', { class: 'kpi' }, el('span', { class: 'small muted' }, 'Floor Medals'), el('b', {}, `🏅 ${me.medalN || 0}`), el('span', { class: 'small muted' }, `+${((me.medalN || 0) * G.MEDAL_BONUS * 100).toFixed(1)}% ore`)),
-        el('div', { class: 'kpi' }, el('span', { class: 'small muted' }, 'Prestige Stars'), el('b', {}, `⭐ ${fmt(me.stars || 0)}`), el('span', { class: 'small muted' }, `${drops.length} active lines`))),
+        me.pad ? el('div', { class: 'kpi' }, el('span', { class: 'small muted' }, 'Income'), el('b', {}, `$${fmt(me.income)}/s`), el('span', { class: 'small muted' }, 'all floors')) : el('div', { class: 'kpi' }, el('span', { class: 'small muted' }, 'Ascension'), el('b', {}, `${asc} · ${set.name}`), el('span', { class: 'small muted' }, `+${Math.round((G.ascSellMult(asc) - 1) * 100)}% value`)),
+        me.pad ? el('div', { class: 'kpi' }, el('span', { class: 'small muted' }, 'Pad Prestige'), el('b', {}, `🌟 ${padsMode().state().prestige || 0}`), el('span', { class: 'small muted' }, '+50 floors each')) : el('div', { class: 'kpi' }, el('span', { class: 'small muted' }, 'Floor Medals'), el('b', {}, `🏅 ${me.medalN || 0}`), el('span', { class: 'small muted' }, `+${((me.medalN || 0) * G.MEDAL_BONUS * 100).toFixed(1)}% ore`)),
+        el('div', { class: 'kpi' }, el('span', { class: 'small muted' }, 'Prestige Stars'), el('b', {}, `⭐ ${fmt(me.stars || 0)}`), el('span', { class: 'small muted' }, me.pad ? 'spend them on Perks' : `${drops.length} active lines`))),
       el('div', { class: 'btnrow', style: 'margin:8px 0' },
-        el('button', { class: 'btn small-btn', onclick: () => openModules(Math.min(me.floors - 1, S.f || 0)) }, '◆ Modules · ' + drops.filter((d) => d.mod).length + '/' + drops.length),
+        me.pad ? el('span') : el('button', { class: 'btn small-btn', onclick: () => openModules(Math.min(me.floors - 1, S.f || 0)) }, '◆ Modules · ' + drops.filter((d) => d.mod).length + '/' + drops.length),
         el('button', { class: 'btn small-btn', onclick: () => { styleTab = 'tower'; openModal('style'); } }, '🏙️ Tower Cosmetics'),
         el('button', { class: 'btn small-btn', onclick: () => openModal('prestige') }, '🌟 Spend Stars')));
     const hero = el('div', { class: 'prog-banner' },
       el('div', { class: 'prog-banner-top' },
-        el('div', {}, el('h3', { style: 'margin:0' }, `🏢 Floor set ${asc + 1} of ${G.TOWER.MAX_ASC + 1}: ${set.name}${asc ? ' ' + '⭐'.repeat(Math.min(5, asc)) : ''}`),
-          el('div', { class: 'small muted' }, `Floors 1–${cap}: ${inSet} / ${cap} built · ${G.ORE_STEP}x richer ore per floor`)),
-        me.floors < cap ? el('button', { class: 'btn primary', disabled: me.cash < G.floorPrice(me, me.floors), onclick: () => send({ t: 'buildFloor', n: 1 }) }, `🏗️ Build Floor ${me.floors + 1}: $${fmt(G.floorPrice(me, me.floors))}`) : null),
+        el('div', {}, el('h3', { style: 'margin:0' }, me.pad ? '🏢 Your tower' : `🏢 Floor set ${asc + 1} of ${G.TOWER.MAX_ASC + 1}: ${set.name}${asc ? ' ' + '⭐'.repeat(Math.min(5, asc)) : ''}`),
+          el('div', { class: 'small muted' }, me.pad ? 'Finish a floor to open the next one.' : `Floors 1–${cap}: ${inSet} / ${cap} built · ${G.ORE_STEP}x richer ore per floor`)),
+        me.floors < cap && !me.pad ? el('button', { class: 'btn primary', disabled: me.cash < G.floorPrice(me, me.floors), onclick: () => send({ t: 'buildFloor', n: 1 }) }, `🏗️ Build Floor ${me.floors + 1}: $${fmt(G.floorPrice(me, me.floors))}`) : null),
       el('div', { class: 'bar' }, el('div', { style: `width:${pct}%;background:linear-gradient(90deg,${set.trim || '#38bdf8'},#a78bfa)` })));
-    { const top = G.oreOfFloor(G.absF(asc, me.floors - 1)), nf = me.floors, nx = me.floors < cap ? G.oreOfFloor(G.absF(asc, me.floors)) : null;
+    if (!me.pad) { const top = G.oreOfFloor(G.absF(asc, me.floors - 1)), nf = me.floors, nx = me.floors < cap ? G.oreOfFloor(G.absF(asc, me.floors)) : null;
       hero.append(el('div', { class: 'small' }, `💎 Top floor ore: ${G.ITEMS[top].name} ($${fmt(G.orePriceAt(asc, nf - 1))})${nx ? ` · next: ${G.ITEMS[nx].name} at floor ${nf + 1} ($${fmt(G.orePriceAt(asc, nf))})` : ''}`)); }
-    body.append(hero, howFold('tower', [
+    body.append(hero, howFold('tower', me.pad ? [
+      'Walk over a green pad to buy it. Every pad adds machines, speed or value to that floor.',
+      'Pick a Focus and a way for each floor: Overdrive the floor you are building, Supply Chain the ones below it.',
+      'After Floor 6 you can Prestige: your floors start over, but you earn more forever and can build 50 floors higher.'
+    ] : [
       `Each floor holds up to ${G.LINES.PER_FLOOR} conveyor lines (Dropper → belts → Ore Upgraders → Export Dock) and drops ${G.ORE_STEP}× richer ore than the floor below.`,
       'Max out lines on a floor to earn Bronze → Diamond Floor Medals (+0.5% permanent ore value each).',
       'Reach the top of your floor set to Ascend for ⭐ Prestige Stars, unlocking permanent Perks and the next richer ore set.'
     ]), incomeCard());
-    if (asc < G.TOWER.MAX_ASC) body.append(ascPayoutCard(me));   /* ⭐ F1 live payout */
-    if (me.floors >= cap && asc < G.TOWER.MAX_ASC) {
+    if (asc < G.TOWER.MAX_ASC && !me.pad) body.append(ascPayoutCard(me));   /* ⭐ F1 live payout */
+    if (me.pad) body.append(el('div', { class: 'small' }, '🏭 Build floors by walking over the pads. Floor 50, 100, 150… each pay ⭐ Prestige Stars the first time you reach them.'));
+    else if (me.floors >= cap && asc < G.TOWER.MAX_ASC) {
       const nx = G.ERA_SETS[asc + 1];
       const btn = el('button', { class: 'btn primary', onclick: () => { if (btn.dataset.arm) { send({ t: 'ascend' }); closeModal(); } else { btn.dataset.arm = '1'; btn.textContent = '⚠️ Click again: this resets your cash, vault and machines'; } } }, `⭐ Ascend to ${nx.name}`);
       body.append(el('div', { class: 'card', style: `margin-top:10px;border-color:${nx.trim}` }, el('div', { class: 't' }, `⭐ Floor set complete! Ascend to ${nx.name}`),
         el('div', { class: 'small' }, `Your tower starts again at floor 1 with the next set's richer ores, and the next run is ${G.maxFloorsFor(asc + 1)} floors tall. Cash and lines reset; perks, stars and the mine stay. You earn ⭐ ${ascPreview(me).total} Prestige Stars (${ascPreview(me).base} + ${ascPreview(me).bonus} run bonus), all ore sells for +${Math.round((G.ascSellMult(asc + 1) - 1) * 100)}% forever, the new floors drop ${nx.name} ores, and a free starter line waits on floor 1.`),
         el('div', { class: 'btnrow' }, btn)));
     } else if (me.floors >= cap) body.append(el('div', { class: 'small up' }, '🏙️ Maximum height reached! Your tower is complete.'));
-    if (drops.length) {
+    if (drops.length && !me.pad) {
       body.append(el('h3', {}, '⛏️ Active Ore Production'), el('div', { class: 'grid' }, ...Object.keys(byOre).map((o) => {
         const b = byOre[o], pct = b.cap > 0 ? Math.round((b.eff / b.cap) * 100) : 0;
         return el('div', { class: 'card' }, el('div', { class: 't' }, swatch(o), G.ITEMS[o].name),
           el('div', { class: 'small' }, `${b.eff.toFixed(2)} / ${b.cap.toFixed(0)} ore/s (${pct}% belt cap)${b.capped ? ' · ⚠ Capped' : ''}`),
           el('div', { class: 'small muted' }, `$${fmt(G.ITEMS[o].price)} base each`));
       })));
-    } else {
+    } else if (!me.pad) {
       body.append(el('div', { class: 'small muted', style: 'margin-top:6px' }, 'No lines yet. Buy one at the 🛒 console on your floor.'));
     }
-    { const run = medalRows(me), nx = run.filter((r) => r.next).sort((a, b) => b.tier - a.tier || b.pr.frac - a.pr.frac)[0];
+    if (!me.pad) { const run = medalRows(me), nx = run.filter((r) => r.next).sort((a, b) => b.tier - a.tier || b.pr.frac - a.pr.frac)[0];
       body.append(el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, `🏅 Floor Medals: ${me.medalN || 0} (+${((me.medalN || 0) * G.MEDAL_BONUS * 100).toFixed(1)}% ore value)`),
         el('div', { class: 'small muted' }, nx ? `Closest: floor ${nx.f + 1}, ${medalNeedText(nx)}` : 'Finish floors (buy every upgrade) to earn medals.'))); }
     { const rg = G.runGoals(me.asc), d = (me.run && me.run.a === (me.asc || 0) && me.run.d) || {}, lines = (me.counts && me.counts.dropper) || 0, open = rg.filter((g) => !d[g.id]);   /* 🏁 run milestones (T8) */
-      const rows = ['floors', 'lines'].map((k) => open.find((x) => x.kind === k)).filter(Boolean).map((g) => el('div', { class: 'small' }, `${g.icon} ${g.text}: ${fmt(Math.min(g.n, G.runGoalVal(g, me.floors, lines)))} / ${fmt(g.n)} → ${G.CRATES[g.key].icon} ${G.CRATES[g.key].name} key${g.stars ? ` + ⭐ ${g.stars}` : ''}`));
+      const rows = (me.pad ? ['floors'] : ['floors', 'lines']).map((k) => open.find((x) => x.kind === k)).filter(Boolean).map((g) => el('div', { class: 'small' }, `${g.icon} ${g.text}: ${fmt(Math.min(g.n, G.runGoalVal(g, me.floors, lines)))} / ${fmt(g.n)} → ${G.CRATES[g.key].icon} ${G.CRATES[g.key].name} key${g.stars ? ` + ⭐ ${g.stars}` : ''}`));
       body.append(el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, `🏁 Run milestones: ${rg.length - open.length} / ${rg.length}`),
         el('div', { class: 'small muted' }, 'Each pays a crate key (and ⭐ every 50 floors) once per run. They start over when you Ascend.'),
         ...(rows.length ? rows : [el('div', { class: 'small up' }, 'Every milestone of this run is done!')]))); }
@@ -7254,6 +7416,7 @@ function renderModal() {
       const next = G.QUESTS.slice(me.quest + 1, me.quest + 3);
       if (next.length) body.append(el('div', { class: 'small muted' }, 'Up next'), el('ol', { class: 'goal-next small muted', start: me.quest + 2 }, ...next.map((x) => el('li', {}, x.text))));
     } else body.append(el('div', { class: 'goal-now' }, el('div', { class: 'gl' }, 'Objectives'), el('div', { class: 'gt' }, `✅ All ${G.QUESTS.length} objectives done. Keep climbing your tower!`)));
+    body.append(discover().card(me));   /* 🧭 FUN-A Things to do */
     body.append(freightCard(me.freight), weeklyCard(), el('h3', {}, '📅 Daily quests'), dailyGrid(me), el('div', { class: 'small muted', style: 'margin-top:8px' }, 'New quests every day (UTC). Daily login streaks pay up to 7x.'));
   } else if (K === 'profile') {
     const pct = Math.min(100, (me.xp / me.xpNext) * 100);
@@ -7494,15 +7657,37 @@ function renderModal() {
       ...[['feedback', 'feedback', 'Send feedback', ' primary'], ['news', 'news', "What's new", ''], ['help', 'help', 'How to play', ''], ['base', 'account', 'Account, land & logout', '']].map(([m, ic, l, c]) =>   /* tile icons: Tycoon UI Icons pack */
         el('button', { class: 'btn ic-btn' + c, onclick: () => openModal(m) }, el('img', { class: 'tile-ic', src: `ui/icons/t-${ic}.png`, alt: '', draggable: 'false' }), l)), el('button', { class: 'btn ic-btn', onclick: () => openModal('calendar') }, '📅 Event calendar'), el('button', { class: 'btn ic-btn', onclick: () => openModal('codex') }, '📖 Ore Codex')));
   } else if (K === 'raid') {
-    const R = me.raid || {}, RD = window.RAID, nD = RD.DOORS[R.door + 1], nG = RD.GUNS[R.gun + 1];
-    body.append(el('h2', {}, '⚔️ Raids & base defence'), el('div', { class: 'small muted' }, `While you're online your tower drops a 💰 Cash Crate on its Collector Pad (the gold ring in front of your Tower Core) every ${RD.CRATE_EVERY / 60} min, worth ${RD.CRATE_SECS} s of production. Walk onto the pad to bank them. Other players can sneak in, grab one and run it out your front door. Your banked cash is never at risk, and crates go into your vault when you log off. Raids unlock at level ${RD.RAID_LV}; guildmates are friends.`));
-    if (!R.ok) body.append(el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, `🔒 Reach level ${RD.RAID_LV} to raid and defend`), el('div', { class: 'small muted' }, 'Until then nobody can steal from you either. Crates still drop for you to bank.')));
+    const R = me.raid || {}, RD = window.RAID, nD = RD.DOORS[R.door + 1], nG = RD.GUNS[R.gun + 1], now = Date.now() + (RAIDV.off || 0), inc = (x) => (me.prod > 0 ? ` (${Math.round(x / me.prod)} s of your income)` : '');
+    if (performance.now() - (S.raidAsk || -1e9) > 4000) { S.raidAsk = performance.now(); send({ t: 'raidTargets' }); }
+    body.append(el('h2', {}, '⚔️ Raids & base defence'), el('div', { class: 'small muted' }, `While you play, a 💰 crate lands in your Vault Bay (the gold podium by your front door on Floor 1) every ${RD.CRATE_EVERY / 60} min. Walk over it to bank the cash. Other players can grab one crate and run; you can do the same to them. Banked cash is never at risk, and leftover crates are banked when you log off.`));
+    if (!R.ok) body.append(el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, `🔒 Raids open at ${R.need || 'level ' + RD.RAID_LV}`), el('div', { class: 'small muted' }, 'Until then nobody can steal from you either. Crates still land for you to bank.')));
+    /* your tower */
+    const left = (t) => `${Math.max(1, Math.ceil((t - now) / 60000))} min`;
+    body.append(el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, `🏦 Your Vault Bay: ${R.crates || 0} / ${RD.CRATE_MAX} crates ($${fmt(R.crateV || 0)})`),
+      el('div', { class: 'small muted' }, `${R.crates >= RD.CRATE_MAX ? 'Full! Bank them before the next one is wasted.' : `Next crate in ${Math.ceil((R.nextCrate || 0) / 1000)} s: $${fmt(R.nextV || 0)}${inc(R.nextV || 0)}.`}${R.shieldUntil > now ? ` 🛡️ Protected from raids for ${left(R.shieldUntil)}.` : ''}`),
+      el('div', { class: 'btnrow' }, el('button', { class: 'btn', onclick: () => { send({ t: 'travel', to: 'home' }); closeModal(); } }, '🏠 Go to Floor 1'),
+        R.bounty ? el('button', { class: 'btn primary', disabled: R.bounty.until > now, title: 'Or zap the thief to take it back now', onclick: () => send({ t: 'raidClaimBounty' }) }, R.bounty.until > now ? `🎯 $${fmt(R.bounty.amt)} on ${R.bounty.name}: zap them, or ${left(R.bounty.until)}` : `🎯 Claim $${fmt(R.bounty.amt)}`) : '')));
+    /* targets */
+    if (R.ok) { const T = S.raidTargets || [], box = el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, `🎯 Raid someone: up to $${fmt(R.loot || 0)} a crate${R.heistMult > 1 ? ` (🔥 streak ×${R.heistMult})` : ''}`),
+        el('div', { class: 'small muted' }, `Loot is capped at ${RD.PAYOUT_CAP_SECS} s of YOUR income, so a big tower is not a jackpot. Break the laser door, touch the Vault Bay, get out and survive ${RD.ESCAPE_MS / 1000} s. The same tower once every ${RD.PAIR_CD_MS / 3600000} h. Each escape in a row pays more (up to ×2) until you get zapped.`));
+      if (!T.length) box.append(el('div', { class: 'small', style: 'margin-top:6px' }, 'Nobody else is online right now. Try a solo raid below.'));
+      for (const o of T) box.append(el('div', { style: 'display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:7px' }, el('div', { style: 'min-width:0' }, el('b', {}, o.name), el('div', { class: 'small muted' }, o.why || `Floor ${fmt(o.floors)} · ${o.crates} crate${o.crates > 1 ? 's' : ''} · ${o.door ? '🚪 ' + RD.DOORS[o.door].n + (R.gun ? '' : ' (you need a Blaster)') : 'no door'}`)),
+        o.why ? '' : el('button', { class: 'btn primary', disabled: !!o.door && !R.gun, onclick: () => { send({ t: 'raidGo', id: o.id }); closeModal(); } }, `Raid · $${fmt(o.loot)}`)));
+      body.append(box); }
+    if (R.ok && R.solo) { const Q = R.solo, box = el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, '🤖 Solo raids: computer-run vaults'), el('div', { class: 'small muted' }, `No other player needed. Shoot the shield, grab the crate and leave the ring within ${RD.SOLO_MS / 1000} s. Step out of the red circles: ${RD.soloLives(R.door)} hits and you are out (Laser Door II and IV give one more). A win pays a bit less than robbing a player. ${Q.left > 0 ? `Next one in ${Q.left > 90000 ? Math.ceil(Q.left / 60000) + ' min' : Math.ceil(Q.left / 1000) + ' s'}.` : `One win every ${RD.SOLO_CD_MS / 60000} min.`}`));
+      RD.SOLO.forEach((T, i) => { const why = me.level < T.lv ? `level ${T.lv}` : R.gun < T.gun ? RD.GUNS[T.gun].n : '';
+        box.append(el('div', { style: 'display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:7px' }, el('div', { style: 'min-width:0' }, el('b', {}, `${T.icon} ${T.n}`), el('div', { class: 'small muted' }, `${T.guards} guard${T.guards > 1 ? 's' : ''} · pays ${T.secs} s of your income${Q.best > i ? ' · ✅ beaten' : ''}`)),
+          el('button', { class: 'btn' + (why ? '' : ' primary'), disabled: !!why || Q.left > 0 || Q.on, onclick: () => { send({ t: 'soloStart', tier: i }); closeModal(); } }, why ? `🔒 ${why}` : `$${fmt(Q.loot[i])}`))); });
+      body.append(box); }
     const buyCard = (icon, title, cur, next, cost, what, desc) => el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, `${icon} ${title}: ${cur}`), el('div', { class: 'small muted' }, desc),
       next ? el('button', { class: 'btn primary', style: 'margin-top:8px', disabled: !R.ok || me.cash < cost, onclick: () => send({ t: 'raidBuy', what }) }, `Buy ${next} · $${fmt(cost)}`) : el('div', { class: 'small', style: 'margin-top:6px' }, '✅ Maxed out'));
-    body.append(el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, `💰 Collector Pad: ${R.crates || 0} / ${RD.CRATE_MAX} crates ($${fmt(R.crateV || 0)})`), el('div', { class: 'small muted' }, R.crates >= RD.CRATE_MAX ? 'Full! Bank them before the next one is wasted.' : `Next crate in ${Math.ceil((R.nextCrate || 0) / 1000)} s.`)),
-      buyCard('🚪', 'Laser Door', R.door ? `${RD.DOORS[R.door].n} (${Math.round(R.doorHp)} / ${R.doorMax} hp)` : 'none', nD && nD.n + ` (${nD.hp} hp)`, R.doorCost, 'door', 'Blocks your front door for everyone but you and your guild. Raiders have to shoot it down; it comes back at full hp 20 s after it breaks and heals 12 s after the last hit.'),
-      buyCard('⚡', 'Blaster', R.gun ? `${RD.GUNS[R.gun].n} (${RD.GUNS[R.gun].dmg} damage)` : 'none', nG && nG.n + ` (${nG.dmg} damage)`, R.gunCost, 'gun', `Q (⚡ on touch) zaps what you aim at within ${RD.ZAP_RANGE} tiles: a rival's laser door, or a raider inside your tower (${RD.KO_HITS} hits knock them out and the crate goes back).`),
-      el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, '📦 Supply Drops'), el('div', { class: 'small muted' }, `Every few minutes a Supply Drop falls into the Capital (orange on the map). First one there gets ${RD.DROP_SECS} s of their production, sometimes a key.`)),
+    const pct = Math.round(RD.DOOR_CRATE * 100);
+    body.append(
+      buyCard('🚪', 'Laser Door', R.door ? `${RD.DOORS[R.door].n} (${Math.round(R.doorHp)} / ${R.doorMax} hp, crates +${pct * R.door}%)` : 'none', nD && nD.n + ` (${nD.hp} hp)`, R.doorCost, 'door', `Every level makes your own crates ${pct}% bigger. It also keeps everyone but you and your guild out: raiders have to shoot it down, which warns you. It comes back ${RD.DOOR_DOWN_MS / 1000} s after it breaks.`),
+      buyCard('⚡', 'Blaster', R.gun ? `${RD.GUNS[R.gun].n} (${RD.GUNS[R.gun].dmg} damage)` : 'none', nG && nG.n + ` (${nG.dmg} damage)`, R.gunCost, 'gun', `${TOUCH ? '⚡' : 'Q'} zaps laser doors, raiders in your tower and thieves on the run, within ${RD.ZAP_RANGE} tiles. ${RD.KO_HITS} hits knock a raider out: your crate comes back and you earn $${fmt(R.defend || 0)} (once per raider every ${RD.PAIR_CD_MS / 3600000} h).`),
+      el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, '📦 Supply Drops'), el('div', { class: 'small muted' }, `Every 4 to 7 minutes one falls into the Capital (orange on the map). First one there gets ${RD.DROP_SECS} s of their income or more, sometimes a key.`)),
+      el('div', { class: 'card', style: 'margin-top:10px' }, el('div', { class: 't' }, R.peaceful ? '🕊️ Peaceful Mode is on' : '🕊️ Peaceful Mode'), el('div', { class: 'small muted' }, 'Nobody can raid you and you cannot raid. Can be switched once every 24 hours.'),
+        el('button', { class: 'btn', style: 'margin-top:8px', disabled: R.peaceCdUntil > now, onclick: () => send({ t: 'raidTogglePeace' }) }, R.peaceCdUntil > now ? `Switch again in ${Math.ceil((R.peaceCdUntil - now) / 3600000)} h` : R.peaceful ? 'Turn raids back on' : 'Turn on')),
       el('div', { class: 'small muted', style: 'margin-top:10px' }, `Your raids: ${R.steals || 0} crates stolen ($${fmt(R.stolen || 0)}) · lost $${fmt(R.lost || 0)} · ${R.kos || 0} raiders knocked out · ${R.drops || 0} supply drops`));
   } else if (K === 'news') {
     store.set('ct3_news', G.CHANGELOG[0].id);
@@ -7569,6 +7754,12 @@ function howFold(key, items) {
 function incomeCard() {
   const I = S.income; if (!I || Date.now() - I.at > 5000) send({ t: 'incomeInfo' });
   if (!I) return el('div', { class: 'card small muted', style: 'margin-top:8px' }, '📊 Loading the income breakdown…');
+  if (I.pad) {
+    const at = { class: 'card', style: 'margin-top:8px', ontoggle: (e) => { S.incomeOpen = e.target.open; } }; if (S.incomeOpen) at.open = '';
+    return el('details', at, el('summary', { class: 't', style: 'cursor:pointer' }, `📊 Why am I earning this? $${fmt(I.prod)}/s`),
+      el('div', { class: 'small muted' }, 'Your floors make the base income. These bonuses multiply it:'),
+      ...(I.pad.length ? I.pad.map(([l, v]) => el('div', { class: 'small' }, el('b', {}, `${l} ×${v < 100 ? +v.toFixed(2) : fmt(v)}`))) : [el('div', { class: 'small muted' }, 'No bonuses yet. Hire robots, try the side modes and Prestige to raise them.')]));
+  }
   const x = (v) => `×${v < 100 ? +v.toFixed(2) : fmt(v)}`, sp = I.speed, spd = (1 + sp.turbo) * (1 + sp.works) * sp.boost;
   const rows = I.cats.filter((c) => c.raw > 1.0001).map((c) => el('div', { class: 'small' }, el('b', {}, `${c.icon} ${c.name} ${x(c.val)}`),
     c.val < c.raw - 1e-9 ? el('span', { class: 'muted' }, ` (soft cap past ${x(c.cap)}: ${x(c.raw)} → ${x(c.val)})`) : null,
@@ -7704,6 +7895,7 @@ addEventListener('keydown', (e) => {
     if (km && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (km === modalKind || (km === 'crates' && modalKind === 'boosts') || (km === 'tower' && modalKind === 'medals')) closeModal(); else action(km); }
     return;
   }
+  if (S.inMine && !S.inBsm && _mine2 && _mine2.on() && 'rqgeb'.includes(k) && k.length === 1 && !e.ctrlKey && !e.metaKey) { if (!e.repeat) _mine2.key(k); e.preventDefault(); return; }   /* ⛏️ recall, scan, satchel, lift, gear */
   S.keys[k] = true; if (k === ' ') { e.preventDefault(); if (!e.repeat) { if (S.inBsm) bsmJump(); else worldJump(); } }
   if (S.inBsm && k === 'c') { if (!e.repeat) bsmSlide(); return; }   /* C slides down here (Crates are in the toolbar) */
   if (k === 'f' && S.interact) { S.interact.act(); handPoke(); }
@@ -7827,7 +8019,7 @@ if (TOUCH) {
     if (drag) btn.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === id) { look(t.clientX - lx, t.clientY - ly); lx = t.clientX; ly = t.clientY; } }, { passive: false });
     const end = (e) => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === id) { id = null; btn.classList.remove('on'); if (up) up(); } };
     btn.addEventListener('touchend', end, { passive: false }); btn.addEventListener('touchcancel', end); };
-  press(bJump, () => { if (S.inBsm) bsmJump(); else worldJump(); });
+  press(bJump, () => { if (S.inBsm) bsmJump(); else if (S.inMine) S.keys[' '] = true; else worldJump(); }, () => { S.keys[' '] = false; });   /* in the mine: hold = jet */
   press(bZap, () => raidZap());
   press(bUse, () => { if (S.interact) { S.interact.act(); handPoke(); } else { const b = buttonAt(0, 0); if (b) pressButton(b); } });
   press(bFire, () => { S.mouse.down = 0; }, () => { S.mouse.down = -1; }, true);
@@ -7839,7 +8031,7 @@ if (TOUCH) {
   $('prompt').addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); if (S.interact) { buzz(); S.interact.act(); handPoke(); } }, { passive: false });
   press(bNuke, () => throwNuke());
   press(bCam, () => { setThird(S.tpd ? 0 : 6); });
-  press(bTop, () => { MINE_SPAWN(); toast('Back at the top of your mine.'); });
+  press(bTop, () => { if (_mine2 && _mine2.on()) return _mine2.key('r'); MINE_SPAWN(); toast('Back at the top of your mine.'); });
   const floorGo = (d) => { if (!S.me) return; const nf = Math.max(0, Math.min(S.me.floors - 1, S.f + d)); if (nf !== S.f) send({ t: 'elevator', f: nf }); };
   press(bUp, () => floorGo(1)); press(bDown, () => floorGo(-1));
   // what a quick tap does: console buttons under your finger
@@ -7888,7 +8080,7 @@ if (TOUCH) {
   // show only the buttons that make sense where you are
   setInterval(() => { const bsm = !!S.inBsm, mine = !!S.inMine && !bsm, act = bsm || mine, world = !S.inMine && !S.map, P0 = window.PRISON, M = S.me && S.me.mine;
     const hide = !!modalKind || !S.connected; ui.classList.toggle('hidden', hide); if (hide && sid !== null) stickOff();
-    const nukeOn = !!(mine && M && P0 && P0.tLv(M, 'nuke') > 0), myTower = !!(world && S.me && S.me.floors > 1 && S.towerChunk && S.towerChunk === G.ck(S.me.home[0], S.me.home[1]));
+    const nukeOn = !!(mine && M && !M.v2 && P0 && P0.tLv(M, 'nuke') > 0), myTower = !!(world && S.me && S.me.floors > 1 && S.towerChunk && S.towerChunk === G.ck(S.me.home[0], S.me.home[1]));
     bFire.textContent = mine ? '⛏️' : '🔥';
     for (const [b, on] of [[bFire, act], [bAuto, act], [bAim, bsm], [bPrev, bsm], [bNext, bsm], [bSlide, bsm], [bRoll, !mine], [bUse, !bsm], [bNuke, nukeOn], [bZap, world && !S.f && !!(S.me && S.me.raid && S.me.raid.gun)], [bTop, mine], [bCam, world && !S.free], [bUp, myTower && S.f < S.me.floors - 1], [bDown, myTower && S.f > 0]]) b.classList.toggle('hidden', !on);
     bNuke.classList.toggle('ready', nukeOn && (M.mana || 0) >= P0.NUKE_COST); bCam.classList.toggle('lit', !!S.tpd); bAuto.classList.toggle('lit', !!S.tpHold); bUse.classList.toggle('lit', !!S.interact);
@@ -7960,7 +8152,7 @@ function findInteract() {
     if (vault && S.f === 0 && !(S.me && S.me.padsProto)) {
       const dv = dist(S.x, S.y, vault.cx, vault.cy);
       if (c.owner.id === S.myId) {
-        const dp = dist(S.x, S.y, vault.cx - 2.2, vault.cy); if (dp < 1.8) consider(dp - 0.5, '⛏️ Enter your Prison Mine', () => send({ t: 'enterMine' }));
+        const dp = dist(S.x, S.y, vault.cx - 2.2, vault.cy); if (dp < 1.8) consider(dp - 0.5, '⛏️ Enter the Mine', () => send({ t: 'enterMine' }));
         const db = dist(S.x, S.y, vault.cx + 2.2, vault.cy); if (db < 1.8) consider(db - 0.5, '🔫 Go down to the Basement (M)', () => send({ t: 'enterBsm' }));
         if (dv < G.CORE.reach && dp >= 1.4) {
           if ((S.me.vault || 0) > 0) consider(dv, `💰 Collect $${fmt(S.me.vault)} from your Tower Core`, () => send({ t: 'coreCollect' }));
@@ -8003,7 +8195,7 @@ function frame(now) {
   if (S.recPending && S.me && !modalKind) { S.recPending = false; openModal('reccode'); }   /* 🔑 show a new recovery code once nothing else is open */
   if (S.padLaunchPending && !S.padLaunchShown && S.me && S.me.padLaunchPrompt && !modalKind) { S.padLaunchPending = false; S.padLaunchShown = true; S.padLaunchStep = 1; openModal('padLaunch'); }   /* 🚀 one-time Restart/Keep card */
   if (MOMO.hud && (!S.inMine || S.inBsm || !S.connected) && !MOMO.hud.classList.contains('hidden')) MOMO.hud.classList.add('hidden');   /* the Momentum HUD only updates inside the mine: hide it on the way out */
-  if (S.connected) { if (S.inBsm) updateBsm(now < (BSM.hs || 0) ? dt * 0.08 : dt, now, t); else if (S.inPads) updatePads(dt, now, t); else if (S.inPkr) updatePkr(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else { updateWorld(dt, now, t); if (S.me && S.me.padsProto) { const _hm = S.chunks.get(G.ck(S.me.home[0], S.me.home[1])); const _ft = _hm ? G.footOf(S.me.home) : null; const _inOwn = !!(_hm && _ft && !S.map && (S.towerChunk === _hm.k || G.inFoot(_ft, S.x, S.y))); if (_hm && _hm.machineGroup && _hm.machineGroup.visible) _hm.machineGroup.visible = false; if (_hm && _hm.vaultGroup && _hm.vaultGroup.visible) _hm.vaultGroup.visible = false; padsMode().updateInTower(dt, now, t, _ft, S.f, _inOwn); } } updateCommon(dt, now, t); pumpChunkQueue(6); updateFarTerrain(now); treeRebuild(); tickCrate(dt); tickAudio(now); }
+  if (S.connected) { if (S.inBsm) updateBsm(now < (BSM.hs || 0) ? dt * 0.08 : dt, now, t); else if (S.inPads) updatePads(dt, now, t); else if (S.inPkr) updatePkr(dt, now, t); else if (S.inMine) updateMine(dt, now, t); else { updateWorld(dt, now, t); if (S.me && S.me.padsProto) { const _hm = S.chunks.get(G.ck(S.me.home[0], S.me.home[1])); const _ft = _hm ? G.footOf(S.me.home) : null; const _inOwn = !!(_hm && _ft && !S.map && (S.towerChunk === _hm.k || G.inFoot(_ft, S.x, S.y))); if (_hm && _hm.machineGroup && _hm.machineGroup.visible) _hm.machineGroup.visible = false; if (_hm && _hm.vaultGroup && _hm.vaultGroup.visible) _hm.vaultGroup.visible = false; padsMode().updateInTower(dt, now, t, _ft, S.f, _inOwn); visitTowers(dt, now, t, _inOwn); } } updateCommon(dt, now, t); pumpChunkQueue(6); updateFarTerrain(now); treeRebuild(); tickCrate(dt); tickAudio(now); }
   if (!drawFrame) return;
   const drawDt = lastDraw ? Math.min(1, (now - lastDraw) / 1000) : dt; lastDraw = now;
   portals.update(drawDt, t, S.connected && !S.inMine && !S.inBsm && !S.inPkr, PORTAL_OPTS);
@@ -8288,6 +8480,7 @@ function updateWorld(dt, now, t) {
   pkTick(t);
   const me = S.me;
   updateCapitalConveyor(dt, t);
+  if (_dopUI) _dopUI.tick(now);
   const stunned = me && me.stunLeft > 0;
   // movement with a little momentum (snappy on the ground, floaty in the air), gravity for jumps, no input while ragdolled
   const V = S.vel || (S.vel = { x: 0, y: 0 }); let tvx = 0, tvy = 0, sprint = 1;
@@ -8451,7 +8644,18 @@ function updateWorld(dt, now, t) {
   tickNewsTicker(now);
   if (now - (MM.drawn || 0) >= 33) { MM.drawn = now; drawMinimap(now); }   // ~30 fps: smooth turning, gliding players, eased zoom
 }
+function pickSwing(dt, t, holding) {   /* the pickaxe in your hand: swings while you mine, sways a little otherwise */
+  { const ph = mining.swing % 1, sm = (u) => u * u * (3 - 2 * u);
+    const sw = !holding ? 0 : ph < 0.3 ? 1 - sm(ph / 0.3) * 1.32 : ph < 0.8 ? -0.32 - (ph - 0.3) * 0.08 : -0.36 + 1.36 * ((ph - 0.8) / 0.2) ** 2;   /* 1 = strike, < 0 = wound up */
+    if (!holding) mining.swing = 0;
+    mining.sw = holding ? sw : (mining.sw || 0) * Math.exp(-dt * 10);
+    const b = mining.sw, P = FP_PICK, V = S.vel || { x: 0, y: 0 }, walk = Math.min(1, Math.hypot(V.x, V.y) / G.walkSpeed); mining.bob = (mining.bob || 0) + dt * 9 * walk;
+    const bx = Math.sin(mining.bob) * 0.012 * walk, by = -Math.abs(Math.cos(mining.bob)) * 0.016 * walk + Math.sin(t * 1.8) * 0.005;
+    fpPick.rotation.set(P.rx - b * 1.05, P.ry - Math.max(0, b) * 0.12, P.rz + bx * 2, 'YXZ');
+    fpPick.position.set(P.x + bx - Math.max(0, b) * 0.05, P.y + by - Math.max(0, b) * 0.07 + Math.max(0, -b) * 0.04, P.z - b * 0.07); }
+}
 function updateMine(dt, now, t) {
+  if (_mine2 && _mine2.on()) { if (myView) myView.g.visible = false; const ch = $('crosshair'), hide = !!modalKind; if (ch.classList.contains('hidden') !== hide) ch.classList.toggle('hidden', hide); return _mine2.update(dt, now, t); }
   tickMineFx(dt, t); tickProcFx(dt, t);
   for (let left = dt; left > 0; left -= 1 / 60) mineMove(Math.min(left, 1 / 60));   // small steps: no tunnelling through blocks
   if (mineCollides(MP.x, MP.y, MP.z)) MINE_SPAWN();                                // the mine refilled around you
@@ -8510,14 +8714,7 @@ function updateMine(dt, now, t) {
   if (fpPickLv !== S.me.pick) { fpPickLv = S.me.pick; buildPickTool(S.me.pick); }
   { const L = myLook(); if (L) buildGrip(L); }
   fpPick.visible = !modalKind;
-  { const ph = mining.swing % 1, sm = (u) => u * u * (3 - 2 * u);
-    const sw = !holding ? 0 : ph < 0.3 ? 1 - sm(ph / 0.3) * 1.32 : ph < 0.8 ? -0.32 - (ph - 0.3) * 0.08 : -0.36 + 1.36 * ((ph - 0.8) / 0.2) ** 2;   /* 1 = strike, < 0 = wound up */
-    if (!holding) mining.swing = 0;
-    mining.sw = holding ? sw : (mining.sw || 0) * Math.exp(-dt * 10);
-    const b = mining.sw, P = FP_PICK, V = S.vel || { x: 0, y: 0 }, walk = Math.min(1, Math.hypot(V.x, V.y) / G.walkSpeed); mining.bob = (mining.bob || 0) + dt * 9 * walk;
-    const bx = Math.sin(mining.bob) * 0.012 * walk, by = -Math.abs(Math.cos(mining.bob)) * 0.016 * walk + Math.sin(t * 1.8) * 0.005;
-    fpPick.rotation.set(P.rx - b * 1.05, P.ry - Math.max(0, b) * 0.12, P.rz + bx * 2, 'YXZ');
-    fpPick.position.set(P.x + bx - Math.max(0, b) * 0.05, P.y + by - Math.max(0, b) * 0.07 + Math.max(0, -b) * 0.04, P.z - b * 0.07); }
+  pickSwing(dt, t, holding);
   mining.kick = Math.max(0, mining.kick - dt * 6);
   if (mining.kick > 0) camera.rotation.x += Math.sin(mining.kick * 9) * 0.005 * mining.kick;
   // particles
@@ -8545,6 +8742,7 @@ function modeBarPills(now) {
   const me = S.me; if (!me) return null; const P = (icon, label, val, pct, cls) => ({ icon, label, val: String(val), pct: pct === undefined || pct === null ? null : Math.max(0, Math.min(1, pct)), cls: cls || '' });
   if (S.inBsm && me.bsm) { const b = me.bsm, L = G.combatLevel(b.xp), x0 = G.SKILL_XP[L] || 0, x1 = G.SKILL_XP[L + 1] || x0 + 1;
     return { mode: 'bsm', pills: [P('🕳️', 'Floor · best B' + b.best, 'B' + BSM.depth, null, 'big'), P('👾', BSM.clear ? 'Find the hatch' : 'Enemies', BSM.clear ? 'Clear!' : BSM.ents.size), P('🔩', 'Scrap', fmt(b.scrap || 0)), P('⚔️', 'Combat level', L, (b.xp - x0) / (x1 - x0))] }; }
+  if (S.inMine && me.mine.v2) return null;   /* public/mine.js has its own HUD */
   if (S.inMine) { const M = me.mine, cap = G.bpCap(M), used = Object.values(M.bp).reduce((a, n) => a + n, 0), lv = G.skillLevel(M.xp || 0), a = G.SKILL_XP[lv], b2 = G.SKILL_XP[Math.min(G.MINING_MAX, lv + 1)], auto = !!G.prisonLv(me, 'autosell');
     return { mode: 'mine', pills: [auto ? P('💠', 'Shards (auto-sell)', fmt(M.shards || 0), null, 'big') : P('🎒', used >= cap ? 'Backpack full · sell!' : 'Backpack', `${used} / ${cap}`, used / cap, 'big' + (used >= cap ? ' full' : '')),
       ...(auto ? [] : [P('💠', 'Shards', fmt(M.shards || 0))]), P('⛏️', 'Mining level', lv, lv >= G.MINING_MAX ? 1 : ((M.xp || 0) - a) / Math.max(1, b2 - a)),
@@ -8733,4 +8931,4 @@ function zAudit(root = scene) {
   }
   return out;
 }
-window.__ct = { handP0: HAND_P0, life, portals, bsmGallery, bsmPose, pkMode: () => pkMode(), purr: () => purrMode(), pads: () => padsMode(), S, send, HOLD, BTN, clouds, openModal, closeModal, pkUseDay, music, mining, MP, fpGun, fpHand, fpPick, FP_PICK, BSM, camera, scene, crack, zAudit, startMyRagdoll, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts
+window.__ct = { mine2: () => mine2(), visit: () => VISIT, solo: () => SOLOV, handP0: HAND_P0, life, portals, bsmGallery, bsmPose, pkMode: () => pkMode(), purr: () => purrMode(), pads: () => padsMode(), S, send, HOLD, BTN, clouds, openModal, closeModal, pkUseDay, music, mining, MP, fpGun, fpHand, fpPick, FP_PICK, BSM, camera, scene, crack, zAudit, startMyRagdoll, renderer, gtaoPass, bloomPass, sun, audioFx, ambState, audio, stylePrev: () => stylePrev }; // debug hook for the console and the test scripts

@@ -333,6 +333,14 @@ export function createPads(ctx) {
     trophyKey: '',
     trophyReplayT: 0,
     lastRareReportAt: 0,
+    // Dopamine & Longevity juice state: Hyper-Fever, combo chimes, shockwaves, confetti & Golden Orbs
+    feverActive: false,
+    combo: 0,
+    lastBuyAt: 0,
+    fxRings: [],
+    fxSparks: [],
+    goldenOrb: null,
+    nextOrbIn: 25 + Math.random() * 15,
     hotkeysBound: false,
     hud: null,
     cssAdded: false,
@@ -352,62 +360,195 @@ export function createPads(ctx) {
     st.cssAdded = true;
     const s = document.createElement('style');
     s.textContent = `
-      .ph-btn{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);
-        background:rgba(30,41,59,.92);color:#f8fafc;font:700 13px Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap}
-      .ph-btn:hover{background:rgba(51,65,85,.95)}
-      .ph-btn.buy{background:linear-gradient(135deg,#16a34a,#22c55e);border-color:#86efac;color:#052e16}
-      .ph-btn.buy:disabled{background:rgba(120,53,15,.75);border-color:#f59e0b;color:#fde68a;cursor:default}
-      .ph-btn.elev{background:linear-gradient(135deg,#d97706,#f59e0b);border-color:#fde047;color:#1c1917}
-      .ph-btn.robo{background:linear-gradient(135deg,#0284c7,#38bdf8);border-color:#bae6fd;color:#082f49}
+      .ph-btn{min-height:44px;padding:0 13px;border-radius:11px;border:1.5px solid rgba(255,255,255,.22);
+        background:linear-gradient(180deg,#334155 0%,#1e293b 100%);color:#f8fafc;
+        font:800 13px Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap;
+        box-shadow:0 3px 0 #0f172a,0 6px 14px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.22);
+        transition:transform .12s cubic-bezier(.22,1,.36,1),box-shadow .12s ease,filter .12s ease,background .15s ease}
+      .ph-btn:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.08);
+        box-shadow:0 4px 0 #0f172a,0 8px 18px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.28)}
+      .ph-btn:active:not(:disabled){transform:translateY(2px);
+        box-shadow:0 1px 0 #0f172a,0 2px 6px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.16)}
+      .ph-btn:disabled{opacity:.72;cursor:default;box-shadow:0 2px 0 rgba(15,23,42,.6)}
+      .ph-btn.buy{background:linear-gradient(180deg,#4ade80 0%,#22c55e 48%,#16a34a 100%);border-color:#bbf7d0;color:#052e16;
+        box-shadow:0 3px 0 #15803d,0 6px 16px rgba(34,197,94,.32),inset 0 1px 0 rgba(255,255,255,.45)}
+      .ph-btn.buy:hover:not(:disabled){box-shadow:0 4px 0 #15803d,0 8px 22px rgba(34,197,94,.45),inset 0 1px 0 rgba(255,255,255,.55)}
+      .ph-btn.buy:active:not(:disabled){box-shadow:0 1px 0 #15803d,0 2px 8px rgba(34,197,94,.3)}
+      .ph-btn.buy:disabled{background:linear-gradient(180deg,rgba(146,64,14,.82),rgba(120,53,15,.85));border-color:#f59e0b;color:#fde68a;cursor:default;
+        box-shadow:0 2px 0 rgba(69,26,3,.85),inset 0 1px 0 rgba(253,230,138,.18)}
+      .ph-btn.elev{background:linear-gradient(180deg,#fde047 0%,#f59e0b 55%,#d97706 100%);border-color:#fef08a;color:#1c1917;
+        box-shadow:0 3px 0 #92400e,0 6px 16px rgba(245,158,11,.34),inset 0 1px 0 rgba(255,255,255,.5)}
+      .ph-btn.elev:hover:not(:disabled){box-shadow:0 4px 0 #92400e,0 8px 22px rgba(245,158,11,.48),inset 0 1px 0 rgba(255,255,255,.6)}
+      .ph-btn.elev:active:not(:disabled){box-shadow:0 1px 0 #92400e,0 2px 8px rgba(245,158,11,.32)}
+      .ph-btn.robo{background:linear-gradient(180deg,#7dd3fc 0%,#38bdf8 48%,#0284c7 100%);border-color:#e0f2fe;color:#082f49;
+        box-shadow:0 3px 0 #075985,0 6px 16px rgba(56,189,248,.34),inset 0 1px 0 rgba(255,255,255,.5)}
+      .ph-btn.robo:hover:not(:disabled){box-shadow:0 4px 0 #075985,0 8px 22px rgba(56,189,248,.48),inset 0 1px 0 rgba(255,255,255,.6)}
+      .ph-btn.robo:active:not(:disabled){box-shadow:0 1px 0 #075985,0 2px 8px rgba(56,189,248,.3)}
+
+      /* Live Next-Pad Affordability ETA Pill */
+      #padsNextEta{position:fixed;bottom:max(130px,calc(env(safe-area-inset-bottom) + 116px));left:50%;transform:translateX(-50%);
+        z-index:15;display:inline-flex;align-items:center;justify-content:center;max-width:92vw;min-height:34px;
+        padding:6px 14px;border-radius:999px;overflow:hidden;border:1.5px solid rgba(148,163,184,.42);
+        background:rgba(15,23,42,.92);color:#f8fafc;font:700 12px/1.2 Inter,system-ui,sans-serif;
+        box-shadow:0 3px 0 rgba(2,6,23,.85),0 8px 20px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.16);
+        backdrop-filter:blur(8px);cursor:default;white-space:nowrap;
+        transition:border-color .18s ease,box-shadow .18s ease,transform .12s ease}
+      #padsNextEta.hidden{display:none}
+      #padsNextEta .pne-fill{position:absolute;left:0;top:0;bottom:0;width:0%;pointer-events:none;
+        background:linear-gradient(90deg,rgba(56,189,248,.24),rgba(59,130,246,.38));
+        transition:width .18s linear,background .2s ease}
+      #padsNextEta .pne-txt{position:relative;z-index:1;text-shadow:0 1px 2px rgba(0,0,0,.65);
+        overflow:hidden;text-overflow:ellipsis;max-width:86vw}
+      #padsNextEta.ready{cursor:pointer;border-color:#4ade80;color:#ecfdf5;
+        background:linear-gradient(180deg,rgba(22,163,74,.94),rgba(20,83,45,.96));
+        box-shadow:0 3px 0 #14532d,0 0 18px rgba(74,222,128,.5),inset 0 1px 0 rgba(255,255,255,.35);
+        animation:pneReadyPulse 1.45s ease-in-out infinite}
+      #padsNextEta.ready .pne-fill{background:linear-gradient(90deg,rgba(74,222,128,.22),rgba(134,239,172,.35))}
+      #padsNextEta.ready:hover{transform:translateX(-50%) translateY(-1px);filter:brightness(1.06)}
+      #padsNextEta.ready:active{transform:translateX(-50%) translateY(2px);box-shadow:0 1px 0 #14532d,0 0 10px rgba(74,222,128,.4)}
+      @keyframes pneReadyPulse{
+        0%,100%{box-shadow:0 3px 0 #14532d,0 0 0 0 rgba(74,222,128,.55),0 6px 18px rgba(34,197,94,.38),inset 0 1px 0 rgba(255,255,255,.35)}
+        50%{box-shadow:0 3px 0 #14532d,0 0 0 8px rgba(74,222,128,0),0 8px 24px rgba(34,197,94,.62),inset 0 1px 0 rgba(255,255,255,.45)}
+      }
+
       #padsTip{position:fixed;bottom:max(78px,calc(env(safe-area-inset-bottom) + 64px));left:50%;transform:translateX(-50%);
         z-index:15;display:flex;align-items:center;gap:8px;max-width:92vw}
       #padsTip.hidden{display:none}
+
+      #padsFocus{position:fixed;right:12px;top:184px;z-index:15;width:222px;max-width:46vw;
+        background:linear-gradient(180deg,rgba(15,23,42,.95),rgba(11,17,32,.96));border:2px solid #fbbf24;border-radius:14px;padding:10px;
+        color:#f8fafc;font:600 12px Inter,system-ui,sans-serif;
+        box-shadow:0 4px 0 #78350f,0 10px 26px rgba(0,0,0,.52),inset 0 1px 0 rgba(254,240,138,.25);backdrop-filter:blur(8px)}
+      #padsFocus.hidden,#padsFocus.modal-hidden{display:none}
+      #padsFocus.pick{animation:pfPulse 1.4s ease-in-out infinite}
+      @keyframes pfPulse{0%,100%{box-shadow:0 4px 0 #78350f,0 0 0 0 rgba(251,191,36,.58)}50%{box-shadow:0 4px 0 #78350f,0 0 0 9px rgba(251,191,36,0)}}
+      #padsFocus .fc-h{font-weight:800;font-size:13px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:6px}
+      #padsFocus .fc-o{display:block;width:100%;text-align:left;margin:5px 0;padding:7px 9px;border-radius:10px;border:1.5px solid #475569;
+        background:linear-gradient(180deg,#273549,#1e293b);color:#f8fafc;cursor:pointer;font:600 12px Inter,system-ui,sans-serif;min-height:44px;
+        box-shadow:0 3px 0 #0f172a,inset 0 1px 0 rgba(255,255,255,.12);
+        transition:transform .12s cubic-bezier(.22,1,.36,1),box-shadow .12s ease,border-color .15s ease}
+      #padsFocus .fc-o:hover{transform:translateY(-1px);border-color:#94a3b8;box-shadow:0 4px 0 #0f172a,0 6px 14px rgba(0,0,0,.35)}
+      #padsFocus .fc-o:active{transform:translateY(2px);box-shadow:0 1px 0 #0f172a}
+      #padsFocus .fc-o b{font-size:13px}
+      #padsFocus .fc-o.on{border-color:#4ade80;background:linear-gradient(180deg,#166534,#14532d);box-shadow:0 3px 0 #052e16,0 0 12px rgba(74,222,128,.28)}
+      #padsFocus .fc-o.best{border-color:#fbbf24;box-shadow:0 3px 0 #78350f,0 0 10px rgba(251,191,36,.22)}
+      #padsFocus .fc-s{display:block;color:#cbd5e1;font-weight:500;font-size:11px;margin-top:2px}
+      #padsFocus .fc-n{color:#94a3b8;font-size:11px;margin-top:4px}
+      #padsFocus .fc-w{margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,.3)}
+      @media (max-width:640px){#padsFocus{top:auto;bottom:230px;transform:none;width:200px}}
+
       #padsFloors{position:fixed;top:max(74px,calc(env(safe-area-inset-top) + 66px));left:50%;transform:translateX(-50%);
-        z-index:16;width:min(92vw,360px);max-height:58vh;overflow-y:auto;
-        background:rgba(15,23,42,.95);border:1px solid rgba(148,163,184,.35);border-radius:14px;padding:10px;
-        color:#f8fafc;font:600 13px/1.3 Inter,system-ui,sans-serif;box-shadow:0 12px 32px rgba(0,0,0,.55);backdrop-filter:blur(8px)}
+        z-index:16;width:min(92vw,376px);max-height:60vh;overflow-y:auto;
+        background:linear-gradient(180deg,rgba(15,23,42,.97),rgba(11,17,32,.97));border:1.5px solid rgba(250,204,21,.42);border-radius:16px;padding:12px;
+        color:#f8fafc;font:600 13px/1.3 Inter,system-ui,sans-serif;
+        box-shadow:0 5px 0 rgba(2,6,23,.9),0 18px 42px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,255,255,.14);backdrop-filter:blur(10px)}
       #padsFloors.hidden{display:none}
       #padsFloors .pf-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-weight:800;font-size:14px}
       #padsFloors .pf-row{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;
-        min-height:44px;padding:8px 10px;margin-bottom:6px;border-radius:10px;border:1px solid rgba(255,255,255,.12);
-        background:rgba(30,41,59,.85);color:#f8fafc;cursor:pointer;text-align:left;font:600 13px Inter,system-ui,sans-serif}
-      #padsFloors .pf-row:hover{background:rgba(51,65,85,.95)}
-      #padsFloors .pf-row.active{border-color:#4ade80;background:rgba(20,83,45,.55)}
-      #padsFloors .pf-sub{font-size:11px;color:#cbd5e1;display:block}
+        min-height:46px;padding:9px 11px;margin-bottom:7px;border-radius:11px;border:1.5px solid rgba(148,163,184,.24);
+        background:linear-gradient(180deg,rgba(38,51,71,.92),rgba(30,41,59,.92));color:#f8fafc;cursor:pointer;text-align:left;
+        font:600 13px Inter,system-ui,sans-serif;
+        box-shadow:0 3px 0 rgba(2,6,23,.78),inset 0 1px 0 rgba(255,255,255,.12);
+        transition:transform .12s cubic-bezier(.22,1,.36,1),box-shadow .12s ease,border-color .15s ease,background .15s ease}
+      #padsFloors .pf-row:hover{transform:translateY(-1px);border-color:rgba(250,204,21,.55);
+        background:linear-gradient(180deg,rgba(51,65,85,.96),rgba(30,41,59,.96));
+        box-shadow:0 4px 0 rgba(2,6,23,.82),0 8px 18px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.18)}
+      #padsFloors .pf-row:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(2,6,23,.82)}
+      #padsFloors .pf-row.active{border-color:#4ade80;
+        background:linear-gradient(180deg,rgba(22,101,52,.72),rgba(20,83,45,.72));
+        box-shadow:0 3px 0 #052e16,0 0 14px rgba(74,222,128,.22),inset 0 1px 0 rgba(187,247,208,.25)}
+      #padsFloors .pf-sub{font-size:11px;color:#cbd5e1;display:block;margin-top:2px}
+
+      /* Shared Floor Progress Header inside Elevator & Kiosk */
+      .pf-prog{background:linear-gradient(180deg,rgba(30,41,59,.88),rgba(15,23,42,.92));border:1.5px solid rgba(56,189,248,.32);
+        border-radius:12px;padding:9px 10px;margin-bottom:10px;
+        box-shadow:0 2px 0 rgba(2,6,23,.75),inset 0 1px 0 rgba(255,255,255,.1)}
+      .pf-prog.mastered{border-color:rgba(250,204,21,.65);
+        box-shadow:0 2px 0 rgba(113,63,18,.8),0 0 16px rgba(250,204,21,.18),inset 0 1px 0 rgba(254,240,138,.24)}
+      .pf-prog-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:6px}
+      .pf-prog-lbl{font-weight:800;color:#e2e8f0}
+      .pf-prog-val{font-weight:800;color:#7dd3fc}
+      .pf-prog.mastered .pf-prog-val{color:#fde047}
+      .pf-prog-track{height:8px;border-radius:999px;background:rgba(2,6,23,.75);border:1px solid rgba(148,163,184,.22);overflow:hidden}
+      .pf-prog-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,#0ea5e9,#38bdf8,#4ade80);
+        box-shadow:0 0 10px rgba(56,189,248,.5);transition:width .25s cubic-bezier(.22,1,.36,1)}
+      .pf-prog.mastered .pf-prog-fill{background:linear-gradient(90deg,#f59e0b,#facc15,#fef08a);box-shadow:0 0 12px rgba(250,204,21,.65)}
+      .pf-prog-pips{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+
       #padsRobots{position:fixed;top:max(74px,calc(env(safe-area-inset-top) + 66px));left:50%;transform:translateX(-50%);
-        z-index:16;width:min(94vw,540px);max-height:72vh;overflow-y:auto;
-        background:rgba(15,23,42,.96);border:1px solid rgba(56,189,248,.45);border-radius:16px;padding:12px;
-        color:#f8fafc;font:600 13px/1.3 Inter,system-ui,sans-serif;box-shadow:0 16px 40px rgba(0,0,0,.6);backdrop-filter:blur(8px)}
+        z-index:16;width:min(94vw,548px);max-height:74vh;overflow-y:auto;
+        background:linear-gradient(180deg,rgba(15,23,42,.97),rgba(11,17,32,.97));border:1.5px solid rgba(56,189,248,.52);border-radius:16px;padding:13px;
+        color:#f8fafc;font:600 13px/1.3 Inter,system-ui,sans-serif;
+        box-shadow:0 5px 0 rgba(2,6,23,.9),0 18px 46px rgba(0,0,0,.64),inset 0 1px 0 rgba(186,230,253,.18);backdrop-filter:blur(10px)}
       #padsRobots.hidden{display:none}
       #padsRobots .rb-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
       #padsRobots .rb-sec{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#94a3b8;margin:10px 0 6px}
-      #padsRobots .rb-conv{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px}
-      #padsRobots .rb-card{background:rgba(30,41,59,.9);border:2px solid #475569;border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:4px}
-      #padsRobots .rb-name{font-weight:800;font-size:12px;line-height:1.2}
-      #padsRobots .rb-meta{font-size:11px;color:#cbd5e1}
-      #padsRobots .rb-actions{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
-      #padsRobots .rb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px}
-      #padsRobots .rb-chip{background:rgba(30,41,59,.85);border:1.5px solid #475569;border-radius:10px;padding:6px 8px;font-size:11px}
-      #padsRobots .rb-chip.eq{box-shadow:0 0 0 1px #4ade80 inset;background:rgba(20,83,45,.45)}
-      #padsRobots .rb-tabs{display:flex;gap:6px;margin-bottom:10px}
-      #padsRobots .rb-tab{flex:1;min-height:38px;border-radius:10px;border:1px solid rgba(148,163,184,.28);background:rgba(30,41,59,.75);color:#cbd5e1;font:700 12px Inter,system-ui,sans-serif;cursor:pointer}
-      #padsRobots .rb-tab.active{background:linear-gradient(135deg,#0284c7,#0ea5e9);border-color:#7dd3fc;color:#082f49}
+      #padsRobots .rb-conv{display:grid;grid-template-columns:repeat(auto-fit,minmax(114px,1fr));gap:9px}
+      #padsRobots .rb-card{position:relative;overflow:hidden;background:linear-gradient(180deg,rgba(38,51,71,.94),rgba(15,23,42,.95));
+        border:2px solid #475569;border-radius:13px;padding:9px;display:flex;flex-direction:column;gap:5px;
+        box-shadow:0 3px 0 rgba(2,6,23,.85),0 6px 14px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.16);
+        transition:transform .14s cubic-bezier(.22,1,.36,1),box-shadow .14s ease,filter .14s ease}
+      #padsRobots .rb-card::before{content:'';position:absolute;inset:0 0 auto 0;height:42%;pointer-events:none;
+        background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,0))}
+      #padsRobots .rb-card:hover{transform:translateY(-2px);filter:brightness(1.06)}
+      #padsRobots .rb-card.rb-rar-common{border-color:#94a3b8;box-shadow:0 3px 0 #1e293b,0 6px 14px rgba(148,163,184,.16),inset 0 1px 0 rgba(255,255,255,.18)}
+      #padsRobots .rb-card.rb-rar-uncommon{border-color:#4ade80;background:linear-gradient(180deg,rgba(20,83,45,.58),rgba(15,23,42,.96));
+        box-shadow:0 3px 0 #14532d,0 0 14px rgba(74,222,128,.24),inset 0 1px 0 rgba(187,247,208,.24)}
+      #padsRobots .rb-card.rb-rar-rare{border-color:#38bdf8;background:linear-gradient(180deg,rgba(12,74,110,.65),rgba(15,23,42,.96));
+        box-shadow:0 3px 0 #075985,0 0 16px rgba(56,189,248,.32),inset 0 1px 0 rgba(186,230,253,.28)}
+      #padsRobots .rb-card.rb-rar-epic{border-color:#c084fc;background:linear-gradient(180deg,rgba(88,28,135,.65),rgba(15,23,42,.96));
+        box-shadow:0 3px 0 #581c87,0 0 18px rgba(192,132,252,.38),inset 0 1px 0 rgba(233,213,255,.3)}
+      #padsRobots .rb-card.rb-rar-legendary{border-color:#facc15;background:linear-gradient(180deg,rgba(133,77,14,.68),rgba(15,23,42,.96));
+        box-shadow:0 3px 0 #854d0e,0 0 20px rgba(250,204,21,.44),inset 0 1px 0 rgba(254,240,138,.36)}
+      #padsRobots .rb-card.rb-rar-mythic{border-color:#f472b6;background:linear-gradient(160deg,rgba(157,23,77,.72),rgba(88,28,135,.68),rgba(15,23,42,.96));
+        box-shadow:0 3px 0 #831843,0 0 24px rgba(244,114,182,.56),inset 0 1px 0 rgba(251,207,232,.42);
+        animation:rbMythicGlow 2.2s ease-in-out infinite}
+      @keyframes rbMythicGlow{
+        0%,100%{box-shadow:0 3px 0 #831843,0 0 18px rgba(244,114,182,.48),inset 0 1px 0 rgba(251,207,232,.4)}
+        50%{box-shadow:0 3px 0 #831843,0 0 28px rgba(250,204,21,.62),inset 0 1px 0 rgba(254,240,138,.55)}
+      }
+      #padsRobots .rb-name{font-weight:800;font-size:12px;line-height:1.2;position:relative;z-index:1}
+      #padsRobots .rb-meta{font-size:11px;color:#cbd5e1;position:relative;z-index:1}
+      #padsRobots .rb-actions{display:flex;flex-wrap:wrap;gap:7px;margin:9px 0}
+      #padsRobots .rb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:7px}
+      #padsRobots .rb-chip{background:linear-gradient(180deg,rgba(38,51,71,.88),rgba(15,23,42,.92));border:1.5px solid #475569;border-radius:10px;
+        padding:7px 8px;font-size:11px;box-shadow:0 2px 0 rgba(2,6,23,.75),inset 0 1px 0 rgba(255,255,255,.12);
+        transition:transform .12s ease,box-shadow .12s ease}
+      #padsRobots .rb-chip:hover{transform:translateY(-1px)}
+      #padsRobots .rb-chip.eq{box-shadow:0 2px 0 #14532d,0 0 0 1px #4ade80 inset,0 0 10px rgba(74,222,128,.2);background:linear-gradient(180deg,rgba(22,101,52,.55),rgba(20,83,45,.55))}
+      #padsRobots .rb-chip.rb-rar-legendary{box-shadow:0 2px 0 #713f12,0 0 10px rgba(250,204,21,.22)}
+      #padsRobots .rb-chip.rb-rar-mythic{box-shadow:0 2px 0 #831843,0 0 12px rgba(244,114,182,.32)}
+      #padsRobots .rb-tabs{display:flex;gap:7px;margin-bottom:10px}
+      #padsRobots .rb-tab{flex:1;min-height:40px;border-radius:11px;border:1.5px solid rgba(148,163,184,.3);
+        background:linear-gradient(180deg,rgba(38,51,71,.85),rgba(30,41,59,.85));color:#cbd5e1;
+        font:800 12px Inter,system-ui,sans-serif;cursor:pointer;
+        box-shadow:0 3px 0 rgba(2,6,23,.75),inset 0 1px 0 rgba(255,255,255,.1);
+        transition:transform .12s ease,box-shadow .12s ease,filter .12s ease}
+      #padsRobots .rb-tab:hover{transform:translateY(-1px);filter:brightness(1.08)}
+      #padsRobots .rb-tab:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(2,6,23,.75)}
+      #padsRobots .rb-tab.active{background:linear-gradient(180deg,#38bdf8,#0284c7);border-color:#bae6fd;color:#082f49;
+        box-shadow:0 3px 0 #075985,0 6px 14px rgba(56,189,248,.32),inset 0 1px 0 rgba(255,255,255,.45)}
       #padsRobots .rb-draft{background:rgba(30,27,75,.72);border:1.5px solid rgba(168,85,247,.55);border-radius:12px;padding:10px;margin-bottom:10px}
       #padsRobots .rb-perk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(136px,1fr));gap:8px;margin-top:8px}
       #padsRobots .rb-perk-card{background:rgba(15,23,42,.92);border:2px solid #a855f7;border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:4px}
       #padsRobots .rb-badges{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
       #padsRobots .rb-badge{background:rgba(30,41,59,.92);border:1px solid rgba(148,163,184,.35);border-radius:999px;padding:3px 8px;font-size:11px;color:#e2e8f0}
-      #padsRobots .rb-upg-card{background:rgba(30,41,59,.88);border:1.5px solid rgba(148,163,184,.28);border-radius:12px;padding:10px;margin-bottom:8px;display:flex;flex-direction:column;gap:6px}
+      #padsRobots .rb-upg-card{background:rgba(30,41,59,.88);border:1.5px solid rgba(148,163,184,.28);border-radius:12px;padding:10px;margin-bottom:8px;display:flex;flex-direction:column;gap:6px;
+        box-shadow:0 2px 0 rgba(2,6,23,.65),inset 0 1px 0 rgba(255,255,255,.08)}
       #padsRobots .rb-upg-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
       #padsRobots .rb-stat-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:10px}
       #padsRobots .rb-stat{background:rgba(30,41,59,.75);border:1px solid rgba(148,163,184,.22);border-radius:10px;padding:7px 9px;font-size:12px}
       .bp-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-      .bp-pip{padding:4px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(15,23,42,.85);border:1px solid rgba(148,163,184,.3);color:#94a3b8}
-      .bp-pip.on{background:rgba(20,83,45,.65);border-color:#4ade80;color:#86efac}
-      .bp-pip.gold.on{background:rgba(113,63,18,.75);border-color:#facc15;color:#fef08a}
+      .bp-pip{padding:4px 9px;border-radius:999px;font-size:11px;font-weight:800;background:rgba(15,23,42,.88);border:1px solid rgba(148,163,184,.3);color:#94a3b8;
+        transition:background .2s ease,border-color .2s ease,color .2s ease,box-shadow .2s ease}
+      .bp-pip.on{background:linear-gradient(180deg,rgba(22,163,74,.45),rgba(20,83,45,.75));border-color:#4ade80;color:#bbf7d0;
+        box-shadow:0 0 10px rgba(74,222,128,.32),inset 0 1px 0 rgba(255,255,255,.22)}
+      .bp-pip.gold.on{background:linear-gradient(180deg,rgba(217,119,6,.55),rgba(113,63,18,.82));border-color:#facc15;color:#fef08a;
+        box-shadow:0 0 12px rgba(250,204,21,.4),inset 0 1px 0 rgba(254,240,138,.3)}
       #padsRobots .pd-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px;margin-top:6px}
-      #padsRobots .pd-opt{background:rgba(15,23,42,.88);border:1.5px solid rgba(148,163,184,.3);border-radius:10px;padding:7px 8px;text-align:left;color:#f8fafc;cursor:pointer;display:flex;flex-direction:column;gap:3px;font:600 11px/1.25 Inter,system-ui,sans-serif}
-      #padsRobots .pd-opt:hover{border-color:rgba(148,163,184,.65)}
+      #padsRobots .pd-opt{background:rgba(15,23,42,.88);border:1.5px solid rgba(148,163,184,.3);border-radius:10px;padding:7px 8px;text-align:left;color:#f8fafc;cursor:pointer;display:flex;flex-direction:column;gap:3px;font:600 11px/1.25 Inter,system-ui,sans-serif;
+        box-shadow:0 2px 0 rgba(2,6,23,.7);transition:transform .12s ease,border-color .15s ease}
+      #padsRobots .pd-opt:hover:not(:disabled){transform:translateY(-1px);border-color:rgba(148,163,184,.65)}
       #padsRobots .pd-opt.on{border-color:#4ade80;background:rgba(20,83,45,.5)}
       #padsRobots .pd-opt.done{border-color:#facc15}
       #padsRobots .pd-opt:disabled{opacity:.48;cursor:default}
@@ -417,7 +558,7 @@ export function createPads(ctx) {
       .pf-bp span{opacity:.25}
       .pf-bp span.on{opacity:1}
       .pf-trait{display:inline-flex;align-items:center;gap:3px;margin-left:6px;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;background:rgba(15,23,42,.88);border:1px solid rgba(148,163,184,.4);color:#e2e8f0;vertical-align:middle}
-      @media (max-width:640px){.ph-btn{padding:0 10px;font-size:12px}#padsTip{bottom:172px}}
+      @media (max-width:640px){.ph-btn{padding:0 10px;font-size:12px}#padsTip{bottom:172px}#padsNextEta{bottom:224px;font-size:11px;padding:5px 11px}}
     `;
     document.head.appendChild(s);
   }
@@ -452,10 +593,180 @@ export function createPads(ctx) {
     ensureHotkeys();
     const actBtn = el('button', { class: 'ph-btn buy', onclick: () => onTapAction() }, 'Buy');
     const tip = el('div', { id: 'padsTip', class: 'hidden' }, actBtn);
+    const etaFill = el('div', { class: 'pne-fill' });
+    const etaTxt = el('span', { class: 'pne-txt' });
+    const nextEta = el('button', {
+      id: 'padsNextEta',
+      type: 'button',
+      class: 'hidden',
+      onclick: () => {
+        if (nextEta.classList.contains('ready')) {
+          send({ t: 'padBuyBulk', floor: st.floor });
+          nextEta.blur();
+        }
+      },
+    }, etaFill, etaTxt);
     const picker = el('div', { id: 'padsFloors', class: 'hidden' });
     const roboBox = el('div', { id: 'padsRobots', class: 'hidden' });
-    document.body.append(tip, picker, roboBox);
-    st.hud = { tip, actBtn, picker, roboBox };
+    const focusBox = el('div', { id: 'padsFocus', class: 'hidden' });   // FUN-C Floor Focus
+    document.body.append(nextEta, tip, picker, roboBox, focusBox);
+    st.hud = { tip, actBtn, nextEta, etaFill, etaTxt, picker, roboBox, focusBox };
+  }
+
+  function makeFloorProgressHeader() {
+    const th = activeTheme();
+    const bp = st.breakpoints || (PADS.floorBreakpoints ? PADS.floorBreakpoints(st.owned, st.themeId) : null);
+    const total = (bp && bp.totalCount) || (th && th.pads ? th.pads.length : 1);
+    const owned = (bp && bp.ownedCount != null) ? bp.ownedCount : st.owned.size;
+    const pct = total > 0 ? Math.min(100, Math.round((owned / total) * 100)) : 0;
+    const lineDone = !!(bp && bp.lineDone);
+    const decorDone = !!(bp && bp.decorDone);
+    const mastered = !!(bp && bp.mastered);
+    return el('div', { class: 'pf-prog' + (mastered ? ' mastered' : '') },
+      el('div', { class: 'pf-prog-top' },
+        el('span', { class: 'pf-prog-lbl' }, `${th ? th.icon : '🏭'} Floor ${st.floor + 1} Progress`),
+        el('span', { class: 'pf-prog-val' }, `${owned} / ${total} pads · ${pct}%`)
+      ),
+      el('div', { class: 'pf-prog-track' },
+        el('div', { class: 'pf-prog-fill', style: `width:${pct}%` })
+      ),
+      el('div', { class: 'pf-prog-pips' },
+        el('span', { class: 'bp-pip' + (lineDone ? ' on' : '') }, `${lineDone ? '✓ ' : ''}⚙️ Line ×1.5`),
+        el('span', { class: 'bp-pip' + (decorDone ? ' on' : '') }, `${decorDone ? '✓ ' : ''}✨ Decor ×1.35`),
+        el('span', { class: 'bp-pip gold' + (mastered ? ' on' : '') }, `${mastered ? '★ ' : ''}👑 Mastered ×2.0`)
+      )
+    );
+  }
+
+  function fmtEtaSecs(secs) {
+    const s = Math.max(1, Math.ceil(secs));
+    if (s < 60) return `~${s}s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `~${m}m ${s % 60}s`;
+    const h = Math.floor(m / 60);
+    return `~${h}h ${m % 60}m`;
+  }
+
+  function updateNextEta(modalUp) {
+    if (!st.hud || !st.hud.nextEta) return;
+    const pill = st.hud.nextEta;
+    if (modalUp || !(st.inPads || st.embedded)) {
+      pill.classList.add('hidden');
+      return;
+    }
+    const avail = PADS.availablePads ? PADS.availablePads(st.owned, st.themeId) : [];
+    if (!avail.length) {
+      pill.classList.add('hidden');
+      return;
+    }
+    let cheapest = null;
+    let minCost = Infinity;
+    for (let i = 0; i < avail.length; i++) {
+      const p = avail[i];
+      const c = PADS.padCost(p, st.floor, st.trait);
+      if (c < minCost) {
+        minCost = c;
+        cheapest = p;
+      }
+    }
+    if (!cheapest) {
+      pill.classList.add('hidden');
+      return;
+    }
+    const canAfford = st.cash + 1e-6 >= minCost;
+    const pct = minCost > 0 ? Math.max(0, Math.min(100, (st.cash / minCost) * 100)) : 100;
+    let text;
+    if (canAfford) {
+      text = `✨ Ready now: ${cheapest.label} ($${fmt(minCost)}) — Step on it or press B!`;
+    } else {
+      const rem = Math.max(0, minCost - st.cash);
+      const eta = st.income > 0 ? ` · ${fmtEtaSecs(rem / st.income)}` : '';
+      text = `⏱️ Next: ${cheapest.label} ($${fmt(minCost)})${eta}`;
+    }
+    if (st.hud.etaTxt.textContent !== text) st.hud.etaTxt.textContent = text;
+    const wStr = pct.toFixed(1) + '%';
+    if (st.hud.etaFill.style.width !== wStr) st.hud.etaFill.style.width = wStr;
+    pill.classList.toggle('ready', canAfford);
+    pill.classList.remove('hidden');
+  }
+
+  // ===== FUN-C Floor Focus card: the floor's real decision (rules: shared/pads.js FOCUS, server: padFocus) =====
+  function bestFocusHint() {
+    const top = st.floor === st.unlockedFloors - 1;
+    return top ? 'overdrive' : 'chain';
+  }
+  // FUN-H: the theme's own decision, under the Focus card. "now" values come from the server (wayNow).
+  function renderWay(box) {
+    const W = PADS.WAYS && PADS.WAYS[st.themeId], now = st.wayNow || {};
+    const built = W && activeTheme().pads.some((p) => p.group === 'opening' && st.owned.has(p.id));
+    if (!W) return;
+    const x = (k) => `now ×${(now[k] || 1).toFixed(2)}`;
+    const sec = el('div', { class: 'fc-w' });
+    box.append(sec);
+    if (!built) {
+      sec.append(el('div', { class: 'fc-h' }, `${activeTheme().icon} ${W.ask}`),
+        el('div', { class: 'fc-n' }, `Walk onto a CHOICE pad: ${W.a.icon} ${W.a.name} or ${W.b.icon} ${W.b.name}. The first one decides.`));
+      return;
+    }
+    const cur = st.way ? W[st.way] : null;
+    if (cur && !st.wayOpen) {
+      sec.append(el('div', { class: 'fc-h' }, `${cur.icon} ${cur.name}`,
+        el('button', { class: 'ph-btn', style: 'min-height:32px;padding:0 8px', onclick: () => { st.wayOpen = true; renderFocus(); } }, 'Change')),
+      el('div', { class: 'fc-n' }, `${cur.short} · ${x(st.way)}`));
+      return;
+    }
+    sec.append(el('div', { class: 'fc-h' }, `${activeTheme().icon} ${W.ask}`,
+      cur ? el('button', { class: 'ph-btn', style: 'min-height:32px;padding:0 8px', onclick: () => { st.wayOpen = false; renderFocus(); } }, '✕') : null));
+    for (const k of ['a', 'b']) {
+      sec.append(el('button', { class: 'fc-o' + (st.way === k ? ' on' : ''), title: W[k].desc, onclick: () => { st.wayOpen = false; if (st.way !== k) send({ t: 'padWay', way: k }); else renderFocus(); } },
+        el('b', {}, `${W[k].icon} ${W[k].name} · ${x(k)}`), el('span', { class: 'fc-s' }, W[k].desc)));
+    }
+    sec.append(el('div', { class: 'fc-n' }, cur ? `Switching costs $${fmt(st.refocusCost || 0)}.` : 'First pick free. This floor runs at ×1.00 until you choose.'));
+  }
+
+  function renderFocus() {
+    renderFocusCard();
+    const box = st.hud && st.hud.focusBox;
+    if (box && !box.classList.contains('hidden') && st.focus && !st.focusOpen) renderWay(box);
+  }
+
+  function renderFocusCard() {
+    if (!st.hud || !st.hud.focusBox) return;
+    const box = st.hud.focusBox;
+    if (!(st.inPads || st.embedded) || !st.focusReady || !PADS.FOCUS) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.innerHTML = '';
+    const cur = st.focus ? PADS.FOCUS[st.focus] : null;
+    const open = !cur || st.focusOpen;
+    box.classList.toggle('pick', !cur);
+    const fedTxt = st.focusBelow === 'chain' ? `🔗 Fed by Floor ${st.floor} (+${Math.round(PADS.FOCUS.chain.up * 100)}%)` : '';
+    if (!open) {
+      const live = st.focus === 'overdrive' ? ' · ON' : '';
+      box.append(el('div', { class: 'fc-h' }, `${cur.icon} Focus: ${cur.name}`,
+        el('button', { class: 'ph-btn', style: 'min-height:32px;padding:0 8px', onclick: () => { st.focusOpen = true; renderFocus(); } }, 'Change')));
+      box.append(el('div', { class: 'fc-n' }, `${cur.short}${live} · floor ×${(st.focusMult || 1).toFixed(2)}`));
+      if (fedTxt) box.append(el('div', { class: 'fc-n' }, fedTxt));
+      box.classList.remove('hidden');
+      return;
+    }
+    const hdr = cur ? `Change focus · $${fmt(st.refocusCost || 0)}` : `⚡ Floor ${st.floor + 1}: pick a focus`;
+    const closeBtn = cur ? el('button', { class: 'ph-btn', style: 'min-height:32px;padding:0 8px', onclick: () => { st.focusOpen = false; renderFocus(); } }, '✕') : null;
+    box.append(el('div', { class: 'fc-h' }, hdr, closeBtn));
+    const best = bestFocusHint();
+    for (const id of PADS.FOCUS_ORDER) {
+      const F = PADS.FOCUS[id];
+      const note = id === 'chain' && st.floor === st.unlockedFloors - 1 ? ' (needs a floor above)' : '';
+      box.append(el('button', {
+        class: 'fc-o' + (st.focus === id ? ' on' : '') + (id === best && st.focus !== id ? ' best' : ''),
+        title: F.desc,
+        onclick: () => { st.focusOpen = false; send({ t: 'padFocus', focus: id }); },
+      }, el('b', {}, `${F.icon} ${F.name}`), el('span', { class: 'fc-s' }, F.short + note)));
+    }
+    box.append(el('div', { class: 'fc-n' }, cur ? `Free first pick done; changing costs $${fmt(st.refocusCost || 0)}.` : 'First pick free. Tip: Overdrive the floor you build, Supply Chain the floors below, Steady before you log off.'));
+    if (fedTxt) box.append(el('div', { class: 'fc-n' }, fedTxt));
+    box.classList.remove('hidden');
   }
 
   function toggleRobots(force) {
@@ -492,6 +803,7 @@ export function createPads(ctx) {
       ),
       closeBtn
     ));
+    boxEl.append(makeFloorProgressHeader());
 
     // Clean 2-tab navigation inside the in-world kiosk drawer (no #padsHud top bar!)
     const draftReady = rb && ((rb.pendingDraft && rb.pendingDraft.length) || rb.draftsAvailable > 0);
@@ -521,7 +833,7 @@ export function createPads(ctx) {
       const statBar = el('div', { class: 'rb-stat-bar' },
         el('div', { class: 'rb-stat' }, el('div', { class: 'rb-meta' }, 'Floors Unlocked'), el('b', {}, `${st.unlockedFloors} / ${st.maxFloors}`)),
         el('div', { class: 'rb-stat' }, el('div', { class: 'rb-meta' }, 'Prestige Bonus'), el('b', { style: 'color:#fde047' }, `P${st.prestige} · ×${st.prestigeMult}`)),
-        el('div', { class: 'rb-stat' }, el('div', { class: 'rb-meta' }, 'Tower Cash'), el('b', { style: 'color:#4ade80' }, `$${fmt(st.cash)}`)),
+        el('div', { class: 'rb-stat' }, el('div', { class: 'rb-meta' }, 'Cash'), el('b', { style: 'color:#4ade80' }, `$${fmt(st.cash)}`)),
         el('div', { class: 'rb-stat' }, el('div', { class: 'rb-meta' }, 'Total Income'), el('b', { style: 'color:#38bdf8' }, `+$${fmt(st.income)}/s`))
       );
       boxEl.append(statBar);
@@ -916,7 +1228,8 @@ export function createPads(ctx) {
         disabled: !can,
         onclick: () => send({ t: 'roboBuy', cid: o.cid }),
       }, priceLabel);
-      conv.append(el('div', { class: 'rb-card', style: `border-color:${rar.color}` },
+      const rarKey = String(o.rarity || 'common').toLowerCase();
+      conv.append(el('div', { class: `rb-card rb-rar-${rarKey}`, style: `border-color:${rar.color}` },
         el('div', { class: 'rb-name', style: `color:${rar.color}` }, `${def.icon || rar.icon} ${def.name}`),
         el('div', { class: 'rb-meta' }, `${rar.name} · ${boostTxt}`),
         buyB
@@ -924,8 +1237,14 @@ export function createPads(ctx) {
     }
     boxEl.append(conv);
 
+    // 🧭 FUN-I: Expeditions for spare robots (public/expeditions.js)
+    const away = new Set(rb.away || []);
+    if (ctx.openModal) boxEl.append(el('div', { class: 'rb-upg-card', style: 'border-color:rgba(56,189,248,.45)' }, el('div', { class: 'rb-upg-row' },
+      el('div', {}, el('div', { class: 'rb-name', style: 'font-size:13px;color:#7dd3fc' }, '🧭 Robot Expeditions'), el('div', { class: 'rb-meta' }, ctx.expLabel ? ctx.expLabel() : '')),
+      el('button', { class: 'ph-btn' + (S.me && S.me.exp && S.me.exp.ready ? ' buy' : ''), onclick: () => { toggleRobots(false); ctx.openModal('exped'); } }, S.me && S.me.exp && S.me.exp.ready ? '🎁 Claim' : 'Open'))));
+
     // Action row: Equip Best, Merge All, Unlock Slot
-    const merges = RMOD.findMergeable(rb.inv || []);
+    const merges = RMOD.findMergeable((rb.inv || []).filter((r) => !away.has(r.uid)));
     const mergeBtn = el('button', {
       class: 'ph-btn elev',
       disabled: merges.length === 0,
@@ -962,9 +1281,10 @@ export function createPads(ctx) {
         const pct = Math.round(RMOD.powerOf(inst) * 100);
         const stars = '★'.repeat(inst.tier || 1);
         const scopeLabel = def.theme === 'all' ? 'All Floors' : ((PADS.THEMES[def.theme] && PADS.THEMES[def.theme].name) || def.theme);
-        grid.append(el('div', { class: 'rb-chip' + (eqSet.has(inst.uid) ? ' eq' : ''), style: `border-color:${rar.color}` },
+        const rarKey = String(def.rarity || 'common').toLowerCase();
+        grid.append(el('div', { class: `rb-chip rb-rar-${rarKey}` + (eqSet.has(inst.uid) ? ' eq' : ''), style: `border-color:${rar.color}${away.has(inst.uid) ? ';opacity:.55' : ''}` },
           el('div', { class: 'rb-name', style: `color:${rar.color}` }, `${def.icon || ''} ${def.name} ${stars}`),
-          el('div', { class: 'rb-meta' }, `${eqSet.has(inst.uid) ? '✓ Equipped · ' : ''}+${pct}% ${scopeLabel}`)
+          el('div', { class: 'rb-meta' }, `${eqSet.has(inst.uid) ? '✓ Equipped · ' : away.has(inst.uid) ? '🧭 Away on an Expedition · ' : ''}+${pct}% ${scopeLabel}`)
         ));
       }
     }
@@ -987,6 +1307,7 @@ export function createPads(ctx) {
     boxEl.innerHTML = '';
     const closeBtn = el('button', { class: 'ph-btn', style: 'min-height:32px;padding:0 10px', onclick: () => toggleFloorPicker(false) }, '✕');
     boxEl.append(el('div', { class: 'pf-hdr' }, `🛗 Elevator (${st.unlockedFloors} unlocked)`, closeBtn));
+    boxEl.append(makeFloorProgressHeader());
 
     const list = st.floorSummaries.length
       ? st.floorSummaries
@@ -1022,7 +1343,7 @@ export function createPads(ctx) {
           `${f.icon} Floor ${f.floor + 1} · ${f.name}${tierTag}${star}`,
           bpPips,
           trBadge,
-          el('span', { class: 'pf-sub' }, `${f.ownedCount}/${f.padCount} pads · +$${fmt(f.income)}/s${tr ? ` · ${tr.icon} ${tr.name}` : ''}`)
+          el('span', { class: 'pf-sub' }, `${f.ownedCount}/${f.padCount} pads · +$${fmt(f.income)}/s${tr ? ` · ${tr.icon} ${tr.name}` : ''}${f.focus && PADS.FOCUS ? ` · ${PADS.FOCUS[f.focus].icon} ${PADS.FOCUS[f.focus].name}` : (f.focusReady ? ' · ⚡ no focus yet' : '')}${f.way && PADS.WAYS ? ` · ${PADS.WAYS[f.themeId][f.way].icon} ${PADS.WAYS[f.themeId][f.way].name}` : ''}`)
         ),
         el('span', { style: 'font-weight:800;color:' + (isCur ? '#4ade80' : '#fbbf24') }, isCur ? 'HERE' : 'RIDE →')
       );
@@ -1098,7 +1419,8 @@ export function createPads(ctx) {
     g.textAlign = 'center';
     g.fillStyle = '#f8fafc';
     g.font = '700 24px Inter, system-ui, sans-serif';
-    g.fillText((tag + pad.label).slice(0, 28), 220, 48);
+    const wk = PADS.wayOfPad && !st.way && PADS.wayOfPad(pad, st.themeId);
+    g.fillText((tag + (wk ? PADS.WAYS[st.themeId][wk].name : pad.label)).slice(0, 28), 220, 48);
 
     g.fillStyle = affordable ? '#86efac' : '#fde68a';
     g.font = '800 36px Inter, system-ui, sans-serif';
@@ -1132,6 +1454,8 @@ export function createPads(ctx) {
 
   function describePadPerk(pad) {
     const e = pad.effect || {};
+    const wk = PADS.wayOfPad && !st.way && PADS.wayOfPad(pad, st.themeId);   // FUN-H: say what this CHOICE pad decides
+    if (wk) { const w = PADS.WAYS[st.themeId][wk]; return `${w.icon} ${w.short}`; }
     if (pad.kind === 'decor') {
       const parts = [];
       if (e.decorMult) parts.push(`+${Math.round(e.decorMult * 100)}% Floor Value`);
@@ -1154,10 +1478,10 @@ export function createPads(ctx) {
     if (pad === th.pads[1]) return 'Moves items to collector';
     if (pad === th.pads[2]) {
       const startRate = PADS.income([th.pads[0].id, th.pads[1].id, th.pads[2].id], st.themeId, st.floor, em, st.trait);
-      return `Starts sales (+$${fmt(startRate)}/s)`;
+      return `Starts sales (+$${fmt(startRate * (st.focusMult || 1))}/s)`;
     }
     const d = PADS.padDelta(st.owned, pad.id, st.themeId, st.floor, em, st.trait);
-    if (d.dPerSec > 0 && d.pct > 0) return `+$${fmt(d.dPerSec)}/s (+${d.pct}%)`;
+    if (d.dPerSec > 0 && d.pct > 0) return `+$${fmt(d.dPerSec * (st.focusMult || 1))}/s (+${d.pct}%)`;   // FUN-C focus
     if (pad.kind === 'decor') return describePadPerk(pad);
     if (pad.effect.valueMult) return `×${pad.effect.valueMult} item value`;
     if (pad.effect.rate) return `+${pad.effect.rate}/s output`;
@@ -1178,6 +1502,17 @@ export function createPads(ctx) {
     while (padGroup.children.length) padGroup.remove(padGroup.children[0]);
     while (ghostGroup.children.length) ghostGroup.remove(ghostGroup.children[0]);
     while (oreGroup.children.length) oreGroup.remove(oreGroup.children[0]);
+    for (const r of st.fxRings) { if (r.mat) r.mat.dispose(); }
+    for (const sp of st.fxSparks) { if (sp.mat) sp.mat.dispose(); }
+    if (st.goldenOrb) {
+      if (st.goldenOrb.coreMat) st.goldenOrb.coreMat.dispose();
+      if (st.goldenOrb.haloMat) st.goldenOrb.haloMat.dispose();
+      if (st.goldenOrb.beamMat) st.goldenOrb.beamMat.dispose();
+      st.goldenOrb = null;
+    }
+    st.fxRings = [];
+    st.fxSparks = [];
+    st.nextOrbIn = 25 + Math.random() * 15;
     while (fxGroup.children.length) fxGroup.remove(fxGroup.children[0]);
     while (robotSquadGroup.children.length) robotSquadGroup.remove(robotSquadGroup.children[0]);
     if (st.kioskSignMat) {
@@ -2543,7 +2878,7 @@ export function createPads(ctx) {
     }
 
     // 2. Sync unlocked buy pads + edge-trigger protection for newly unlocked pads
-    const unlocked = new Set(PADS.availablePads(st.owned, st.themeId).map((p) => p.id));
+    const unlocked = new Set(st.viewOnly ? [] : PADS.availablePads(st.owned, st.themeId).map((p) => p.id));
     for (const id of unlocked) {
       const pad = PADS.padById(id, st.themeId);
       const dist = Math.hypot(st.x - pad.pos[0], st.z - pad.pos[1]);
@@ -2627,13 +2962,27 @@ export function createPads(ctx) {
   }
 
   function updateHud() {
+    if (st.viewOnly) return;   /* FUN-I: a visitor's view of someone else's floor has no HUD */
     ensureHud();
     if (!st.hud) return;
 
     if (!st.inPads && !st.embedded) {
       st.hud.tip.classList.add('hidden');
+      if (st.hud.nextEta) st.hud.nextEta.classList.add('hidden');
       st.hud.picker.classList.add('hidden');
       st.hud.roboBox.classList.add('hidden');
+      if (st.hud.focusBox) {
+        st.hud.focusBox.classList.add('hidden');
+        st.hud.focusBox.classList.remove('modal-hidden');
+      }
+      return;
+    }
+
+    const modalUp = !!(ctx.modalOpen && ctx.modalOpen());
+    if (st.hud.focusBox) st.hud.focusBox.classList.toggle('modal-hidden', modalUp);
+    updateNextEta(modalUp);
+    if (modalUp) {
+      st.hud.tip.classList.add('hidden');
       return;
     }
 
@@ -2728,11 +3077,69 @@ export function createPads(ctx) {
     molten: glow('#f97316', 1.95),
     prismatic: glow('#e879f9', 2.1),
   };
+  const feverOreMat = glow('#fde047', 2.25);
+
+  // FUN-H: the chosen CHOICE machine is easy to spot: a glow ring at its foot and its next item growing on top.
+  // The other CHOICE machine idles a little smaller. Rebuilt only when floor, way or built machines change.
+  // Finished products then fly over the machines into the collector (on a full floor the machines hide most of the belt).
+  const wayGroup = new THREE.Group(); let wayKey = '', wayRing = null, wayItem = null, wayPads = null;
+  const flights = [];
+  function launchProduct(look, lane, lanes) {
+    if (!wayItem || !st.way || flights.length >= 14) return;
+    const mesh = new THREE.Mesh(wayItem.geometry, wayItem.material), z = lanes > 1 ? (lane - (lanes - 1) / 2) * 0.7 : 0;
+    mesh.position.copy(wayItem.position); wayGroup.add(mesh);
+    flights.push({ mesh, u: 0, z, size: 1.3 * look.size * (look.vary ? 0.55 + Math.random() * 0.95 : 1) });
+  }
+  function tickFlights(dt, t, look) {
+    const x0 = wayItem.position.x, run = 7.6 - x0, v = 4.2 * (look.speed || 1) * (look.tick ? (t % look.tick < look.tick * 0.4 ? 2.5 : 0) : 1);
+    for (let i = flights.length - 1; i >= 0; i--) {
+      const o = flights[i]; o.u += (v * dt) / run;
+      if (o.u >= 1) { wayGroup.remove(o.mesh); flights.splice(i, 1); continue; }
+      const arc = Math.sin(o.u * Math.PI) * 0.5 + (look.bob ? Math.abs(Math.sin(o.u * 12)) * look.bob * 2 : 0);
+      o.mesh.position.set(x0 + run * o.u, 4.1 - 1.1 * o.u * o.u + arc, wayItem.position.z + o.z);
+      o.mesh.scale.setScalar(o.size * (look.grow ? 1 - look.grow * 0.6 * (1 - o.u) : 1));
+      o.mesh.rotation.y += dt * (1 + (look.spin || 0));
+    }
+  }
+  const WAY_LOOK0 = { size: 1, rate: 1, speed: 1 };
+  function wayLook() { return (st.way && PADS.WAYS[st.themeId][st.way].look) || WAY_LOOK0; }
+  function tickWay(dt, t, look) {
+    const key = `${st.mountedFloor}:${st.themeId}:${st.way}:${st.builtMeshes.size}`;
+    if (key !== wayKey) {
+      wayKey = key;
+      if (wayGroup.parent !== root) root.add(wayGroup);
+      while (wayGroup.children.length) wayGroup.remove(wayGroup.children[0]);
+      if (wayRing) wayRing.geometry.dispose();
+      flights.length = 0;
+      wayRing = wayItem = wayPads = null;
+      if (!st.way) return;
+      wayPads = activeTheme().pads.filter((p) => p.group === 'opening');
+      if (st.way === 'b') wayPads.reverse();
+      const at = wayPads[0].build.at, mats = oreMatsFor(st.themeId);
+      if (!st.owned.has(wayPads[0].id)) { wayPads = null; return; }
+      wayRing = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.06, 8, 40), mats.stage1);
+      wayRing.rotation.x = Math.PI / 2; wayRing.position.set(at[0], 0.16, at[1]);
+      wayItem = new THREE.Mesh(mats.geo, mats.stage1);
+      wayItem.position.set(at[0], 4.3, at[1]);
+      wayGroup.add(wayRing, wayItem);
+    }
+    wayGroup.visible = true;
+    if (!wayItem) return;
+    tickFlights(dt, t, look);
+    const u = Math.min(1, st.oreSpawnAcc / Math.max(1, look.burst || 1));
+    wayItem.scale.setScalar((0.35 + 0.65 * u) * (1.1 + look.size * 0.8));
+    wayItem.rotation.y += dt * (0.6 + (look.spin || 0));
+    wayRing.scale.setScalar(1 + 0.05 * Math.sin(t * 3));
+    const on = st.builtMeshes.get(wayPads[0].id), off = st.builtMeshes.get(wayPads[1].id);
+    if (on && !on.bornAt) on.group.scale.y = 1 + 0.05 * u;
+    if (off && !off.bornAt) off.group.scale.y = 0.86;
+  }
 
   function tickOres(dt, t) {
     const th = activeTheme();
     const bd = PADS.incomeBreakdown(st.owned, st.themeId, st.floor, activeExtraMult(), st.trait);
     if (!bd.belt || bd.rate <= 0) {
+      wayGroup.visible = false;
       while (st.ores.length) { oreGroup.remove(st.ores.pop().mesh); }
       return;
     }
@@ -2740,6 +3147,13 @@ export function createPads(ctx) {
     if (mutOreMats.prismatic && mutOreMats.prismatic.color && typeof t === 'number') {
       mutOreMats.prismatic.color.setHSL((t * 0.55) % 1, 0.92, 0.64);
       if (mutOreMats.prismatic.emissive) mutOreMats.prismatic.emissive.setHSL((t * 0.55) % 1, 0.92, 0.58);
+    }
+    // Rainbow Hyper-Fever golden/rainbow shimmer
+    if (st.feverActive && feverOreMat && feverOreMat.color && typeof t === 'number') {
+      const hue = (t * 0.85) % 1;
+      feverOreMat.color.setHSL(hue, 0.96, 0.66);
+      if (feverOreMat.emissive) feverOreMat.emissive.setHSL((hue + 0.08) % 1, 1.0, 0.56);
+      feverOreMat.emissiveIntensity = 2.0 + Math.sin(t * 10) * 0.45;
     }
 
     const dropperXs = [];
@@ -2754,38 +3168,66 @@ export function createPads(ctx) {
 
     const mats = oreMatsFor(st.themeId);
     const effRate = bd.effectiveRate || bd.rate;
-    st.oreSpawnAcc += dt * Math.min(5.0, effRate);
-    while (st.oreSpawnAcc >= 1 && st.ores.length < 18 && dropperXs.length) {
-      st.oreSpawnAcc -= 1;
-      const sx = dropperXs[Math.floor(Math.random() * dropperXs.length)];
-      if (st.ores.some((o) => Math.abs(o.x - sx) < 0.7)) continue;
+    const feverSpawnMult = (st.feverActive ? 1.5 : 1.0) * (st.focus === 'overdrive' ? 1.3 : 1.0);   // FUN-C: Overdrive belts run visibly hotter
+    // FUN-H: the way decides how the belt looks (only looks: the server pays the same income either way)
+    const look = wayLook(), lanes = look.lanes || 1, burst = look.burst || 1;
+    const maxOres = (st.feverActive ? 26 : 18) + (look.rate > 1.5 ? 10 : 0);
+    st.oreSpawnAcc = Math.min(burst + 2, st.oreSpawnAcc + dt * Math.min(5.0, effRate) * feverSpawnMult * look.rate);
+    if (st.oreSpawnAcc >= burst) st.oreBurst = burst;
+    tickWay(dt, t, look);
+    while (st.oreBurst > 0 && st.oreSpawnAcc >= 1 && st.ores.length < maxOres && dropperXs.length) {
+      const sx = burst > 1 ? dropperXs[0] + 0.62 * Math.floor((burst - st.oreBurst) / lanes) : dropperXs[Math.floor(Math.random() * dropperXs.length)];
+      st.oreSpawnAcc -= 1; st.oreBurst -= 1;
+      const lane = lanes > 1 ? (st.oreLane = ((st.oreLane || 0) + 1) % lanes) : 0;
+      launchProduct(look, lane, lanes);
+      if (st.ores.some((o) => o.lane === lane && Math.abs(o.x - sx) < (burst > 1 ? 0.4 : 0.7 * Math.min(1.5, look.size)))) continue;
       const mutLuck = st.trait && st.trait.effect && st.trait.effect.mutLuck ? st.trait.effect.mutLuck : 0;
       const mut = PADS.rollOreMutations ? PADS.rollOreMutations(st.themeId, undefined, mutLuck) : null;
-      let initMat = mats.raw;
+      let initMat = st.feverActive ? feverOreMat : mats.raw;
       if (mut && mut.mutated) {
         initMat = mut.ids.includes('prismatic') ? mutOreMats.prismatic
           : mut.ids.includes('molten') ? mutOreMats.molten : mutOreMats.frozen;
       }
       const mesh = new THREE.Mesh(mats.geo, initMat);
       if (mut && mut.mutated) mesh.scale.setScalar(mut.ids.length >= 2 ? 1.32 : 1.18);
-      mesh.position.set(sx, 0.78 + (st.ores.length % 5) * 0.005, (Math.random() - 0.5) * 0.35);
+      else if (st.feverActive) mesh.scale.setScalar(1.12);
+      const size = look.size * (look.vary ? 0.55 + Math.random() * 0.95 : 1), z = lanes > 1 ? (lane - (lanes - 1) / 2) * (0.8 / (lanes - 1)) : (Math.random() - 0.5) * 0.35 / Math.max(1, size);
+      const y = 0.60 + 0.18 * size + (st.ores.length % 5) * 0.005;
+      mesh.position.set(sx, y, z);
       oreGroup.add(mesh);
-      st.ores.push({ mesh, x: sx, stage1: false, stage2: false, mut });
+      st.ores.push({ mesh, x: sx, y, size, lane, stage1: false, stage2: false, mut, feverLit: st.feverActive });
     }
-    const speed = (hasTurbo ? 3.8 : 2.5) * (1 + (bd.speedBonus || 0));
+    const speed = (hasTurbo ? 3.8 : 2.5) * (1 + (bd.speedBonus || 0)) * (st.feverActive ? 2.0 : 1.0) * (look.speed || 1)
+      * (look.tick ? (t % look.tick < look.tick * 0.4 ? 2.5 : 0) : 1);   // tick: stop-and-go like a clock
     for (let i = st.ores.length - 1; i >= 0; i--) {
       const o = st.ores[i];
       o.x += speed * dt;
       o.mesh.position.x = o.x;
-      if (o.mut && o.mut.mutated) o.mesh.rotation.y += dt * 3.2;
+      const grown = look.grow ? 1 - look.grow * 0.7 * Math.max(0, Math.min(1, (6 - o.x) / 13)) : 1;
+      o.mesh.scale.setScalar(o.size * grown * (o.mut && o.mut.mutated ? (o.mut.ids.length >= 2 ? 1.32 : 1.18) : st.feverActive ? 1.12 : 1));
+      o.mesh.position.y = o.y + (look.bob ? Math.abs(Math.sin(t * 5 + o.x * 2.2)) * look.bob : 0);
+      if (look.spin) o.mesh.rotation.y += dt * look.spin;
+      if ((o.mut && o.mut.mutated) || st.feverActive) o.mesh.rotation.y += dt * (st.feverActive ? 4.8 : 3.2);
       if (hasProc && !o.stage1 && o.x >= 0.2) {
         o.stage1 = true;
         if (st.themeId === 'foundry') o.mesh.geometry = STAGE1_GEO;
-        if (!(o.mut && o.mut.mutated)) o.mesh.material = mats.stage1;
+        if (!(o.mut && o.mut.mutated) && !st.feverActive) o.mesh.material = mats.stage1;
       }
       if (hasUpgrader && !o.stage2 && o.x >= 2.6) {
         o.stage2 = true;
-        if (!(o.mut && o.mut.mutated)) o.mesh.material = mats.stage2;
+        if (!(o.mut && o.mut.mutated) && !st.feverActive) o.mesh.material = mats.stage2;
+      }
+      // Sync golden/rainbow shimmer dynamically when Hyper-Fever toggles on/off
+      if (!(o.mut && o.mut.mutated)) {
+        if (st.feverActive && !o.feverLit) {
+          o.mesh.material = feverOreMat;
+          o.mesh.scale.setScalar(1.12);
+          o.feverLit = true;
+        } else if (!st.feverActive && o.feverLit) {
+          o.mesh.material = o.stage2 ? mats.stage2 : (o.stage1 ? mats.stage1 : mats.raw);
+          o.mesh.scale.setScalar(1.0);
+          o.feverLit = false;
+        }
       }
       if (o.x >= 7.1) {
         oreGroup.remove(o.mesh);
@@ -2808,7 +3250,7 @@ export function createPads(ctx) {
               send({ t: 'padRareOre', mutations: o.mut.ids });
             }
           } else if (addFloat && Math.random() < 0.55) {
-            addFloat(root.position.x + 7.6, root.position.y + 2.6, root.position.z, `+$${fmt(Math.round(bd.oreValue))}`, '#4ade80');
+            addFloat(root.position.x + 7.6, root.position.y + 2.6, root.position.z, `+$${fmt(Math.round(bd.oreValue * (st.focusMult || 1) / look.rate))}`, '#4ade80');
           }
         }
       }
@@ -2857,6 +3299,20 @@ export function createPads(ctx) {
   }
 
   function syncMutAndTrophy(m) {
+    if (m.focusReady !== undefined) {   // FUN-C Floor Focus
+      const wasReady = st.focusReady;
+      st.focus = m.focus || null;
+      st.focusReady = !!m.focusReady;
+      st.focusMult = Number(m.focusMult) || 1;
+      st.focusBelow = m.focusBelow || null;
+      st.refocusCost = Number(m.refocusCost) || 0;
+      if (st.way !== (m.way || null)) st.wayOpen = false;
+      st.way = m.way || null;   // FUN-H
+      st.wayNow = m.wayNow || null;
+      if (m.focusSet || m.waySet) { sfx('medal'); setTimeout(() => sfx('gem'), 140); }
+      else if (st.focusReady && !wasReady && !st.focus && !m.justEntered) toast('⚡ First sale! Pick this floor\'s FOCUS (right side): Steady, Overdrive or Supply Chain.', 'good');
+      renderFocus();
+    }
     if (m.breakpoints) st.breakpoints = m.breakpoints;
     if (Number.isInteger(m.traitSeed)) st.traitSeed = m.traitSeed;
     if (m.trait !== undefined) st.trait = m.trait;
@@ -2995,10 +3451,19 @@ export function createPads(ctx) {
       if (m.breakpointHit) notifyBreakpointHit(m.breakpointHit);
 
       const pad = onActiveFloor ? PADS.padById(m.id, st.themeId) : null;
-      if (pad && addFloat) {
-        const prefix = m.autoBuilt ? '⚡ ' : '✓ ';
-        addFloat(root.position.x + pad.pos[0], root.position.y + 2.2, root.position.z + pad.pos[1], `${prefix}${pad.label}`, m.isSetpiece ? '#facc15' : (m.autoBuilt ? '#38bdf8' : '#4ade80'));
+      if (pad) {
+        spawnPadBuyJuice(pad, m.isSetpiece, m.autoBuilt);
+        if (addFloat) {
+          const prefix = m.autoBuilt ? '⚡ ' : '✓ ';
+          addFloat(root.position.x + pad.pos[0], root.position.y + 2.2, root.position.z + pad.pos[1], `${prefix}${pad.label}`, m.isSetpiece ? '#facc15' : (m.autoBuilt ? '#38bdf8' : '#4ade80'));
+        }
       }
+      // Ascending musical combo chime for rapid pad-buying chains
+      const nowBuy = performance.now();
+      if (nowBuy - st.lastBuyAt > 5000) st.combo = Math.max(1, st.combo || 1);
+      else st.combo = Math.min(20, (st.combo || 0) + 1);
+      st.lastBuyAt = nowBuy;
+      sfx('combo', { n: st.combo || 1 });
       if (m.isSetpiece) {
         if (onActiveFloor && st.themeId === 'foundry') {
           st.pourActive = true;
@@ -3075,17 +3540,242 @@ export function createPads(ctx) {
     st.nearPad = closest;
   }
 
+  // ---- Juicy Pad-Buy Shockwave, Confetti Spark Burst & 3D Golden Mystery Orbs ----
+  const SHOCKWAVE_RING_GEO = new THREE.RingGeometry(0.76, 1.0, 28);
+  const SPARK_CUBE_GEO = new THREE.BoxGeometry(0.14, 0.14, 0.14);
+  const ORB_CORE_GEO = new THREE.IcosahedronGeometry(0.46, 0);
+  const ORB_HALO_GEO = new THREE.TorusGeometry(0.76, 0.045, 8, 28);
+  const ORB_BEAM_GEO = new THREE.CylinderGeometry(0.26, 0.56, 5.2, 16, 1, true);
+  const CONFETTI_COLORS = ['#facc15', '#4ade80', '#38bdf8', '#f472b6', '#fb923c', '#a78bfa'];
+  const GOLD_SPARK_COLORS = ['#fde047', '#facc15', '#f59e0b', '#fef08a', '#fbbf24'];
+
+  function spawnShockwaveRing(x, z, color, maxRadius = 3.4, duration = 0.52) {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(SHOCKWAVE_RING_GEO, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, 0.07, z);
+    mesh.scale.setScalar(0.5);
+    fxGroup.add(mesh);
+    st.fxRings.push({ mesh, mat, age: 0, dur: duration, startR: 0.5, endR: maxRadius });
+  }
+
+  function spawnConfettiBurst(x, y, z, count = 14, palette = CONFETTI_COLORS) {
+    for (let i = 0; i < count; i++) {
+      const col = palette[i % palette.length];
+      const mat = new THREE.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: 1.0,
+      });
+      const mesh = new THREE.Mesh(SPARK_CUBE_GEO, mat);
+      const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+      const spd = 1.8 + Math.random() * 2.8;
+      mesh.position.set(
+        x + (Math.random() - 0.5) * 0.4,
+        y + Math.random() * 0.35,
+        z + (Math.random() - 0.5) * 0.4
+      );
+      mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      fxGroup.add(mesh);
+      st.fxSparks.push({
+        mesh,
+        mat,
+        vx: Math.cos(ang) * spd,
+        vy: 3.8 + Math.random() * 3.0,
+        vz: Math.sin(ang) * spd,
+        rx: (Math.random() - 0.5) * 14,
+        ry: (Math.random() - 0.5) * 14,
+        rz: (Math.random() - 0.5) * 14,
+        age: 0,
+        life: 0.85 + Math.random() * 0.35,
+      });
+    }
+  }
+
+  function spawnPadBuyJuice(pad, isSetpiece, autoBuilt) {
+    if (!pad || !pad.pos) return;
+    const x = pad.pos[0], z = pad.pos[1];
+    const ringColor = isSetpiece ? '#facc15' : (st.feverActive ? '#fde047' : (autoBuilt ? '#38bdf8' : '#4ade80'));
+    spawnShockwaveRing(x, z, ringColor, isSetpiece ? 4.4 : 3.4, isSetpiece ? 0.65 : 0.52);
+    spawnConfettiBurst(x, 0.45, z, 14, isSetpiece ? GOLD_SPARK_COLORS : CONFETTI_COLORS);
+  }
+
+  function spawnGoldenOrb() {
+    // Pick a random open floor spot in x ∈ [-8.5, 8.5], z ∈ [-6.5, 6.5], away from player & conveyor center
+    let ox = 0, oz = 3.5;
+    for (let tries = 0; tries < 14; tries++) {
+      const cx = (Math.random() * 17) - 8.5;
+      const cz = (Math.random() * 13) - 6.5;
+      if (Math.hypot(cx - st.x, cz - st.z) < 2.2) continue;
+      if (Math.abs(cz) < 1.35) continue;
+      ox = cx;
+      oz = cz;
+      break;
+    }
+    const group = new THREE.Group();
+    group.position.set(ox, 0, oz);
+
+    const coreMat = new THREE.MeshStandardMaterial({
+      color: '#fde047',
+      emissive: '#f59e0b',
+      emissiveIntensity: 1.65,
+      metalness: 0.78,
+      roughness: 0.14,
+      flatShading: true,
+    });
+    const core = new THREE.Mesh(ORB_CORE_GEO, coreMat);
+    core.position.y = 1.25;
+    group.add(core);
+
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: '#fef08a',
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const halo = new THREE.Mesh(ORB_HALO_GEO, haloMat);
+    halo.position.y = 1.25;
+    halo.rotation.x = Math.PI * 0.36;
+    group.add(halo);
+
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: '#facc15',
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const beam = new THREE.Mesh(ORB_BEAM_GEO, beamMat);
+    beam.position.y = 2.6;
+    group.add(beam);
+
+    fxGroup.add(group);
+    st.goldenOrb = { group, core, halo, beam, coreMat, haloMat, beamMat, x: ox, z: oz, bornAt: performance.now() };
+  }
+
+  function popGoldenOrb() {
+    const orb = st.goldenOrb;
+    if (!orb) return;
+    const ox = orb.x, oz = orb.z;
+    fxGroup.remove(orb.group);
+    if (orb.coreMat) orb.coreMat.dispose();
+    if (orb.haloMat) orb.haloMat.dispose();
+    if (orb.beamMat) orb.beamMat.dispose();
+    st.goldenOrb = null;
+    st.nextOrbIn = 25 + Math.random() * 15;
+
+    spawnShockwaveRing(ox, oz, '#fde047', 3.8, 0.58);
+    spawnConfettiBurst(ox, 1.1, oz, 18, GOLD_SPARK_COLORS);
+    sfx('orbPop');
+    if (addFloat) {
+      addFloat(root.position.x + ox, root.position.y + 1.9, root.position.z + oz, '✨ GOLDEN ORB! +FEVER', '#fde047');
+    }
+    send({ t: 'feverOrbClaim' });
+  }
+
+  function tickFx(dt) {
+    // Expanding floor shockwave rings (0.5 -> 3.4 m)
+    for (let i = st.fxRings.length - 1; i >= 0; i--) {
+      const r = st.fxRings[i];
+      r.age += dt;
+      const u = Math.min(1, r.age / r.dur);
+      const ease = 1 - Math.pow(1 - u, 3);
+      r.mesh.scale.setScalar(r.startR + (r.endR - r.startR) * ease);
+      r.mat.opacity = 0.92 * (1 - u);
+      if (u >= 1) {
+        fxGroup.remove(r.mesh);
+        r.mat.dispose();
+        st.fxRings.splice(i, 1);
+      }
+    }
+    // Bouncing glowing spark/confetti cubes
+    for (let i = st.fxSparks.length - 1; i >= 0; i--) {
+      const sp = st.fxSparks[i];
+      sp.age += dt;
+      if (sp.age >= sp.life) {
+        fxGroup.remove(sp.mesh);
+        sp.mat.dispose();
+        st.fxSparks.splice(i, 1);
+        continue;
+      }
+      sp.vy -= 14.5 * dt;
+      sp.mesh.position.x += sp.vx * dt;
+      sp.mesh.position.y += sp.vy * dt;
+      sp.mesh.position.z += sp.vz * dt;
+      if (sp.mesh.position.y <= 0.08) {
+        sp.mesh.position.y = 0.08;
+        sp.vy = Math.abs(sp.vy) * 0.48;
+        sp.vx *= 0.72;
+        sp.vz *= 0.72;
+      }
+      sp.mesh.rotation.x += sp.rx * dt;
+      sp.mesh.rotation.y += sp.ry * dt;
+      sp.mesh.rotation.z += sp.rz * dt;
+      const rem = 1 - sp.age / sp.life;
+      sp.mat.opacity = Math.min(1, rem * 1.4);
+      sp.mesh.scale.setScalar(0.35 + rem * 0.85);
+    }
+  }
+
+  function tickGoldenOrb(dt, t) {
+    if (st.viewOnly) return;
+    if (st.goldenOrb) {
+      const orb = st.goldenOrb;
+      const bob = Math.sin(t * 3.1) * 0.16;
+      orb.core.position.y = 1.25 + bob;
+      orb.core.rotation.y += dt * 1.9;
+      orb.core.rotation.x += dt * 0.85;
+      orb.halo.position.y = 1.25 + bob;
+      orb.halo.rotation.z += dt * 2.4;
+      orb.halo.rotation.y -= dt * 1.1;
+      orb.beam.rotation.y += dt * 0.9;
+      orb.beamMat.opacity = 0.16 + Math.sin(t * 4.0) * 0.06;
+      if (Math.hypot(st.x - orb.x, st.z - orb.z) < 1.8) {
+        popGoldenOrb();
+      }
+    } else if (st.owned.size >= 3) {
+      st.nextOrbIn -= dt;
+      if (st.nextOrbIn <= 0) {
+        spawnGoldenOrb();
+      }
+    }
+  }
+
   function tickAnims(dt, t) {
-    // Pop-in elastic bounce animation for newly built structures
+    // Elastic overshoot spring bounce-in for newly built structures (0.05 -> 1.18 -> 0.96 -> 1.0 over 0.42 s)
     const pNow = performance.now();
     for (const entry of st.builtMeshes.values()) {
       if (entry.bornAt) {
         const u = Math.min(1, (pNow - entry.bornAt) / 420);
-        const s = u < 0.72 ? 0.05 + (u / 0.72) * 1.07 : 1.12 - ((u - 0.72) / 0.28) * 0.12;
+        let s;
+        if (u < 0.52) {
+          const k = u / 0.52;
+          const ease = 1 - Math.pow(1 - k, 3);
+          s = 0.05 + ease * 1.13; // 0.05 -> 1.18
+        } else if (u < 0.78) {
+          const k = (u - 0.52) / 0.26;
+          const ease = k * k * (3 - 2 * k);
+          s = 1.18 - ease * 0.22; // 1.18 -> 0.96
+        } else {
+          const k = (u - 0.78) / 0.22;
+          const ease = k * k * (3 - 2 * k);
+          s = 0.96 + ease * 0.04; // 0.96 -> 1.0
+        }
         entry.group.scale.setScalar(s);
         if (u >= 1) { entry.group.scale.setScalar(1); entry.bornAt = 0; }
       }
     }
+    tickFx(dt);
+    tickGoldenOrb(dt, t);
     // Machine & Set-Piece Animations
     for (const sp of st.spinners) sp.mesh.rotation[sp.axis] += sp.speed * dt;
     for (const smp of st.stamps) {
@@ -3343,6 +4033,20 @@ export function createPads(ctx) {
     updateHud();
   }
 
+  // 👀 FUN-I: a second createPads() instance (client.js visitPads) shows ANOTHER player's floor, read-only: v = { id, f, owned } from the
+  // server's 'padView', or null to hide it. Only this one floor is mounted; no buy pads, HUD, prices or messages.
+  function viewFloor(dt, t, foot, v) {
+    st.viewOnly = true;
+    if (!foot || !v) { if (st.embedded) { st.embedded = false; root.visible = false; st.viewKey = ''; clearFloorScene(); } return; }
+    const place = v.id + ':' + v.f, key = place + ':' + v.owned.length;
+    if (st.viewKey !== key) {
+      if (st.viewPlace !== place || !st.embedded) clearFloorScene();
+      st.viewPlace = place; st.viewKey = key; st.embedded = true; st.floor = v.f; st.themeMeta = PADS.floorMeta(v.f); st.themeId = st.themeMeta.themeId; st.owned = new Set(v.owned); st.x = st.z = 1e4;
+      root.position.set(foot.x0 + 12, v.f * (window.G ? window.G.TOWER.FH : 6) + 0.10, foot.y0 + 12); root.visible = true; syncScene();
+    }
+    tickAnims(dt, t); tickOres(dt, t);
+  }
+
   // Register async .glb hot-swap listener & start non-blocking preload
   glbListeners.add((key) => {
     if (key.startsWith('robot-')) {
@@ -3359,6 +4063,7 @@ export function createPads(ctx) {
     onMsg,
     update,
     updateInTower,
+    viewFloor,
     isOpen: () => st.inPads || st.embedded,
     state: () => {
       const th = activeTheme();
@@ -3374,7 +4079,14 @@ export function createPads(ctx) {
         owned: [...st.owned], complete: st.complete, x: st.x, z: st.z,
         blocked: [...st.blockedPads], nearPad: st.nearPad ? st.nearPad.id : null,
         mountedFloor: st.mountedFloor,
+        feverActive: st.feverActive, combo: st.combo,
       };
+    },
+    // one wallet: cash earned or spent elsewhere (crates, raids, quests) shows up on the pads right away
+    syncCash: (c) => { if (Number.isFinite(c) && Math.abs(c - st.cash) > Math.max(1, st.income * 1.5)) st.cash = c; },
+    setFever: (active, combo) => {
+      st.feverActive = !!active;
+      if (typeof combo === 'number' && Number.isFinite(combo)) st.combo = Math.max(0, combo);
     },
     setPos: (x, z) => { st.x = x; st.z = z; send({ t: 'padMove', x, z }); },
     gotoFloor: (floor) => send({ t: 'padGotoFloor', floor }),
