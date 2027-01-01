@@ -1,6 +1,6 @@
-// 🏆 ACCOUNT MASTERY LEVEL (Lv 1 -> 100+) & "ALWAYS 1 MINUTE AWAY" NEXT-UNLOCK TRACKER
+// 🏆 ACCOUNT MASTERY LEVEL (Lv 1 -> 200+) & "ALWAYS 1 MINUTE AWAY" NEXT-UNLOCK TRACKER
 // Shared by server and client (UMD global MASTERY).
-// Pure data & pure math: smooth infinite XP curve, +3%/lv permanent global boost (capped at x4.0),
+// Pure data & pure math: smooth infinite XP curve, +3%/lv permanent global boost (capped at x5.0),
 // milestone titles & chest rewards, XP action table, and nextUnlockGoal(snap) HUD recommender.
 (function (root) {
   'use strict';
@@ -9,8 +9,8 @@
   const XP_BASE = 100;
   const XP_EXP = 1.45;
   const MULT_PER_LEVEL = 0.03;        // +3% global income per Mastery level above Lv 1
-  const MULT_MAX_BONUS = 3.0;         // +300% max bonus => x4.0 permanent global income cap
-  const MULT_CAP = 1 + MULT_MAX_BONUS; // 4.0
+  const MULT_MAX_BONUS = 4.0;         // +400% max bonus => x5.0 permanent global income cap
+  const MULT_CAP = 1 + MULT_MAX_BONUS; // 5.0
   const PRESTIGE_MIN_FLOORS = 6;      // matches shared/pads.js PRESTIGE_MIN_FLOORS
 
   function round4(n) {
@@ -37,7 +37,7 @@
     return total;
   }
 
-  // Permanent global income multiplier: 1 + min(3.0, (lv - 1) * 0.03) -> capped at x4.0.
+  // Permanent global income multiplier: 1 + min(4.0, (lv - 1) * 0.03) -> capped at x5.0.
   function masteryMult(lv) {
     const L = clampLevel(lv);
     return round4(1 + Math.min(MULT_MAX_BONUS, (L - 1) * MULT_PER_LEVEL));
@@ -59,16 +59,24 @@
     coopClaim: 100,
   });
 
-  // ---------------- Milestone Titles & Rewards ----------------
+  // ---------------- Milestone Titles & Rewards (16 Titles up to Lv 200) ----------------
   const MILESTONES = Object.freeze([
-    Object.freeze({ lv: 5,   id: 'tinkerer',         icon: '⚙️', name: 'Tinkerer',         title: '⚙️ Tinkerer',         dust: 60,   keys: Object.freeze({ common: 2 }),               spinTokens: 2,  stars: 1  }),
-    Object.freeze({ lv: 10,  id: 'foreman',          icon: '🏭', name: 'Foreman',          title: '🏭 Foreman',          dust: 120,  keys: Object.freeze({ common: 2, rare: 1 }),      spinTokens: 3,  stars: 2  }),
-    Object.freeze({ lv: 15,  id: 'magnate',          icon: '⚡', name: 'Magnate',          title: '⚡ Magnate',          dust: 200,  keys: Object.freeze({ rare: 2 }),                 spinTokens: 4,  stars: 3  }),
-    Object.freeze({ lv: 20,  id: 'mogul',            icon: '💎', name: 'Mogul',            title: '💎 Mogul',            dust: 320,  keys: Object.freeze({ rare: 2, legendary: 1 }),   spinTokens: 5,  stars: 5  }),
-    Object.freeze({ lv: 30,  id: 'tycoon_lord',      icon: '👑', name: 'Tycoon Lord',      title: '👑 Tycoon Lord',      dust: 500,  keys: Object.freeze({ rare: 3, legendary: 1 }),   spinTokens: 6,  stars: 8  }),
-    Object.freeze({ lv: 50,  id: 'cosmic_architect', icon: '🌌', name: 'Cosmic Architect', title: '🌌 Cosmic Architect', dust: 1000, keys: Object.freeze({ legendary: 2 }),            spinTokens: 10, stars: 15 }),
-    Object.freeze({ lv: 75,  id: 'mythic_overlord',  icon: '🔥', name: 'Mythic Overlord',  title: '🔥 Mythic Overlord',  dust: 1800, keys: Object.freeze({ legendary: 3 }),            spinTokens: 15, stars: 25 }),
-    Object.freeze({ lv: 100, id: 'eternal_legend',   icon: '✨', name: 'Eternal Legend',   title: '✨ Eternal Legend',   dust: 3000, keys: Object.freeze({ legendary: 5 }),            spinTokens: 25, stars: 50 }),
+    Object.freeze({ lv: 5,   id: 'tinkerer',           icon: '⚙️', name: 'Tinkerer',           title: '⚙️ Tinkerer',           dust: 60,    keys: Object.freeze({ common: 2 }),               spinTokens: 2,  stars: 1   }),
+    Object.freeze({ lv: 10,  id: 'foreman',            icon: '🏭', name: 'Foreman',            title: '🏭 Foreman',            dust: 120,   keys: Object.freeze({ common: 2, rare: 1 }),      spinTokens: 3,  stars: 2   }),
+    Object.freeze({ lv: 15,  id: 'magnate',            icon: '⚡', name: 'Magnate',            title: '⚡ Magnate',            dust: 200,   keys: Object.freeze({ rare: 2 }),                 spinTokens: 4,  stars: 3   }),
+    Object.freeze({ lv: 20,  id: 'mogul',              icon: '💎', name: 'Mogul',              title: '💎 Mogul',              dust: 320,   keys: Object.freeze({ rare: 2, legendary: 1 }),   spinTokens: 5,  stars: 5   }),
+    Object.freeze({ lv: 25,  id: 'industrialist',      icon: '🏗️', name: 'Industrialist',      title: '🏗️ Industrialist',      dust: 400,   keys: Object.freeze({ rare: 2, legendary: 1 }),   spinTokens: 6,  stars: 6   }),
+    Object.freeze({ lv: 30,  id: 'tycoon_lord',        icon: '👑', name: 'Tycoon Lord',        title: '👑 Tycoon Lord',        dust: 500,   keys: Object.freeze({ rare: 3, legendary: 1 }),   spinTokens: 6,  stars: 8   }),
+    Object.freeze({ lv: 40,  id: 'venture_baron',      icon: '🚀', name: 'Venture Baron',      title: '🚀 Venture Baron',      dust: 750,   keys: Object.freeze({ rare: 3, legendary: 2 }),   spinTokens: 8,  stars: 12  }),
+    Object.freeze({ lv: 50,  id: 'cosmic_architect',   icon: '🌌', name: 'Cosmic Architect',   title: '🌌 Cosmic Architect',   dust: 1000,  keys: Object.freeze({ legendary: 2 }),            spinTokens: 10, stars: 15  }),
+    Object.freeze({ lv: 60,  id: 'quantum_sovereign',  icon: '💠', name: 'Quantum Sovereign',  title: '💠 Quantum Sovereign',  dust: 1350,  keys: Object.freeze({ rare: 2, legendary: 2 }),   spinTokens: 12, stars: 20  }),
+    Object.freeze({ lv: 75,  id: 'mythic_overlord',    icon: '🔥', name: 'Mythic Overlord',    title: '🔥 Mythic Overlord',    dust: 1800,  keys: Object.freeze({ legendary: 3 }),            spinTokens: 15, stars: 25  }),
+    Object.freeze({ lv: 85,  id: 'apex_titan',         icon: '⚡', name: 'Apex Titan',         title: '⚡ Apex Titan',         dust: 2300,  keys: Object.freeze({ legendary: 4 }),            spinTokens: 20, stars: 35  }),
+    Object.freeze({ lv: 100, id: 'eternal_legend',     icon: '✨', name: 'Eternal Legend',     title: '✨ Eternal Legend',     dust: 3000,  keys: Object.freeze({ legendary: 5 }),            spinTokens: 25, stars: 50  }),
+    Object.freeze({ lv: 125, id: 'starforged',         icon: '🌠', name: 'Starforged',         title: '🌠 Starforged',         dust: 4200,  keys: Object.freeze({ legendary: 6 }),            spinTokens: 30, stars: 65  }),
+    Object.freeze({ lv: 150, id: 'ascendant_emperor',  icon: '🔥', name: 'Ascendant Emperor',  title: '🔥 Ascendant Emperor',  dust: 5800,  keys: Object.freeze({ legendary: 8 }),            spinTokens: 40, stars: 85  }),
+    Object.freeze({ lv: 175, id: 'omniscient_mogul',   icon: '👁️', name: 'Omniscient Mogul',   title: '👁️ Omniscient Mogul',   dust: 7800,  keys: Object.freeze({ legendary: 10 }),           spinTokens: 50, stars: 110 }),
+    Object.freeze({ lv: 200, id: 'infinite_sovereign', icon: '🌟', name: 'Infinite Sovereign', title: '🌟 Infinite Sovereign', dust: 10000, keys: Object.freeze({ legendary: 15 }),           spinTokens: 75, stars: 150 }),
   ]);
 
   const MILESTONE_BY_LV = {};

@@ -1,6 +1,6 @@
 // 🤖 TOWER-WIDE ROBOT TEAM RULES (shared by server and client; global ROBOTS).
 // Source of truth: TOWER-LOOP-DESIGN.md (Workers: robots) + TOWER-BUILD-INSTRUCTIONS.md (§2 Phase 3).
-// Pure data & pure math: 5 rarities, 18 original robots across 6 floor themes + tower-wide ('all') elites,
+// Pure data & pure math: 5 rarities, 36 original robots across 10 floor themes + tower-wide ('all') elites,
 // 3 -> 12 tower-wide slots (never 1/floor), tier merging (x1 / x1.8 / x3.2), Equip Best, and lobby conveyor rolls.
 (function (root) {
   'use strict';
@@ -28,6 +28,18 @@
       desc: '+20% Rare/Epic Conveyor Odds', effect: { rareOdds: 0.20 } },
     { id: 'hyper_capacitors', name: 'Hyper Capacitors', icon: '🔋', color: '#f97316',
       desc: '+12% Prestige Mult bonus', effect: { prestigeBonus: 0.12 } },
+    { id: 'fever_injector', name: 'Fever Injector', icon: '🔥', color: '#ef4444',
+      desc: '+15% Fever Boost & +8% Belt Speed', effect: { feverBoost: 0.15, beltSpeed: 0.08 } },
+    { id: 'mutation_prism', name: 'Mutation Prism', icon: '🌈', color: '#e879f9',
+      desc: '+18% Mutation Power & +10% All Floor Value', effect: { mutationBonus: 0.18, allValue: 0.10 } },
+    { id: 'expedition_compass', name: 'Expedition Compass', icon: '🧭', color: '#14b8a6',
+      desc: '+20% Expedition Yield & +12% Rare/Epic Odds', effect: { expeditionBonus: 0.20, rareOdds: 0.12 } },
+    { id: 'prestige_magnifier', name: 'Prestige Magnifier', icon: '🔮', color: '#8b5cf6',
+      desc: '+18% Prestige Mult & +10% Robot Synergy', effect: { prestigeBonus: 0.18, robotSynergy: 0.10 } },
+    { id: 'overdrive_capacitor', name: 'Overdrive Capacitor', icon: '⚙️', color: '#06b6d4',
+      desc: '+20% Ability Power & +10% Belt Speed', effect: { abilityPower: 0.20, beltSpeed: 0.10 } },
+    { id: 'golden_blueprint', name: 'Golden Blueprint', icon: '📐', color: '#eab308',
+      desc: '+15% All Floor Value & −6% Robot Cost', effect: { allValue: 0.15, costDiscount: 0.06 } },
   ];
   const PERK_BY_ID = {};
   for (let i = 0; i < PERK_CARDS.length; i++) PERK_BY_ID[PERK_CARDS[i].id] = PERK_CARDS[i];
@@ -38,7 +50,8 @@
 
   function cardTotals(cards) {
     const counts = {};
-    let beltSpeed = 0, allValue = 0, costDiscount = 0, robotSynergy = 0, rareOdds = 0, prestigeBonus = 0, total = 0;
+    let beltSpeed = 0, allValue = 0, costDiscount = 0, robotSynergy = 0, rareOdds = 0, prestigeBonus = 0;
+    let feverBoost = 0, mutationBonus = 0, expeditionBonus = 0, abilityPower = 0, total = 0;
     if (Array.isArray(cards)) {
       for (let i = 0; i < cards.length; i++) {
         const def = perkById(cards[i]);
@@ -52,6 +65,10 @@
         if (e.robotSynergy) robotSynergy += e.robotSynergy;
         if (e.rareOdds) rareOdds += e.rareOdds;
         if (e.prestigeBonus) prestigeBonus += e.prestigeBonus;
+        if (e.feverBoost) feverBoost += e.feverBoost;
+        if (e.mutationBonus) mutationBonus += e.mutationBonus;
+        if (e.expeditionBonus) expeditionBonus += e.expeditionBonus;
+        if (e.abilityPower) abilityPower += e.abilityPower;
       }
     }
     return {
@@ -61,6 +78,10 @@
       robotSynergy: Math.round(robotSynergy * 10000) / 10000,
       rareOdds: Math.round(rareOdds * 10000) / 10000,
       prestigeBonus: Math.round(prestigeBonus * 10000) / 10000,
+      feverBoost: Math.round(feverBoost * 10000) / 10000,
+      mutationBonus: Math.round(mutationBonus * 10000) / 10000,
+      expeditionBonus: Math.round(expeditionBonus * 10000) / 10000,
+      abilityPower: Math.round(abilityPower * 10000) / 10000,
       counts,
       total,
     };
@@ -117,54 +138,90 @@
   };
   const TOTAL_WEIGHT = RARITY_ORDER.reduce((sum, k) => sum + RARITIES[k].weight, 0);
 
-  // 18 distinct robots across the 6 themes (foundry, crystal, arcade, garden, ice, quantum) + tower-wide ('all') elites.
+  // 36 distinct robots across all 10 themes (foundry, crystal, arcade, garden, ice, quantum, magma, biolume, clockwork, cyber) + tower-wide ('all') elites.
   // basePower is the additive multiplier bonus at Tier 1 (e.g. 0.16 = +16% income on matching floors).
   const CATALOG = [
-    // --- Common (6: one starter specialist per theme) ---
-    { id: 'smelter_bot',      name: 'Smelter Bot',      theme: 'foundry', rarity: 'common',    icon: '🤖', basePower: 0.16, cost: 120,
+    // --- Common (10: one starter specialist per theme) ---
+    { id: 'smelter_bot',      name: 'Smelter Bot',      theme: 'foundry',   rarity: 'common',    icon: '🤖', basePower: 0.16, cost: 120,
       desc: 'Stokes Foundry belts and speeds up iron pours.' },
-    { id: 'prism_drone',      name: 'Prism Drone',      theme: 'crystal', rarity: 'common',    icon: '🛸', basePower: 0.16, cost: 125,
+    { id: 'prism_drone',      name: 'Prism Drone',      theme: 'crystal',   rarity: 'common',    icon: '🛸', basePower: 0.16, cost: 125,
       desc: 'Aligns refraction lenses across Crystal Lab chambers.' },
-    { id: 'pixel_unit',       name: 'Pixel Unit',       theme: 'arcade',  rarity: 'common',    icon: '👾', basePower: 0.16, cost: 130,
+    { id: 'pixel_unit',       name: 'Pixel Unit',       theme: 'arcade',    rarity: 'common',    icon: '👾', basePower: 0.16, cost: 130,
       desc: 'Keeps Neon Arcade cabinets humming at peak combo.' },
-    { id: 'sprout_bot',       name: 'Sprout Bot',       theme: 'garden',  rarity: 'common',    icon: '🌱', basePower: 0.16, cost: 125,
+    { id: 'sprout_bot',       name: 'Sprout Bot',       theme: 'garden',    rarity: 'common',    icon: '🌱', basePower: 0.16, cost: 125,
       desc: 'Mists Sky Garden planters on an exact solar rhythm.' },
-    { id: 'cryo_droid',       name: 'Cryo Droid',       theme: 'ice',     rarity: 'common',    icon: '🧊', basePower: 0.16, cost: 130,
+    { id: 'cryo_droid',       name: 'Cryo Droid',       theme: 'ice',       rarity: 'common',    icon: '🧊', basePower: 0.16, cost: 130,
       desc: 'Stabilizes sub-zero rails inside the Ice Vault.' },
-    { id: 'quark_core',       name: 'Quark Core',       theme: 'quantum', rarity: 'common',    icon: '⚛️', basePower: 0.17, cost: 140,
+    { id: 'quark_core',       name: 'Quark Core',       theme: 'quantum',   rarity: 'common',    icon: '⚛️', basePower: 0.17, cost: 140,
       desc: 'Calibrates particle emitters on Quantum floors.' },
+    { id: 'ember_drone',      name: 'Ember Drone',      theme: 'magma',     rarity: 'common',    icon: '🌋', basePower: 0.17, cost: 135,
+      desc: 'Skims lava ducts to keep Magma Forge crucibles flowing.' },
+    { id: 'spore_glider',     name: 'Spore Glider',     theme: 'biolume',   rarity: 'common',    icon: '🍄', basePower: 0.17, cost: 135,
+      desc: 'Cultivates glowing spores along Biolume Reef trays.' },
+    { id: 'cog_tinker',       name: 'Cog Tinker',       theme: 'clockwork', rarity: 'common',    icon: '⚙️', basePower: 0.17, cost: 140,
+      desc: 'Winds brass mainsprings on Clockwork Spire belts.' },
+    { id: 'neon_courier',     name: 'Neon Courier',     theme: 'cyber',     rarity: 'common',    icon: '💾', basePower: 0.18, cost: 145,
+      desc: 'Routes data-packets along high-speed Cyber Grid rails.' },
 
-    // --- Rare (5: four theme upgrades + one tower-wide scout) ---
-    { id: 'slag_hauler',      name: 'Slag Hauler',      theme: 'foundry', rarity: 'rare',      icon: '🦾', basePower: 0.38, cost: 340,
+    // --- Rare (9: eight theme upgrades + one tower-wide scout) ---
+    { id: 'slag_hauler',      name: 'Slag Hauler',      theme: 'foundry',   rarity: 'rare',      icon: '🦾', basePower: 0.38, cost: 340,
       desc: 'Heavy-duty Foundry loader that doubles ingot throughput.' },
-    { id: 'facet_scanner',    name: 'Facet Scanner',    theme: 'crystal', rarity: 'rare',      icon: '💎', basePower: 0.38, cost: 350,
+    { id: 'facet_scanner',    name: 'Facet Scanner',    theme: 'crystal',   rarity: 'rare',      icon: '💎', basePower: 0.38, cost: 350,
       desc: 'Grades raw gems for maximum Crystal Lab harvest value.' },
-    { id: 'synth_hopper',     name: 'Synth Hopper',     theme: 'arcade',  rarity: 'rare',      icon: '🕹️', basePower: 0.38, cost: 360,
+    { id: 'synth_hopper',     name: 'Synth Hopper',     theme: 'arcade',    rarity: 'rare',      icon: '🕹️', basePower: 0.38, cost: 360,
       desc: 'Syncs light banks to boost Neon Arcade payouts.' },
-    { id: 'pollen_drone',     name: 'Pollen Drone',     theme: 'garden',  rarity: 'rare',      icon: '🐝', basePower: 0.38, cost: 350,
+    { id: 'pollen_drone',     name: 'Pollen Drone',     theme: 'garden',    rarity: 'rare',      icon: '🐝', basePower: 0.38, cost: 350,
       desc: 'Cross-pollinates rare blooms throughout Sky Garden.' },
-    { id: 'relay_scout',      name: 'Relay Scout',      theme: 'all',     rarity: 'rare',      icon: '📡', basePower: 0.32, cost: 420,
+    { id: 'relay_scout',      name: 'Relay Scout',      theme: 'all',       rarity: 'rare',      icon: '📡', basePower: 0.32, cost: 420,
       desc: 'Links elevator telemetry to boost every floor in the tower.' },
+    { id: 'basalt_crusher',   name: 'Basalt Crusher',   theme: 'magma',     rarity: 'rare',      icon: '🪨', basePower: 0.40, cost: 375,
+      desc: 'Pulverizes volcanic slag into high-grade Magma ingots.' },
+    { id: 'coral_harvester',  name: 'Coral Harvester',  theme: 'biolume',   rarity: 'rare',      icon: '🪸', basePower: 0.40, cost: 380,
+      desc: 'Extracts luminescent nectar from deep Biolume vats.' },
+    { id: 'pendulum_warden',  name: 'Pendulum Warden',  theme: 'clockwork', rarity: 'rare',      icon: '🕰️', basePower: 0.41, cost: 390,
+      desc: 'Locks Clockwork escapements into ultra-precise payout ticks.' },
+    { id: 'holo_slicer',      name: 'Holo Slicer',      theme: 'cyber',     rarity: 'rare',      icon: '📟', basePower: 0.42, cost: 410,
+      desc: 'Compresses holo-credits for bigger Cyber Grid payouts.' },
 
-    // --- Epic (3: two theme specialists + one tower-wide commander) ---
-    { id: 'glacier_mech',     name: 'Glacier Mech',     theme: 'ice',     rarity: 'epic',      icon: '❄️', basePower: 0.80, cost: 950,
+    // --- Epic (9: six theme specialists + three tower-wide commanders) ---
+    { id: 'glacier_mech',       name: 'Glacier Mech',       theme: 'ice',       rarity: 'epic', icon: '❄️', basePower: 0.80, cost: 950,
       desc: 'Deep-freeze walker that supercools Ice Vault collectors.' },
-    { id: 'flux_weaver',      name: 'Flux Weaver',      theme: 'quantum', rarity: 'epic',      icon: '🌀', basePower: 0.82, cost: 1000,
+    { id: 'flux_weaver',        name: 'Flux Weaver',        theme: 'quantum',   rarity: 'epic', icon: '🌀', basePower: 0.82, cost: 1000,
       desc: 'Entangles Quantum lines for synchronized payout surges.' },
-    { id: 'tower_marshal',    name: 'Tower Marshal',    theme: 'all',     rarity: 'epic',      icon: '🛡️', basePower: 0.72, cost: 1150,
+    { id: 'tower_marshal',      name: 'Tower Marshal',      theme: 'all',       rarity: 'epic', icon: '🛡️', basePower: 0.72, cost: 1150,
       desc: 'Coordinates logistics across every themed floor at once.' },
+    { id: 'caldera_colossus',   name: 'Caldera Colossus',   theme: 'magma',     rarity: 'epic', icon: '☄️', basePower: 0.84, cost: 1020,
+      desc: 'Superheats Magma Forge lines with tectonic pressure surges.' },
+    { id: 'abyssal_leviathan',  name: 'Abyssal Leviathan',  theme: 'biolume',   rarity: 'epic', icon: '🪼', basePower: 0.85, cost: 1050,
+      desc: 'Synchronizes bioluminescent pulses across reef collectors.' },
+    { id: 'chronos_automaton',  name: 'Chronos Automaton',  theme: 'clockwork', rarity: 'epic', icon: '⏳', basePower: 0.86, cost: 1080,
+      desc: 'Bends gear ratios to accelerate every Clockwork assembly.' },
+    { id: 'mainframe_sentinel', name: 'Mainframe Sentinel', theme: 'cyber',     rarity: 'epic', icon: '🖥️', basePower: 0.88, cost: 1120,
+      desc: 'Overclocks neural buses across every Cyber Grid floor.' },
+    { id: 'overseer_nexus',     name: 'Overseer Nexus',     theme: 'all',       rarity: 'epic', icon: '🛰️', basePower: 0.76, cost: 1200,
+      desc: 'Relays orbital telemetry to optimize every tower floor.' },
+    { id: 'vanguard_architect', name: 'Vanguard Architect', theme: 'all',       rarity: 'epic', icon: '🏛️', basePower: 0.78, cost: 1250,
+      desc: 'Auto-tunes blueprints across all 10 themed floor lines.' },
 
-    // --- Legendary (2: one Foundry titan + one tower-wide prime) ---
+    // --- Legendary (4: one Foundry titan + three tower-wide primes) ---
     { id: 'forge_titan',      name: 'Forge Titan',      theme: 'foundry', rarity: 'legendary', icon: '🔥', basePower: 1.75, cost: 2600,
       desc: 'Colossal molten-core walker built to dominate the Foundry.' },
     { id: 'aegis_prime',      name: 'Aegis Prime',      theme: 'all',     rarity: 'legendary', icon: '⚡', basePower: 1.55, cost: 3200,
       desc: 'Overcharges the entire tower grid with resonant power.' },
+    { id: 'solar_sovereign',  name: 'Solar Sovereign',  theme: 'all',     rarity: 'legendary', icon: '☀️', basePower: 1.65, cost: 3400,
+      desc: 'Channels radiant fusion energy through the entire tower.' },
+    { id: 'astral_paragon',   name: 'Astral Paragon',   theme: 'all',     rarity: 'legendary', icon: '🌠', basePower: 1.85, cost: 3800,
+      desc: 'Harnesses starlight harmonics for massive tower-wide yield.' },
 
-    // --- Mythic (2: tower-wide apex elites) ---
-    { id: 'omega_mech',       name: 'Omega Mech',       theme: 'all',     rarity: 'mythic',    icon: '👑', basePower: 3.60, cost: 8500,
+    // --- Mythic (4: tower-wide apex elites) ---
+    { id: 'omega_mech',        name: 'Omega Mech',        theme: 'all', rarity: 'mythic', icon: '👑', basePower: 3.60, cost: 8500,
       desc: 'Mythic flagship automaton revered across every prestige.' },
-    { id: 'singularity_core', name: 'Singularity Core', theme: 'all',     rarity: 'mythic',    icon: '🌌', basePower: 4.20, cost: 11000,
+    { id: 'singularity_core',  name: 'Singularity Core',  theme: 'all', rarity: 'mythic', icon: '🌌', basePower: 4.20, cost: 11000,
       desc: 'Bends tower-wide production into an unstoppable cascade.' },
+    { id: 'celestial_emperor', name: 'Celestial Emperor', theme: 'all', rarity: 'mythic', icon: '🔱', basePower: 4.50, cost: 12500,
+      desc: 'Commands cosmic logistics across every prestige cycle.' },
+    { id: 'infinity_engine',   name: 'Infinity Engine',   theme: 'all', rarity: 'mythic', icon: '♾️', basePower: 4.80, cost: 14000,
+      desc: 'Perpetual prestige core that compounds all tower output.' },
   ];
 
   const BY_ID = {};

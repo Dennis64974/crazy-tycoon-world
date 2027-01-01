@@ -29,6 +29,14 @@ Several AI agents work here at once: read AGENTS.md (rules) and TASKS.md (task b
 
 ## Log
 
+### 2026-12-27 (@antigravity): 5-agent "Double the Meat & Potatoes" Content Expansion (local, NOT deployed yet)
+- **MP1 (`shared/robots.js`)**: Doubled Robot Catalog `18 → 36` unique robots (dedicated themed robots for `magma`, `biolume`, `clockwork`, `cyber` + 6 tower-wide Epic/Legendary/Mythic bosses) & doubled Robot Team Perk Cards `6 → 12` (`test-robots` 19/19).
+- **MP2 (`shared/empire.js`, `empire-server.js`)**: Doubled R&D Tech Tree `10 → 20` DAG nodes, Robot Expeditions `4 → 8` Exotic Biomes (`Solar Corona`, `Biolume Abyss`, `Clockwork Nexus`, `Quantum Singularity`), and Co-Op Contract milestones `3 → 6` (`test-empire` 18/18).
+- **MP3 (`shared/challenges.js`, `shared/skyline.js`)**: Doubled Prestige Challenge Runs `6 → 12` mutators (`speedrun_blitz`, `glass_economy`, `ironman_solo`, `mutation_madness`, `tax_collector`, `ascetic_climb`) & doubled Skyline Endgame Relics `5 → 10` (`test-prestige-depth` 13/13, `test-skyline-seasons` 8/8).
+- **MP4 (`shared/world-events.js`, `shared/lucky.js`, `shared/mastery.js`)**: Doubled World Hype Events `4 → 8` (`magma_surge`, `turbo_fever`, `crate_rain`, `cosmic_overdrive`), expanded Lucky Spin Wheel `8 → 12` slices & Active Session Drops `3 → 6` tiers (`5m → 120m`), and doubled Mastery Milestones `8 → 16` up to Lv 200 (`×5.0` cap) (`test-world-events` 8/8, `test-lucky` 100%, `test-mastery` 14/14).
+- **MP5 (`shared/bsm-augments.js`, `bsm-augments-server.js`)**: Doubled Basement Gun Augments `6 → 12` (`vampiric`, `shatter`, `overcharge`, `gravity`, `venom`, `rail_echo`), raised max equip cap `2 → 3` slots, and doubled Deployable Auto-Turret tiers `5 → 10` (`Mk I → Mk X Omega Sentinel`) (`test-bsm-augments` 13/13).
+- **Checked**: `CHECK_PORT=4681 CHECK_DBG=9521 node scripts/check.js` **ALL CHECKS PASSED** (0 page errors, 0 z-fighting). Local only, not committed or deployed.
+
 ### 2026-12-27 (@antigravity): 5-agent UI & Gameplay-Loop Polish Swarm (local, NOT deployed yet)
 - **U1 (`public/style.css`)**: Full Arcade-Tycoon UI design system (Pet Sim 99 / Brawl Stars / Hades inspired) — chunky 3D glossy tactile buttons with bottom depth lips & press-down feedback, animated sheen sweeps on gold CTAs, glassmorphic HUD cards with `tabular-nums`, floating pill `#toolbar` dock with ripple `.dotc` badges, spring-pop modals, animated candy-stripe `.bar > div` fills, `.rar-common..mythic` glow classes, upgraded Hero Login card, and fixed pre-existing invalid `@keyframes hitm` selector.
 - **U2 (`public/dopamine-ui.js`)**: Zero-overlap desktop/mobile HUD positioning (`#dopDock` clears `#lb` & `#stats`, `#dopNextBar` auto-hides under modals/Travel), scale-popping Combo counter, pulsing `🎰 FREE SPIN READY!` halo, radial-shaded gold-studded Canvas Spin Wheel with `👑 Jackpot Pity` tracker & Active Session Drop claim button, and clickable **🏆 Mastery & Active Buffs Popover** (`#dopMasteryPop`).

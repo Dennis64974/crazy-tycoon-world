@@ -1,6 +1,6 @@
 'use strict';
 // Automated tests for Wave 3D Prestige & Meta-Progression Depth:
-// B6 (P1-P8 Unlocks), B7/T36 (6 Prestige Challenges), B8/T27 (Floor Blueprints),
+// B6 (P1-P8 Unlocks), B7/T36 (12 Prestige Challenges), B8/T27 (Floor Blueprints),
 // B9 (3-Branch Prestige Skill Tree + Tier-4 Capstones + Keeper restore), B17/T35 (3 Archetypes).
 const path = require('path');
 const assert = require('assert');
@@ -62,8 +62,8 @@ function makePrestigeReady(pr, prestige = 0) {
 }
 
 console.log('=== 1. CHALLENGES pure unit tests (B7/T36) ===');
-check('CHALLENGES defines all 6 mutators with expected goalFloor & rewards', () => {
-  assert.strictEqual(CHALLENGES.LIST.length, 6);
+check('CHALLENGES defines all 12 mutators with expected goalFloor & rewards', () => {
+  assert.strictEqual(CHALLENGES.LIST.length, 12);
   const expected = [
     ['no_boosts', 'Pure Steel', 6],
     ['half_speed', 'Heavy Gravity', 6],
@@ -71,6 +71,12 @@ check('CHALLENGES defines all 6 mutators with expected goalFloor & rewards', () 
     ['solo_bot', 'Lone Automaton', 8],
     ['no_skip', 'Fresh Ground', 8],
     ['inflation', 'Hyperinflation', 10],
+    ['speedrun_blitz', 'Speedrun Blitz', 6],
+    ['glass_economy', 'Glass Economy', 6],
+    ['ironman_solo', 'Ironman Solo', 6],
+    ['mutation_madness', 'Mutation Madness', 8],
+    ['tax_collector', 'Tax Collector', 8],
+    ['ascetic_climb', 'Ascetic Climb', 8],
   ];
   for (const [id, name, goal] of expected) {
     const def = CHALLENGES.BY_ID[id];
@@ -92,22 +98,33 @@ check('CHALLENGES.newChallenge(), completedBonuses() and isComplete() math', () 
   assert.strictEqual(emptyBon.extraRobotSlots, 0);
   assert.strictEqual(emptyBon.starGainMult, 1);
   assert.strictEqual(emptyBon.lifetimeCapMult, 1);
+  assert.strictEqual(emptyBon.mutationLuckMult, 1);
+  assert.strictEqual(emptyBon.robotPowerMult, 1);
   assert.strictEqual(emptyBon.goldWireframe, false);
+  assert.strictEqual(emptyBon.completedCount, 0);
 
   const allBon = CHALLENGES.completedBonuses(CHALLENGES.LIST.map((c) => c.id));
-  assert.strictEqual(allBon.valueMult, 1.05);
-  assert.strictEqual(allBon.speedMult, 1.1);
-  assert.strictEqual(allBon.costMult, 0.92);
+  assert.strictEqual(allBon.valueMult, 1.13);
+  assert.strictEqual(allBon.speedMult, 1.2);
+  assert.strictEqual(allBon.costMult, 0.82);
   assert.strictEqual(allBon.extraRobotSlots, 1);
-  assert.strictEqual(allBon.starGainMult, 1.15);
+  assert.strictEqual(allBon.starGainMult, 1.35);
   assert.strictEqual(allBon.lifetimeCapMult, 1.1);
+  assert.strictEqual(allBon.mutationLuckMult, 1.15);
+  assert.strictEqual(allBon.robotPowerMult, 1.12);
   assert.strictEqual(allBon.goldWireframe, true);
-  assert.strictEqual(allBon.completedCount, 6);
+  assert.strictEqual(allBon.completedCount, 12);
 
   assert.strictEqual(CHALLENGES.isComplete({ active: 'minimalist' }, 5), false);
   assert.strictEqual(CHALLENGES.isComplete({ active: 'minimalist' }, 6), true);
   assert.strictEqual(CHALLENGES.isComplete({ active: 'inflation' }, 9), false);
   assert.strictEqual(CHALLENGES.isComplete({ active: 'inflation' }, 10), true);
+  assert.strictEqual(CHALLENGES.isComplete({ active: 'ascetic_climb' }, 7), false);
+  assert.strictEqual(CHALLENGES.isComplete({ active: 'ascetic_climb' }, 8), true);
+  // speedrun_blitz enforces 15-minute window when startedAt is set
+  const t0 = 1000000;
+  assert.strictEqual(CHALLENGES.isComplete({ active: 'speedrun_blitz', startedAt: t0 }, 6, t0 + 14 * 60 * 1000), true);
+  assert.strictEqual(CHALLENGES.isComplete({ active: 'speedrun_blitz', startedAt: t0 }, 6, t0 + 16 * 60 * 1000), false);
 });
 
 console.log('=== 2. PRESTIGE_SHOP 3-branch tree & Tier-4 capstones (B9) ===');

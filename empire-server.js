@@ -330,6 +330,10 @@ module.exports = function makeEmpire(ctx) {
       p.empire.expCompleted += 1;
 
       const rewards = EMPIRE.calcExpeditionRewards(exp.biomeId, exp.durationKey, exp.teamPower, rng);
+      const rdFx = EMPIRE.rdEffects(p.empire.rd);
+      if (rdFx.masteryXpMult > 1) {
+        rewards.robotXp = Math.round(rewards.robotXp * rdFx.masteryXpMult);
+      }
       const units = rewards.cash / EMPIRE.biomeById(exp.biomeId).baseCash, bio = EMPIRE.biomeById(exp.biomeId);   // FUN-I: same formula as EMPIRE.expeditionPreview (the screen shows it before sending)
       if (typeof c.rewardCash === 'function') rewards.cash = c.rewardCash(p, rewards.cash, bio.cashSecs * units);   // scales with tower income
       if (typeof c.rankCost === 'function') rewards.shards = Math.max(rewards.shards, Math.round(bio.shardShare * c.rankCost(p) * units));   // ...and with your mine rank
@@ -516,7 +520,7 @@ module.exports = function makeEmpire(ctx) {
       send(s, statePayload(s));
     },
 
-    // B29 / T37: Claim tiered milestone reward { tierIdx: 0 | 1 | 2 }
+    // B29 / T37: Claim tiered milestone reward { tierIdx: 0..5 }
     coopClaim(s, m) {
       if (!s || !s.p) return;
       const p = s.p;
@@ -529,12 +533,13 @@ module.exports = function makeEmpire(ctx) {
         return err(s, 'Co-Op contract not found.');
       }
 
+      const tierDef = EMPIRE.coopTierById(contract.tier);
+      const maxIdx = tierDef && Array.isArray(tierDef.milestones) ? tierDef.milestones.length - 1 : 5;
       const tierIdx = m ? m.tierIdx : null;
-      if (!Number.isInteger(tierIdx) || tierIdx < 0 || tierIdx > 2) {
-        return err(s, 'Invalid milestone tier index (must be 0, 1, or 2).');
+      if (!Number.isInteger(tierIdx) || tierIdx < 0 || tierIdx > maxIdx) {
+        return err(s, `Invalid milestone tier index (must be 0–${maxIdx}).`);
       }
 
-      const tierDef = EMPIRE.coopTierById(contract.tier);
       const milestone = tierDef && tierDef.milestones[tierIdx];
       if (!milestone) return err(s, 'Milestone not found.');
 
@@ -566,7 +571,9 @@ module.exports = function makeEmpire(ctx) {
     const ct = getContract(p.empire.coopId), mem = ct && ct.members[p.id];
     if (!mem || now() >= ct.expiresAt || ct.progress >= ct.goal) return null;
     const before = ct.progress;
-    ct.progress = Math.min(ct.goal, before + pts);
+    const mult = EMPIRE.rdEffects(p.empire.rd).coopCreditMult || 1;
+    const effPts = mult > 1 ? Math.round(pts * mult) : pts;
+    ct.progress = Math.min(ct.goal, before + effPts);
     mem.contributed += ct.progress - before;
     const tierDef = EMPIRE.coopTierById(ct.tier);
     const crossed = tierDef ? tierDef.milestones.filter((m) => before < m.target && ct.progress >= m.target).map((m) => m.idx) : [];

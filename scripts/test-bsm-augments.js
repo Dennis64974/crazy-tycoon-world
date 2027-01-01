@@ -1,7 +1,7 @@
 'use strict';
 // 🎯 Automated unit + mock-server tests for Basement Time-Warpers Depth (R52, R53, B43).
-// Covers: all 6 gun augments, 2-slot equip cap, Tactical Core boss drops, Orbital Tactical Strike
-// charge & 45s cooldown validation, Deployable Auto-Turret 5 tiers & toggle, active-play +50% bonus,
+// Covers: all 12 gun augments, 3-slot equip cap, Tactical Core boss drops, Orbital Tactical Strike
+// charge & 45s cooldown validation, Deployable Auto-Turret 10 tiers & toggle, active-play +50% bonus,
 // and old-save compatibility.
 const assert = require('assert');
 const path = require('path');
@@ -50,11 +50,14 @@ function makeMockCtx(opts = {}) {
 
 console.log('=== 1. shared/bsm-augments.js pure data & helper tests ===');
 
-check('Defines all 6 behavior-changing gun augments with exact specs', () => {
-  const expectedIds = ['pierce', 'ricochet', 'chain', 'homing', 'cryo', 'splash'];
+check('Defines all 12 behavior-changing gun augments with exact specs', () => {
+  const expectedIds = [
+    'pierce', 'ricochet', 'chain', 'homing', 'cryo', 'splash',
+    'vampiric', 'shatter', 'overcharge', 'gravity', 'venom', 'rail_echo',
+  ];
   assert.deepStrictEqual(BSM_AUG.AUGMENT_IDS, expectedIds);
-  assert.strictEqual(BSM_AUG.AUGMENT_LIST.length, 6);
-  assert.strictEqual(BSM_AUG.MAX_EQUIPPED, 2);
+  assert.strictEqual(BSM_AUG.AUGMENT_LIST.length, 12);
+  assert.strictEqual(BSM_AUG.MAX_EQUIPPED, 3);
 
   assert.strictEqual(BSM_AUG.AUGMENTS.pierce.effect.pierce, 2);
   assert.strictEqual(BSM_AUG.AUGMENTS.ricochet.effect.ricochet, 1);
@@ -67,20 +70,29 @@ check('Defines all 6 behavior-changing gun augments with exact specs', () => {
   assert.strictEqual(BSM_AUG.AUGMENTS.splash.effect.splashPct, 0.4);
   assert.strictEqual(BSM_AUG.AUGMENTS.splash.effect.splashRadius, 2.2);
 
+  assert.strictEqual(BSM_AUG.AUGMENTS.vampiric.effect.vampiricHealPct, 0.04);
+  assert.strictEqual(BSM_AUG.AUGMENTS.shatter.effect.critChanceBonus, 0.25);
+  assert.strictEqual(BSM_AUG.AUGMENTS.shatter.effect.critDmgBonus, 0.4);
+  assert.strictEqual(BSM_AUG.AUGMENTS.overcharge.effect.fireRateBonus, 0.22);
+  assert.strictEqual(BSM_AUG.AUGMENTS.gravity.effect.gravityPullRadius, 3.5);
+  assert.strictEqual(BSM_AUG.AUGMENTS.venom.effect.venomDotPct, 0.3);
+  assert.strictEqual(BSM_AUG.AUGMENTS.venom.effect.venomDotMs, 3000);
+  assert.strictEqual(BSM_AUG.AUGMENTS.rail_echo.effect.echoChance, 0.3);
+
   for (const id of expectedIds) {
     const a = BSM_AUG.AUGMENTS[id];
     assert(a.name && a.icon && a.desc && a.cost > 0, `augment ${id} missing metadata`);
   }
 });
 
-check('STRIKE and TURRET specs match R52/R53/B43 requirements', () => {
+check('STRIKE and TURRET specs match R52/R53/B43 + 10-tier expansion requirements', () => {
   assert.strictEqual(BSM_AUG.STRIKE.killsToCharge, 25);
   assert.strictEqual(BSM_AUG.STRIKE.cooldownMs, 45000);
   assert.strictEqual(BSM_AUG.STRIKE.normalDmgPct, 0.6);
   assert.strictEqual(BSM_AUG.STRIKE.bossDmgPct, 0.25);
 
-  assert.strictEqual(BSM_AUG.TURRET.maxTier, 5);
-  assert.strictEqual(BSM_AUG.TURRET.tiers.length, 5);
+  assert.strictEqual(BSM_AUG.TURRET.maxTier, 10);
+  assert.strictEqual(BSM_AUG.TURRET.tiers.length, 10);
   assert.strictEqual(BSM_AUG.TURRET.activeBonusPct, 0.5);
   assert.strictEqual(BSM_AUG.TURRET.activeBonusMult, 1.5);
 
@@ -88,8 +100,10 @@ check('STRIKE and TURRET specs match R52/R53/B43 requirements', () => {
     const prev = BSM_AUG.TURRET.tiers[i - 1];
     const cur = BSM_AUG.TURRET.tiers[i];
     assert(cur.scrapCost > prev.scrapCost, 'turret scrap costs must ascend');
+    assert(cur.coreCost > prev.coreCost, 'turret core costs must ascend');
     assert(cur.fireRate > prev.fireRate, 'turret fireRate must ascend');
     assert(cur.dmgMult > prev.dmgMult, 'turret dmgMult must ascend');
+    assert(cur.range > prev.range, 'turret range must ascend');
   }
 });
 
@@ -105,7 +119,7 @@ check('newBsmAug() returns clean default state', () => {
   assert.strictEqual(a.turretOn, false);
 });
 
-check('activeAugEffects() aggregates all 6 augments, enforces 2-slot cap, ignores unowned', () => {
+check('activeAugEffects() aggregates all 12 augments, enforces 3-slot cap, ignores unowned', () => {
   const empty = BSM_AUG.activeAugEffects(BSM_AUG.newBsmAug());
   assert.strictEqual(empty.pierce, 0);
   assert.strictEqual(empty.ricochet, 0);
@@ -113,50 +127,82 @@ check('activeAugEffects() aggregates all 6 augments, enforces 2-slot cap, ignore
   assert.strictEqual(empty.homingRadius, 0);
   assert.strictEqual(empty.slowPct, 0);
   assert.strictEqual(empty.splashPct, 0);
+  assert.strictEqual(empty.vampiricHealPct, 0);
+  assert.strictEqual(empty.critChanceBonus, 0);
+  assert.strictEqual(empty.critDmgBonus, 0);
+  assert.strictEqual(empty.fireRateBonus, 0);
+  assert.strictEqual(empty.gravityPullRadius, 0);
+  assert.strictEqual(empty.venomDotPct, 0);
+  assert.strictEqual(empty.venomDotMs, 0);
+  assert.strictEqual(empty.echoChance, 0);
   assert.deepStrictEqual(empty.activeIds, []);
 
-  // Test pairs covering all 6 augments
-  const e1 = BSM_AUG.activeAugEffects({ owned: ['pierce', 'ricochet'], equipped: ['pierce', 'ricochet'] });
+  // Test triples covering all 12 augments
+  const e1 = BSM_AUG.activeAugEffects({
+    owned: ['pierce', 'ricochet', 'chain'],
+    equipped: ['pierce', 'ricochet', 'chain'],
+  });
   assert.strictEqual(e1.pierce, 2);
   assert.strictEqual(e1.ricochet, 1);
   assert.strictEqual(e1.ricochetDmg, 0.65);
-  assert.deepStrictEqual(e1.activeIds, ['pierce', 'ricochet']);
+  assert.strictEqual(e1.chainTargets, 2);
+  assert.strictEqual(e1.chainDmg, 0.5);
+  assert.deepStrictEqual(e1.activeIds, ['pierce', 'ricochet', 'chain']);
 
-  const e2 = BSM_AUG.activeAugEffects({ owned: ['chain', 'homing'], equipped: ['chain', 'homing'] });
-  assert.strictEqual(e2.chainTargets, 2);
-  assert.strictEqual(e2.chainDmg, 0.5);
-  assert.strictEqual(e2.homingRadius, 3);
-
-  const e3 = BSM_AUG.activeAugEffects({ owned: ['cryo', 'splash'], equipped: ['cryo', 'splash'] });
-  assert.strictEqual(e3.slowPct, 0.35);
-  assert.strictEqual(e3.slowMs, 2500);
-  assert.strictEqual(e3.splashPct, 0.4);
-  assert.strictEqual(e3.splashRadius, 2.2);
-
-  // Unowned and >2 equipped should be ignored
-  const eCap = BSM_AUG.activeAugEffects({
-    owned: ['pierce', 'cryo', 'splash'],
-    equipped: ['homing', 'pierce', 'cryo', 'splash'],
+  const e2 = BSM_AUG.activeAugEffects({
+    owned: ['homing', 'cryo', 'splash'],
+    equipped: ['homing', 'cryo', 'splash'],
   });
-  assert.deepStrictEqual(eCap.activeIds, ['pierce', 'cryo']);
+  assert.strictEqual(e2.homingRadius, 3);
+  assert.strictEqual(e2.slowPct, 0.35);
+  assert.strictEqual(e2.slowMs, 2500);
+  assert.strictEqual(e2.splashPct, 0.4);
+  assert.strictEqual(e2.splashRadius, 2.2);
+
+  const e3 = BSM_AUG.activeAugEffects({
+    owned: ['vampiric', 'shatter', 'overcharge'],
+    equipped: ['vampiric', 'shatter', 'overcharge'],
+  });
+  assert.strictEqual(e3.vampiricHealPct, 0.04);
+  assert.strictEqual(e3.critChanceBonus, 0.25);
+  assert.strictEqual(e3.critDmgBonus, 0.4);
+  assert.strictEqual(e3.fireRateBonus, 0.22);
+
+  const e4 = BSM_AUG.activeAugEffects({
+    owned: ['gravity', 'venom', 'rail_echo'],
+    equipped: ['gravity', 'venom', 'rail_echo'],
+  });
+  assert.strictEqual(e4.gravityPullRadius, 3.5);
+  assert.strictEqual(e4.venomDotPct, 0.3);
+  assert.strictEqual(e4.venomDotMs, 3000);
+  assert.strictEqual(e4.echoChance, 0.3);
+
+  // Unowned and >3 equipped should be ignored
+  const eCap = BSM_AUG.activeAugEffects({
+    owned: ['pierce', 'cryo', 'splash', 'vampiric'],
+    equipped: ['homing', 'pierce', 'cryo', 'splash', 'vampiric'],
+  });
+  assert.deepStrictEqual(eCap.activeIds, ['pierce', 'cryo', 'splash']);
   assert.strictEqual(eCap.homingRadius, 0);
-  assert.strictEqual(eCap.splashPct, 0);
+  assert.strictEqual(eCap.vampiricHealPct, 0);
 });
 
-check('turretDps() scales across all 5 tiers and returns 0 when off/unbuilt/invalid', () => {
+check('turretDps() scales across all 10 tiers and returns 0 when off/unbuilt/invalid', () => {
   assert.strictEqual(BSM_AUG.turretDps(null, 100), 0);
   assert.strictEqual(BSM_AUG.turretDps({ turretTier: 0, turretOn: true }, 100), 0);
   assert.strictEqual(BSM_AUG.turretDps({ turretTier: 3, turretOn: false }, 100), 0);
   assert.strictEqual(BSM_AUG.turretDps({ turretTier: 3, turretOn: true }, 0), 0);
 
   let prev = 0;
-  for (let t = 1; t <= 5; t++) {
+  for (let t = 1; t <= 10; t++) {
     const dps = BSM_AUG.turretDps({ turretTier: t, turretOn: true }, 100);
     assert(dps > prev, `tier ${t} DPS (${dps}) should exceed tier ${t - 1} (${prev})`);
     prev = dps;
   }
   // Exact check for Tier 1: 100 * 0.30 * 1.2 = 36
   assert.strictEqual(BSM_AUG.turretDps({ turretTier: 1, turretOn: true }, 100), 36);
+  // Exact check for Tier 10: 100 * 2.40 * 9.2 = 2208
+  assert.strictEqual(BSM_AUG.turretDps({ turretTier: 10, turretOn: true }, 100), 2208);
 });
 
 check('strikeReady() validates 100% charge and 45s cooldown', () => {
@@ -194,8 +240,8 @@ check('ensure(p) provides old-save safe defaults and sanitizes malformed state',
     id: 'bad1',
     bsmAug: {
       cores: -10,
-      owned: ['pierce', 'pierce', 'fake_aug', 'cryo', 'splash'],
-      equipped: ['homing', 'pierce', 'cryo', 'splash'],
+      owned: ['pierce', 'pierce', 'fake_aug', 'cryo', 'splash', 'vampiric'],
+      equipped: ['homing', 'pierce', 'cryo', 'splash', 'vampiric'],
       strikeCharge: 250,
       strikeKills: 999,
       strikeLastAt: -5,
@@ -205,8 +251,8 @@ check('ensure(p) provides old-save safe defaults and sanitizes malformed state',
   };
   srv.ensure(badPlayer);
   assert.strictEqual(badPlayer.bsmAug.cores, 0);
-  assert.deepStrictEqual(badPlayer.bsmAug.owned, ['pierce', 'cryo', 'splash']);
-  assert.deepStrictEqual(badPlayer.bsmAug.equipped, ['pierce', 'cryo']);
+  assert.deepStrictEqual(badPlayer.bsmAug.owned, ['pierce', 'cryo', 'splash', 'vampiric']);
+  assert.deepStrictEqual(badPlayer.bsmAug.equipped, ['pierce', 'cryo', 'splash']);
   assert.strictEqual(badPlayer.bsmAug.strikeCharge, 100);
   assert.strictEqual(badPlayer.bsmAug.strikeKills, 25);
   assert.strictEqual(badPlayer.bsmAug.strikeLastAt, 0);
@@ -234,7 +280,7 @@ check('onBossKill() awards Tactical Cores, sends toast and bsmAugState', () => {
   assert.strictEqual(r2.cores, 6);
 });
 
-check('bsmAugBuy & bsmAugEquip validate costs, ownership, and 2-slot equip cap', () => {
+check('bsmAugBuy & bsmAugEquip validate costs, ownership, and 3-slot equip cap across all 12 augments', () => {
   const m = makeMockCtx();
   const srv = makeBsmAugments(m.ctx);
   const s = { p: { id: 'p2', bsm: { scrap: 0 } } };
@@ -249,11 +295,11 @@ check('bsmAugBuy & bsmAugEquip validate costs, ownership, and 2-slot equip cap',
   assert(m.lastErr().includes('Need 2 Tactical Cores'));
   assert.strictEqual(s.p.bsmAug.owned.length, 0);
 
-  // Give plenty of Tactical Cores and buy all 6 augments
-  s.p.bsmAug.cores = 30;
+  // Give plenty of Tactical Cores and buy all 12 augments
+  s.p.bsmAug.cores = 100;
   m.clear();
   srv.handlers.bsmAugBuy(s, { id: 'pierce' });
-  assert.strictEqual(s.p.bsmAug.cores, 28);
+  assert.strictEqual(s.p.bsmAug.cores, 98);
   assert.deepStrictEqual(s.p.bsmAug.owned, ['pierce']);
   assert.deepStrictEqual(s.p.bsmAug.equipped, ['pierce']);
 
@@ -262,43 +308,47 @@ check('bsmAugBuy & bsmAugEquip validate costs, ownership, and 2-slot equip cap',
   srv.handlers.bsmAugBuy(s, { id: 'pierce' });
   assert(m.lastErr().includes('already unlocked'));
 
-  // Buy 2nd augment (auto-equips into slot 2)
+  // Buy 2nd & 3rd augments (auto-equip into slots 2 and 3)
   m.clear();
   srv.handlers.bsmAugBuy(s, { id: 'ricochet' });
   assert.deepStrictEqual(s.p.bsmAug.equipped, ['pierce', 'ricochet']);
-
-  // Buy 3rd augment (does NOT exceed 2-slot cap)
-  m.clear();
   srv.handlers.bsmAugBuy(s, { id: 'chain' });
-  assert.strictEqual(s.p.bsmAug.owned.length, 3);
-  assert.deepStrictEqual(s.p.bsmAug.equipped, ['pierce', 'ricochet']);
+  assert.deepStrictEqual(s.p.bsmAug.equipped, ['pierce', 'ricochet', 'chain']);
+  assert.strictEqual(m.lastSent().autoEquipped, true);
+
+  // Buy 4th augment (does NOT exceed 3-slot cap)
+  m.clear();
+  srv.handlers.bsmAugBuy(s, { id: 'vampiric' });
+  assert.strictEqual(s.p.bsmAug.owned.length, 4);
+  assert.deepStrictEqual(s.p.bsmAug.equipped, ['pierce', 'ricochet', 'chain']);
   assert.strictEqual(m.lastSent().autoEquipped, false);
 
-  // Trying to equip 3rd augment while 2 are equipped -> rejected
+  // Trying to equip 4th augment while 3 are equipped -> rejected
   m.clear();
-  srv.handlers.bsmAugEquip(s, { id: 'chain' });
-  assert(m.lastErr().includes('up to 2 augments'));
-  assert.deepStrictEqual(s.p.bsmAug.equipped, ['pierce', 'ricochet']);
+  srv.handlers.bsmAugEquip(s, { id: 'vampiric' });
+  assert(m.lastErr().includes('up to 3 augments'));
+  assert.deepStrictEqual(s.p.bsmAug.equipped, ['pierce', 'ricochet', 'chain']);
 
   // Trying to equip unowned augment -> rejected
   m.clear();
   srv.handlers.bsmAugEquip(s, { id: 'splash' });
   assert(m.lastErr().includes('Unlock'));
 
-  // Unequip 'pierce' then equip 'chain' -> succeeds
+  // Unequip 'pierce' then equip 'vampiric' -> succeeds
   m.clear();
   srv.handlers.bsmAugEquip(s, { id: 'pierce' });
-  assert.deepStrictEqual(s.p.bsmAug.equipped, ['ricochet']);
-  srv.handlers.bsmAugEquip(s, { id: 'chain' });
   assert.deepStrictEqual(s.p.bsmAug.equipped, ['ricochet', 'chain']);
+  srv.handlers.bsmAugEquip(s, { id: 'vampiric' });
+  assert.deepStrictEqual(s.p.bsmAug.equipped, ['ricochet', 'chain', 'vampiric']);
   assert.strictEqual(m.lastSent().effects.ricochet, 1);
   assert.strictEqual(m.lastSent().effects.chainTargets, 2);
+  assert.strictEqual(m.lastSent().effects.vampiricHealPct, 0.04);
 
-  // Buy remaining 3 augments ('homing', 'cryo', 'splash')
-  srv.handlers.bsmAugBuy(s, { id: 'homing' });
-  srv.handlers.bsmAugBuy(s, { id: 'cryo' });
-  srv.handlers.bsmAugBuy(s, { id: 'splash' });
-  assert.strictEqual(s.p.bsmAug.owned.length, 6);
+  // Buy remaining 8 augments
+  for (const id of ['homing', 'cryo', 'splash', 'shatter', 'overcharge', 'gravity', 'venom', 'rail_echo']) {
+    srv.handlers.bsmAugBuy(s, { id });
+  }
+  assert.strictEqual(s.p.bsmAug.owned.length, 12);
 });
 
 check('onKill() charges Orbital Strike in 25 kills (capped at 100%) and bsmStrikeFire validates cooldown', () => {
@@ -354,7 +404,7 @@ check('onKill() charges Orbital Strike in 25 kills (capped at 100%) and bsmStrik
   assert.strictEqual(s.p.bsmAug.strikeCharge, 0);
 });
 
-check('bsmTurretBuy (5 tiers) & bsmTurretToggle validate Scrap/Cores and toggle state', () => {
+check('bsmTurretBuy (10 tiers) & bsmTurretToggle validate Scrap/Cores and toggle state', () => {
   const m = makeMockCtx();
   const srv = makeBsmAugments(m.ctx);
   const s = { p: { id: 'p4', bsm: { scrap: 100 } } };
@@ -368,13 +418,13 @@ check('bsmTurretBuy (5 tiers) & bsmTurretToggle validate Scrap/Cores and toggle 
   srv.handlers.bsmTurretBuy(s);
   assert(m.lastErr().includes('Need 250 Scrap'));
 
-  // Give exact Scrap + Cores for all 5 tiers
+  // Give exact Scrap + Cores for all 10 tiers
   const totalScrap = BSM_AUG.TURRET.tiers.reduce((sum, t) => sum + t.scrapCost, 0);
   const totalCores = BSM_AUG.TURRET.tiers.reduce((sum, t) => sum + t.coreCost, 0);
   s.p.bsm.scrap = totalScrap;
   srv.ensure(s.p).cores = totalCores;
 
-  for (let tier = 1; tier <= 5; tier++) {
+  for (let tier = 1; tier <= 10; tier++) {
     m.clear();
     srv.handlers.bsmTurretBuy(s);
     assert.strictEqual(s.p.bsmAug.turretTier, tier);
@@ -385,10 +435,10 @@ check('bsmTurretBuy (5 tiers) & bsmTurretToggle validate Scrap/Cores and toggle 
   assert.strictEqual(s.p.bsm.scrap, 0);
   assert.strictEqual(s.p.bsmAug.cores, 0);
 
-  // Buying past Tier 5 rejected
+  // Buying past Tier 10 rejected
   m.clear();
   srv.handlers.bsmTurretBuy(s);
-  assert(m.lastErr().includes('max Tier 5'));
+  assert(m.lastErr().includes('max Tier 10'));
 
   // Toggle off, then explicit on, then implicit flip
   m.clear();

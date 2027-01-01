@@ -1,6 +1,6 @@
 // 🎯 BASEMENT TIME-WARPERS DEPTH — server side (R52, R53, B43).
 // Pattern matches robots-server.js & pads-server.js: makeBsmAugments(ctx) -> { ensure, onBossKill, onKill, statePayload, handlers }.
-// Server-authoritative: validates Tactical Cores, Scrap, 2-slot augment cap, 5 turret tiers, and Orbital Strike charge/cooldown.
+// Server-authoritative: validates Tactical Cores, Scrap, 3-slot augment cap, 10 turret tiers, and Orbital Strike charge/cooldown.
 'use strict';
 
 const BSM_AUG = require('./shared/bsm-augments.js');
@@ -201,6 +201,9 @@ module.exports = function makeBsmAugments(ctx) {
       }
 
       const nextTier = BSM_AUG.TURRET.tiers[a.turretTier];
+      if (!nextTier) {
+        return err(s, `Auto-Turret is already at max Tier ${BSM_AUG.TURRET.maxTier}.`);
+      }
       const scrap = getScrap(s.p);
       if (nextTier.scrapCost > 0 && scrap + 1e-6 < nextTier.scrapCost) {
         return err(s, `Need ${nextTier.scrapCost} Scrap for ${nextTier.name} (you have ${Math.floor(scrap)}).`);

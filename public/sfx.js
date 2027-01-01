@@ -196,33 +196,59 @@ export function createSfx({ ctx, volume, ambience, onBig, grid }) {
     pack: (t, out, k) => { [0, 4, 7, 11, 12, 16].forEach((s, i) => bell({ t: t + i * 0.045, out, f: N(523, s), ratio: 2.5, index: 1.4, dec: 0.45, vol: 0.055 * k })); tone({ t, out, f: 180, to: 720, glide: 0.25, type: 'sawtooth', dec: 0.3, vol: 0.06 * k, lp: 2800 }); },
     mystery: (t, out, k) => { [0, 3, 7, 10, 12, 15].forEach((s, i) => bell({ t: t + i * 0.055, out, f: N(440, s), ratio: 2, index: 0.9, dec: 0.24, vol: 0.05 * k })); },
     round: (t, out, k) => { tone({ t, out, f: 98, to: 65, dec: 0.6, vol: 0.22 * k }); [0, 7, 12].forEach((s, i) => brass(t + i * 0.09, out, N(220, s), 0.5, 0.06 * k)); },
+    gunSwap: (t, out, k) => {
+      burst({ t, out, att: 0.002, d: 0.04, vol: 0.07 * k, f: 1400, to: 900, q: 1.8 });
+      burst({ t: t + 0.075, out, att: 0.001, d: 0.025, vol: 0.08 * k, f: 3400, q: 3.2 });
+      tone({ t: t + 0.075, out, f: 220, to: 110, dec: 0.04, vol: 0.07 * k });
+    },
+    gunReload: (t, out, k) => {
+      /* mag release -> mag seat thump -> crisp slide rack */
+      burst({ t: t + 0.08, out, att: 0.001, d: 0.025, vol: 0.07 * k, f: 2800, q: 3 });
+      burst({ t: t + 0.14, out, att: 0.002, d: 0.05, vol: 0.05 * k, f: 1100, to: 650, q: 1.5 });
+      tone({ t: t + 0.44, out, f: 165, to: 72, dec: 0.06, vol: 0.14 * k });
+      burst({ t: t + 0.44, out, att: 0.001, d: 0.035, vol: 0.09 * k, f: 1900, q: 2.2 });
+      burst({ t: t + 0.68, out, att: 0.001, d: 0.032, vol: 0.09 * k, f: 3200, to: 4200, q: 2.8 });
+      burst({ t: t + 0.76, out, att: 0.001, d: 0.038, vol: 0.11 * k, f: 4100, to: 2200, q: 2.4 });
+      tone({ t: t + 0.76, out, f: 240, to: 95, dec: 0.045, vol: 0.09 * k });
+    },
     gun: (t, out, k, o) => {
       const g = o.kind || 'pistol';
-      if (g === 'rail') { tone({ t, out, f: 2600, to: 120, type: 'sawtooth', att: 0.002, dec: 0.35, vol: 0.08 * k, lp: 6000 }); tone({ t, out, f: 60, to: 30, dec: 0.4, vol: 0.3 * k }); burst({ t, out, d: 0.3, vol: 0.12 * k, ft: 'highpass', f: 3000 }); return; }
-      if (g === 'minigun') { const sp = o.spin || 0; burst({ t, out, att: 0.001, d: 0.035, vol: 0.1 * k, f: R(1800 + sp * 800, 0.1), to: 500, q: 1 }); tone({ t, out, f: 90 + sp * 30, to: 45, dec: 0.05, vol: 0.1 * k }); tone({ t, out, f: 200 + sp * 500, type: 'sawtooth', att: 0.01, dec: 0.08, vol: (0.01 + sp * 0.02) * k, lp: 1800 }); return; }
-      if (g === 'flamer') { burst({ t, out, att: 0.02, d: 0.16, vol: 0.09 * k, ft: 'lowpass', f: R(900, 0.2), pink: true }); burst({ t, out, d: 0.08, vol: 0.03 * k, ft: 'highpass', f: 4000 }); return; }
-      if (g === 'frost') { burst({ t, out, att: 0.01, d: 0.12, vol: 0.06 * k, ft: 'highpass', f: R(5000, 0.1) }); bell({ t, out, f: R(2600, 0.05), ratio: 3.1, index: 0.7, dec: 0.1, vol: 0.025 * k }); return; }
-      if (g === 'swarm') { for (let i = 0; i < 4; i++) burst({ t: t + i * 0.035, out, att: 0.01, d: 0.25, vol: 0.06 * k, f: 700, to: 2600, q: 0.8 }); tone({ t, out, f: 120, to: 50, dec: 0.2, vol: 0.2 * k }); return; }
-      if (g === 'saw') { tone({ t, out, f: 700, to: 1500, glide: 0.3, type: 'sawtooth', att: 0.01, dec: 0.4, vol: 0.04 * k, lp: 3000 }); burst({ t, out, d: 0.06, vol: 0.1 * k, f: 2000, q: 2 }); return; }
-      if (g === 'voidray') { tone({ t, out, f: R(140, 0.03), to: 120, type: 'sawtooth', att: 0.01, dec: 0.12, vol: 0.035 * k, lp: 1200 }); tone({ t, out, f: 560, type: 'sine', att: 0.01, dec: 0.1, vol: 0.02 * k }); return; }
-      if (g === 'plasma') {   /* Storm Coil: a sharp electric crack and a crackling tail */
-        tone({ t, out, f: R(1400, 0.05), to: 180, type: 'sawtooth', att: 0.002, dec: 0.12, vol: 0.07 * k, lp: 4200 }); burst({ t, out, att: 0.001, d: 0.06, vol: 0.16 * k, f: 3800, q: 1.2 });
+      if (g === 'rail') { tone({ t, out, f: 2600, to: 110, type: 'sawtooth', att: 0.001, dec: 0.36, vol: 0.10 * k, lp: 6500 }); tone({ t, out, f: 72, to: 28, dec: 0.42, vol: 0.36 * k }); burst({ t, out, d: 0.32, vol: 0.15 * k, ft: 'highpass', f: 2800 }); burst({ t: t + 0.34, out, d: 0.04, vol: 0.08 * k, f: 2600, q: 3 }); return; }
+      if (g === 'minigun') { const sp = o.spin || 0; burst({ t, out, att: 0.001, d: 0.038, vol: 0.13 * k, f: R(2100 + sp * 800, 0.1), to: 520, q: 0.9 }); tone({ t, out, f: 96 + sp * 30, to: 42, dec: 0.055, vol: 0.14 * k }); tone({ t, out, f: 200 + sp * 500, type: 'sawtooth', att: 0.01, dec: 0.08, vol: (0.012 + sp * 0.022) * k, lp: 1900 }); return; }
+      if (g === 'flamer') { burst({ t, out, att: 0.02, d: 0.16, vol: 0.10 * k, ft: 'lowpass', f: R(900, 0.2), pink: true }); burst({ t, out, d: 0.08, vol: 0.04 * k, ft: 'highpass', f: 4000 }); return; }
+      if (g === 'frost') { burst({ t, out, att: 0.01, d: 0.12, vol: 0.07 * k, ft: 'highpass', f: R(5000, 0.1) }); bell({ t, out, f: R(2600, 0.05), ratio: 3.1, index: 0.7, dec: 0.1, vol: 0.03 * k }); return; }
+      if (g === 'swarm') { for (let i = 0; i < 4; i++) burst({ t: t + i * 0.035, out, att: 0.01, d: 0.25, vol: 0.07 * k, f: 700, to: 2600, q: 0.8 }); tone({ t, out, f: 120, to: 46, dec: 0.22, vol: 0.24 * k }); return; }
+      if (g === 'saw') { tone({ t, out, f: 700, to: 1550, glide: 0.3, type: 'sawtooth', att: 0.01, dec: 0.4, vol: 0.05 * k, lp: 3200 }); burst({ t, out, d: 0.06, vol: 0.11 * k, f: 2100, q: 2 }); return; }
+      if (g === 'voidray') { tone({ t, out, f: R(140, 0.03), to: 120, type: 'sawtooth', att: 0.01, dec: 0.12, vol: 0.04 * k, lp: 1200 }); tone({ t, out, f: 560, type: 'sine', att: 0.01, dec: 0.1, vol: 0.025 * k }); return; }
+      if (g === 'plasma') {   /* Storm Coil: sharp electric crack + heavy discharge thump */
+        tone({ t, out, f: R(1450, 0.05), to: 160, type: 'sawtooth', att: 0.001, dec: 0.13, vol: 0.08 * k, lp: 4500 }); tone({ t, out, f: 110, to: 44, dec: 0.11, vol: 0.18 * k }); burst({ t, out, att: 0.001, d: 0.065, vol: 0.18 * k, f: 3800, q: 1.1 });
         for (let i = 1; i <= 4; i++) burst({ t: t + 0.03 * i + Math.random() * 0.02, out, d: 0.015, vol: 0.06 * k, f: 4500 + Math.random() * 2000, q: 3 }); return;
       }
-      if (g === 'rifle') {   /* Boom Tube: a deep thoomp and the drum clicking round */
-        tone({ t, out, f: R(95, 0.05), to: 38, dec: 0.32, vol: 0.4 * k }); burst({ t, out, att: 0.002, d: 0.22, vol: 0.18 * k, ft: 'lowpass', f: 900, to: 200, pink: true });
-        burst({ t: t + 0.01, out, d: 0.05, vol: 0.06 * k, f: 2200, q: 1.5 }); burst({ t: t + 0.18, out, d: 0.03, vol: 0.06 * k, f: 3000, q: 4 }); burst({ t: t + 0.24, out, d: 0.03, vol: 0.05 * k, f: 2400, q: 4 }); return;
+      if (g === 'rifle') {   /* Thumper M32: deep 40mm thoomp + drum index click */
+        tone({ t, out, f: R(98, 0.05), to: 34, dec: 0.34, vol: 0.44 * k }); burst({ t, out, att: 0.001, d: 0.24, vol: 0.22 * k, ft: 'lowpass', f: 950, to: 180, pink: true });
+        burst({ t: t + 0.01, out, d: 0.05, vol: 0.08 * k, f: 2400, q: 1.4 }); burst({ t: t + 0.18, out, d: 0.03, vol: 0.07 * k, f: 3200, q: 4 }); burst({ t: t + 0.24, out, d: 0.03, vol: 0.06 * k, f: 2500, q: 4 }); return;
       }
-      if (g === 'smg') {   /* Steam Spinner: short cracks over a whine that rises as it spins up */
-        const sp = 0.25; burst({ t, out, att: 0.001, d: 0.045, vol: 0.13 * k, f: R(2000 + sp * 900, 0.1), to: 600, q: 1 }); tone({ t, out, f: R(110 + sp * 40), to: 50, dec: 0.06, vol: 0.12 * k });
-        tone({ t, out, f: 300 + sp * 700, to: 320 + sp * 720, type: 'sawtooth', att: 0.01, dec: 0.09, vol: (0.012 + sp * 0.02) * k, lp: 2400 }); burst({ t: t + 0.015, out, d: 0.02, vol: 0.04 * k, f: 5200, q: 3 }); return;
+      if (g === 'smg') {   /* Tactical SMG: crisp supersonic snap + tight sub punch + bolt clack */
+        burst({ t, out, att: 0.001, d: 0.042, vol: 0.17 * k, f: R(2400, 0.1), to: 650, q: 0.85 });
+        burst({ t, out, att: 0.001, d: 0.016, vol: 0.11 * k, ft: 'highpass', f: 3800 });
+        tone({ t, out, f: R(130, 0.06), to: 48, dec: 0.065, vol: 0.16 * k });
+        burst({ t: t + 0.02, out, d: 0.018, vol: 0.06 * k, f: 4600, q: 3.2 });
+        return;
       }
-      const heavy = g === 'shotgun' ? 1.6 : 1.35;   /* the Revolver booms */
-      burst({ t, out, att: 0.001, d: 0.05 + 0.06 * heavy, vol: 0.22 * heavy * k, f: R(1800, 0.1), to: 500, q: 0.9 });
-      tone({ t, out, f: R(140 / heavy + 40), to: 45, dec: 0.07 + 0.08 * heavy, vol: 0.22 * heavy * k });
-      if (g === 'shotgun') { burst({ t: t + 0.03, out, d: 0.3, vol: 0.06 * k, ft: 'lowpass', f: 900, pink: true }); burst({ t: t + 0.32, out, d: 0.04, vol: 0.07 * k, f: 1600, q: 3 }); burst({ t: t + 0.42, out, d: 0.05, vol: 0.07 * k, f: 1100, q: 3 }); }   /* pump: rack-rack */
-      burst({ t: t + 0.03, out, d: 0.02, vol: 0.05 * k, f: 4200, q: 3 });   /* the action cycling */
-      burst({ t, out, d: 0.12 + 0.1 * heavy, vol: 0.05 * heavy * k, ft: 'lowpass', f: 400, pink: true });   /* room thump */
+      /* Tactical .45 Pistol & Trench Pump Shotgun: punchy Spawn Ops crack + deep chest thump + slide snap + brass tinkle */
+      const heavy = g === 'shotgun' ? 1.65 : 1.38;
+      burst({ t, out, att: 0.001, d: 0.045 + 0.055 * heavy, vol: 0.26 * heavy * k, f: R(2100, 0.08), to: 460, q: 0.8 });
+      burst({ t, out, att: 0.001, d: 0.022, vol: 0.16 * heavy * k, ft: 'highpass', f: 3600 });   /* sharp muzzle crack */
+      tone({ t, out, f: R(155 / heavy + 42, 0.05), to: 38, dec: 0.085 + 0.08 * heavy, vol: 0.28 * heavy * k });   /* chest punch */
+      if (g === 'shotgun') {
+        burst({ t: t + 0.025, out, d: 0.34, vol: 0.09 * k, ft: 'lowpass', f: 950, pink: true });
+        burst({ t: t + 0.28, out, d: 0.045, vol: 0.10 * k, f: 1850, q: 2.8 });   /* chik- */
+        burst({ t: t + 0.39, out, d: 0.055, vol: 0.11 * k, f: 1250, q: 2.6 });   /* -chak! */
+      } else {
+        burst({ t: t + 0.024, out, d: 0.022, vol: 0.08 * k, f: 4400, q: 3.2 });   /* crisp steel slide blowback */
+        bell({ t: t + 0.18 + Math.random() * 0.06, out, f: R(5200, 0.08), ratio: 2.4, index: 0.4, dec: 0.04, vol: 0.014 * k });   /* brass casing bounce */
+      }
+      burst({ t, out, d: 0.14 + 0.1 * heavy, vol: 0.07 * heavy * k, ft: 'lowpass', f: 420, pink: true });   /* studio room tail */
     },
     stomp: (t, out, k) => {
       tone({ t, out, f: 70, to: 28, dec: 0.9, vol: 0.5 * k }); burst({ t, out, d: 0.9, vol: 0.35 * k, ft: 'lowpass', f: 600, to: 120, pink: true });

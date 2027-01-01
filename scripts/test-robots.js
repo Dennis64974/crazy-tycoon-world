@@ -1,6 +1,6 @@
 'use strict';
 // 🤖 Automated unit + mock-server tests for Phase 3 Tower-Wide Robot Team.
-// Covers: 18 robots & 5 rarities, powerOf tier scaling, equipBest, findMergeable, teamMult,
+// Covers: 36 robots & 5 rarities, 12 perk cards, powerOf tier scaling, equipBest, findMergeable, teamMult,
 // rollConveyor, switch-off gating, conveyor buy validation & settlement, targeted & all-merge
 // with equipped integrity, slot unlocks 3->12, old-save compatibility, and prestige survival.
 const assert = require('assert');
@@ -59,8 +59,13 @@ function makeMockCtx(opts = {}) {
 
 console.log('=== 1. shared/robots.js pure data & math tests ===');
 
-check('Catalog has exactly 18 unique robots and 5 rarities summing to 100%', () => {
-  assert.strictEqual(ROBOTS.CATALOG.length, 18);
+check('Catalog has exactly 36 unique robots across all 10 themes + all, and 5 rarities summing to 100%', () => {
+  assert.strictEqual(ROBOTS.CATALOG.length, 36);
+  assert.strictEqual(ROBOTS.THEME_IDS.length, 10);
+  assert.deepStrictEqual(ROBOTS.THEME_IDS, [
+    'foundry', 'crystal', 'arcade', 'garden', 'ice',
+    'quantum', 'magma', 'biolume', 'clockwork', 'cyber',
+  ]);
   assert.strictEqual(ROBOTS.RARITY_ORDER.length, 5);
   assert.deepStrictEqual(ROBOTS.RARITY_ORDER, ['common', 'rare', 'epic', 'legendary', 'mythic']);
 
@@ -76,17 +81,36 @@ check('Catalog has exactly 18 unique robots and 5 rarities summing to 100%', () 
   }
   assert.strictEqual(totalW, 100);
 
+  // Verify all 18 original robot IDs remain intact for save compatibility
+  const originalIds = [
+    'smelter_bot', 'prism_drone', 'pixel_unit', 'sprout_bot', 'cryo_droid', 'quark_core',
+    'slag_hauler', 'facet_scanner', 'synth_hopper', 'pollen_drone', 'relay_scout',
+    'glacier_mech', 'flux_weaver', 'tower_marshal',
+    'forge_titan', 'aegis_prime',
+    'omega_mech', 'singularity_core',
+  ];
+  for (const id of originalIds) {
+    assert(ROBOTS.robotById(id), `missing original robot id ${id}`);
+  }
+
   const ids = new Set();
   const themesSeen = new Set();
+  const newerThemeCounts = { magma: 0, biolume: 0, clockwork: 0, cyber: 0 };
   for (const bot of ROBOTS.CATALOG) {
     assert(!ids.has(bot.id), `duplicate robot id ${bot.id}`);
     ids.add(bot.id);
     themesSeen.add(bot.theme);
+    if (Object.prototype.hasOwnProperty.call(newerThemeCounts, bot.theme)) {
+      newerThemeCounts[bot.theme]++;
+    }
     assert(ROBOTS.RARITIES[bot.rarity], `bad rarity ${bot.rarity}`);
     assert(bot.basePower > 0 && bot.cost > 0 && bot.name && bot.icon);
   }
-  for (const t of ['foundry', 'crystal', 'arcade', 'garden', 'ice', 'quantum', 'all']) {
+  for (const t of [...ROBOTS.THEME_IDS, 'all']) {
     assert(themesSeen.has(t), `missing theme ${t} in robot catalog`);
+  }
+  for (const [t, cnt] of Object.entries(newerThemeCounts)) {
+    assert.strictEqual(cnt, 3, `expected 3 dedicated robots for theme ${t}, got ${cnt}`);
   }
 });
 
@@ -129,6 +153,29 @@ check('teamMult boosts matching theme & tower-wide ("all"), ignores other themes
   const stateObj = { inv: team, equipped: ['u1', 'u3'] };
   assert.strictEqual(ROBOTS.teamMult(stateObj, 'foundry'), expectedFoundry);
   assert.strictEqual(ROBOTS.teamMult(stateObj, 'crystal'), expectedIce);
+
+  // Verify teamMult boosts every one of the 10 themes with its dedicated specialist + tower-wide robot
+  const themeSamples = {
+    foundry: 'smelter_bot',
+    crystal: 'prism_drone',
+    arcade: 'pixel_unit',
+    garden: 'sprout_bot',
+    ice: 'cryo_droid',
+    quantum: 'quark_core',
+    magma: 'caldera_colossus',
+    biolume: 'abyssal_leviathan',
+    clockwork: 'chronos_automaton',
+    cyber: 'mainframe_sentinel',
+  };
+  for (const tid of ROBOTS.THEME_IDS) {
+    const botId = themeSamples[tid];
+    const def = ROBOTS.robotById(botId);
+    assert(def && def.theme === tid, `sample robot ${botId} should match theme ${tid}`);
+    const single = [{ uid: 't1', id: botId, tier: 1 }];
+    assert.strictEqual(ROBOTS.teamMult(single, tid), Math.round((1 + def.basePower) * 10000) / 10000);
+    const otherTid = tid === 'foundry' ? 'cyber' : 'foundry';
+    assert.strictEqual(ROBOTS.teamMult(single, otherTid), 1);
+  }
 });
 
 check('equipBest picks highest power up to maxSlots without duplicates', () => {
@@ -454,10 +501,20 @@ check('Prestige survival: resetting p.padProto preserves p.robots slots, inv, eq
 
 console.log('\n=== 3. R49 Milestone Team Perk Card Drafts tests ===');
 
-check('R49 pure math: 6 perk cards, cardTotals, conveyorCostFor (-50% cap), rollDraftChoices & teamMult stacking', () => {
+check('R49 pure math: 12 perk cards, cardTotals, conveyorCostFor (-50% cap), rollDraftChoices & teamMult stacking', () => {
   assert.strictEqual(ROBOTS.DRAFT_EVERY_FLOORS, 3);
-  assert.strictEqual(ROBOTS.PERK_CARDS.length, 6);
+  assert.strictEqual(ROBOTS.PERK_CARDS.length, 12);
+  const originalCardIds = [
+    'overclocked_servos', 'golden_chassis', 'bargain_circuits',
+    'quantum_link', 'lucky_scanner', 'hyper_capacitors',
+  ];
+  for (const id of originalCardIds) {
+    assert(ROBOTS.perkById(id), `missing original perk card ${id}`);
+  }
+  const seenCardIds = new Set();
   for (const c of ROBOTS.PERK_CARDS) {
+    assert(!seenCardIds.has(c.id), `duplicate perk card ${c.id}`);
+    seenCardIds.add(c.id);
     assert(c.id && c.name && c.icon && c.color && c.desc && c.effect);
     assert.strictEqual(ROBOTS.perkById(c.id), c);
   }
@@ -472,6 +529,26 @@ check('R49 pure math: 6 perk cards, cardTotals, conveyorCostFor (-50% cap), roll
   assert.strictEqual(ROBOTS.conveyorCostFor(1000, ['bargain_circuits']), 900);
   assert.strictEqual(ROBOTS.conveyorCostFor(1000, ['bargain_circuits', 'bargain_circuits']), 800);
   assert.strictEqual(ROBOTS.conveyorCostFor(1000, Array(8).fill('bargain_circuits')), 500);
+  // Golden Blueprint also stacks costDiscount (-6%) cleanly with Bargain Circuits
+  assert.strictEqual(ROBOTS.conveyorCostFor(1000, ['bargain_circuits', 'golden_blueprint']), 840);
+
+  // New 6 expansion perk cards aggregate cleanly in cardTotals
+  const newCards = [
+    'fever_injector', 'mutation_prism', 'expedition_compass',
+    'prestige_magnifier', 'overdrive_capacitor', 'golden_blueprint',
+  ];
+  const newCt = ROBOTS.cardTotals(newCards);
+  assert.strictEqual(newCt.total, 6);
+  assert.strictEqual(newCt.feverBoost, 0.15);
+  assert.strictEqual(newCt.mutationBonus, 0.18);
+  assert.strictEqual(newCt.expeditionBonus, 0.20);
+  assert.strictEqual(newCt.abilityPower, 0.20);
+  assert.strictEqual(newCt.beltSpeed, 0.18);
+  assert.strictEqual(newCt.allValue, 0.25);
+  assert.strictEqual(newCt.rareOdds, 0.12);
+  assert.strictEqual(newCt.prestigeBonus, 0.18);
+  assert.strictEqual(newCt.robotSynergy, 0.10);
+  assert.strictEqual(newCt.costDiscount, 0.06);
 
   // teamMult applies Golden Chassis (+20%), Overclocked Servos (+15%), Hyper Capacitors (+12%), Quantum Link (+25% robot synergy)
   const baseTeam = {

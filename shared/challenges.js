@@ -1,5 +1,5 @@
 // 🏆 OPT-IN PRESTIGE CHALLENGE RUNS (B7/T36) — shared by server and client (UMD global CHALLENGES).
-// Pure data & pure math: 6 opt-in Prestige Challenge mutators with permanent completion rewards.
+// Pure data & pure math: 12 opt-in Prestige Challenge mutators with permanent completion rewards.
 (function (root) {
   'use strict';
 
@@ -70,6 +70,72 @@
       effect: { inflationRate: 0.12 },
       reward: { goldWireframe: true, lifetimeCapBonus: 0.10 },
     },
+    {
+      id: 'speedrun_blitz',
+      name: 'Speedrun Blitz',
+      icon: '⏱️',
+      tier: 1,
+      goalFloor: 6,
+      mutator: 'Reach Floor 6 in under 15 minutes',
+      rewardText: '+10% permanent global speed',
+      effect: { timeLimitMs: 15 * 60 * 1000 },
+      reward: { speedBonus: 0.10 },
+    },
+    {
+      id: 'glass_economy',
+      name: 'Glass Economy',
+      icon: '💎',
+      tier: 1,
+      goalFloor: 6,
+      mutator: 'Starting cash $100 and offline catchup disabled',
+      rewardText: '+8% permanent base ore value',
+      effect: { startCash: 100, disableOffline: true },
+      reward: { valueBonus: 0.08 },
+    },
+    {
+      id: 'ironman_solo',
+      name: 'Ironman Solo',
+      icon: '🔨',
+      tier: 1,
+      goalFloor: 6,
+      mutator: 'Auto-Build and Bulk Buy disabled',
+      rewardText: '−10% permanent pad cost',
+      effect: { disableAutoBuild: true, disableBulkBuy: true },
+      reward: { costDiscount: 0.10 },
+    },
+    {
+      id: 'mutation_madness',
+      name: 'Mutation Madness',
+      icon: '🧬',
+      tier: 2,
+      goalFloor: 8,
+      mutator: 'Base income ×0.6, ore mutation odds ×4',
+      rewardText: '+15% permanent mutation luck',
+      effect: { incomeMult: 0.6, mutationOddsMult: 4 },
+      reward: { mutationLuckBonus: 0.15 },
+    },
+    {
+      id: 'tax_collector',
+      name: 'Tax Collector',
+      icon: '🧾',
+      tier: 2,
+      goalFloor: 8,
+      mutator: '25% income tax on all earnings',
+      rewardText: '+20% permanent Prestige Star gain',
+      effect: { incomeTaxRate: 0.25 },
+      reward: { starGainBonus: 0.20 },
+    },
+    {
+      id: 'ascetic_climb',
+      name: 'Ascetic Climb',
+      icon: '🏔️',
+      tier: 2,
+      goalFloor: 8,
+      mutator: 'Max 10 pads per floor up to Floor 8',
+      rewardText: '+12% permanent Robot power',
+      effect: { maxPadsPerFloor: 10 },
+      reward: { robotPowerBonus: 0.12 },
+    },
   ];
 
   const BY_ID = Object.fromEntries(LIST.map((c) => [c.id, c]));
@@ -100,6 +166,8 @@
     let extraRobotSlots = 0;
     let starGainBonus = 0;
     let lifetimeCapBonus = 0;
+    let mutationLuckBonus = 0;
+    let robotPowerBonus = 0;
     let goldWireframe = false;
 
     for (const id of set) {
@@ -110,6 +178,8 @@
       if (r.extraRobotSlots) extraRobotSlots += r.extraRobotSlots;
       if (r.starGainBonus) starGainBonus += r.starGainBonus;
       if (r.lifetimeCapBonus) lifetimeCapBonus += r.lifetimeCapBonus;
+      if (r.mutationLuckBonus) mutationLuckBonus += r.mutationLuckBonus;
+      if (r.robotPowerBonus) robotPowerBonus += r.robotPowerBonus;
       if (r.goldWireframe) goldWireframe = true;
     }
 
@@ -120,17 +190,24 @@
       extraRobotSlots,
       starGainMult: Math.round((1 + starGainBonus) * 10000) / 10000,
       lifetimeCapMult: Math.round((1 + lifetimeCapBonus) * 10000) / 10000,
+      mutationLuckMult: Math.round((1 + mutationLuckBonus) * 10000) / 10000,
+      robotPowerMult: Math.round((1 + robotPowerBonus) * 10000) / 10000,
       goldWireframe,
       completedCount: set.size,
     };
   }
 
-  function isComplete(ch, unlockedFloors) {
+  function isComplete(ch, unlockedFloors, nowMs) {
     if (!ch || !ch.active) return false;
     const def = BY_ID[ch.active];
     if (!def) return false;
     const floors = Math.max(0, Math.floor(Number(unlockedFloors) || 0));
-    return floors >= def.goalFloor;
+    if (floors < def.goalFloor) return false;
+    if (def.effect && def.effect.timeLimitMs && ch.startedAt > 0) {
+      const now = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+      if (now - ch.startedAt > def.effect.timeLimitMs) return false;
+    }
+    return true;
   }
 
   const CHALLENGES = {

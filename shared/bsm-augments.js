@@ -1,14 +1,14 @@
 // 🎯 BASEMENT TIME-WARPERS DEPTH: GUN AUGMENTS, ORBITAL STRIKE & AUTO-TURRET
 // Shared pure data & math (UMD global BSM_AUG; R52, R53, B43).
-// - 6 behavior-changing gun augments unlocked with deep-Basement Tactical Cores
+// - 12 behavior-changing gun augments unlocked with deep-Basement Tactical Cores (up to 3 equipped)
 // - Chargeable Orbital Tactical Strike (25 kills -> 100%, 45s cooldown, 60% normal / 25% boss AoE)
-// - Seamless Active <-> Idle Deployable Auto-Turret (5 upgrade tiers; active play keeps +50% bonus)
+// - Seamless Active <-> Idle Deployable Auto-Turret (10 upgrade tiers; active play keeps +50% bonus)
 (function (root) {
   'use strict';
 
-  const MAX_EQUIPPED = 2;
+  const MAX_EQUIPPED = 3;
 
-  // 6 Behavior-Changing Gun Augments unlocked with Tactical Cores.
+  // 12 Behavior-Changing Gun Augments unlocked with Tactical Cores.
   const AUGMENTS = {
     pierce: {
       id: 'pierce',
@@ -58,6 +58,54 @@
       desc: 'Hits deal 40% AoE damage in 2.2 m radius.',
       effect: { splashPct: 0.4, splashRadius: 2.2 },
     },
+    vampiric: {
+      id: 'vampiric',
+      name: 'Vampiric Rounds',
+      icon: '🩸',
+      cost: 6,
+      desc: 'Kills heal +4% max HP.',
+      effect: { vampiricHealPct: 0.04 },
+    },
+    shatter: {
+      id: 'shatter',
+      name: 'Shatter Crits',
+      icon: '💥',
+      cost: 7,
+      desc: '+25% crit chance & +40% crit damage.',
+      effect: { critChanceBonus: 0.25, critDmgBonus: 0.4 },
+    },
+    overcharge: {
+      id: 'overcharge',
+      name: 'Overcharge Barrel',
+      icon: '⚡',
+      cost: 6,
+      desc: '+22% weapon fire rate.',
+      effect: { fireRateBonus: 0.22 },
+    },
+    gravity: {
+      id: 'gravity',
+      name: 'Gravity Well',
+      icon: '🌀',
+      cost: 7,
+      desc: 'Hits pull nearby enemies within 3.5 m.',
+      effect: { gravityPullRadius: 3.5 },
+    },
+    venom: {
+      id: 'venom',
+      name: 'Venom Core',
+      icon: '☠️',
+      cost: 8,
+      desc: 'Applies 30% corrosive DoT over 3 s.',
+      effect: { venomDotPct: 0.3, venomDotMs: 3000 },
+    },
+    rail_echo: {
+      id: 'rail_echo',
+      name: 'Phantom Echo',
+      icon: '👥',
+      cost: 9,
+      desc: '30% chance to fire a second free echo shot.',
+      effect: { echoChance: 0.3 },
+    },
   };
 
   const AUGMENT_IDS = Object.keys(AUGMENTS);
@@ -78,15 +126,20 @@
   const TURRET = {
     name: 'Deployable Auto-Turret',
     icon: '🤖',
-    maxTier: 5,
+    maxTier: 10,
     activeBonusPct: 0.5,
     activeBonusMult: 1.5,
     tiers: [
-      { tier: 1, name: 'Scrap Sentry Mk I',        scrapCost: 250,   coreCost: 0, fireRate: 1.2, dmgMult: 0.30, range: 12 },
-      { tier: 2, name: 'Twin-Barrel Turret Mk II', scrapCost: 1200,  coreCost: 1, fireRate: 1.8, dmgMult: 0.42, range: 14 },
-      { tier: 3, name: 'Rail Sentry Mk III',       scrapCost: 5000,  coreCost: 2, fireRate: 2.4, dmgMult: 0.55, range: 16 },
-      { tier: 4, name: 'Plasma Turret Mk IV',      scrapCost: 18000, coreCost: 4, fireRate: 3.0, dmgMult: 0.70, range: 18 },
-      { tier: 5, name: 'Orbital Aegis Turret Mk V',scrapCost: 60000, coreCost: 8, fireRate: 3.8, dmgMult: 0.88, range: 22 },
+      { tier: 1,  name: 'Scrap Sentry Mk I',         scrapCost: 250,      coreCost: 0,  fireRate: 1.2, dmgMult: 0.30, range: 12 },
+      { tier: 2,  name: 'Twin-Barrel Turret Mk II',  scrapCost: 1200,     coreCost: 1,  fireRate: 1.8, dmgMult: 0.42, range: 14 },
+      { tier: 3,  name: 'Rail Sentry Mk III',        scrapCost: 5000,     coreCost: 2,  fireRate: 2.4, dmgMult: 0.55, range: 16 },
+      { tier: 4,  name: 'Plasma Turret Mk IV',       scrapCost: 18000,    coreCost: 4,  fireRate: 3.0, dmgMult: 0.70, range: 18 },
+      { tier: 5,  name: 'Orbital Aegis Turret Mk V', scrapCost: 60000,    coreCost: 8,  fireRate: 3.8, dmgMult: 0.88, range: 22 },
+      { tier: 6,  name: 'Mk VI Plasma Turret',       scrapCost: 180000,   coreCost: 14, fireRate: 4.6, dmgMult: 1.08, range: 25 },
+      { tier: 7,  name: 'Mk VII Quantum Rail Turret',scrapCost: 500000,   coreCost: 22, fireRate: 5.5, dmgMult: 1.32, range: 28 },
+      { tier: 8,  name: 'Mk VIII Void Cannon',       scrapCost: 1400000,  coreCost: 34, fireRate: 6.6, dmgMult: 1.60, range: 32 },
+      { tier: 9,  name: 'Mk IX Singularity Bastion', scrapCost: 4000000,  coreCost: 50, fireRate: 7.8, dmgMult: 1.95, range: 36 },
+      { tier: 10, name: 'Mk X Omega Sentinel',       scrapCost: 12000000, coreCost: 75, fireRate: 9.2, dmgMult: 2.40, range: 42 },
     ],
   };
 
@@ -130,6 +183,14 @@
       slowMs: 0,
       splashPct: 0,
       splashRadius: 0,
+      vampiricHealPct: 0,
+      critChanceBonus: 0,
+      critDmgBonus: 0,
+      fireRateBonus: 0,
+      gravityPullRadius: 0,
+      venomDotPct: 0,
+      venomDotMs: 0,
+      echoChance: 0,
       activeIds: [],
     };
     if (!aug || typeof aug !== 'object') return out;
@@ -167,6 +228,16 @@
         out.splashPct = Math.max(out.splashPct, e.splashPct);
         out.splashRadius = Math.max(out.splashRadius, e.splashRadius || 0);
       }
+      if (e.vampiricHealPct) out.vampiricHealPct += e.vampiricHealPct;
+      if (e.critChanceBonus) out.critChanceBonus += e.critChanceBonus;
+      if (e.critDmgBonus) out.critDmgBonus += e.critDmgBonus;
+      if (e.fireRateBonus) out.fireRateBonus += e.fireRateBonus;
+      if (e.gravityPullRadius) out.gravityPullRadius = Math.max(out.gravityPullRadius, e.gravityPullRadius);
+      if (e.venomDotPct) {
+        out.venomDotPct = Math.max(out.venomDotPct, e.venomDotPct);
+        out.venomDotMs = Math.max(out.venomDotMs, e.venomDotMs || 0);
+      }
+      if (e.echoChance) out.echoChance = Math.min(1, out.echoChance + e.echoChance);
     }
 
     return out;

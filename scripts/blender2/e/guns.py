@@ -1,234 +1,571 @@
-# The 12 Basement guns -> public/models/studio/gun-<id>.glb (@model-e). Toy sci-fi, original designs; barrel to -z, same box
-# as the file each one replaces. You mostly see them from behind, above and to the left. Parts the game moves:
-# 'slide' (kicks back), 'drum' and 'spin' (turn around z), 'muzzle' = height of the flash. Material 'accent' takes the
-# gun's (or skin's) colour in the game.
-import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# The 12 Basement guns -> public/models/studio/gun-<id>.glb (Spawn Ops: Zombies tactical style).
+# Matte dark gunmetal / slate steel, crisp chamfers, warm checkered wood/bakelite grips,
+# glowing 3-dot amber-orange tritium iron sights (m='g'), two-handed tactical gloved grip
+# (right hand on root, left support hand on 'lhand'), and working animated joints:
+# 'slide' (blowback/pump), 'drum' (revolver/grenade cylinder), 'spin' (minigun barrels),
+# 'mag' (detachable magazine for reload), 'lhand' (left gloved hand), 'muzzle' (flash origin).
+import sys, os, math
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import *
-OUT=os.path.join(ROOT,'public','models','studio'); D={}
-BB={'flamer':((-.045,-.145,-.388),(.071,.065,.206)),'frost':((-.042,-.145,-.384),(.042,.113,.201)),'minigun':((-.071,-.147,-.410),(.071,.145,.188)),'pistol':((-.032,-.161,-.304),(.032,.076,.159)),'plasma':((-.037,-.147,-.361),(.037,.073,.218)),'rail':((-.046,-.145,-.420),(.046,.102,.224)),'rifle':((-.030,-.179,-.364),(.030,.120,.249)),'saw':((-.097,-.147,-.370),(.097,.078,.196)),'shotgun':((-.055,-.142,-.350),(.037,.069,.246)),'smg':((-.033,-.186,-.300),(.033,.110,.206)),'swarm':((-.059,-.145,-.335),(.092,.135,.216)),'voidray':((-.050,-.145,-.401),(.050,.081,.212))}
-def G(name,muzzle,accent,joints=None,**o):
-    def w(fn): D[name]=(fn,muzzle,accent,joints or {},o); return fn
+
+OUT = os.path.join(ROOT, 'public', 'models', 'studio')
+D = {}
+
+# Tactical Spawn Ops palette
+GUNMETAL = '#2c313a'   # matte dark slate/gunmetal slide & receiver
+SLATE    = '#3e4652'   # mid brushed steel highlights
+STEEL    = '#7c8796'   # bright machined steel (hammer, side stamp, rails, bolts)
+CHARCOAL = '#1a1d24'   # deep polymer / frame / shadow parts
+WOOD     = '#7b4322'   # warm bakelite / checkered wood grip
+WOOD_DK  = '#532a12'   # wood checkering grooves
+BRASS    = '#c99a3b'   # brass casings / accents
+OLIVE    = '#3c4a38'   # tactical military olive drab
+GLOVE    = '#22262e'   # dark charcoal tactical glove
+KNUCKLE  = '#666b73'   # lighter grey-khaki padded knuckle armor
+CUFF     = '#171a20'   # dark tactical jacket sleeve
+CUFF_TR  = '#4b515c'   # subtle lighter wrist trim
+TRITIUM  = ('#ff8c1a', 3.6)   # glowing 3-dot amber-orange tritium iron sights
+A        = '#ffffff'
+
+def G(name, muzzle_y, muzzle_z, accent, joints=None, **o):
+    def w(fn):
+        D[name] = (fn, muzzle_y, muzzle_z, accent, joints or {}, o)
+        return fn
     return w
-INK,STEEL,LIGHT='#2a2f3a','#8d99ab','#e8edf4'
-A='#ffffff'
-def bx(c,x,y,z,pos,bev=.008,seg=2,**k): box(c,(x,y,z),pos,k.pop('r',(0,0,0)),bev,seg,**k)
-def bar(c,r,z0,z1,y=0,x=0,n=16,rt=None,bev=.004,**k): cyl(c,r,abs(z1-z0),(x,y,(z0+z1)/2),(-90,0,0),rt=rt,n=n,bev=bev,**k)
-def hoop(c,R,t,z,y=0,x=0,n=18,q=6,**k): tor(c,R,t,(x,y,z),n=n,q=q,**k)
-def grip(c,z=.07,top=-.02,bot=-.145,w=.044,d=.058,cap=INK):
-    h=top-bot
-    with xf((0,top-h/2,z+.012),(-17,0,0)):
-        bx(c,w,h,d,(0,0,0),.014); bx(cap,w+.008,.016,d+.012,(0,-h/2+.004,0),.005)
-        for i in range(3): bx(c,w*.8,.016,.014,(0,h*.18-i*h*.24,-d/2-.003),.006,1)
-    tube(INK,[(0,top-.004,z-.115),(0,top-.05,z-.108),(0,top-.058,z-.06),(0,top-.045,z-.02)],.0065,n=6,sub=2,m='m'); box(LIGHT,(.01,.034,.012),(0,top-.022,z-.052),(18,0,0),.003)
-def screws(pts,c=LIGHT,r=.0055):
-    for x,y,z in pts: cyl(c,r,.006,(x,y,z),(0,0,90),n=7,m='m',bev=.0015)
-def dial(x,y,z,r=.02,c='#0e1622'):
-    """a round gauge facing the player"""
-    cyl(LIGHT,r,.014,(x,y,z),(90,0,0),n=16,m='m',bev=.003); cyl(c,r*.78,.008,(x,y,z+.0055),(90,0,0),n=14,bev=.001); box(A,(r*.18,r*.75,.004),(x+r*.12,y+r*.18,z+.0105),(0,0,-32),.001,m='accent')
-    for a in(-60,-20,20,60): box(LIGHT,(r*.1,r*.2,.003),(x+math.sin(R_(a))*r*.58,y+math.cos(R_(a))*r*.58,z+.0098),(0,0,-a),.0005)
 
-def butt(z,y,h,w=.03,c='#171b24'):
-    """grooved shoulder pad with a small light: the face of the gun closest to your eye"""
-    for i in range(4): bx(c,w,h*.12,.006,(0,y+h*(.24-.18*i),z),.002,1)
-    bx(A,w*.45,.005,.006,(0,y+h*.42,z),.0015,1,m='accent')
+def bx(c, x, y, z, pos, bev=.006, seg=2, **k):
+    box(c, (x, y, z), pos, k.pop('r', (0, 0, 0)), bev, seg, **k)
 
-@G('pistol',.036,('#e2e8f0',2),{'drum':(0,.018,.0),'slide':(0,0,0)})
+def bar(c, r, z0, z1, y=0, x=0, n=16, rt=None, bev=.003, **k):
+    cyl(c, r, abs(z1 - z0), (x, y, (z0 + z1) / 2), (-90, 0, 0), rt=rt, n=n, bev=bev, **k)
+
+def hoop(c, R, t, z, y=0, x=0, n=18, q=6, **k):
+    tor(c, R, t, (x, y, z), n=n, q=q, **k)
+
+def tritium_sights(y_top, z_rear, z_front, spread=.011):
+    """Chunky 3-dot glowing amber-orange tritium iron sights (2 rear posts + 1 front post)."""
+    # Rear U-notch two-post sight
+    for s in (-1, 1):
+        bx(CHARCOAL, .009, .016, .014, (s * spread, y_top + .008, z_rear), .002, 1)
+        bx(A, .0042, .0048, .004, (s * spread, y_top + .011, z_rear + .0065), .001, 1, m='g')
+    # Front post sight
+    bx(CHARCOAL, .007, .018, .016, (0, y_top + .009, z_front), .002, 1)
+    bx(A, .0045, .0052, .004, (0, y_top + .0125, z_front + .0075), .001, 1, m='g')
+
+def picatinny(y_top, z0, z1, w=.024, count=8):
+    """Top tactical Picatinny rail with crisp transverse slots."""
+    bx(CHARCOAL, w, .007, abs(z1 - z0), (0, y_top + .0035, (z0 + z1) / 2), .002, 1)
+    step = (z1 - z0) / max(1, count)
+    for i in range(count):
+        z = z0 + (i + 0.5) * step
+        bx(SLATE, w + .003, .005, abs(step) * .48, (0, y_top + .0085, z), .0015, 1, m='m')
+
+def dial(x, y, z, r=.018, c='#0e141c'):
+    cyl(STEEL, r, .012, (x, y, z), (90, 0, 0), n=16, m='m', bev=.0025)
+    cyl(c, r * .78, .007, (x, y, z + .0045), (90, 0, 0), n=14, bev=.001)
+    box(A, (r * .16, r * .72, .0035), (x + r * .1, y + r * .16, z + .009), (0, 0, -32), .001, m='accent')
+
+def grip_pistol(c_panel=WOOD, z=.078, top=-.018, bot=-.145, w=.044, d=.060):
+    """Chunky tactical grip with checkered wood/bakelite side panels, trigger guard & trigger."""
+    h = top - bot
+    with xf((0, top - h / 2, z + .014), (-18, 0, 0)):
+        bx(CHARCOAL, w, h, d, (0, 0, 0), .010)
+        # Checkered side panels
+        for s in (-1, 1):
+            bx(c_panel, .007, h * .78, d * .78, (s * (w / 2 + .001), .004, .0), .003, 1, c2=WOOD_DK)
+            for i in range(5):
+                bx(WOOD_DK, .003, .004, d * .72, (s * (w / 2 + .0045), h * .26 - i * h * .13, .0), .001, 1)
+        # Flared magazine well baseplate
+        bx(CHARCOAL, w + .009, .016, d + .012, (0, -h / 2 + .005, .002), .004)
+    # Trigger guard & metallic trigger
+    tube(CHARCOAL, [(0, top - .002, z - .095), (0, top - .046, z - .090), (0, top - .052, z - .045), (0, top - .040, z - .008)], .0055, n=6, sub=2)
+    box(STEEL, (.008, .030, .011), (0, top - .022, z - .044), (18, 0, 0), .002, m='m')
+
+def tactical_hands_pistol(z_grip=.088, y_grip=-.075):
+    """Two-handed thumbs-forward gloved grip (Spawn Ops: Zombies UNION .45 style)."""
+    # Right firing hand (on root)
+    with xf((.018, y_grip, z_grip), (8, -6, -8)):
+        # Palm & back of hand
+        bx(GLOVE, .042, .076, .062, (.012, -.005, .018), .014)
+        # Padded khaki/grey knuckle guard
+        bx(KNUCKLE, .044, .022, .038, (.013, .020, -.004), .007)
+        for i in range(3):
+            bx(GLOVE, .040, .017, .044, (-.010, -.006 - i * .018, -.016), .007)
+        # Right thumb high on left side
+        tube(GLOVE, [(-.014, .022, .022), (-.024, .034, -.008), (-.024, .036, -.034)], .012, .010, n=8, sub=2)
+        # Right wrist cuff & dark jacket sleeve extending back-right
+        tube(CUFF_TR, [(.016, -.016, .052), (.028, -.026, .072)], .027, .029, n=12, sub=1)
+        tube(CUFF, [(.028, -.026, .070), (.058, -.052, .155), (.085, -.074, .235)], .031, .038, n=12, sub=2)
+
+    # Left support hand (on 'lhand' joint so it animates during reload!)
+    with at('lhand'):
+        with xf((-.018, y_grip - .004, z_grip - .016), (6, 12, 10)):
+            bx(GLOVE, .038, .072, .066, (-.016, -.006, .012), .013)
+            bx(KNUCKLE, .040, .020, .040, (-.018, .018, -.010), .006)
+            # Support fingers wrapping front of right fingers
+            for i in range(3):
+                bx(GLOVE, .046, .016, .028, (.006, -.008 - i * .017, -.032), .006)
+            # Left thumb pointing forward along frame
+            tube(GLOVE, [(-.012, .024, .008), (-.018, .032, -.028), (-.016, .030, -.062)], .0115, .0095, n=8, sub=2)
+            # Left wrist trim & sleeve sweeping back-left
+            tube(CUFF_TR, [(-.024, -.016, .046), (-.042, -.026, .070)], .026, .028, n=12, sub=1)
+            tube(CUFF, [(-.042, -.026, .068), (-.088, -.052, .155), (-.132, -.075, .235)], .030, .037, n=12, sub=2)
+
+def tactical_hands_rifle(z_grip=.080, y_grip=-.078, z_fore=-.155, y_fore=-.032, x_fore=0.0):
+    """Two-handed rifle/SMG/shotgun tactical gloved grip (right on pistol grip, left on forend/pump)."""
+    # Right firing hand (on root)
+    with xf((.016, y_grip, z_grip), (10, -5, -6)):
+        bx(GLOVE, .040, .074, .058, (.012, -.004, .016), .013)
+        bx(KNUCKLE, .042, .020, .036, (.013, .018, -.004), .006)
+        for i in range(3):
+            bx(GLOVE, .038, .016, .042, (-.008, -.008 - i * .017, -.014), .006)
+        tube(GLOVE, [(-.012, .020, .018), (-.022, .032, -.010), (-.020, .032, -.032)], .011, .009, n=8, sub=2)
+        tube(CUFF_TR, [(.016, -.018, .048), (.030, -.028, .072)], .026, .028, n=12, sub=1)
+        tube(CUFF, [(.030, -.028, .070), (.062, -.058, .155), (.092, -.082, .235)], .030, .037, n=12, sub=2)
+
+    # Left support hand on forend / pump / carry handle (on 'lhand' joint)
+    with at('lhand'):
+        with xf((x_fore, y_fore, z_fore), (4, 8, 6)):
+            bx(GLOVE, .054, .042, .064, (-.010, -.014, .006), .012)
+            bx(KNUCKLE, .056, .018, .038, (-.012, -.028, -.006), .006)
+            # Thumb over side of forend
+            tube(GLOVE, [(-.024, .002, .016), (-.028, .018, -.006), (-.022, .022, -.026)], .011, .009, n=8, sub=2)
+            # Left forearm & cuff sweeping back-left
+            tube(CUFF_TR, [(-.028, -.022, .036), (-.052, -.038, .066)], .025, .027, n=12, sub=1)
+            tube(CUFF, [(-.052, -.038, .064), (-.115, -.076, .185), (-.165, -.105, .310)], .029, .036, n=12, sub=2)
+
+def buttpad(z, y, h, w=.036):
+    bx(CHARCOAL, w, h, .014, (0, y, z), .004)
+    for i in range(4):
+        bx(GUNMETAL, w + .003, h * .11, .005, (0, y + h * (.26 - .18 * i), z + .006), .0015, 1)
+
+
+# ==============================================================================
+# 1. PISTOL — UNION .45 Tactical Semi-Auto (Directly inspired by Spawn Ops: Zombies)
+# ==============================================================================
+@G('pistol', .036, -.265, ('#ff8c1a', 2.4), {'slide': (0, 0, 0), 'mag': (0, -.085, .078), 'lhand': (0, 0, 0)}, rough=.42, mrough=.26, g=TRITIUM)
 def f():
-    W,B='#a4512b','#5d7596'   # a fat six-shooter in blue steel, brass and warm wood
-    bx(B,.044,.05,.16,(0,-.018,.0),.012); bx(B,.05,.066,.05,(0,.016,.066),.012,b=(1,1),t=(.86,.8)); bx(B,.046,.016,.15,(0,.062,.005),.006)
-    ext(B,[(.0,-.045),(.075,-.045),(.1,-.02),(.095,.035),(.06,.05),(.0,.03)],.04,(0,0,.02),(0,-90,0),.01)
-    bar(B,.0195,-.275,-.052,.036,n=16); ext(B,[(-.052,-.035),(-.2,-.026),(-.245,.002),(-.245,.03),(-.052,.03)],.026,(0,0,0),(0,90,0) if False else (0,-90,0),.007)
-    bx('#d9a441',.03,.012,.2,(0,.0565,-.155),.004,m='m')
-    for i in range(6): bx(INK,.034,.008,.012,(0,.0635,-.075-i*.03),.0025,1)
-    lathe('#d9a441',[(.0215,0),(.026,.006),(.026,.03),(.0225,.036)],(0,.036,-.268),(-90,0,0),n=16,m='m'); bar(INK,.0135,-.3035,-.29,.036,n=12)
-    box('#d9a441',(.008,.02,.024),(0,.066,-.262),bev=.003,m='m'); bx(A,.005,.007,.008,(0,.0725,-.252),.0015,1,m='accent')
-    for s in(-1,1): bx(INK,.01,.018,.016,(s*.0125,.066,.07),.003,1); bx(A,.0045,.006,.005,(s*.0125,.071,.079),.001,1,m='accent')
-    with at('drum'):
-        n=18; bar('#8fa3c0',.0335,-.045,.036,0,n=12,bev=.006,m='m'); bar('#d9a441',.0345,-.012,-.004,0,n=12,bev=.002,m='m')
-        for i in range(6):
-            a=i*math.pi/3; c,s=math.cos(a),math.sin(a); bar('#d9a441',.0088,.03,.0405,s*.0205,c*.0205,n=10,m='m',bev=.0015); a+=math.pi/6; bar(INK,.0065,-.046,.02,math.sin(a)*.0325,math.cos(a)*.0325,n=7,bev=.0015)
-    with at('slide'): ext('#8fa3c0',[(.0,.0),(.03,-.004),(.04,.02),(.058,.034),(.05,.042),(.026,.034),(.006,.02)],.016,(0,.036,.092),(0,-90,0),.004,m='m')
-    with xf((0,-.095,.103),(-20,0,0)):
-        ext(W,[(-.032,.07),(.03,.075),(.024,.02),(.032,-.03),(.044,-.062),(-.012,-.066),(-.03,-.02),(-.026,.02)],.042,(0,0,0),(0,-90,0),.013,2)
-        for s in(-1,1): cyl('#d9a441',.0115,.006,(s*.022,.01,.0),(0,0,90),n=12,m='m',bev=.0015); [box('#7d3a1c',(.004,.004,.04),(s*.0212,-.012-i*.011,.004),bev=.001) for i in range(4)]
-        ext('#d9a441',[(-.018,-.058),(.048,-.055),(.05,-.068),(-.016,-.072)],.046,(0,0,0),(0,-90,0),.004,m='m')
-    tube(B,[(0,-.04,-.045),(0,-.082,-.035),(0,-.088,.012),(0,-.05,.048)],.0065,n=6,sub=2); box('#d9a441',(.009,.034,.01),(0,-.056,.01),(16,0,0),.003,m='m')
-@G('smg',.03,('#38bdf8',2.4),{'slide':(0,0,0)})
-def f():
-    Y,B='#ffc928','#2f9be0'   # a buzzing yellow-and-blue bubble gun
-    bx(Y,.058,.07,.2,(0,.03,.02),.018,3,t=(.8,.95)); bx(INK,.05,.03,.24,(0,-.012,.0),.008); bx(B,.062,.026,.12,(0,.022,.03),.007); 
-    for i in range(4): bx(INK,.06-.003*i*0,.074,.011,(0,.0295,-.05+i*.034-.0),.003,1,t=(.8,1)) if i<1 else None
-    bar(B,.031,-.2,-.075,.03,n=8,bev=.006,flat=False); bar(INK,.0245,-.245,-.19,.03,n=14); bar(LIGHT,.014,-.29,-.24,.03,n=12,m='m'); lathe(Y,[(.018,0),(.025,.006),(.025,.022),(.02,.028)],(0,.03,-.272),(-90,0,0),n=14)
-    for i in range(4):   # honeycomb vents
-        for a in range(6): t=R_(a*60+30*(i%2)+30*0); cyl(INK,.0085,.007,(math.sin(t)*.0285,.03+math.cos(t)*.0285,-.092-i*.026),(0,0,-math.degrees(t)),n=6,bev=.001)
-    for z in(-.205,-.225): hoop(A,.0255,.0028,z,.03,m='accent',n=16,q=5)
-    bx(INK,.026,.012,.13,(0,.07,.015),.004); [bx(INK,.032,.007,.009,(0,.0775,-.035+i*.02),.002,1) for i in range(6)]
-    tor(INK,.0165,.0045,(0,.094,-.055),n=14,q=6); bx(A,.005,.005,.005,(0,.094,-.055),.001,1,m='accent'); bx(INK,.012,.014,.012,(0,.079,-.055),.003,1); [bx(INK,.007,.024,.01,(s*.012,.086,.062),.002,1) for s in(-1,1)]
-    # stick magazine like a jar of honey
-    with xf((0,-.095,-.045),(8,0,0)): bx('#7fd0ff',.032,.12,.044,(0,.0,0),.009); bx(INK,.038,.022,.05,(0,.062,0),.006); bx(INK,.038,.018,.05,(0,-.058,0),.006); [bx(Y,.0345,.007,.0465,(0,.032-i*.022,0),.002,1) for i in range(4)]
-    bx(INK,.036,.06,.034,(0,-.04,-.115),.011,r=(-8,0,0))
-    for s in(-1,1): tube(STEEL,[(s*.02,.028,.115),(s*.02,.03,.17),(s*.02,.02,.196)],.0055,n=6,sub=2,m='m'); 
-    bx(INK,.056,.078,.014,(0,.004,.198),.006); bx(B,.044,.05,.012,(0,.008,.1235),.005); dial(-.0,.044,.1235,.015)
-    with at('slide'): bx(LIGHT,.016,.012,.036,(-.034,.042,.03),.004,m='m'); sph(B,.0085,(-.044,.042,.036),n=8,q=5)
-    grip(INK,.055,-.02,-.135,.04,.052,B)
-    butt(0.205,0.004,0.078)
-@G('shotgun',.028,('#f97316',2.4),{'slide':(0,0,0)})
-def f():
-    O,W,P='#f0701c','#a2602f','#93a0b0'   # two pipes, a door hinge and good intentions
-    bx(O,.066,.07,.15,(0,.008,.02),.014,2,t=(.9,1),c2='#b94a0c'); bx(INK,.054,.03,.13,(0,-.034,.01),.008)
-    for s in(-1,1): bar(P,.0185,-.335,-.05,.028,s*.0185,n=14,m='m'); lathe(INK,[(.02,0),(.0245,.006),(.0245,.024),(.0205,.03)],(s*.0185,.028,-.318),(-90,0,0),n=14); bar('#0d0f14',.0135,-.3515,-.34,.028,s*.0185,n=10,bev=.001)
-    for z in(-.115,-.215,-.285): bx(O if z==-.215 else INK,.082,.022,.014,(0,.028,z),.005); [cyl(LIGHT,.005,.008,(s*.036,.041,z),n=6,m='m',bev=.001) for s in(-1,1)]
-    bx(INK,.01,.01,.26,(0,.05,-.18),.003); sph(A,.006,(0,.06,-.3),n=8,q=5,m='accent'); bx(INK,.026,.02,.04,(0,.0505,.06),.005)
+    # Lower frame & underbarrel tactical rail
+    bx(CHARCOAL, .042, .036, .275, (0, -.008, -.065), .006)
+    bx(GUNMETAL, .038, .014, .105, (0, -.026, -.150), .003)
+    for i in range(3):
+        bx(CHARCOAL, .040, .005, .008, (0, -.032, -.120 - i * .024), .001, 1)
+    # Protruding heavy steel barrel & dark bore
+    bar(STEEL, .0145, -.262, -.185, .036, n=16, m='m', bev=.002)
+    bar('#0b0d12', .0105, -.265, -.248, .036, n=12, bev=.001)
+    # Exposed cocked silver hammer at rear
+    ext(STEEL, [(.0, .0), (.024, -.004), (.032, .016), (.046, .028), (.038, .036), (.018, .028), (.004, .014)], .014, (0, .024, .084), (0, -90, 0), .003, m='m')
+    # Chunky chamfered tactical slide (kicks back on fire!)
     with at('slide'):
-        bx(W,.07,.05,.11,(0,-.004,-.175),.017,2,c2='#7a431d'); [bx('#7a431d',.0735,.034,.008,(0,-.004,-.137-i*.019),.003,1) for i in range(5)]; bx(INK,.05,.02,.12,(0,-.026,-.175),.006)
-    # shell rack on the left, where you see it
-    bx(INK,.01,.05,.13,(-.037,.012,.015),.004)
-    for i in range(4): cyl('#e23a2e',.0105,.04,(-.0475,.017,-.03+i*.028),n=12,bev=.002); cyl('#f0c14a',.0112,.012,(-.0475,-.008,-.03+i*.028),n=12,m='m',bev=.002)
-    for y in(.032,): bx(A,.004,.006,.12,(-.0355,.044,.015),.0015,1,m='accent'); bx(A,.004,.006,.12,(.0335,.036,.015),.0015,1,m='accent')
-    dial(0,.018,.0965,.02); bx('#f0c14a',.05,.008,.012,(0,.043,.09),.003,m='m')
-    ext(W,[(.08,.01),(.13,.012),(.238,-.004),(.246,-.028),(.242,-.082),(.215,-.086),(.13,-.046),(.08,-.04)],.044,(0,0,0),(0,-90,0),.013,2,c2='#7a431d'); ext(INK,[(.228,.004),(.247,-.002),(.249,-.088),(.23,-.092)],.05,(0,0,0),(0,-90,0),.005); bx(P,.05,.05,.016,(0,-.018,.13),.005,m='m'); screws([(-.026,-.01,.13),(-.026,-.028,.13)])
-    grip(W,.075,-.03,-.142,.04,.052)
-    butt(0.247,-0.044,0.09)
-@G('rifle',.03,('#fb923c',2.4),{'drum':(0,-.022,-.03),'slide':(0,0,0)})
+        bx(GUNMETAL, .048, .054, .315, (0, .034, -.075), .008, 2, t=(.84, 1.0), c2=CHARCOAL)
+        # Recessed brushed-steel side plate (like the UNION .45 stamp!)
+        for s in (-1, 1):
+            bx(STEEL, .004, .018, .105, (s * .0235, .036, -.105), .0015, 1, m='m')
+        # Diagonal rear slide serrations
+        for s in (-1, 1):
+            for i in range(6):
+                bx(CHARCOAL, .005, .032, .007, (s * .0238, .033, .015 + i * .011), .001, 1, r=(16, 0, 0))
+        # Ejection port cutout on right side
+        bx('#101318', .006, .018, .046, (.023, .046, -.068), .0015, 1)
+        bar(STEEL, .013, -.090, -.048, .042, .006, n=12, m='m', bev=.001)
+        # Glowing 3-dot amber-orange tritium iron sights on the slide
+        tritium_sights(.060, .068, -.212, .012)
+    # Detachable ribbed brown/bakelite magazine (moves during reload)
+    with at('mag'):
+        with xf((0, 0, 0), (-18, 0, 0)):
+            bx(WOOD, .028, .110, .044, (0, 0, 0), .005, c2=WOOD_DK)
+            for i in range(4):
+                bx(WOOD_DK, .031, .006, .046, (0, .025 - i * .018, 0), .001, 1)
+            bx(CHARCOAL, .036, .014, .052, (0, -.058, 0), .003)
+    grip_pistol(WOOD, .072, -.020, -.145, .044, .058)
+    tactical_hands_pistol(.076, -.074)
+
+
+# ==============================================================================
+# 2. SMG — Tactical MP5/UMP-9 Submachine Gun
+# ==============================================================================
+@G('smg', .032, -.315, ('#38bdf8', 2.4), {'slide': (0, 0, 0), 'mag': (0, -.115, -.065), 'lhand': (0, 0, 0)}, rough=.44, mrough=.28, g=TRITIUM)
 def f():
-    V,O='#6f9a3d','#ff8a24'   # a fat party cannon
-    bar(V,.0375,-.33,.045,.034,n=18,bev=.006,c2='#4a6b26'); lathe(O,[(.04,0),(.049,.008),(.05,.04),(.043,.052)],(0,.034,-.325),(-90,0,0),n=18); lathe('#0d0f14',[(0,.0),(.034,.0),(.034,.004),(0,.006)],(0,.034,-.3735),(-90,0,0),n=16); hoop(A,.0365,.0035,-.378,.034,m='accent')
-    for z in(-.27,-.1,-.04): hoop(INK,.0385,.0055,z,.034,n=20)
-    for i in range(3): bx(O,.012,.012,.03,(0,.071,-.24+i*.05),.004)
-    for a in(-50,50): bx(V,.012,.012,.2,(math.sin(R_(a))*.0385,.034+math.cos(R_(a))*.0385,-.19),.004)
-    bar(INK,.041,.035,.07,.034,n=18,bev=.006); lathe(O,[(.036,0),(.03,.02),(.012,.026),(0,.027)],(0,.034,.068),(90,0,0),n=16); bx(INK,.018,.034,.01,(0,.034,.097),.004); 
+    # Matte-slate tactical receiver + polymer lower
+    bx(GUNMETAL, .056, .066, .240, (0, .030, .005), .009, 2, t=(.86, 1.0), c2=CHARCOAL)
+    bx(CHARCOAL, .048, .034, .250, (0, -.014, -.005), .007)
+    # Perforated steel barrel shroud + compensator
+    bx(CHARCOAL, .050, .052, .125, (0, .026, -.165), .008)
+    for s in (-1, 1):
+        for i in range(4):
+            bx('#0d1015', .005, .012, .018, (s * .025, .032, -.125 - i * .026), .0015, 1)
+    bar(STEEL, .014, -.285, -.220, .032, n=14, m='m')
+    bar(CHARCOAL, .020, -.315, -.278, .032, n=14)
+    bar('#0a0c10', .012, -.318, -.306, .032, n=10, bev=.001)
+    # Subtle glowing tactical status strip
+    for s in (-1, 1):
+        bx(A, .003, .006, .075, (s * .029, .026, .025), .001, 1, m='accent')
+    # Top Picatinny rail + glowing 3-dot tritium iron sights + front hood
+    picatinny(.062, -.195, .095, .026, 9)
+    tritium_sights(.072, .095, -.208, .011)
+    hoop(CHARCOAL, .015, .0035, -.208, .082, n=14, q=5)
+    # Charging handle / bolt (kicks back on fire!)
+    with at('slide'):
+        bx(STEEL, .014, .012, .034, (-.033, .044, -.065), .003, m='m')
+        cyl(CHARCOAL, .0075, .022, (-.044, .044, -.065), (0, 0, 90), n=10)
+    # Stick magazine (moves during reload)
+    with at('mag'):
+        with xf((0, 0, 0), (10, 0, 0)):
+            bx(CHARCOAL, .030, .145, .042, (0, 0, 0), .005)
+            for i in range(4):
+                bx(SLATE, .033, .007, .044, (0, .036 - i * .024, 0), .0015, 1)
+    # Vertical foregrip
+    bx(CHARCOAL, .034, .072, .034, (0, -.048, -.165), .009, r=(-6, 0, 0))
+    # Folding steel stock
+    for s in (-1, 1):
+        tube(STEEL, [(s * .020, .028, .125), (s * .020, .028, .195), (s * .020, .018, .220)], .0055, n=8, sub=1, m='m')
+    buttpad(.224, .002, .078, .048)
+    grip_pistol(CHARCOAL, .072, -.026, -.138, .040, .052)
+    tactical_hands_rifle(.074, -.076, -.165, -.048)
+
+
+# ==============================================================================
+# 3. SHOTGUN — Tactical Trench Pump Scattergun
+# ==============================================================================
+@G('shotgun', .032, -.385, ('#f97316', 2.4), {'slide': (0, 0, 0), 'lhand': (0, 0, 0)}, rough=.44, mrough=.25, g=TRITIUM)
+def f():
+    # Heavy matte-gunmetal receiver
+    bx(GUNMETAL, .060, .068, .175, (0, .012, .015), .010, 2, c2=CHARCOAL)
+    bx(CHARCOAL, .050, .028, .155, (0, -.028, .010), .006)
+    # Heavy matte-steel barrel + underbarrel magazine tube + heatshield
+    bar(SLATE, .019, -.375, -.065, .034, n=16, m='m')
+    bar(CHARCOAL, .015, -.345, -.065, .002, n=14)
+    bar(CHARCOAL, .023, -.385, -.350, .034, n=14)
+    bar('#0a0c10', .0145, -.388, -.375, .034, n=12, bev=.001)
+    # Barrel clamp + sling lug
+    bx(CHARCOAL, .046, .054, .018, (0, .018, -.325), .004)
+    # Top Picatinny + 3-dot tritium ghost-ring iron sights
+    picatinny(.046, -.055, .085, .026, 6)
+    tritium_sights(.056, .082, -.345, .011)
+    # Side-saddle shell rack on the LEFT side (4 red/brass 12-gauge shells right in view!)
+    bx(CHARCOAL, .010, .048, .132, (-.034, .014, .015), .003)
+    for i in range(4):
+        cyl('#c82820', .010, .040, (-.043, .019, -.030 + i * .028), n=12, bev=.002)
+        cyl(BRASS, .0108, .012, (-.043, -.006, -.030 + i * .028), n=12, m='m', bev=.002)
+    # Warm ribbed wood pump (moves on 'slide'!)
+    with at('slide'):
+        bx(WOOD, .062, .048, .128, (0, -.008, -.195), .015, 2, c2=WOOD_DK)
+        for i in range(6):
+            bx(WOOD_DK, .065, .034, .007, (0, -.008, -.148 - i * .018), .002, 1)
+    # Subtle accent strip on receiver
+    for s in (-1, 1):
+        bx(A, .003, .005, .095, (s * .031, .036, .015), .001, 1, m='accent')
+    # Wood tactical stock + rubber buttpad
+    ext(WOOD, [(.095, .016), (.145, .016), (.248, -.004), (.255, -.028), (.250, -.084), (.222, -.088), (.140, -.044), (.095, -.036)], .042, (0, 0, 0), (0, -90, 0), .011, 2, c2=WOOD_DK)
+    buttpad(.256, -.044, .086, .046)
+    grip_pistol(WOOD, .082, -.028, -.140, .040, .052)
+    tactical_hands_rifle(.084, -.076, -.195, -.026)
+
+
+# ==============================================================================
+# 4. RIFLE — Thumper M32 Tactical Rotary Grenade Launcher
+# ==============================================================================
+@G('rifle', .034, -.375, ('#fb923c', 2.4), {'drum': (0, -.020, -.030), 'slide': (0, 0, 0), 'lhand': (0, 0, 0)}, rough=.46, mrough=.28, g=TRITIUM)
+def f():
+    # Military olive-drab & dark steel 40mm barrel
+    bar(OLIVE, .036, -.345, .045, .034, n=18, bev=.005, c2=CHARCOAL)
+    lathe(CHARCOAL, [(.038, 0), (.046, .008), (.046, .032), (.040, .042)], (0, .034, -.335), (-90, 0, 0), n=18)
+    bar('#0a0c10', .030, -.378, -.360, .034, n=16, bev=.001)
+    for z in (-.26, -.13, -.04):
+        hoop(CHARCOAL, .037, .005, z, .034, n=18)
+    hoop(A, .034, .003, -.375, .034, m='accent', n=18)
+    # 6-chamber rotating steel drum with brass/red 40mm grenades
     with at('drum'):
-        bar('#5b4330',.047,-.04,.05,0,n=18,bev=.008); hoop(O,.0465,.004,-.02,0); hoop(O,.0465,.004,.03,0)
-        for i in range(6): a=i*math.pi/3; c,s=math.cos(a),math.sin(a); lathe('#f0c14a',[(.0125,0),(.0125,.004),(.008,.01),(0,.011)],(c*.03,s*.03,.048),(90,0,0),n=10,m='m'); lathe('#e23a2e',[(.012,0),(.009,.014),(0,.02)],(c*.03,s*.03,-.038),(-90,0,0),n=9)
-    bx(INK,.05,.035,.13,(0,-.02,.105),.01); bx(V,.046,.026,.1,(0,.0,.15),.008)
-    # flip-up sight + scope tube on top
-    bar(INK,.017,-.06,.045,.093,n=12); [bar(INK,.0215,z-.012,z+.012,.093,n=12) for z in(-.06,.045)]; bar(A,.0165,.055,.0585,.093,n=12,m='accent',bev=.001); [bx(INK,.014,.02,.014,(0,.077,z),.003,1) for z in(-.035,.02)]
-    ext(INK,[(.15,.015),(.235,.02),(.249,.01),(.249,-.075),(.232,-.08),(.2,-.03),(.15,-.035)],.034,(0,0,0),(0,-90,0),.009,2); bx(O,.04,.095,.012,(0,-.028,.2435),.005)
-    bx('#5b4330',.042,.07,.04,(0,-.035,-.2),.013,r=(-6,0,0)); bx(INK,.05,.016,.06,(0,-.002,-.2),.005)
-    grip('#5b4330',.085,-.035,-.172,.042,.054,O)
-    butt(0.2495,-0.028,0.095)
-@G('plasma',.022,('#22d3ee',2.6),{'slide':(0,0,0)},alpha=.3,tglow=('#22d3ee',.5))
+        bar(GUNMETAL, .048, -.045, .048, 0, n=18, bev=.007, m='m')
+        hoop(CHARCOAL, .048, .004, -.022, 0)
+        hoop(CHARCOAL, .048, .004, .028, 0)
+        for i in range(6):
+            a = i * math.pi / 3
+            c, s = math.cos(a), math.sin(a)
+            lathe(BRASS, [(.012, 0), (.012, .004), (.008, .010), (0, .011)], (c * .030, s * .030, .048), (90, 0, 0), n=10, m='m')
+            lathe('#c82820', [(.0115, 0), (.008, .014), (0, .020)], (c * .030, s * .030, -.042), (-90, 0, 0), n=9)
+    # Top Picatinny + flip-up reflex/tritium sight
+    picatinny(.070, -.220, .045, .026, 8)
+    tritium_sights(.078, .042, -.235, .012)
+    # Receiver rear + collapsible stock + vertical foregrip
+    bx(CHARCOAL, .052, .042, .125, (0, -.016, .105), .008)
+    ext(CHARCOAL, [(.15, .016), (.235, .018), (.248, .008), (.248, -.074), (.232, -.078), (.20, -.030), (.15, -.034)], .036, (0, 0, 0), (0, -90, 0), .008, 2)
+    buttpad(.250, -.028, .090, .042)
+    bx(CHARCOAL, .036, .072, .038, (0, -.038, -.205), .010, r=(-6, 0, 0))
+    grip_pistol(CHARCOAL, .085, -.034, -.162, .042, .054)
+    tactical_hands_rifle(.086, -.084, -.205, -.048)
+
+
+# ==============================================================================
+# 5. PLASMA — Storm Coil Tactical Experimental Arc Rifle
+# ==============================================================================
+@G('plasma', .022, -.365, ('#22d3ee', 2.8), {'slide': (0, 0, 0), 'mag': (0, -.095, -.045), 'lhand': (0, 0, 0)}, rough=.40, mrough=.24, alpha=.32, tglow=('#22d3ee', .6), g=TRITIUM)
 def f():
-    W,C,N='#eef3f8','#e08a48','#2b4a73'   # lab-white storm gun with copper coils and a caged spark
-    ext(W,[(.12,-.035),(.13,.03),(.1,.052),(.02,.052),(-.0,.03),(-.09,.026),(-.1,-.01),(-.08,-.035)],.058,(0,0,0),(0,-90,0),.016,2); bx(N,.05,.024,.22,(0,-.038,.01),.007); bx(N,.062,.012,.1,(0,-.012,.05),.004)
-    bar(INK,.017,-.31,-.08,.012,n=12)
-    for i in range(6): hoop(C,.0245,.0072,-.112-i*.0265,.012,n=18,q=7,m='m')
-    for a in(30,150,270): c,s=math.cos(R_(a)),math.sin(R_(a)); bx(W,.012,.012,.18,(c*.034,.012+s*.034,-.185),.004)
-    lathe(N,[(.03,0),(.036,.01),(.034,.03),(.024,.036)],(0,.012,-.27),(-90,0,0),n=16); hoop(A,.0255,.004,-.309,.012,m='accent')
-    for a in(90,210,330): c,s=math.cos(R_(a)),math.sin(R_(a)); ext(W,[(-.3,.03),(-.33,.034),(-.361,.014),(-.352,.012),(-.31,.022)],.01,(0,.012,0),(0,-90,0) if a==90 else (0,-90,0),.0025) if a==90 else tube(W,[(c*.03,.012+s*.03,-.3),(c*.032,.012+s*.032,-.33),(c*.014,.012+s*.014,-.36)],.006,.003,n=6,sub=2)
-    # the spark chamber on top
-    lathe(N,[(.028,0),(.03,.004),(.026,.012)],(0,.048,.035),n=16); sph('#bff6ff',.026,(0,.06,.035),(1,.82,1.3),n=16,q=8,m='t'); sph(A,.012,(0,.062,.035),n=10,q=6,m='accent'); [tube(A,[(0,.062,.035),(x*.4,.07,.035+z*.5),(x,.064,.035+z)],.0025,.0012,n=4,sub=2,m='accent') for x,z in((.018,.015),(-.018,.01),(.006,-.026),(-.01,.027))]
-    [tor(W,.031,.0042,(0,.05,.035),(0,a,0),n=16,q=5,arc=180,sy=.75) for a in(45,135)]
-    ext(W,[(.12,.02),(.2,.012),(.218,-.0),(.216,-.07),(.196,-.074),(.18,-.03),(.12,-.035)],.036,(0,0,0),(0,-90,0),.009,2); bx(N,.042,.08,.01,(0,-.033,.2135),.004); dial(-.0,.026,.131,.017)
-    tube(C,[(-.024,-.02,.09),(-.041,-.03,.03),(-.037,-.024,-.05),(-.02,-.004,-.09)],.005,n=6,m='m'); bx(A,.004,.008,.07,(-.0295,.012,.045),.002,1,m='accent'); bx(A,.004,.008,.07,(.0295,.012,.045),.002,1,m='accent')
-    grip(N,.06,-.04,-.142,.042,.054,C)
-    butt(0.2185,-0.033,0.08)
-@G('rail',.03,('#a78bfa',2.6),{'slide':(0,0,0)},pmetal=.2)
+    COPPER = '#b86b35'
+    # Dark gunmetal & titanium armored chassis
+    bx(GUNMETAL, .060, .064, .225, (0, .014, .015), .010, 2, c2=CHARCOAL)
+    bx(CHARCOAL, .050, .030, .240, (0, -.028, .005), .007)
+    bar(CHARCOAL, .016, -.330, -.085, .018, n=14)
+    # 6 heavy brushed-copper induction coils
+    for i in range(6):
+        hoop(COPPER, .026, .007, -.112 - i * .028, .018, n=18, q=7, m='m')
+    for a in (30, 150, 270):
+        c, s = math.cos(R_(a)), math.sin(R_(a))
+        bx(SLATE, .010, .010, .20, (c * .034, .018 + s * .034, -.195), .003, m='m')
+    # Muzzle focusing prongs
+    lathe(CHARCOAL, [(.028, 0), (.034, .010), (.032, .028), (.022, .036)], (0, .018, -.285), (-90, 0, 0), n=16)
+    hoop(A, .024, .004, -.325, .018, m='accent')
+    for a in (90, 210, 330):
+        c, s = math.cos(R_(a)), math.sin(R_(a))
+        tube(STEEL, [(c * .028, .018 + s * .028, -.310), (c * .030, .018 + s * .030, -.340), (c * .014, .018 + s * .014, -.365)], .0055, .003, n=6, sub=2, m='m')
+    # Armored top arc chamber + glowing core
+    lathe(CHARCOAL, [(.028, 0), (.030, .005), (.026, .012)], (0, .048, .025), n=16)
+    sph('#bff6ff', .024, (0, .060, .025), (1, .82, 1.3), n=14, q=8, m='t')
+    sph(A, .012, (0, .062, .025), n=10, q=6, m='accent')
+    # Tritium iron sights flanking the chamber
+    tritium_sights(.056, .105, -.270, .014)
+    # Detachable battery cell
+    with at('mag'):
+        bx(CHARCOAL, .034, .085, .046, (0, 0, 0), .006)
+        bx(A, .036, .014, .030, (0, -.010, 0), .002, 1, m='accent')
+    # Copper conduit + back dial + stock
+    tube(COPPER, [(-.024, -.018, .085), (-.040, -.026, .025), (-.036, -.020, -.050), (-.020, .0, -.095)], .005, n=6, m='m')
+    dial(0, .024, .128, .016)
+    ext(CHARCOAL, [(.12, .020), (.205, .014), (.222, .0), (.220, -.072), (.200, -.076), (.182, -.032), (.12, -.034)], .038, (0, 0, 0), (0, -90, 0), .008, 2)
+    buttpad(.224, -.034, .080, .042)
+    grip_pistol(CHARCOAL, .068, -.034, -.142, .042, .054)
+    tactical_hands_rifle(.070, -.080, -.175, -.024)
+
+
+# ==============================================================================
+# 6. RAIL — Heavy Tactical Electromagnetic Railgun
+# ==============================================================================
+@G('rail', .030, -.420, ('#a78bfa', 2.8), {'slide': (0, 0, 0), 'mag': (0, -.075, -.035), 'lhand': (0, 0, 0)}, rough=.40, mrough=.24, g=TRITIUM)
 def f():
-    V,L='#5a48b8','#d9d2ff'
-    for s in(-1,1): ext(V,[(-.42,.018),(-.4,.04),(-.12,.05),(-.05,.03),(-.05,.0),(-.12,-.012),(-.39,.0)],.016,(s*.026,.01,0),(0,90,0) if False else (0,-90,0),.005,2,c2='#3c2f86'); bx(L,.006,.01,.27,(s*.0365,.036,-.24),.002,1,m='m'); [bx(INK,.024,.056,.016,(s*.026,.03,z),.004) for z in(-.14,-.24,-.34)]
-    for i in range(7): bx(A,.024,.012,.016,(0,.03,-.13-i*.041),.004,1,m='accent')
-    bx(INK,.03,.012,.3,(0,.006,-.22),.003)
-    bx(V,.062,.066,.18,(0,.018,.04),.016,2,t=(.75,.94)); bx(INK,.054,.026,.2,(0,-.02,.035),.007); bx(L,.066,.014,.09,(0,.012,.06),.004)
-    for i in range(4): bx(INK,.05,.01,.012,(0,.052,.0+i*.026),.003,1); 
-    bar(INK,.017,-.045,.075,.082,n=8,bev=.004); [bar(V,.0215,z-.013,z+.013,.082,n=8,bev=.004) for z in(-.04,.065)]; bar(A,.0155,.077,.0815,.082,n=12,m='accent',bev=.001); [bx(INK,.014,.022,.016,(0,.062,z),.003,1) for z in(-.02,.045)]
-    for s in(-1,1): bar(L,.012,.0,.11,-.002,s*.038,n=10,m='m'); [hoop(A,.0128,.0022,z,-.002,s*.038,n=12,q=5,m='accent') for z in(.02,.055,.09)]
-    ext(V,[(.12,.03),(.2,.036),(.222,.024),(.224,-.066),(.204,-.074),(.186,-.026),(.12,-.028)],.036,(0,0,0),(0,-90,0),.01,2); bx(INK,.044,.1,.012,(0,-.02,.218),.004); dial(0,.028,.132,.017)
-    with at('slide'): bx(L,.02,.012,.02,(-.042,.03,.085),.004,m='m')
-    bx(INK,.04,.046,.05,(0,-.024,-.12),.012); grip(INK,.06,-.03,-.142,.042,.054,V)
-    butt(0.224,-0.02,0.1)
-@G('minigun',.02,('#facc15',2.4),{'spin':(0,.012,-.2),'slide':(0,0,0)})
-def f():
-    Y='#ffc31f'   # a hornet: striped belly, spinning stinger
-    lathe(Y,[(.04,0),(.056,.012),(.064,.05),(.06,.11),(.046,.15),(.034,.16)],(0,.012,.125),(-90,0,0),n=20,c2='#e39a00')
-    for z,r in((.085,.063),(.045,.0635),(.005,.056)): bar(INK,r+.002,z-.0095,z+.0095,.012,n=20,bev=.004)
-    lathe(INK,[(.05,0),(.044,.018),(.02,.024),(0,.025)],(0,.012,.12),(90,0,0),n=18); dial(0,.012,.1485,.026); [bx(A,.012,.006,.012,(s*.036,.03,.137),.002,1,m='accent') for s in(-1,1)]
-    bar(INK,.05,-.07,-.035,.012,n=18,bev=.008); hoop(A,.046,.004,-.073,.012,m='accent',n=20)
-    with at('spin'):
-        for i in range(6): a=i*math.pi/3; c,s=math.cos(a)*.027,math.sin(a)*.027; bar('#aab6c6',.0105,-.2,.13,s,c,n=9,m='m',bev=.002); bar('#0d0f14',.0068,-.2085,-.195,s,c,n=7,bev=.001)
-        bar(INK,.012,-.18,.13,0,n=8); [bar(Y if z==-.16 else INK,.0425,z-.0095,z+.0095,0,n=18,bev=.004) for z in(-.16,-.06,.04)]
-    # wings = ammo feed guards, carry handle on top
-    for s in(-1,1): ext('#bfe9ff',[(.11,.0),(.02,.012),(-.03,.045),(.03,.055),(.1,.035)],.006,(s*.045,.045,.03),(0,-90,s*-28),.0025)
-    tube(INK,[(0,.066,.1),(0,.112,.095),(0,.126,.05),(0,.122,-.0),(0,.066,-.03)],.0105,n=8,sub=3); tube(Y,[(0,.126,.07),(0,.1285,.045),(0,.1255,.015)],.0145,n=8,sub=2)
-    # ammo drum under the left side
-    cyl(INK,.045,.05,(-.03,-.05,.02),(0,0,90),n=16,bev=.006); cyl(Y,.03,.012,(-.058,-.05,.02),(0,0,90),n=14,bev=.003); [cyl('#f0c14a',.0065,.03,(-.03+.012*i-.01,-.008+.004*i,.02+.0*i),(90,0,0),n=7,m='m') for i in range(4)]
-    bx(INK,.034,.04,.13,(0,-.052,.09),.01); ext(INK,[(.13,-.03),(.18,-.036),(.188,-.06),(.18,-.09),(.16,-.09),(.13,-.06)],.04,(0,.0,0),(0,-90,0),.008); grip(INK,.09,-.06,-.145,.042,.05,Y)
-@G('flamer',.02,('#fb923c',2.8),{'slide':(0,0,0)})
-def f():
-    R,G_,C='#d8322a','#f6c04a','#e07b3a'   # the dragon breathes for you
-    bx(R,.056,.064,.17,(0,.004,.05),.016,2,t=(.85,.95),c2='#96180f'); bx(INK,.05,.024,.19,(0,-.032,.045),.007)
-    for i in range(6): bar(R,.026-.001*i,-.05-i*.03,-.018-i*.03,.018-.0*i,n=12,rt=.021-.001*i,bev=.004,c2='#96180f'); ext(G_,[(-.012,0),(.014,0),(.014,.02-.001*i)],.008,(0,.0395-.0012*i,-.034-i*.03),(0,-90,0),.002)
-    # dragon head
-    with xf((0,.018,-.245)):
-        bx(R,.05,.036,.07,(0,.012,-.005),.012,2,t=(.8,.9)); bx(R,.036,.024,.075,(0,.008,-.065),.008,2,t=(.8,.95)); bx('#96180f',.034,.013,.085,(0,-.025,-.052),.005,2,r=(-14,0,0)); [cyl(INK,.0045,.008,(s*.009,.019,-.1),(50,0,0),n=7,bev=.001) for s in(-1,1)]
-        for s in(-1,1):
-            tube(G_,[(s*.018,.026,.015),(s*.03,.044,.045),(s*.028,.05,.085)],.0085,.002,n=7); box('#2a0d08',(.016,.014,.024),(s*.0205,.021,-.024),(0,s*10,s*-18),.004); box(A,(.01,.008,.016),(s*.0245,.0215,-.026),(0,s*10,s*-18),.003,m='accent'); ext(R,[(0,0),(.04,.012),(.034,-.004),(.05,-.012),(.03,-.02),(.0,-.016)],.006,(s*.026,.002,.01),(0,-70*s if s<0 else -110,0),.002)
-            [cone('#fff3d8',.0042,.016,(s*.0145,-.007,-.045-i*.018),(180,0,0),n=5) for i in range(4)]; [cone('#fff3d8',.0036,.012,(s*.013,-.022,-.05-i*.02),(0,0,0),n=5) for i in range(3)]
-        bar(INK,.0125,-.055,.0,-.006,n=10); sph(A,.0105,(0,-.006,-.056),(1,1,1.4),n=8,q=5,m='accent')
-    # fuel bottle on the right, hoses on the left
-    lathe(C,[(.0,-.065),(.018,-.062),(.026,-.045),(.026,.045),(.018,.062),(0,.066)],(.044,-.008,.02),(90,0,0),n=16,m='m'); [hoop(INK,.0265,.004,z,-.008,.044,n=16) for z in(-.012,.052)]; tube(INK,[(-.024,-.01,.1),(-.042,-.012,.05),(-.038,.0,-.02),(-.016,.012,-.05)],.0065,n=7); tube(G_,[(-.02,.012,.09),(-.034,.016,.03),(-.028,.018,-.03)],.004,n=6,m='m')
-    [bx(INK,.036,.008,.012,(0,.037,.01+i*.024),.002,1) for i in range(5)]; dial(0,.012,.137,.021); bx(G_,.044,.01,.01,(0,.036,.133),.003,m='m')
-    ext(INK,[(.13,.0),(.19,.004),(.206,-.008),(.204,-.076),(.188,-.08),(.172,-.034),(.13,-.036)],.034,(0,0,0),(0,-90,0),.009,2); grip(INK,.06,-.035,-.142,.042,.052,R)
-    butt(0.205,-0.04,0.066,.026)
-@G('frost',.015,('#7dd3fc',2.6),{'slide':(0,0,0)},alpha=.45,tglow=('#5cc8ff',.4))
-def f():
-    W,B,I='#f1f6fb','#3d86d6','#a8e4ff'   # snow-white caster with a jar of winter on top
-    ext(W,[(.12,-.036),(.13,.02),(.1,.036),(-.06,.036),(-.12,.028),(-.13,-.012),(-.09,-.036)],.056,(0,0,0),(0,-90,0),.015,2); bx(B,.05,.022,.22,(0,-.04,.0),.006); bx(B,.0605,.012,.18,(0,-.006,.0),.004)
-    bar(INK,.02,-.2,-.11,.006,n=12); lathe(W,[(.024,0),(.034,.012),(.036,.05),(.03,.075),(.02,.08)],(0,.006,-.18),(-90,0,0),n=16); [bar(B,.0355,z-.005,z+.005,.006,n=16,bev=.002) for z in(-.2,-.222)]; hoop(A,.024,.004,-.26,.006,m='accent')
-    for i in range(6): a=R_(i*60+30); crys(I,.0105,.085+.03*(i%2),(math.cos(a)*.021,.006+math.sin(a)*.021,-.25),(-90+math.degrees(math.sin(a))*.18,math.degrees(math.cos(a))*-.18,0),n=5)
-    crys(W,.012,.125,(0,.006,-.255),(-90,0,0),n=6)
-    # the jar
-    lathe(B,[(.034,0),(.036,.006),(.034,.014),(.026,.018)],(0,.036,.02),n=18); lathe('#d7f4ff',[(.029,.0),(.034,.012),(.034,.042),(.022,.056),(0,.058)],(0,.05,.02),n=16,m='t'); crys(I,.013,.05,(0,.05,.02),n=5); crys(W,.008,.034,(.012,.05,.03),(12,0,-22),n=5); crys(I,.008,.032,(-.013,.05,.014),(-10,0,24),n=5); [box(W,(.007,.062,.007),(math.cos(R_(a))*.0345,.074,.02+math.sin(R_(a))*.0345),bev=.002) for a in(45,135,225,315)]; lathe(B,[(.03,0),(.03,.008),(.014,.012)],(0,.1,.02),n=14)
-    for s in(-1,1): tube(B,[(s*.02,.05,-.01),(s*.036,.046,-.06),(s*.034,.02,-.12),(s*.02,.01,-.17)],.006,n=7)
-    for i,(x,z) in enumerate(((-.02,.105),(.018,.11),(-.022,-.085),(.022,-.07))): crys(I,.009,.028+.006*(i%2),(x,.03,z),(0,0,-x*900),n=5)
-    dial(0,.006,.132,.019); ext(W,[(.12,.0),(.186,.004),(.2,-.006),(.199,-.076),(.182,-.08),(.166,-.036),(.12,-.036)],.036,(0,0,0),(0,-90,0),.01,2); bx(B,.042,.078,.01,(0,-.038,.196),.004); grip(B,.06,-.04,-.142,.042,.052,W)
-    butt(0.201,-0.038,0.078)
-@G('swarm',.045,('#f87171',2.6),{'slide':(0,0,0)})
-def f():
-    G_,R,W='#4f7f6a','#ee4b42','#f0ece0'   # a beehive of little rockets
-    pts=[(math.cos(R_(a))*.058,math.sin(R_(a))*.058) for a in range(0,360,60)]
-    ext(G_,pts,.25,(.012,.045,-.12),(0,0,0),.012,2,c2='#2f5546'); [ext(W,[(x*1.1,y*1.1) for x,y in pts],.026,(.012,.045,z),(0,0,0),.007,2) for z in(-.245,-.015)]; ext(INK,[(x*.94,y*.94) for x,y in pts],.02,(.012,.045,-.262),bev=.004)
+    # Split twin dark-titanium accelerator rails
+    for s in (-1, 1):
+        ext(GUNMETAL, [(-.42, .016), (-.40, .040), (-.11, .048), (-.04, .030), (-.04, .0), (-.11, -.014), (-.39, -.002)], .015, (s * .026, .010, 0), (0, -90, 0), .004, 2, c2=CHARCOAL)
+        bx(STEEL, .005, .009, .28, (s * .036, .034, -.24), .002, 1, m='m')
+        for z in (-.14, -.24, -.34):
+            bx(CHARCOAL, .024, .054, .016, (s * .026, .028, z), .003)
+    # Glowing violet magnetic accelerator coils down center channel
     for i in range(7):
-        a=R_(i*60+30); c,s=(0,0) if i==6 else (math.cos(a)*.0335,math.sin(a)*.0335); bar('#0d0f14',.0145,-.281,-.27,.045+s,.012+c,n=10,bev=.001); lathe(R,[(.0115,0),(.0115,.024),(.007,.038),(0,.046)],(.012+c,.045+s,-.272),(-90,0,0),n=9); 
-    for i in range(6): a=R_(i*60); bx(G_,.016,.016,.19,(.012+math.cos(a)*.056,.045+math.sin(a)*.056,-.13),.004,1)
-    for a in(60,120,180): bx(A,.02,.006,.11,(.012+math.cos(R_(a+30))*.0535,.045+math.sin(R_(a+30))*.0535,-.13),.002,1,m='accent',r=(0,0,a+120))
-    # exhaust grille towards the player + sight arm
-    ext(INK,[(x*.86,y*.86) for x,y in pts],.02,(.012,.045,.006),bev=.004); [cyl('#0d0f14',.012,.008,(.012+(0 if i==6 else math.cos(R_(i*60+30))*.03),.045+(0 if i==6 else math.sin(R_(i*60+30))*.03),.0145),(90,0,0),n=9,bev=.001) for i in range(7)]
-    tube(INK,[(.012,.095,-.02),(.012,.128,-.03),(.012,.13,-.1),(.012,.095,-.12)],.007,n=7); tube(INK,[(-.03,.05,.0),(-.052,.075,.012)],.006,n=6); tor(R,.017,.004,(-.05,.098,.014),n=14,q=5); bx(A,.004,.004,.004,(-.05,.098,.014),.001,1,m='accent')
-    bx(INK,.044,.046,.2,(0,-.024,.08),.011,2); bx(G_,.05,.024,.12,(0,-.012,.09),.007); ext(INK,[(.15,.0),(.2,.0),(.216,-.012),(.214,-.078),(.198,-.082),(.18,-.044),(.15,-.044)],.036,(0,0,0),(0,-90,0),.009,2); bx(R,.042,.076,.01,(0,-.042,.211),.004); dial(-.0,.004,.184,.0165)
-    bx(INK,.036,.05,.036,(.0,-.03,-.1),.01); grip(INK,.075,-.045,-.142,.042,.052,R)
-    butt(0.216,-0.042,0.076)
-@G('saw',.018,('#d4d4d8',2),{'slide':(0,0,0)})
+        bx(A, .024, .010, .016, (0, .028, -.13 - i * .042), .003, 1, m='accent')
+    bx(CHARCOAL, .032, .012, .30, (0, .004, -.22), .003)
+    # Heavy matte receiver + side capacitor bars
+    bx(GUNMETAL, .064, .068, .185, (0, .018, .038), .010, 2, c2=CHARCOAL)
+    bx(CHARCOAL, .054, .028, .205, (0, -.020, .035), .006)
+    for s in (-1, 1):
+        bar(STEEL, .011, .0, .105, -.002, s * .039, n=10, m='m')
+        for z in (.02, .055, .09):
+            hoop(A, .012, .0022, z, -.002, s * .039, n=12, q=5, m='accent')
+    # Top rail + low-profile optic + glowing tritium sights
+    picatinny(.052, -.045, .115, .028, 7)
+    bar(CHARCOAL, .016, -.045, .072, .084, n=10, bev=.003)
+    tritium_sights(.098, .065, -.040, .010)
+    # Side bolt / slide
+    with at('slide'):
+        bx(STEEL, .020, .012, .024, (-.042, .030, .082), .003, m='m')
+    # Detachable capacitor mag
+    with at('mag'):
+        bx(CHARCOAL, .034, .080, .052, (0, 0, 0), .005)
+        bx(A, .036, .012, .036, (0, -.012, 0), .002, 1, m='accent')
+    ext(CHARCOAL, [(.12, .030), (.205, .034), (.226, .022), (.226, -.068), (.206, -.074), (.188, -.026), (.12, -.028)], .036, (0, 0, 0), (0, -90, 0), .008, 2)
+    buttpad(.228, -.022, .096, .042)
+    dial(0, .026, .132, .016)
+    grip_pistol(CHARCOAL, .068, -.030, -.142, .042, .054)
+    tactical_hands_rifle(.070, -.078, -.165, -.022)
+
+
+# ==============================================================================
+# 7. MINIGUN — Tactical M134 Handheld Rotary Vulcan
+# ==============================================================================
+@G('minigun', .016, -.410, ('#facc15', 2.4), {'spin': (0, .014, -.200), 'slide': (0, 0, 0), 'lhand': (0, 0, 0)}, rough=.44, mrough=.25, g=TRITIUM)
 def f():
-    O,S='#ff8f1f','#c3cedc'   # a garage tool that got ideas
-    ext(O,[(.13,-.03),(.14,.024),(.1,.048),(-.04,.044),(-.11,.022),(-.12,-.02),(-.06,-.034)],.062,(0,0,0),(0,-90,0),.016,2,c2='#c95c06'); bx(INK,.054,.024,.2,(0,-.036,.02),.007); bx(INK,.066,.014,.13,(0,.0,.05),.004)
-    [bx(INK,.05-.004*0,.012,.009,(0,.044,.03+i*.02),.003,1) for i in range(4)]
-    for s in(-1,1): ext(INK,[(-.09,.03),(-.09,-.02),(-.235,-.008),(-.255,.01),(-.235,.028)],.01,(s*.024,0.004,0),(0,-90,0),.003)
-    # the blade: flat, hooked teeth
-    z0=-.268; n=16; P=[]
-    for i in range(n): a=2*math.pi*i/n; P+=[(math.cos(a)*.079,math.sin(a)*.079),(math.cos(a+.16)*.0985,math.sin(a+.16)*.0985),(math.cos(a+.27)*.094,math.sin(a+.27)*.094)]
-    ext(S,P,.007,(0,.012,z0),(90,0,0),.0015,m='m'); cyl('#94a2b5',.052,.011,(0,.012,z0),n=20,m='m',bev=.002); cyl(O,.028,.026,(0,.012,z0),n=14,bev=.004); cyl(INK,.013,.034,(0,.012,z0),n=6,bev=.002)
-    for i in range(5): a=R_(i*72+20); cyl(INK,.007,.0125,(math.cos(a)*.039,.012,z0+math.sin(a)*.039),n=8,bev=.001)
-    hoop_=tor(A,.0465,.0022,(0,.0185,z0),(90,0,0),n=24,q=4,m='accent')
-    ext(O,[(.035,.0),(.106,.0),(.106,-.02) ,(.06,-.07),(-.06,-.07),(-.106,-.02),(-.106,.0),(-.035,.0),(-.03,-.024),(.03,-.024)],.012,(0,.032,z0+.075),(90,0,0) if False else (-90,0,0),.004)
-    # engine block + pull start seen from behind
-    cyl(INK,.026,.03,(-.036,.012,.07),(0,0,90),n=14,bev=.005); cyl(O,.017,.012,(-.0535,.012,.07),(0,0,90),n=12,bev=.003); bx(LIGHT,.03,.01,.01,(0,.012,.146),.003,m='m'); bx(INK,.044,.044,.014,(0,.004,.136),.005); bx(A,.026,.006,.004,(0,-.01,.1435),.001,1,m='accent')
-    [bar(S,.006,.0,.05,.052,x,n=8,m='m') for x in(-.018,.018)]; tube(INK,[(0,.044,-.05),(0,.072,-.035),(0,.074,.02),(0,.048,.045)],.0075,n=7); bx(A,.004,.007,.09,(-.032,.02,.0),.002,1,m='accent'); bx(A,.004,.007,.09,(.032,.02,.0),.002,1,m='accent')
-    ext(INK,[(.13,.0),(.18,.004),(.196,-.008),(.194,-.076),(.178,-.08),(.164,-.036),(.13,-.036)],.036,(0,0,0),(0,-90,0),.009,2); bx(O,.042,.076,.01,(0,-.038,.191),.004); grip(INK,.06,-.036,-.142,.042,.052,O)
-    butt(0.196,-0.038,0.076)
-@G('voidray',.018,('#c084fc',2.8),{'slide':(0,0,0)},rough=.35,pmetal=.2)
+    # Matte-black industrial rotary motor housing
+    lathe(GUNMETAL, [(.040, 0), (.056, .012), (.062, .05), (.058, .11), (.046, .15), (.034, .16)], (0, .014, .120), (-90, 0, 0), n=18, c2=CHARCOAL)
+    for z, r in ((.085, .061), (.045, .062), (.005, .055)):
+        bar(CHARCOAL, r + .002, z - .009, z + .009, .014, n=18, bev=.003)
+    dial(0, .014, .144, .024)
+    bar(CHARCOAL, .050, -.070, -.035, .014, n=18, bev=.006)
+    hoop(A, .046, .0035, -.073, .014, m='accent', n=18)
+    # 6 spinning brushed-gunmetal barrels
+    with at('spin'):
+        for i in range(6):
+            a = i * math.pi / 3
+            c, s = math.cos(a) * .027, math.sin(a) * .027
+            bar(STEEL, .010, -.205, .130, s, c, n=10, m='m', bev=.002)
+            bar('#0a0c10', .0065, -.212, -.198, s, c, n=8, bev=.001)
+        bar(CHARCOAL, .012, -.180, .130, 0, n=8)
+        for z in (-.165, -.065, .040):
+            bar(GUNMETAL if z == -.165 else CHARCOAL, .043, z - .009, z + .009, 0, n=18, bev=.003)
+    # Top steel chainsaw carry handle + tritium bar
+    tube(CHARCOAL, [(0, .066, .095), (0, .112, .090), (0, .124, .045), (0, .120, -.015), (0, .066, -.035)], .010, n=8, sub=3)
+    tritium_sights(.124, .080, -.015, .011)
+    # Side ammo drum + brass belt
+    cyl(CHARCOAL, .044, .048, (-.032, -.048, .020), (0, 0, 90), n=16, bev=.005)
+    cyl(OLIVE, .028, .012, (-.058, -.048, .020), (0, 0, 90), n=14, bev=.003)
+    for i in range(4):
+        cyl(BRASS, .0065, .028, (-.032 + .012 * i, -.006 + .004 * i, .020), (90, 0, 0), n=8, m='m')
+    bx(CHARCOAL, .036, .040, .125, (0, -.050, .085), .008)
+    grip_pistol(CHARCOAL, .092, -.054, -.145, .042, .050)
+    tactical_hands_rifle(.094, -.096, .030, .116, x_fore=-.005)
+
+
+# ==============================================================================
+# 8. FLAMER — Industrial Tactical Flamethrower
+# ==============================================================================
+@G('flamer', .018, -.365, ('#fb923c', 2.8), {'slide': (0, 0, 0), 'lhand': (0, 0, 0)}, rough=.46, mrough=.26, g=TRITIUM)
 def f():
-    V,D_,L='#5a34a0','#221540','#c9a8ff'   # grown, not built
-    ext(V,[(.13,-.03),(.14,.022),(.1,.05),(.04,.036),(-.0,.052),(-.06,.032),(-.12,.036),(-.16,.018),(-.15,-.016),(-.08,-.034)],.054,(0,0,0),(0,-90,0),.014,2,c2='#331a68'); bx(D_,.046,.024,.2,(0,-.036,.02),.007)
-    for i,(z,h) in enumerate(((.085,.04),(.03,.05),(-.03,.042),(-.085,.03))): crys(L if i%2 else '#9a63ff',.0115,h,(0,.032,z),(32,0,0),n=5)
-    for a in(90,210,330):   # three claws around a caged star
-        c,s=math.cos(R_(a)),math.sin(R_(a)); P=[(c*.016,.012+s*.016,-.13),(c*.042,.012+s*.042,-.19),(c*.046,.012+s*.046,-.27),(c*.03,.012+s*.03,-.35),(c*.008,.012+s*.008,-.398)]; tube(D_,P,.0125,.003,n=7); tube(L,[(p[0]*1.18,.012+(p[1]-.012)*1.18,p[2]) for p in P[1:4]],.0055,.002,n=5,m='m')
-    sph(A,.021,(0,.012,-.262),n=12,q=8,m='accent'); [tor(L,.03,.0025,(0,.012,-.262),(rx,ry,0),n=18,q=4,m='m') for rx,ry in((70,0),(20,50))]; crys('#9a63ff',.012,.05,(0,.012,-.165),(-90,0,0),n=5); bar(D_,.022,-.17,-.13,.012,n=8,bev=.005)
-    for s in(-1,1): bx(A,.004,.007,.11,(s*.0285,.012,.0),.002,1,m='accent',r=(0,0,0)); ext(D_,[(.09,.0),(.05,.02),(-.05,.016),(-.09,-.004),(-.04,-.014),(.05,-.012)],.01,(s*.0275,-.004,.04),(0,-90,0),.003); [crys(L,.0055,.022,(s*.034,-.004,.0+i*.035),(0,0,s*-80),n=4) for i in range(3)]
-    sph(D_,.026,(0,.01,.135),(1,1,.5),n=14,q=7); sph(A,.0155,(0,.01,.144),(1,1,.5),n=12,q=6,m='accent'); box(D_,(.006,.026,.006),(0,.01,.1515),bev=.002); [box(V,(.046,.012,.022),(0,.01+k*.0225,.142),(k*20,0,0),.005) for k in(-1,1)]
-    ext(V,[(.13,.0),(.19,.01),(.212,.0),(.2,-.03),(.208,-.07),(.188,-.08),(.166,-.04),(.13,-.034)],.034,(0,0,0),(0,-90,0),.01,2,c2='#331a68'); grip(D_,.06,-.036,-.142,.042,.052,L)
-if __name__=='__main__':
-    for n in ([a for a in (sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else sys.argv[1:])] or list(D)):
-        fn,mz,ac,jn,o=D[n]; J={k:[1,0,0,0,0,1,0,0,0,0,1,0,*p,1] for k,p in {'root':(0,0,0),'muzzle':(0,mz,BB[n][0][2]),**jn}.items()}
-        fn(); used={p['at'] for p in PARTS}; J={k:v for k,v in J.items() if k in used or k in('root','muzzle')}
-        finish('gun-'+n,os.path.join(OUT,'gun-'+n+'.glb'),J,bb=BB[n],accent=ac,ao=.5,aolen=.2,empties=['muzzle'],**o)
+    CRIMSON = '#7f2420'
+    bx(GUNMETAL, .056, .062, .175, (0, .008, .045), .010, 2, c2=CHARCOAL)
+    bx(CHARCOAL, .050, .026, .195, (0, -.030, .040), .006)
+    # Perforated steel barrel & igniter shroud
+    bar(SLATE, .022, -.320, -.045, .018, n=16, m='m')
+    for i in range(5):
+        hoop(CHARCOAL, .028, .005, -.085 - i * .045, .018, n=16)
+    bar(CHARCOAL, .030, -.360, -.315, .018, n=14)
+    sph(A, .011, (0, .002, -.362), (1, 1, 1.4), n=8, q=6, m='accent')
+    # Pressurized side fuel tank (weathered crimson/brass) + hoses
+    lathe(CRIMSON, [(.0, -.065), (.018, -.062), (.026, -.045), (.026, .045), (.018, .062), (0, .066)], (.044, -.006, .020), (90, 0, 0), n=16)
+    for z in (-.012, .052):
+        hoop(CHARCOAL, .027, .004, z, -.006, .044, n=16)
+    tube(CHARCOAL, [(-.024, -.010, .10), (-.042, -.012, .05), (-.038, .0, -.02), (-.016, .012, -.05)], .006, n=7)
+    tube(BRASS, [(-.020, .012, .09), (-.034, .016, .03), (-.028, .018, -.03)], .004, n=6, m='m')
+    picatinny(.038, -.040, .115, .026, 6)
+    tritium_sights(.048, .110, -.290, .011)
+    dial(0, .012, .135, .020)
+    ext(CHARCOAL, [(.13, .0), (.19, .004), (.206, -.008), (.204, -.076), (.188, -.080), (.172, -.034), (.13, -.036)], .034, (0, 0, 0), (0, -90, 0), .008, 2)
+    buttpad(.208, -.040, .068, .036)
+    grip_pistol(CHARCOAL, .065, -.034, -.142, .042, .052)
+    tactical_hands_rifle(.068, -.080, -.165, -.018)
+
+
+# ==============================================================================
+# 9. FROST — Tactical Cryogenic Projector
+# ==============================================================================
+@G('frost', .016, -.360, ('#7dd3fc', 2.8), {'slide': (0, 0, 0), 'lhand': (0, 0, 0)}, rough=.40, mrough=.24, alpha=.42, tglow=('#5cc8ff', .5), g=TRITIUM)
+def f():
+    FROST_ST = '#5a6b7c'
+    bx(GUNMETAL, .056, .060, .225, (0, .008, .005), .010, 2, c2=CHARCOAL)
+    bx(CHARCOAL, .048, .024, .220, (0, -.032, .0), .006)
+    bar(FROST_ST, .020, -.285, -.105, .010, n=14, m='m')
+    lathe(SLATE, [(.024, 0), (.034, .012), (.035, .048), (.028, .072), (.020, .078)], (0, .010, -.265), (-90, 0, 0), n=16, m='m')
+    hoop(A, .025, .004, -.345, .010, m='accent')
+    # Armored cryo core jar on top
+    lathe(CHARCOAL, [(.032, 0), (.034, .006), (.032, .014), (.026, .018)], (0, .038, .018), n=16)
+    lathe('#c8eeff', [(.028, .0), (.032, .012), (.032, .040), (.022, .054), (0, .056)], (0, .050, .018), n=16, m='t')
+    crys(A, .012, .046, (0, .050, .018), n=5, m='accent')
+    for a in (45, 135, 225, 315):
+        box(CHARCOAL, (.007, .060, .007), (math.cos(R_(a)) * .034, .072, .018 + math.sin(R_(a)) * .034), bev=.002)
+    tritium_sights(.048, .102, -.290, .014)
+    for s in (-1, 1):
+        tube(FROST_ST, [(s * .020, .048, -.010), (s * .036, .044, -.060), (s * .034, .020, -.120), (s * .020, .012, -.170)], .0055, n=7, m='m')
+    dial(0, .008, .122, .018)
+    ext(CHARCOAL, [(.12, .0), (.186, .004), (.200, -.006), (.199, -.076), (.182, -.080), (.166, -.036), (.12, -.036)], .036, (0, 0, 0), (0, -90, 0), .008, 2)
+    buttpad(.202, -.038, .076, .038)
+    grip_pistol(CHARCOAL, .064, -.036, -.142, .042, .052)
+    tactical_hands_rifle(.066, -.082, -.170, -.020)
+
+
+# ==============================================================================
+# 10. SWARM — Tactical 7-Tube Micro-Missile Pod
+# ==============================================================================
+@G('swarm', .044, -.305, ('#f87171', 2.6), {'slide': (0, 0, 0), 'lhand': (0, 0, 0)}, rough=.48, mrough=.28, g=TRITIUM)
+def f():
+    pts = [(math.cos(R_(a)) * .056, math.sin(R_(a)) * .056) for a in range(0, 360, 60)]
+    ext(OLIVE, pts, .250, (.010, .044, -.120), (0, 0, 0), .010, 2, c2=CHARCOAL)
+    for z in (-.245, -.015):
+        ext(CHARCOAL, [(x * 1.08, y * 1.08) for x, y in pts], .024, (.010, .044, z), (0, 0, 0), .006, 2)
+    for i in range(7):
+        a = R_(i * 60 + 30)
+        c, s = (0, 0) if i == 6 else (math.cos(a) * .032, math.sin(a) * .032)
+        bar('#0a0c10', .014, -.280, -.265, .044 + s, .010 + c, n=10, bev=.001)
+        lathe('#b91c1c', [(.011, 0), (.011, .022), (.007, .036), (0, .044)], (.010 + c, .044 + s, -.272), (-90, 0, 0), n=9)
+    for a in (60, 120, 180):
+        bx(A, .018, .005, .105, (.010 + math.cos(R_(a + 30)) * .053, .044 + math.sin(R_(a + 30)) * .053, -.130), .002, 1, m='accent', r=(0, 0, a + 120))
+    # Rear exhaust grille + tactical side sight with glowing tritium dot
+    ext(CHARCOAL, [(x * .86, y * .86) for x, y in pts], .018, (.010, .044, .008), bev=.003)
+    tube(CHARCOAL, [(.010, .095, -.02), (.010, .125, -.03), (.010, .127, -.10), (.010, .095, -.12)], .0065, n=7)
+    tritium_sights(.100, -.015, -.220, .012)
+    bx(GUNMETAL, .046, .046, .200, (0, -.022, .078), .009, 2)
+    ext(CHARCOAL, [(.15, .0), (.20, .0), (.216, -.012), (.214, -.078), (.198, -.082), (.18, -.044), (.15, -.044)], .036, (0, 0, 0), (0, -90, 0), .008, 2)
+    buttpad(.218, -.042, .076, .038)
+    bx(CHARCOAL, .036, .056, .036, (0, -.036, -.120), .009)
+    grip_pistol(CHARCOAL, .076, -.042, -.144, .042, .052)
+    tactical_hands_rifle(.078, -.086, -.120, -.046)
+
+
+# ==============================================================================
+# 11. SAW — Industrial Tactical Saw-Blade Launcher
+# ==============================================================================
+@G('saw', .016, -.360, ('#d4d4d8', 2.2), {'slide': (0, 0, 0), 'lhand': (0, 0, 0)}, rough=.44, mrough=.25, g=TRITIUM)
+def f():
+    HAZARD = '#b86814'
+    bx(GUNMETAL, .062, .066, .235, (0, .008, .012), .010, 2, c2=CHARCOAL)
+    bx(CHARCOAL, .054, .026, .200, (0, -.034, .020), .006)
+    bx(HAZARD, .066, .012, .125, (0, .002, .045), .003)
+    for s in (-1, 1):
+        ext(CHARCOAL, [(-.09, .030), (-.09, -.020), (-.235, -.008), (-.255, .010), (-.235, .028)], .010, (s * .024, .004, 0), (0, -90, 0), .003)
+    # Toothed steel circular saw blade
+    z0 = -.268
+    n = 16
+    P = []
+    for i in range(n):
+        a = 2 * math.pi * i / n
+        P += [(math.cos(a) * .078, math.sin(a) * .078), (math.cos(a + .16) * .096, math.sin(a + .16) * .096), (math.cos(a + .27) * .092, math.sin(a + .27) * .092)]
+    ext(STEEL, P, .007, (0, .012, z0), (90, 0, 0), .0015, m='m')
+    cyl(SLATE, .048, .011, (0, .012, z0), n=18, m='m', bev=.002)
+    cyl(CHARCOAL, .024, .026, (0, .012, z0), n=14, bev=.003)
+    tor(A, .044, .0022, (0, .018, z0), (90, 0, 0), n=22, q=4, m='accent')
+    # Top guard + tritium sights
+    picatinny(.042, -.055, .105, .028, 6)
+    tritium_sights(.052, .100, -.060, .012)
+    ext(CHARCOAL, [(.13, .0), (.182, .004), (.198, -.008), (.196, -.076), (.180, -.080), (.164, -.036), (.13, -.036)], .036, (0, 0, 0), (0, -90, 0), .008, 2)
+    buttpad(.200, -.038, .076, .038)
+    grip_pistol(CHARCOAL, .064, -.036, -.142, .042, .052)
+    tactical_hands_rifle(.066, -.082, -.135, -.024)
+
+
+# ==============================================================================
+# 12. VOIDRAY — Dark Tactical Occult Void Emitter
+# ==============================================================================
+@G('voidray', .016, -.395, ('#c084fc', 3.0), {'slide': (0, 0, 0), 'lhand': (0, 0, 0)}, rough=.38, mrough=.22, g=TRITIUM)
+def f():
+    OBSID = '#1e192b'
+    VOID_P = '#422872'
+    bx(OBSID, .056, .062, .255, (0, .010, -.005), .010, 2, c2=CHARCOAL)
+    bx(CHARCOAL, .048, .024, .205, (0, -.034, .015), .006)
+    # Armored void spine & containment prongs
+    for i, (z, h) in enumerate(((.08, .034), (.02, .042), (-.04, .036), (-.10, .028))):
+        crys(VOID_P if i % 2 else SLATE, .010, h, (0, .038, z), (28, 0, 0), n=5)
+    for a in (90, 210, 330):
+        c, s = math.cos(R_(a)), math.sin(R_(a))
+        P = [(c * .016, .014 + s * .016, -.13), (c * .042, .014 + s * .042, -.19), (c * .046, .014 + s * .046, -.27), (c * .030, .014 + s * .030, -.35), (c * .008, .014 + s * .008, -.395)]
+        tube(CHARCOAL, P, .012, .003, n=7)
+        tube(STEEL, [(p[0] * 1.15, .014 + (p[1] - .014) * 1.15, p[2]) for p in P[1:4]], .005, .002, n=5, m='m')
+    # Levitating amethyst singularity core
+    sph(A, .021, (0, .014, -.260), n=12, q=8, m='accent')
+    for rx, ry in ((70, 0), (20, 50)):
+        tor(STEEL, .030, .0025, (0, .014, -.260), (rx, ry, 0), n=18, q=4, m='m')
+    for s in (-1, 1):
+        bx(A, .0035, .006, .11, (s * .029, .014, .0), .0015, 1, m='accent')
+    tritium_sights(.048, .105, -.120, .013)
+    # Rear glowing energy iris
+    sph(CHARCOAL, .024, (0, .010, .130), (1, 1, .5), n=14, q=7)
+    sph(A, .014, (0, .010, .138), (1, 1, .5), n=12, q=6, m='accent')
+    ext(OBSID, [(.12, .0), (.19, .008), (.212, .0), (.204, -.072), (.186, -.078), (.164, -.038), (.12, -.034)], .036, (0, 0, 0), (0, -90, 0), .008, 2)
+    buttpad(.214, -.038, .074, .038)
+    grip_pistol(CHARCOAL, .064, -.036, -.142, .042, .052)
+    tactical_hands_rifle(.066, -.082, -.145, -.022)
+
+
+if __name__ == '__main__':
+    args = [a for a in (sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:])] or list(D)
+    for n in args:
+        fn, my, mz, ac, jn, o = D[n]
+        J = {k: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, *p, 1] for k, p in {'root': (0, 0, 0), 'muzzle': (0, my, mz), **jn}.items()}
+        fn()
+        used = {p['at'] for p in PARTS}
+        J = {k: v for k, v in J.items() if k in used or k in ('root', 'muzzle')}
+        finish('gun-' + n, os.path.join(OUT, 'gun-' + n + '.glb'), J, bb=None, accent=ac, ao=.52, aolen=.22, empties=['muzzle'], **o)

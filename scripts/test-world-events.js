@@ -85,7 +85,7 @@ check('constants match 20-min cycle / 8-min active / 12-min countdown / 12s CD /
   assert.strictEqual(WORLD_EVENTS.COLLECT_COOLDOWN_MS, 12 * 1000);
   assert.strictEqual(WORLD_EVENTS.COLLECT_POINTS, 5);
   assert.strictEqual(WORLD_EVENTS.COMMUNITY_GOAL, 100);
-  assert.strictEqual(WORLD_EVENTS.LIST.length, 4);
+  assert.strictEqual(WORLD_EVENTS.LIST.length, 8);
 });
 
 check('deterministic 20-min cycle & 8-min active window boundaries', () => {
@@ -116,16 +116,16 @@ check('deterministic 20-min cycle & 8-min active window boundaries', () => {
   assert.strictEqual(wCool.nextEvent.id, 'prismatic_rush');
   assert.strictEqual(wCool.windowId, w0.windowId);
 
-  // Cycle 4 wraps back to meteor_shower deterministically
-  const w4 = WORLD_EVENTS.currentWindow(4 * C + 5000);
-  assert.strictEqual(w4.active, true);
-  assert.strictEqual(w4.event.id, 'meteor_shower');
-  assert.strictEqual(w4.nextEvent.id, 'prismatic_rush');
-  assert.notStrictEqual(w4.windowId, w0.windowId);
+  // Cycle 8 wraps back to meteor_shower deterministically
+  const w8 = WORLD_EVENTS.currentWindow(8 * C + 5000);
+  assert.strictEqual(w8.active, true);
+  assert.strictEqual(w8.event.id, 'meteor_shower');
+  assert.strictEqual(w8.nextEvent.id, 'prismatic_rush');
+  assert.notStrictEqual(w8.windowId, w0.windowId);
 });
 
-// ---- 2. All 4 rotating events & activeModifiers ----
-check('all 4 rotating events have exact names, colors, and active modifiers', () => {
+// ---- 2. All 8 rotating events & activeModifiers ----
+check('all 8 rotating events have exact names, colors, and active modifiers', () => {
   const C = WORLD_EVENTS.CYCLE_MS;
 
   // Cycle 0: meteor_shower
@@ -176,8 +176,63 @@ check('all 4 rotating events have exact names, colors, and active modifiers', ()
   assert.strictEqual(m3.robotRareMult, 1);
   assert.strictEqual(m3.conveyorCostMult, 1);
 
-  // Inactive countdown returns neutral modifiers (all 1) and live nextInMs/nextEvent
-  const mIdle = WORLD_EVENTS.activeModifiers(3 * C + WORLD_EVENTS.EVENT_DURATION_MS + 60000);
+  // Cycle 4: magma_surge
+  const m4 = WORLD_EVENTS.activeModifiers(4 * C + 1000);
+  assert.strictEqual(m4.active, true);
+  assert.strictEqual(m4.event.id, 'magma_surge');
+  assert.strictEqual(m4.event.name, '🌋 Magma Surge');
+  assert.strictEqual(m4.event.color, '#ef4444');
+  assert.strictEqual(m4.incomeMult, 1.75);
+  assert.strictEqual(m4.xpMult, 1.5);
+  assert.strictEqual(m4.mutLuckMult, 1);
+  assert.strictEqual(m4.robotRareMult, 1);
+  assert.strictEqual(m4.conveyorCostMult, 1);
+
+  // Cycle 5: turbo_fever
+  const m5 = WORLD_EVENTS.activeModifiers(5 * C + 1000);
+  assert.strictEqual(m5.active, true);
+  assert.strictEqual(m5.event.id, 'turbo_fever');
+  assert.strictEqual(m5.event.name, '⚡ Turbo Fever Hour');
+  assert.strictEqual(m5.event.color, '#22d3ee');
+  assert.strictEqual(m5.incomeMult, 1.6);
+  assert.strictEqual(m5.xpMult, 2.0);
+  assert.strictEqual(m5.mutLuckMult, 1);
+  assert.strictEqual(m5.robotRareMult, 1);
+  assert.strictEqual(m5.conveyorCostMult, 1);
+
+  // Cycle 6: crate_rain
+  const m6 = WORLD_EVENTS.activeModifiers(6 * C + 1000);
+  assert.strictEqual(m6.active, true);
+  assert.strictEqual(m6.event.id, 'crate_rain');
+  assert.strictEqual(m6.event.name, '🎁 Crate Key Rain');
+  assert.strictEqual(m6.event.color, '#a855f7');
+  assert.strictEqual(m6.event.collectible, true);
+  assert.strictEqual(m6.incomeMult, 1.35);
+  assert.strictEqual(m6.xpMult, 1);
+  assert.strictEqual(m6.mutLuckMult, 1);
+  assert.strictEqual(m6.robotRareMult, 1);
+  assert.strictEqual(m6.conveyorCostMult, 1);
+
+  // crate_rain collectReward grants bonus collector rewards (cash + 25 dust + 1 common key)
+  const crReward = WORLD_EVENTS.collectReward('crate_rain', 100);
+  assert.strictEqual(crReward.cash, 1500);
+  assert.strictEqual(crReward.dust, 25);
+  assert.deepStrictEqual(crReward.keys, { common: 1 });
+
+  // Cycle 7: cosmic_overdrive
+  const m7 = WORLD_EVENTS.activeModifiers(7 * C + 1000);
+  assert.strictEqual(m7.active, true);
+  assert.strictEqual(m7.event.id, 'cosmic_overdrive');
+  assert.strictEqual(m7.event.name, '🌌 Cosmic Overdrive');
+  assert.strictEqual(m7.event.color, '#f472b6');
+  assert.strictEqual(m7.incomeMult, 2.25);
+  assert.strictEqual(m7.xpMult, 2.0);
+  assert.strictEqual(m7.mutLuckMult, 2.0);
+  assert.strictEqual(m7.robotRareMult, 1);
+  assert.strictEqual(m7.conveyorCostMult, 1);
+
+  // Inactive countdown after cycle 7 returns neutral modifiers (all 1) and wraps nextEvent to meteor_shower
+  const mIdle = WORLD_EVENTS.activeModifiers(7 * C + WORLD_EVENTS.EVENT_DURATION_MS + 60000);
   assert.strictEqual(mIdle.active, false);
   assert.strictEqual(mIdle.event, null);
   assert.strictEqual(mIdle.nextEvent.id, 'meteor_shower');

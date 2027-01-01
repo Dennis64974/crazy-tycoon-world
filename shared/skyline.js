@@ -13,7 +13,7 @@
     return Math.round(n * 10000) / 10000;
   }
 
-  // ---------------- 5 Permanent Relics ----------------
+  // ---------------- 10 Permanent Relics ----------------
   const RELICS = [
     {
       id: 'skyline_spire',
@@ -59,6 +59,51 @@
       baseCost: 5,
       costStep: 0,
       desc: 'Unlocks the Skyline Penthouse spire trim and permanent Crown badge.',
+    },
+    {
+      id: 'eternal_fever',
+      name: 'Eternal Fever',
+      icon: '🔥',
+      maxLevel: 3,
+      baseCost: 3,
+      costStep: 3,
+      desc: '+15s Fever duration per level (max 3).',
+    },
+    {
+      id: 'quantum_vault',
+      name: 'Quantum Vault',
+      icon: '🏦',
+      maxLevel: 4,
+      baseCost: 2,
+      costStep: 2,
+      desc: '+15% offline earnings cap & rate per level (max 4).',
+    },
+    {
+      id: 'mastery_crown',
+      name: 'Mastery Crown',
+      icon: '🎓',
+      maxLevel: 4,
+      baseCost: 3,
+      costStep: 3,
+      desc: '+25% Mastery XP gain per level (max 4).',
+    },
+    {
+      id: 'titan_conduit',
+      name: 'Titan Conduit',
+      icon: '⚡',
+      maxLevel: 3,
+      baseCost: 4,
+      costStep: 4,
+      desc: '+10% side-mode cap bonus per level (max 3).',
+    },
+    {
+      id: 'fortune_prism',
+      name: 'Fortune Prism',
+      icon: '🔮',
+      maxLevel: 3,
+      baseCost: 4,
+      costStep: 4,
+      desc: '+1 free Spin Token on every Prestige per level (max 3).',
     },
   ];
 
@@ -112,6 +157,11 @@
     const magnetLevel = relicLevel(shop, 'mythic_magnet');
     const chronoLevel = relicLevel(shop, 'chrono_core');
     const showcaseLevel = relicLevel(shop, 'relic_showcase');
+    const feverLevel = relicLevel(shop, 'eternal_fever');
+    const vaultLevel = relicLevel(shop, 'quantum_vault');
+    const masteryLevel = relicLevel(shop, 'mastery_crown');
+    const conduitLevel = relicLevel(shop, 'titan_conduit');
+    const prismLevel = relicLevel(shop, 'fortune_prism');
 
     const incomeMultVal = Math.min(MAX_INCOME_MULT, round4(1 + 0.5 * spireLevel));
     return {
@@ -128,6 +178,18 @@
       relicShowcase: showcaseLevel >= 1,
       spireTrim: showcaseLevel >= 1,
       crownBadge: showcaseLevel >= 1,
+      eternalFeverLevel: feverLevel,
+      feverDurationBonusSec: 15 * feverLevel,
+      quantumVaultLevel: vaultLevel,
+      offlineCapMult: round4(1 + 0.15 * vaultLevel),
+      offlineRateMult: round4(1 + 0.15 * vaultLevel),
+      masteryCrownLevel: masteryLevel,
+      masteryXpMult: round4(1 + 0.25 * masteryLevel),
+      titanConduitLevel: conduitLevel,
+      sideModeCapBonus: round4(0.10 * conduitLevel),
+      sideModeCapMult: round4(1 + 0.10 * conduitLevel),
+      fortunePrismLevel: prismLevel,
+      prestigeSpinTokens: prismLevel,
     };
   }
 

@@ -106,8 +106,8 @@ check('SKYLINE threshold gating & relicsFor formula match spec', () => {
   assert.strictEqual(SKYLINE.relicsFor(0, 0), 1);
 });
 
-check('SKYLINE.relicEffects & incomeMult compute all 5 relics and cap incomeMult at x5.0', () => {
-  assert.strictEqual(SKYLINE.RELICS.length, 5);
+check('SKYLINE.relicEffects & incomeMult compute all 10 relics and cap incomeMult at x5.0', () => {
+  assert.strictEqual(SKYLINE.RELICS.length, 10);
   assert.strictEqual(SKYLINE.incomeMult({}), 1);
   assert.strictEqual(SKYLINE.incomeMult({ skyline_spire: 1 }), 1.5);
   assert.strictEqual(SKYLINE.incomeMult({ skyline_spire: 4 }), 3.0);
@@ -115,12 +115,26 @@ check('SKYLINE.relicEffects & incomeMult compute all 5 relics and cap incomeMult
   // Hard cap even with corrupted save level
   assert.strictEqual(SKYLINE.incomeMult({ skyline_spire: 99 }), 5.0);
 
+  const emptyFx = SKYLINE.relicEffects({});
+  assert.strictEqual(emptyFx.feverDurationBonusSec, 0);
+  assert.strictEqual(emptyFx.offlineCapMult, 1);
+  assert.strictEqual(emptyFx.offlineRateMult, 1);
+  assert.strictEqual(emptyFx.masteryXpMult, 1);
+  assert.strictEqual(emptyFx.sideModeCapBonus, 0);
+  assert.strictEqual(emptyFx.sideModeCapMult, 1);
+  assert.strictEqual(emptyFx.prestigeSpinTokens, 0);
+
   const fx = SKYLINE.relicEffects({
     skyline_spire: 8,
     blueprint_memory: 1,
     mythic_magnet: 3,
     chrono_core: 2,
     relic_showcase: 1,
+    eternal_fever: 3,
+    quantum_vault: 4,
+    mastery_crown: 4,
+    titan_conduit: 3,
+    fortune_prism: 3,
   });
   assert.strictEqual(fx.incomeMult, 5.0);
   assert.strictEqual(fx.blueprintMemory, true);
@@ -131,6 +145,18 @@ check('SKYLINE.relicEffects & incomeMult compute all 5 relics and cap incomeMult
   assert.strictEqual(fx.expeditionDurationMult, 0.6);
   assert.strictEqual(fx.spireTrim, true);
   assert.strictEqual(fx.crownBadge, true);
+  assert.strictEqual(fx.eternalFeverLevel, 3);
+  assert.strictEqual(fx.feverDurationBonusSec, 45);
+  assert.strictEqual(fx.quantumVaultLevel, 4);
+  assert.strictEqual(fx.offlineCapMult, 1.6);
+  assert.strictEqual(fx.offlineRateMult, 1.6);
+  assert.strictEqual(fx.masteryCrownLevel, 4);
+  assert.strictEqual(fx.masteryXpMult, 2);
+  assert.strictEqual(fx.titanConduitLevel, 3);
+  assert.strictEqual(fx.sideModeCapBonus, 0.3);
+  assert.strictEqual(fx.sideModeCapMult, 1.3);
+  assert.strictEqual(fx.fortunePrismLevel, 3);
+  assert.strictEqual(fx.prestigeSpinTokens, 3);
 });
 
 check('skylineAscend enforces P8+F100 & confirm:true, awards relics, resets run, preserves meta', () => {

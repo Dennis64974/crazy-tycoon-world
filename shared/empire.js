@@ -5,7 +5,7 @@
   'use strict';
 
   // =========================================================================
-  // 1. B16 / T38 — R&D Tech Tree (10 Permanent QoL & Cross-Mode Nodes)
+  // 1. B16 / T38 — R&D Tech Tree (20 Permanent QoL & Cross-Mode Nodes)
   // =========================================================================
   const ORE_PER_SAMPLE = 25;
   const CODEX_GILD_SAMPLES = 5;
@@ -112,6 +112,106 @@
       desc: '+15% permanent global ore & production value multiplier.',
       effect: { globalValueMult: 1.15 },
     },
+    {
+      id: 'fever_amplifier',
+      name: 'Fever Amplifier',
+      tier: 2,
+      cost: 85,
+      prereqs: ['turbo_elevator'],
+      icon: '🔥',
+      desc: '+25% Fever Rush duration and +15% Fever payout bonus.',
+      effect: { feverDurationMult: 1.25, feverPayoutMult: 1.15 },
+    },
+    {
+      id: 'spin_forge',
+      name: 'Spin Forge',
+      tier: 2,
+      cost: 95,
+      prereqs: ['vip_magnet'],
+      icon: '🎰',
+      desc: '+1 daily bonus wheel spin and +15% wheel reward payouts.',
+      effect: { bonusDailySpins: 1, wheelRewardMult: 1.15 },
+    },
+    {
+      id: 'vault_interest',
+      name: 'Vault Interest',
+      tier: 2,
+      cost: 105,
+      prereqs: ['auto_collector_eff'],
+      icon: '🏦',
+      desc: '+20% offline earnings cap and +10% passive vault yield.',
+      effect: { offlineCapMult: 1.20, vaultYieldMult: 1.10 },
+    },
+    {
+      id: 'auto_drill_oc',
+      name: 'Auto-Drill Overclock',
+      tier: 2,
+      cost: 115,
+      prereqs: ['mine_scanner_range'],
+      icon: '🔩',
+      desc: '+25% Prison Mine auto-drill speed and +10% Mine Shards.',
+      effect: { autoDrillSpeedMult: 1.25, mineShardBonus: 0.10 },
+    },
+    {
+      id: 'mutation_catalyst',
+      name: 'Mutation Catalyst',
+      tier: 3,
+      cost: 150,
+      prereqs: ['fever_amplifier', 'auto_collector_eff'],
+      icon: '🧪',
+      desc: '+20% rare ore mutation chance across all conveyor belts.',
+      effect: { mutationChanceBonus: 0.20 },
+    },
+    {
+      id: 'mastery_accelerator',
+      name: 'Mastery Accelerator',
+      tier: 3,
+      cost: 170,
+      prereqs: ['robot_merge_discount', 'auto_drill_oc'],
+      icon: '📈',
+      desc: '+30% Robot XP & floor mastery gain from all activities.',
+      effect: { masteryXpMult: 1.30 },
+    },
+    {
+      id: 'mythic_radar',
+      name: 'Mythic Radar',
+      tier: 3,
+      cost: 195,
+      prereqs: ['drone_radar', 'spin_forge'],
+      icon: '🌟',
+      desc: '+25% Mythic & Legendary drop luck on conveyors and crates.',
+      effect: { mythicLuckMult: 1.25 },
+    },
+    {
+      id: 'skyline_beacon',
+      name: 'Skyline Beacon',
+      tier: 3,
+      cost: 210,
+      prereqs: ['purr_synergy_boost', 'vault_interest'],
+      icon: '🗼',
+      desc: '+10% tower floor income and +15% faster Robot Expeditions.',
+      effect: { padIncomeMult: 1.10, expeditionSpeedMult: 1.15 },
+    },
+    {
+      id: 'pity_shaver',
+      name: 'Pity Shaver',
+      tier: 4,
+      cost: 290,
+      prereqs: ['mythic_radar', 'mutation_catalyst'],
+      icon: '🎯',
+      desc: '-15% crate & conveyor pity thresholds for guaranteed rare hits.',
+      effect: { pityThresholdMult: 0.85 },
+    },
+    {
+      id: 'guild_banner',
+      name: 'Guild Banner',
+      tier: 4,
+      cost: 320,
+      prereqs: ['skyline_beacon', 'mastery_accelerator'],
+      icon: '🚩',
+      desc: '+20% Co-Op contract credit rate and +10% global production value.',
+      effect: { coopCreditMult: 1.20, globalValueMult: 1.10 },
+    },
   ];
 
   const RD_BY_ID = {};
@@ -164,6 +264,18 @@
       globalValueMult: 1,
       refocusCostMult: 1,
       padIncomeMult: 1,
+      feverDurationMult: 1,
+      feverPayoutMult: 1,
+      bonusDailySpins: 0,
+      wheelRewardMult: 1,
+      offlineCapMult: 1,
+      vaultYieldMult: 1,
+      autoDrillSpeedMult: 1,
+      mutationChanceBonus: 0,
+      masteryXpMult: 1,
+      mythicLuckMult: 1,
+      pityThresholdMult: 1,
+      coopCreditMult: 1,
     };
     for (let i = 0; i < RD_NODES.length; i++) {
       const n = RD_NODES[i];
@@ -185,6 +297,18 @@
       if (e.globalValueMult) out.globalValueMult *= e.globalValueMult;
       if (e.refocusCostMult) out.refocusCostMult *= e.refocusCostMult;   /* FUN-H: pads-server refocusCost */
       if (e.padIncomeMult) out.padIncomeMult *= e.padIncomeMult;         /* FUN-H: server.js linkTowerMult */
+      if (e.feverDurationMult) out.feverDurationMult *= e.feverDurationMult;
+      if (e.feverPayoutMult) out.feverPayoutMult *= e.feverPayoutMult;
+      if (e.bonusDailySpins) out.bonusDailySpins += e.bonusDailySpins;
+      if (e.wheelRewardMult) out.wheelRewardMult *= e.wheelRewardMult;
+      if (e.offlineCapMult) out.offlineCapMult *= e.offlineCapMult;
+      if (e.vaultYieldMult) out.vaultYieldMult *= e.vaultYieldMult;
+      if (e.autoDrillSpeedMult) out.autoDrillSpeedMult *= e.autoDrillSpeedMult;
+      if (e.mutationChanceBonus) out.mutationChanceBonus += e.mutationChanceBonus;
+      if (e.masteryXpMult) out.masteryXpMult *= e.masteryXpMult;
+      if (e.mythicLuckMult) out.mythicLuckMult *= e.mythicLuckMult;
+      if (e.pityThresholdMult) out.pityThresholdMult *= e.pityThresholdMult;
+      if (e.coopCreditMult) out.coopCreditMult *= e.coopCreditMult;
     }
     return out;
   }
@@ -287,6 +411,66 @@
       keyChance: 0.70,
       baseRobotXp: 165,
       desc: 'Uncharted rift yielding rare Crate Keys and elite Robot XP.',
+    },
+    {
+      id: 'solar',
+      name: 'Solar Corona',
+      icon: '☀️',
+      minPower: 4.50,
+      rewardFocus: 'cash',
+      cashSecs: 90, shardShare: 0.008,
+      baseCash: 11000,
+      baseShards: 720,
+      baseDust: 105,
+      keyKind: 'rare',
+      keyChance: 0.75,
+      baseRobotXp: 280,
+      desc: 'Blazing plasma flares overflowing with superheated cash streams.',
+    },
+    {
+      id: 'biolume_abyss',
+      name: 'Biolume Abyss',
+      icon: '🍄',
+      minPower: 8.00,
+      rewardFocus: 'dust',
+      cashSecs: 60, shardShare: 0.010,
+      baseCash: 22000,
+      baseShards: 1400,
+      baseDust: 210,
+      keyKind: 'rare',
+      keyChance: 0.80,
+      baseRobotXp: 460,
+      desc: 'Deep glowing caverns saturated with hyper-dense luminous Dust.',
+    },
+    {
+      id: 'clockwork_nexus',
+      name: 'Clockwork Nexus',
+      icon: '⚙️',
+      minPower: 13.50,
+      rewardFocus: 'shards',
+      cashSecs: 75, shardShare: 0.020,
+      baseCash: 45000,
+      baseShards: 2900,
+      baseDust: 360,
+      keyKind: 'legendary',
+      keyChance: 0.82,
+      baseRobotXp: 760,
+      desc: 'Colossal brass gears grinding out massive Prison Mine Shard caches.',
+    },
+    {
+      id: 'quantum_rift',
+      name: 'Quantum Singularity',
+      icon: '🌌',
+      minPower: 22.00,
+      rewardFocus: 'keys',
+      cashSecs: 100, shardShare: 0.025,
+      baseCash: 95000,
+      baseShards: 6000,
+      baseDust: 640,
+      keyKind: 'legendary',
+      keyChance: 0.90,
+      baseRobotXp: 1300,
+      desc: 'Apex space-time anomaly rich in Legendary Keys and supreme Robot XP.',
     },
   ];
 
@@ -395,11 +579,14 @@
       name: 'Solo Contract',
       solo: true,
       maxPlayers: 1,
-      goal: 3500,
+      goal: 10500,
       milestones: [
-        { idx: 0, pct: 0.30, target: 1050, rewards: { keyKind: 'common', keys: 1, dust: 15, stars: 0 } },
-        { idx: 1, pct: 0.65, target: 2275, rewards: { keyKind: 'rare',   keys: 1, dust: 30, stars: 1 } },
-        { idx: 2, pct: 1.00, target: 3500, rewards: { keyKind: 'rare',   keys: 2, dust: 55, stars: 2 } },
+        { idx: 0, pct: 0.10, target: 1050,  rewards: { keyKind: 'common',    keys: 1, dust: 15,  stars: 0 } },
+        { idx: 1, pct: 0.22, target: 2275,  rewards: { keyKind: 'rare',      keys: 1, dust: 30,  stars: 1 } },
+        { idx: 2, pct: 0.33, target: 3500,  rewards: { keyKind: 'rare',      keys: 2, dust: 55,  stars: 2 } },
+        { idx: 3, pct: 0.50, target: 5250,  rewards: { keyKind: 'rare',      keys: 3, dust: 85,  stars: 3 } },
+        { idx: 4, pct: 0.71, target: 7500,  rewards: { keyKind: 'legendary', keys: 1, dust: 130, stars: 5 } },
+        { idx: 5, pct: 1.00, target: 10500, rewards: { keyKind: 'legendary', keys: 2, dust: 195, stars: 8 } },
       ],
     },
     bronze: {
@@ -407,11 +594,14 @@
       name: 'Bronze Crew Contract',
       solo: false,
       maxPlayers: COOP_MAX_PLAYERS,
-      goal: 10000,
+      goal: 30000,
       milestones: [
-        { idx: 0, pct: 0.30, target: 3000,  rewards: { keyKind: 'common', keys: 1, dust: 25, stars: 0 } },
-        { idx: 1, pct: 0.65, target: 6500,  rewards: { keyKind: 'rare',   keys: 1, dust: 50, stars: 1 } },
-        { idx: 2, pct: 1.00, target: 10000, rewards: { keyKind: 'legendary', keys: 1, dust: 90, stars: 3 } },
+        { idx: 0, pct: 0.10, target: 3000,  rewards: { keyKind: 'common',    keys: 1, dust: 25,  stars: 0 } },
+        { idx: 1, pct: 0.22, target: 6500,  rewards: { keyKind: 'rare',      keys: 1, dust: 50,  stars: 1 } },
+        { idx: 2, pct: 0.33, target: 10000, rewards: { keyKind: 'legendary', keys: 1, dust: 90,  stars: 3 } },
+        { idx: 3, pct: 0.50, target: 15000, rewards: { keyKind: 'rare',      keys: 3, dust: 140, stars: 5 } },
+        { idx: 4, pct: 0.73, target: 22000, rewards: { keyKind: 'legendary', keys: 2, dust: 210, stars: 8 } },
+        { idx: 5, pct: 1.00, target: 30000, rewards: { keyKind: 'legendary', keys: 3, dust: 310, stars: 12 } },
       ],
     },
     silver: {
@@ -419,11 +609,14 @@
       name: 'Silver Crew Contract',
       solo: false,
       maxPlayers: COOP_MAX_PLAYERS,
-      goal: 40000,
+      goal: 120000,
       milestones: [
-        { idx: 0, pct: 0.30, target: 12000, rewards: { keyKind: 'common', keys: 2, dust: 45,  stars: 1 } },
-        { idx: 1, pct: 0.65, target: 26000, rewards: { keyKind: 'rare',   keys: 2, dust: 95,  stars: 2 } },
-        { idx: 2, pct: 1.00, target: 40000, rewards: { keyKind: 'legendary', keys: 2, dust: 160, stars: 5 } },
+        { idx: 0, pct: 0.10, target: 12000,  rewards: { keyKind: 'common',    keys: 2, dust: 45,  stars: 1 } },
+        { idx: 1, pct: 0.22, target: 26000,  rewards: { keyKind: 'rare',      keys: 2, dust: 95,  stars: 2 } },
+        { idx: 2, pct: 0.33, target: 40000,  rewards: { keyKind: 'legendary', keys: 2, dust: 160, stars: 5 } },
+        { idx: 3, pct: 0.50, target: 60000,  rewards: { keyKind: 'rare',      keys: 4, dust: 245, stars: 8 } },
+        { idx: 4, pct: 0.73, target: 88000,  rewards: { keyKind: 'legendary', keys: 3, dust: 360, stars: 13 } },
+        { idx: 5, pct: 1.00, target: 120000, rewards: { keyKind: 'legendary', keys: 4, dust: 520, stars: 19 } },
       ],
     },
     gold: {
@@ -431,11 +624,14 @@
       name: 'Gold Crew Contract',
       solo: false,
       maxPlayers: COOP_MAX_PLAYERS,
-      goal: 150000,
+      goal: 450000,
       milestones: [
-        { idx: 0, pct: 0.30, target: 45000,  rewards: { keyKind: 'rare',   keys: 2, dust: 80,  stars: 2 } },
-        { idx: 1, pct: 0.65, target: 97500,  rewards: { keyKind: 'legendary', keys: 2, dust: 160, stars: 4 } },
-        { idx: 2, pct: 1.00, target: 150000, rewards: { keyKind: 'mythic', keys: 1, dust: 280, stars: 8 } },
+        { idx: 0, pct: 0.10, target: 45000,  rewards: { keyKind: 'rare',      keys: 2, dust: 80,  stars: 2 } },
+        { idx: 1, pct: 0.22, target: 97500,  rewards: { keyKind: 'legendary', keys: 2, dust: 160, stars: 4 } },
+        { idx: 2, pct: 0.33, target: 150000, rewards: { keyKind: 'mythic',    keys: 1, dust: 280, stars: 8 } },
+        { idx: 3, pct: 0.50, target: 225000, rewards: { keyKind: 'legendary', keys: 3, dust: 420, stars: 13 } },
+        { idx: 4, pct: 0.73, target: 330000, rewards: { keyKind: 'legendary', keys: 4, dust: 620, stars: 20 } },
+        { idx: 5, pct: 1.00, target: 450000, rewards: { keyKind: 'legendary', keys: 6, dust: 900, stars: 30 } },
       ],
     },
   };

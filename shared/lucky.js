@@ -11,7 +11,7 @@
   const SURGE_DURATION_MS = 3 * 60 * 1000;
   const SURGE_MULT = 2;
 
-  // Active-Play Session Drops: 3 escalating in-session gifts (reset each UTC day)
+  // Active-Play Session Drops: 6 escalating in-session gifts (reset each UTC day)
   const SESSION_DROPS = [
     {
       tier: 1,
@@ -43,13 +43,43 @@
       keyCount: 1,
       desc: '+3 🎰 Spin Tokens + 250 ✨ Dust + 1 💎 Rare Key',
     },
+    {
+      tier: 4,
+      delayMs: 60 * 60 * 1000, // 60 min active
+      label: '60m Active Gift',
+      tokens: 4,
+      dust: 400,
+      key: 'rare',
+      keyCount: 1,
+      desc: '+4 🎰 Spin Tokens + 400 ✨ Dust + 1 💎 Rare Key',
+    },
+    {
+      tier: 5,
+      delayMs: 90 * 60 * 1000, // 90 min active
+      label: '90m Active Gift',
+      tokens: 5,
+      dust: 600,
+      key: 'rare',
+      keyCount: 2,
+      desc: '+5 🎰 Spin Tokens + 600 ✨ Dust + 2 💎 Rare Keys',
+    },
+    {
+      tier: 6,
+      delayMs: 120 * 60 * 1000, // 120 min active
+      label: '120m Active Gift',
+      tokens: 6,
+      dust: 1000,
+      key: 'legendary',
+      keyCount: 1,
+      desc: '+6 🎰 Spin Tokens + 1,000 ✨ Dust + 1 🏆 Legendary Key',
+    },
   ];
 
   const SLICES = [
     {
       id: 'cash_small',
       name: '💵 Quick Cash',
-      weight: 25,
+      weight: 18,
       color: '#4ade80',
       rarity: 'common',
       desc: '30 s tower income',
@@ -58,7 +88,7 @@
     {
       id: 'cash_big',
       name: '💰 Cash Rain',
-      weight: 18,
+      weight: 14,
       color: '#22c55e',
       rarity: 'common',
       desc: '90 s tower income',
@@ -67,7 +97,7 @@
     {
       id: 'fever_full',
       name: '🔥 Instant Hyper-Fever',
-      weight: 16,
+      weight: 12,
       color: '#f97316',
       rarity: 'uncommon',
       desc: 'Fills Fever to 100%',
@@ -76,7 +106,7 @@
     {
       id: 'key_common',
       name: '📦 Crate Key',
-      weight: 14,
+      weight: 11,
       color: '#38bdf8',
       rarity: 'uncommon',
       desc: '+1 Common Crate Key',
@@ -85,7 +115,7 @@
     {
       id: 'surge_2x',
       name: '⚡ 3-Min ×2 Surge',
-      weight: 11,
+      weight: 9,
       color: '#eab308',
       rarity: 'rare',
       desc: '3 min ×2 boost',
@@ -103,11 +133,47 @@
     {
       id: 'key_rare',
       name: '💎 Rare Crate Key',
-      weight: 5,
+      weight: 6,
       color: '#818cf8',
       rarity: 'epic',
       desc: '+1 Rare Crate Key',
       reward: { type: 'key', key: 'rare', count: 1 },
+    },
+    {
+      id: 'dust_mega',
+      name: '✨ Mega Dust +350',
+      weight: 6,
+      color: '#a855f7',
+      rarity: 'epic',
+      desc: '+350 Dust',
+      reward: { type: 'dust', amount: 350 },
+    },
+    {
+      id: 'surge_mega',
+      name: '⚡ 5-Min ×3 Overdrive',
+      weight: 5,
+      color: '#f59e0b',
+      rarity: 'epic',
+      desc: '5 min ×3 boost',
+      reward: { type: 'surge', durationMs: 5 * 60 * 1000, mult: 3 },
+    },
+    {
+      id: 'stars_pack',
+      name: '⭐ Prestige Stars +3',
+      weight: 5,
+      color: '#fde047',
+      rarity: 'epic',
+      desc: '+3 Prestige Stars',
+      reward: { type: 'stars', amount: 3 },
+    },
+    {
+      id: 'key_legendary',
+      name: '🏆 Legendary Crate Key',
+      weight: 3,
+      color: '#ec4899',
+      rarity: 'legendary',
+      desc: '+1 Legendary Crate Key',
+      reward: { type: 'key', key: 'legendary', count: 1 },
     },
     {
       id: 'jackpot',

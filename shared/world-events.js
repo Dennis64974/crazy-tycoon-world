@@ -20,7 +20,7 @@
     conveyorCostMult: 1,
   });
 
-  // ---------------- 4 Rotating Server-Wide Hype Events ----------------
+  // ---------------- 8 Rotating Server-Wide Hype Events ----------------
   const LIST = Object.freeze([
     Object.freeze({
       id: 'meteor_shower',
@@ -78,6 +78,66 @@
         incomeMult: 2.0,
         xpMult: 2,
         mutLuckMult: 1,
+        robotRareMult: 1,
+        conveyorCostMult: 1,
+      }),
+    }),
+    Object.freeze({
+      id: 'magma_surge',
+      name: '🌋 Magma Surge',
+      icon: '🌋',
+      color: '#ef4444',
+      shortDesc: '×1.75 global tower income + ×1.5 Mastery XP as molten energy supercharges every floor!',
+      collectible: false,
+      mods: Object.freeze({
+        incomeMult: 1.75,
+        xpMult: 1.5,
+        mutLuckMult: 1,
+        robotRareMult: 1,
+        conveyorCostMult: 1,
+      }),
+    }),
+    Object.freeze({
+      id: 'turbo_fever',
+      name: '⚡ Turbo Fever Hour',
+      icon: '⚡',
+      color: '#22d3ee',
+      shortDesc: '×1.6 global tower income + ×2.0 Mastery XP across the entire server!',
+      collectible: false,
+      mods: Object.freeze({
+        incomeMult: 1.6,
+        xpMult: 2.0,
+        mutLuckMult: 1,
+        robotRareMult: 1,
+        conveyorCostMult: 1,
+      }),
+    }),
+    Object.freeze({
+      id: 'crate_rain',
+      name: '🎁 Crate Key Rain',
+      icon: '🎁',
+      color: '#a855f7',
+      shortDesc: '×1.35 global income + collectible Key Caches in the Capital Hub every 12s for bonus cash, Dust & Keys!',
+      collectible: true,
+      mods: Object.freeze({
+        incomeMult: 1.35,
+        xpMult: 1,
+        mutLuckMult: 1,
+        robotRareMult: 1,
+        conveyorCostMult: 1,
+      }),
+    }),
+    Object.freeze({
+      id: 'cosmic_overdrive',
+      name: '🌌 Cosmic Overdrive',
+      icon: '🌌',
+      color: '#f472b6',
+      shortDesc: '×2.25 global tower income + ×2.0 Mastery XP + ×2.0 ore mutation luck for everyone!',
+      collectible: false,
+      mods: Object.freeze({
+        incomeMult: 2.25,
+        xpMult: 2.0,
+        mutLuckMult: 2.0,
         robotRareMult: 1,
         conveyorCostMult: 1,
       }),
@@ -166,9 +226,11 @@
   function collectReward(eventId, incomeRate) {
     const rate = (typeof incomeRate === 'number' && Number.isFinite(incomeRate) && incomeRate > 0) ? incomeRate : 0;
     const isMeteor = eventId === 'meteor_shower';
-    const baseCash = isMeteor ? 400 : 250;
-    const cash = Math.max(baseCash, Math.round(rate * (isMeteor ? 18 : 12)));
-    const dust = isMeteor ? 20 : 12;
+    const isCrateRain = eventId === 'crate_rain';
+    const baseCash = isMeteor ? 400 : (isCrateRain ? 350 : 250);
+    const cash = Math.max(baseCash, Math.round(rate * (isMeteor ? 18 : (isCrateRain ? 15 : 12))));
+    const dust = isMeteor ? 20 : (isCrateRain ? 25 : 12);
+    if (isCrateRain) return { cash, dust, keys: { common: 1 } };
     return { cash, dust };
   }
 

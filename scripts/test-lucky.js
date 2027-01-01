@@ -44,23 +44,28 @@ function makeHarness(opts = {}) {
 }
 
 // =========================================================================
-// 1. Constants & 8 Weighted Slices
+// 1. Constants & 12 Weighted Slices
 // =========================================================================
 assert.equal(LUCKY.FREE_SPIN_CD_MS, 15 * 60 * 1000);
 assert.equal(LUCKY.PADS_PER_TOKEN, 20);
 assert.equal(LUCKY.MAX_TOKENS, 25);
 assert.equal(LUCKY.PITY_JACKPOT_AT, 12);
-assert.equal(LUCKY.SLICES.length, 8);
+assert.equal(LUCKY.SLICES.length, 12);
 assert.equal(LUCKY.TOTAL_WEIGHT, 100);
+assert.equal(LUCKY.JACKPOT_INDEX, 11);
 
 const expectedSlices = [
-  ['cash_small', '💵 Quick Cash', 25, '#4ade80'],
-  ['cash_big', '💰 Cash Rain', 18, '#22c55e'],
-  ['fever_full', '🔥 Instant Hyper-Fever', 16, '#f97316'],
-  ['key_common', '📦 Crate Key', 14, '#38bdf8'],
-  ['surge_2x', '⚡ 3-Min ×2 Surge', 11, '#eab308'],
+  ['cash_small', '💵 Quick Cash', 18, '#4ade80'],
+  ['cash_big', '💰 Cash Rain', 14, '#22c55e'],
+  ['fever_full', '🔥 Instant Hyper-Fever', 12, '#f97316'],
+  ['key_common', '📦 Crate Key', 11, '#38bdf8'],
+  ['surge_2x', '⚡ 3-Min ×2 Surge', 9, '#eab308'],
   ['dust_pack', '✨ Cosmetic Dust +150', 8, '#c084fc'],
-  ['key_rare', '💎 Rare Crate Key', 5, '#818cf8'],
+  ['key_rare', '💎 Rare Crate Key', 6, '#818cf8'],
+  ['dust_mega', '✨ Mega Dust +350', 6, '#a855f7'],
+  ['surge_mega', '⚡ 5-Min ×3 Overdrive', 5, '#f59e0b'],
+  ['stars_pack', '⭐ Prestige Stars +3', 5, '#fde047'],
+  ['key_legendary', '🏆 Legendary Crate Key', 3, '#ec4899'],
   ['jackpot', '👑 MEGA JACKPOT', 3, '#facc15'],
 ];
 expectedSlices.forEach(([id, name, weight, color], idx) => {
@@ -105,7 +110,7 @@ expectedSlices.forEach(([id, name, weight, color], idx) => {
 
   const forced = LUCKY.rollSlice(() => 0, 12);
   assert.equal(forced.slice.id, 'jackpot');
-  assert.equal(forced.sliceIndex, 7);
+  assert.equal(forced.sliceIndex, 11);
   assert.equal(forced.pityTriggered, true);
 
   // Server-side 12-spin sequence with rng always returning 0 (non-jackpot)
@@ -127,7 +132,7 @@ expectedSlices.forEach(([id, name, weight, color], idx) => {
   const spin12 = h.lucky.handlers.luckySpin(s);
   assert.ok(spin12);
   assert.equal(spin12.slice.id, 'jackpot');
-  assert.equal(spin12.sliceIndex, 7);
+  assert.equal(spin12.sliceIndex, 11);
   assert.equal(spin12.pityTriggered, true);
   assert.equal(s.p.lucky.pity, 0);
   assert.equal(s.p.lucky.jackpots, 1);
@@ -167,7 +172,7 @@ expectedSlices.forEach(([id, name, weight, color], idx) => {
   assert.equal(snap0.freeSpinInMs, 0);
   assert.equal(snap0.pity, 0);
   assert.equal(snap0.totalSpins, 0);
-  assert.equal(snap0.slices.length, 8);
+  assert.equal(snap0.slices.length, 12);
 
   // 1st spin uses free spin
   const r1 = h.lucky.handlers.luckySpin(s);
@@ -248,15 +253,15 @@ expectedSlices.forEach(([id, name, weight, color], idx) => {
 }
 
 // =========================================================================
-// 6. All 8 Slice Default Rewards + Custom ctx.applyReward Hook
+// 6. All 12 Slice Rewards + Custom ctx.applyReward Hook
 // =========================================================================
 {
-  // Test each slice via targeted rng values (cumulative weights: 25, 43, 59, 73, 84, 92, 97, 100)
-  const midpoints = [0.10, 0.30, 0.50, 0.65, 0.78, 0.88, 0.94, 0.985];
+  // Test each slice via targeted rng values (cumulative weights: 18, 32, 44, 55, 64, 72, 78, 84, 89, 94, 97, 100)
+  const midpoints = [0.09, 0.25, 0.38, 0.49, 0.59, 0.68, 0.75, 0.81, 0.865, 0.915, 0.955, 0.985];
   const h = makeHarness({ getIncome: () => 50 });
-  const s = { p: { id: 'p_rewards', cash: 0, dust: 0, stars: 0, keys: { common: 0, rare: 0 }, boosts: {} } };
+  const s = { p: { id: 'p_rewards', cash: 0, dust: 0, stars: 0, keys: { common: 0, rare: 0, legendary: 0 }, boosts: {} } };
   h.lucky.ensure(s.p);
-  s.p.lucky.tokens = 20;
+  s.p.lucky.tokens = 25;
 
   // cash_small (30 * 50 = 1500)
   h.setRng(() => midpoints[0]);
@@ -293,8 +298,32 @@ expectedSlices.forEach(([id, name, weight, color], idx) => {
   assert.equal(h.lucky.handlers.luckySpin(s).slice.id, 'key_rare');
   assert.equal(s.p.keys.rare, 1);
 
-  // jackpot (+300*50=15000 cash, +2 rare keys, +300 dust, +5 stars)
+  // dust_mega (new slice #8)
   h.setRng(() => midpoints[7]);
+  const rDustMega = h.lucky.handlers.luckySpin(s);
+  assert.equal(rDustMega.slice.id, 'dust_mega');
+  assert.deepEqual(rDustMega.slice.reward, { type: 'dust', amount: 350 });
+
+  // surge_mega (new slice #9)
+  h.setRng(() => midpoints[8]);
+  const rSurgeMega = h.lucky.handlers.luckySpin(s);
+  assert.equal(rSurgeMega.slice.id, 'surge_mega');
+  assert.deepEqual(rSurgeMega.slice.reward, { type: 'surge', durationMs: 5 * 60 * 1000, mult: 3 });
+
+  // stars_pack (new slice #10)
+  h.setRng(() => midpoints[9]);
+  const rStarsPack = h.lucky.handlers.luckySpin(s);
+  assert.equal(rStarsPack.slice.id, 'stars_pack');
+  assert.deepEqual(rStarsPack.slice.reward, { type: 'stars', amount: 3 });
+
+  // key_legendary (new slice #11)
+  h.setRng(() => midpoints[10]);
+  const rKeyLeg = h.lucky.handlers.luckySpin(s);
+  assert.equal(rKeyLeg.slice.id, 'key_legendary');
+  assert.deepEqual(rKeyLeg.slice.reward, { type: 'key', key: 'legendary', count: 1 });
+
+  // jackpot (+300*50=15000 cash, +2 rare keys, +300 dust, +5 stars)
+  h.setRng(() => midpoints[11]);
   assert.equal(h.lucky.handlers.luckySpin(s).slice.id, 'jackpot');
   assert.equal(s.p.cash, 21000);
   assert.equal(s.p.keys.rare, 3);
@@ -304,18 +333,18 @@ expectedSlices.forEach(([id, name, weight, color], idx) => {
   // Custom ctx.applyReward hook
   let customCalled = null;
   const hCustom = makeHarness({
-    rng: () => midpoints[5],
+    rng: () => midpoints[10],
     applyReward: (sess, slice) => {
       customCalled = slice.id;
       sess.p.customAwarded = true;
-      return { rewardText: 'Custom Dust Bonus!' };
+      return { rewardText: 'Custom Legendary Key Bonus!' };
     },
   });
   const sc = { p: { id: 'p_custom' } };
   const rc = hCustom.lucky.handlers.luckySpin(sc);
-  assert.equal(customCalled, 'dust_pack');
+  assert.equal(customCalled, 'key_legendary');
   assert.equal(sc.p.customAwarded, true);
-  assert.equal(rc.rewardText, 'Custom Dust Bonus!');
+  assert.equal(rc.rewardText, 'Custom Legendary Key Bonus!');
 }
 
 // =========================================================================
@@ -360,13 +389,16 @@ expectedSlices.forEach(([id, name, weight, color], idx) => {
 }
 
 // =========================================================================
-// 8. Active-Play Session Drops (Tiers 1-3, Time Gating, Anti-Double-Claim, UTC Reset & Old-Save)
+// 8. Active-Play Session Drops (Tiers 1-6, Time Gating, Anti-Double-Claim, UTC Reset & Old-Save)
 // =========================================================================
 {
-  assert.equal(LUCKY.SESSION_DROPS.length, 3);
+  assert.equal(LUCKY.SESSION_DROPS.length, 6);
   assert.equal(LUCKY.SESSION_DROPS[0].delayMs, 5 * 60 * 1000);
   assert.equal(LUCKY.SESSION_DROPS[1].delayMs, 15 * 60 * 1000);
   assert.equal(LUCKY.SESSION_DROPS[2].delayMs, 30 * 60 * 1000);
+  assert.equal(LUCKY.SESSION_DROPS[3].delayMs, 60 * 60 * 1000);
+  assert.equal(LUCKY.SESSION_DROPS[4].delayMs, 90 * 60 * 1000);
+  assert.equal(LUCKY.SESSION_DROPS[5].delayMs, 120 * 60 * 1000);
 
   // Start at 2026-06-15T10:00:00Z
   const startAt = Date.UTC(2026, 5, 15, 10, 0, 0);
@@ -378,7 +410,7 @@ expectedSlices.forEach(([id, name, weight, color], idx) => {
   assert.equal(st0.sessionTier, 0);
   assert.equal(st0.sessionClaimable, false);
   assert.equal(st0.sessionNextMs, 5 * 60 * 1000);
-  assert.equal(st0.sessionDrops.length, 3);
+  assert.equal(st0.sessionDrops.length, 6);
 
   // Too early (at 4m 59s) -> rejected
   h.advance(5 * 60 * 1000 - 1000);
@@ -435,17 +467,53 @@ expectedSlices.forEach(([id, name, weight, color], idx) => {
   assert.equal(c3.claimedTier, 3);
   assert.equal(c3.sessionTier, 3);
   assert.equal(c3.sessionClaimable, false);
-  assert.equal(c3.sessionNextMs, 0);
+  assert.equal(c3.sessionNextMs, 30 * 60 * 1000);
   assert.equal(s.p.lucky.tokens, 6);
   assert.equal(s.p.dust, 400);
   assert.equal(s.p.keys.rare, 1);
 
-  // Anti-double-claim after all 3 claimed
+  // Tier 4 ready at 60m total (+30m more): +4 Tokens, +400 Dust, +1 Rare Key
+  h.advance(30 * 60 * 1000);
+  const c4 = h.lucky.handlers.luckyClaimSession(s);
+  assert.ok(c4);
+  assert.equal(c4.claimedTier, 4);
+  assert.equal(c4.sessionTier, 4);
+  assert.equal(c4.sessionClaimable, false);
+  assert.equal(c4.sessionNextMs, 30 * 60 * 1000);
+  assert.equal(s.p.lucky.tokens, 10);
+  assert.equal(s.p.dust, 800);
+  assert.equal(s.p.keys.rare, 2);
+
+  // Tier 5 ready at 90m total (+30m more): +5 Tokens, +600 Dust, +2 Rare Keys
+  h.advance(30 * 60 * 1000);
+  const c5 = h.lucky.handlers.luckyClaimSession(s);
+  assert.ok(c5);
+  assert.equal(c5.claimedTier, 5);
+  assert.equal(c5.sessionTier, 5);
+  assert.equal(c5.sessionClaimable, false);
+  assert.equal(c5.sessionNextMs, 30 * 60 * 1000);
+  assert.equal(s.p.lucky.tokens, 15);
+  assert.equal(s.p.dust, 1400);
+  assert.equal(s.p.keys.rare, 4);
+
+  // Tier 6 ready at 120m total (+30m more): +6 Tokens, +1000 Dust, +1 Legendary Key
+  h.advance(30 * 60 * 1000);
+  const c6 = h.lucky.handlers.luckyClaimSession(s);
+  assert.ok(c6);
+  assert.equal(c6.claimedTier, 6);
+  assert.equal(c6.sessionTier, 6);
+  assert.equal(c6.sessionClaimable, false);
+  assert.equal(c6.sessionNextMs, 0);
+  assert.equal(s.p.lucky.tokens, 21);
+  assert.equal(s.p.dust, 2400);
+  assert.equal(s.p.keys.legendary, 1);
+
+  // Anti-double-claim after all 6 claimed
   h.advance(60 * 60 * 1000);
   assert.equal(h.lucky.handlers.luckyClaimSession(s), null);
   assert.equal(h.errors.length, 4);
-  assert.equal(s.p.lucky.tokens, 6);
-  assert.equal(s.p.dust, 400);
+  assert.equal(s.p.lucky.tokens, 21);
+  assert.equal(s.p.dust, 2400);
 
   // Next UTC day rollover resets sessionTier to 0 and restarts timer
   h.setNow(Date.UTC(2026, 5, 16, 0, 5, 0));
@@ -458,8 +526,8 @@ expectedSlices.forEach(([id, name, weight, color], idx) => {
   const cNextDay1 = h.lucky.handlers.luckyClaimSession(s);
   assert.ok(cNextDay1);
   assert.equal(cNextDay1.claimedTier, 1);
-  assert.equal(s.p.lucky.tokens, 7);
-  assert.equal(s.p.dust, 450);
+  assert.equal(s.p.lucky.tokens, 22);
+  assert.equal(s.p.dust, 2450);
 
   // Old-save compatibility: existing p.lucky object missing session fields + corrupted session fields
   const oldSave = {
@@ -497,7 +565,7 @@ expectedSlices.forEach(([id, name, weight, color], idx) => {
   };
   const lCorrupt = h.lucky.ensure(corruptSave);
   assert.equal(lCorrupt.sessionStartAt, 0);
-  assert.equal(lCorrupt.sessionTierClaimed, 3);
+  assert.equal(lCorrupt.sessionTierClaimed, 6);
   assert.equal(lCorrupt.sessionDay, '');
 }
 

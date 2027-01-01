@@ -2,9 +2,9 @@
 // 🏆 Automated unit + mock-server tests for Account Mastery Level & Next-Unlock Tracker.
 // Covers:
 //   - Smooth infinite XP curve (xpForLevel) & XP_ACTIONS table
-//   - Permanent global income boost (masteryMult, +3%/lv, capped <= 4.0)
+//   - Permanent global income boost (masteryMult, +3%/lv, capped <= 5.0)
 //   - Multi-level-up handling, leftover XP, and masteryState emission
-//   - Milestone Titles & Rewards (Lv 5, 10, 15, 20, 30, 50, 75, 100) + equip/unequip validation
+//   - Milestone Titles & Rewards (16 titles up to Lv 200) + equip/unequip validation
 //   - masteryClaim batch rewards (Dust, Keys, Spin Tokens, Stars) & strict anti-double-claim
 //   - nextUnlockGoal(snap) across mastery, floors, robots, spin tokens, prestige, and empty snapshots
 //   - Old-save compatibility & corrupted-save sanitization
@@ -88,19 +88,22 @@ check('xpForLevel matches Math.round(100 * Math.pow(lv, 1.45)) and scales infini
   assert.strictEqual(MASTERY.xpForLevel(null), 100);
 });
 
-check('masteryMult gives +3%/lv and is strictly capped at <= 4.0', () => {
+check('masteryMult gives +3%/lv and is strictly capped at <= 5.0', () => {
+  assert.strictEqual(MASTERY.MULT_CAP, 5.0);
   assert.strictEqual(MASTERY.masteryMult(1), 1);
   assert.strictEqual(MASTERY.masteryMult(2), 1.03);
   assert.strictEqual(MASTERY.masteryMult(10), 1.27);
   assert.strictEqual(MASTERY.masteryMult(50), 2.47);
   assert.strictEqual(MASTERY.masteryMult(100), 3.97);
   assert.strictEqual(MASTERY.masteryMult(101), 4);
-  assert.strictEqual(MASTERY.masteryMult(150), 4);
-  assert.strictEqual(MASTERY.masteryMult(9999), 4);
+  assert.strictEqual(MASTERY.masteryMult(134), 4.99);
+  assert.strictEqual(MASTERY.masteryMult(135), 5);
+  assert.strictEqual(MASTERY.masteryMult(200), 5);
+  assert.strictEqual(MASTERY.masteryMult(9999), 5);
 
-  for (let lv = 1; lv <= 200; lv++) {
+  for (let lv = 1; lv <= 250; lv++) {
     const mult = MASTERY.masteryMult(lv);
-    assert.ok(mult >= 1 && mult <= 4.0, `Lv ${lv} mult ${mult} out of [1, 4.0]`);
+    assert.ok(mult >= 1 && mult <= 5.0, `Lv ${lv} mult ${mult} out of [1, 5.0]`);
   }
 });
 
@@ -122,28 +125,42 @@ check('XP_ACTIONS contains all 12 expected sources with exact values', () => {
   assert.deepStrictEqual(MASTERY.XP_ACTIONS, expected);
 });
 
-check('MILESTONES includes all 8 named titles with Dust, Keys, Spin Tokens, and Stars', () => {
+check('MILESTONES includes all 16 named titles up to Lv 200 with Dust, Keys, Spin Tokens, and Stars', () => {
   const expected = [
     [5,   '⚙️ Tinkerer'],
     [10,  '🏭 Foreman'],
     [15,  '⚡ Magnate'],
     [20,  '💎 Mogul'],
+    [25,  '🏗️ Industrialist'],
     [30,  '👑 Tycoon Lord'],
+    [40,  '🚀 Venture Baron'],
     [50,  '🌌 Cosmic Architect'],
+    [60,  '💠 Quantum Sovereign'],
     [75,  '🔥 Mythic Overlord'],
+    [85,  '⚡ Apex Titan'],
     [100, '✨ Eternal Legend'],
+    [125, '🌠 Starforged'],
+    [150, '🔥 Ascendant Emperor'],
+    [175, '👁️ Omniscient Mogul'],
+    [200, '🌟 Infinite Sovereign'],
   ];
   assert.strictEqual(MASTERY.MILESTONES.length, expected.length);
   for (let i = 0; i < expected.length; i++) {
     const [lv, title] = expected[i];
+    assert.strictEqual(MASTERY.MILESTONES[i].lv, lv, `Milestone index ${i} should be Lv ${lv}`);
     const ms = MASTERY.milestoneByLevel(lv);
     assert.ok(ms, `Missing milestone at Lv ${lv}`);
     assert.strictEqual(ms.title, title);
+    assert.strictEqual(MASTERY.milestoneByTitle(title), ms);
+    assert.strictEqual(MASTERY.milestoneByTitle(ms.id), ms);
     assert.ok(ms.dust > 0, `Lv ${lv} should award dust`);
     assert.ok(Object.keys(ms.keys).length > 0, `Lv ${lv} should award keys`);
     assert.ok(ms.spinTokens > 0, `Lv ${lv} should award spinTokens`);
     assert.ok(ms.stars > 0, `Lv ${lv} should award stars`);
   }
+  assert.strictEqual(MASTERY.nextMilestoneAfter(100).lv, 125);
+  assert.strictEqual(MASTERY.nextMilestoneAfter(175).lv, 200);
+  assert.strictEqual(MASTERY.nextMilestoneAfter(200), null);
 });
 
 console.log('=== 2. Server grantXp, Multi-Level-Up & multFor ===');

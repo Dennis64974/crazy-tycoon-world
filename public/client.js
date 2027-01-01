@@ -3408,7 +3408,7 @@ function enterMineView(on) {
 // =====================================================================
 const BSM_ORIGIN = new THREE.Vector3(4000, 0, -4000); let BW = G.BSM.W, BD = G.BSM.D;   /* the current room's size (rooms differ) */
 const bsmRoot = new THREE.Group(); bsmRoot.position.copy(BSM_ORIGIN); bsmRoot.visible = false; scene.add(bsmRoot);
-const BSM = { ents: new Map(), drops: new Map(), pu: {}, combo: 0, comboLeft: 0, comboMax: 1, nextIn: 0, chain: true, bolts: [], boltAt: 0, hp: 100, max: 100, x: BW / 2, y: G.BSM.spawn[1], depth: 1, clear: false, lastShot: 0, recoil: 0, hurt: 0, shake: 0, flash: 0, parts: [], tracers: [], gunId: null, banner: null, killed: new Set(), obs: [], mod: null, lay: 0, ads: 0, rec: 0, swX: 0, swY: 0, sx: 0, sy: 0, swap: 0, decals: [], boom: 0, augEffects: null, strikeReady: false, strikeCd: 0, strikeCdAt: 0, turret: null, turretPos: null, turretAim: 0, turretFlash: 0 };
+const BSM = { ents: new Map(), drops: new Map(), pu: {}, combo: 0, comboLeft: 0, comboMax: 1, nextIn: 0, chain: true, bolts: [], boltAt: 0, hp: 100, max: 100, x: BW / 2, y: G.BSM.spawn[1], depth: 1, clear: false, lastShot: 0, recoil: 0, recZ: 0, recVZ: 0, recP: 0, recVP: 0, recR: 0, recVR: 0, sprint: 0, reloadT: 0, pumpT: 0, hurt: 0, shake: 0, flash: 0, parts: [], tracers: [], gunId: null, banner: null, killed: new Set(), obs: [], mod: null, lay: 0, ads: 0, rec: 0, swX: 0, swY: 0, sx: 0, sy: 0, swap: 0, decals: [], boom: 0, augEffects: null, strikeReady: false, strikeCd: 0, strikeCdAt: 0, turret: null, turretPos: null, turretAim: 0, turretFlash: 0 };
 const bsmTheme = (d) => G.bsmZone(d);   /* Basement 2.0: the zone (shared/game.js BSM_ZONES) sets the look */
 const FOG_BSM = new THREE.Fog(0x1a1410, 22, 62);
 const BK = makeBsmKit({ std, glow, box, cyl });   /* public/bsm-models.js */
@@ -3720,7 +3720,7 @@ function bsmGallery(on = true) {
 }
 function bsmPose(yaw, look, high) { S.cam.yaw = yaw; S.cam.look = look; BSM.camOv = high ? [BW / 2, Math.min(4.35, high), BD - 0.7, -Math.atan2(Math.min(4.35, high) - 0.5, BD / 2 - 0.7), 0] : null; }
 // first-person guns
-const fpGun = new THREE.Group(); fpGun.visible = false; fpGun.scale.setScalar(0.42); vmCam.add(fpGun);   /* drawn by the viewmodel pass */
+const fpGun = new THREE.Group(); fpGun.visible = false; fpGun.scale.setScalar(0.56); vmCam.add(fpGun);   /* drawn by the viewmodel pass */
 const flareTex = canvasTex(128, 128, (g2, w, h) => { g2.translate(64, 64); const gr = g2.createRadialGradient(0, 0, 0, 0, 0, 60); gr.addColorStop(0, 'rgba(255,255,240,1)'); gr.addColorStop(0.25, 'rgba(255,210,120,.85)'); gr.addColorStop(1, 'rgba(255,120,30,0)'); g2.fillStyle = gr;
   for (let i = 0; i < 6; i++) { g2.rotate(Math.PI / 3); g2.beginPath(); g2.moveTo(0, -9); g2.lineTo(i % 2 ? 40 : 62, 0); g2.lineTo(0, 9); g2.fill(); } g2.beginPath(); g2.arc(0, 0, 22, 0, 7); g2.fill(); });
 const flareMat = new THREE.MeshBasicMaterial({ map: flareTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffffff });
@@ -3735,7 +3735,7 @@ function rboxGeo(w, h, d, r = 0.012) {
   const geo = new THREE.ExtrudeGeometry(S0, { depth: Math.max(0.001, d - 2 * bv), bevelEnabled: true, bevelSize: bv, bevelThickness: bv, bevelSegments: 2, curveSegments: 5 }); geo.center(); geo.computeVertexNormals(); return geo;
 }
 function gunMat(color, o = {}) { return new THREE.MeshPhysicalMaterial({ color, metalness: o.metal ?? 0.85, roughness: o.rough ?? 0.3, clearcoat: o.cc ?? 0.5, clearcoatRoughness: 0.25, emissive: o.em || 0x000000, emissiveIntensity: o.ei ?? 1 }); }
-const BLASTER_OF = { pistol: 'a', smg: 'n', shotgun: 'o', rifle: 'h', plasma: 'p', rail: 'd', minigun: 'q', flamer: 'c', frost: 'i', swarm: 'k', saw: 'b', voidray: 'r' }, BLASTER_LEN = { pistol: 0.42, smg: 0.46, shotgun: 0.44, rifle: 0.54, plasma: 0.56, rail: 0.66, minigun: 0.52, flamer: 0.48, frost: 0.5, swarm: 0.5, saw: 0.46, voidray: 0.54 }, BLASTERS = {};
+const BLASTER_OF = { pistol: 'a', smg: 'n', shotgun: 'o', rifle: 'h', plasma: 'p', rail: 'd', minigun: 'q', flamer: 'c', frost: 'i', swarm: 'k', saw: 'b', voidray: 'r' }, BLASTER_LEN = { pistol: 0.42, smg: 0.46, shotgun: 0.44, rifle: 0.54, plasma: 0.56, rail: 0.66, minigun: 0.52, flamer: 0.48, frost: 0.5, swarm: 0.5, saw: 0.46, voidray: 0.54 }, BLASTER_SCALE = { pistol: 1.08, smg: 0.96, shotgun: 0.94, rifle: 0.92, plasma: 0.94, rail: 0.92, minigun: 0.92, flamer: 0.94, frost: 0.94, swarm: 0.94, saw: 0.94, voidray: 0.94 }, SIGHT_Y = { pistol: 0.072, smg: 0.084, shotgun: 0.068, rifle: 0.090, plasma: 0.068, rail: 0.110, minigun: 0.136, flamer: 0.060, frost: 0.060, swarm: 0.112, saw: 0.064, voidray: 0.060 }, BLASTERS = {};
 let _blastersLoaded = false;
 function ensureBlasters() {
   if (_blastersLoaded) return;
@@ -3744,22 +3744,43 @@ function ensureBlasters() {
 }
 function buildGun(id) {
   ensureBlasters();
+  const prevId = BSM.gunId;
   for (const c of [...fpGun.children]) { fpGun.remove(c); if (c !== muzzle) disposeTree(c); }
   const Gn = G.gunDef(id, S.me && S.me.bsm) || G.GUNS[id], metal = gunMat('#2a2e35'), dark = gunMat('#16181d', { metal: 0.7, rough: 0.45 }), mid = gunMat('#5b6472', { metal: 0.8, rough: 0.28 }), acc = gunMat(Gn.color, { metal: 0.55, rough: 0.3, cc: 0.8 }),
     grip = gunMat('#1c1917', { metal: 0.1, rough: 0.85, cc: 0 }), wood = gunMat('#8a5326', { metal: 0.05, rough: 0.55, cc: 0.6 }), brass = gunMat('#c9a03c', { metal: 0.95, rough: 0.2 });
-  const gl = glow(Gn.color, 3).clone(); fpGun.userData.glow = gl; fpGun.userData.spin = null; fpGun.userData.drum = null; fpGun.userData.core = null;
+  const gl = glow(Gn.color, 3).clone(); fpGun.userData.glow = gl; fpGun.userData.spin = null; fpGun.userData.drum = null; fpGun.userData.core = null; fpGun.userData.mag = null; fpGun.userData.lhand = null; fpGun.userData.lhandBase = null; fpGun.userData.glb = false;
   const m = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, par = fpGun) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); par.add(o); return o; };
   const rb = (w, h, d, mat, x, y, z, rx, ry, rz, par, r) => m(rboxGeo(w, h, d, r), mat, x, y, z, rx, ry, rz, par);
   const tube = (r, l, mat, x, y, z, par, seg = 24) => m(new THREE.CylinderGeometry(r, r, l, seg), mat, x, y, z - l / 2, Math.PI / 2, 0, 0, par);   /* from z back to z - l */
   const ring = (r, t, mat, x, y, z, par) => m(new THREE.TorusGeometry(r, t, 10, 28), mat, x, y, z, 0, 0, 0, par);
-  const slide = new THREE.Group(); fpGun.add(slide); let len, my;
+  let slide = new THREE.Group(), len = 0.4, my = 0.03; fpGun.add(slide);
   const kb = BLASTERS[id];
-  if (kb) {   /* 🔫 Kenney Blaster Kit body (BLASTER_OF), already point down -z, scaled to the gun's length */
-    const bb = kb.userData.bb, s = (BLASTER_LEN[id] || 0.5) / (bb.max.z - bb.min.z), o = kb.clone(); o.scale.setScalar(s);
-    o.position.y = -((bb.min.y + bb.max.y) / 2) * s; fpGun.add(o); len = -bb.min.z * s; my = o.position.y + (bb.max.y - (bb.max.y - bb.min.y) * 0.3) * s;
-    if (id === 'plasma') fpGun.userData.core = m(new THREE.SphereGeometry(0.028, 20, 14), gl, 0.07, o.position.y + 0.02, -0.12);
-    if (Gn.vid || id !== 'pistol') { const sx = (bb.max.x - bb.min.x) * s / 2 + 0.004; for (const x of [-sx, sx]) m(new THREE.BoxGeometry(0.004, 0.012, len * 0.55), gl, x, o.position.y + (bb.max.y - (bb.max.y - bb.min.y) * 0.45) * s, -len * 0.45); }   /* accent strips in the gun's (or variant's) colour */
-    if (Gn.tier) { const T = G.GUN_TIERS[Gn.tier - 1]; m(new THREE.OctahedronGeometry(0.014), glow(T.color, 3.5), -((bb.max.x - bb.min.x) * s / 2 + 0.012), o.position.y + 0.01, -0.06); }   /* kill-tier gem */
+  if (kb) {   /* 🔫 Custom Blender tactical gun + gloved hands (already in meters, barrel down -z) */
+    const s = BLASTER_SCALE[id] || 0.95, o = kb.clone(); o.scale.setScalar(s);
+    fpGun.add(o); fpGun.userData.glb = true;
+    // Tint 'accent' material to the gun/variant colour while keeping glowing amber tritium sights ('_g') intact
+    const accCol = new THREE.Color(Gn.color);
+    o.traverse((n) => {
+      if (!n.isMesh || !n.material) return;
+      const mats = Array.isArray(n.material) ? n.material : [n.material];
+      for (let i = 0; i < mats.length; i++) {
+        if (mats[i].name === 'accent') {
+          const cm = mats[i].clone(); cm.color.copy(accCol).multiplyScalar(0.6); cm.emissive.copy(accCol); cm.emissiveIntensity = 2.0;
+          if (Array.isArray(n.material)) n.material[i] = cm; else n.material = cm;
+          fpGun.userData.glow = cm;
+        }
+      }
+    });
+    const sl = o.getObjectByName('slide'), dr = o.getObjectByName('drum'), sp = o.getObjectByName('spin'), mg = o.getObjectByName('mag'), lh = o.getObjectByName('lhand'), mz = o.getObjectByName('muzzle');
+    if (sl) { slide = sl; fpGun.userData.slideBaseZ = sl.position.z; }
+    if (dr) fpGun.userData.drum = dr;
+    if (sp) fpGun.userData.spin = sp;
+    if (mg) { fpGun.userData.mag = mg; fpGun.userData.magBaseY = mg.position.y; }
+    if (lh) { fpGun.userData.lhand = lh; fpGun.userData.lhandBase = lh.position.clone(); }
+    if (mz) { len = -mz.position.z * s; my = mz.position.y * s; }
+    else { const bb = kb.userData.bb; len = -bb.min.z * s; my = 0.03 * s; }
+    fpGun.userData.sightY = (SIGHT_Y[id] || 0.072) * s;
+    if (Gn.tier) { const T = G.GUN_TIERS[Gn.tier - 1]; m(new THREE.OctahedronGeometry(0.011), glow(T.color, 3.5), -0.038 * s, 0.018 * s, -0.05 * s); }   /* kill-tier gem */
   } else if (id === 'pistol') {   /* Iron Hand Revolver: long barrel with a full underlug, a six-shot cylinder that turns every shot, wooden grip */
     len = 0.46; rb(0.05, 0.085, 0.15, metal, 0, 0.004, -0.04, 0, 0, 0, fpGun, 0.014);
     const drum = new THREE.Group(); drum.position.set(0, 0.012, -0.03); fpGun.add(drum); fpGun.userData.drum = drum;
@@ -3806,16 +3827,19 @@ function buildGun(id) {
     for (let i = 0; i < 3; i++) { const ang = (i / 3) * Math.PI * 2 + Math.PI / 2; m(new THREE.ConeGeometry(0.014, 0.12, 12), mid, Math.cos(ang) * 0.05, Math.sin(ang) * 0.05, -0.6, -Math.PI / 2); }
     rb(0.07, 0.16, 0.085, grip, 0, -0.13, -0.02, 0.22, 0, 0, fpGun, 0.022); rb(0.09, 0.07, 0.16, mid, 0, -0.07, -0.3, 0, 0, 0, fpGun, 0.02); rb(0.135, 0.01, 0.3, gl, 0, -0.04, -0.14, 0, 0, 0, fpGun, 0.003); my = 0;
   }
-  // the models reach behind their grip (stocks, hammers): shift everything so the rear sits at the pivot, like a held gun
-  { const par = fpGun.parent, p0 = fpGun.position.clone(), r0 = fpGun.rotation.clone(), s0 = fpGun.scale.clone(); if (par) par.remove(fpGun);
+  // Procedural fallback models reach behind their grip; GLB tactical models already sit at natural grip pivot with sleeves trailing back
+  if (!fpGun.userData.glb) {
+    const par = fpGun.parent, p0 = fpGun.position.clone(), r0 = fpGun.rotation.clone(), s0 = fpGun.scale.clone(); if (par) par.remove(fpGun);
     fpGun.position.set(0, 0, 0); fpGun.rotation.set(0, 0, 0); fpGun.scale.setScalar(1); fpGun.updateMatrixWorld(true);
-    const bb = new THREE.Box3().setFromObject(fpGun), shift = -Math.max(0, bb.max.z); fpGun.userData.top = bb.max.y;
+    const bb = new THREE.Box3().setFromObject(fpGun), shift = -Math.max(0, bb.max.z); fpGun.userData.top = bb.max.y; fpGun.userData.sightY = bb.max.y + 0.012;
     fpGun.position.copy(p0); fpGun.rotation.copy(r0); fpGun.scale.copy(s0); if (par) par.add(fpGun);
-    for (const o of fpGun.children) o.position.z += shift; fpGun.userData.shift = shift; len -= shift; }
-  muzzle.position.set(0, my, -len - 0.02); fpGun.add(muzzle); fpGun.userData.slide = slide; fpGun.userData.slideZ = 0;
-  flareMat.color.set(id === 'plasma' ? '#a5f3fc' : id === 'smg' ? '#bae6fd' : id === 'rifle' ? '#fed7aa' : G.GUNS[id] && id !== 'pistol' && id !== 'shotgun' ? new THREE.Color(Gn.color).lerp(new THREE.Color('#ffffff'), 0.5) : '#ffffff'); muzzleLight.color.set(id === 'plasma' ? '#22d3ee' : id === 'rifle' ? '#fb923c' : id === 'pistol' || id === 'shotgun' || id === 'smg' ? '#ffc870' : Gn.color);
+    for (const o of fpGun.children) o.position.z += shift; fpGun.userData.shift = shift; len -= shift;
+  } else { fpGun.userData.shift = 0; fpGun.userData.top = fpGun.userData.sightY || 0.075; }
+  muzzle.position.set(0, my, -len - 0.018); fpGun.add(muzzle); fpGun.userData.slide = slide; fpGun.userData.slideZ = 0;
+  flareMat.color.set(id === 'plasma' ? '#a5f3fc' : id === 'smg' ? '#fed7aa' : id === 'rifle' ? '#fed7aa' : G.GUNS[id] && id !== 'pistol' && id !== 'shotgun' ? new THREE.Color(Gn.color).lerp(new THREE.Color('#ffffff'), 0.5) : '#fff4d2'); muzzleLight.color.set(id === 'plasma' ? '#22d3ee' : id === 'rifle' ? '#fb923c' : id === 'pistol' || id === 'shotgun' || id === 'smg' ? '#ffc870' : Gn.color);
   fpGun.traverse((o) => { if (o.isMesh) { o.castShadow = false; if (o.renderOrder < 6) o.renderOrder = 5; } });
-  BSM.gunId = id; BSM.gunKey = bsmGunKey(); BSM.swap = 1;
+  BSM.gunId = id; BSM.gunKey = bsmGunKey(); BSM.swap = 1; BSM.reloadT = 0; BSM.pumpT = 0;
+  if (prevId && prevId !== id && S.inBsm) sfx('gunSwap');
 }
 const bsmHaveGun = (b, id) => !!b && Object.hasOwn(b.guns, id);
 const bsmGunState = (b, id) => b.guns[id];
@@ -3939,15 +3963,22 @@ function bsmFire(now) {
   if (now - BSM.lastShot < 1000 / (G.gunRate(id, g, spin) * D.rateK * pap.rate * od)) return;
   if (D.rateMax) { BSM.spin = Math.min(1, spin + G.gunSpinUp(id, g) * D.spinK * Math.min(0.35, (now - BSM.lastShot) / 1000)); BSM.spinGun = id; }
   const beamy = id === 'flamer' || id === 'voidray' || id === 'frost';
-  BSM.lastShot = now; BSM.recoil = GUN_PUNCH[id] || 1; BSM.flash = beamy ? 0.55 : 1; sfx('gun', { kind: id, spin: BSM.spin || 0 }); if (fpGun.userData.drum) fpGun.userData.drumT = (fpGun.userData.drumT || 0) + Math.PI / 3;
-  const yaw = S.cam.yaw, pitch = S.cam.look, dirs = [], spread = G.gunSpread(id, g) * D.spreadK * (1 - 0.6 * BSM.ads);
+  const punch = GUN_PUNCH[id] || 1, adsK = 1 - 0.45 * BSM.ads;
+  BSM.lastShot = now; BSM.recoil = punch; BSM.flash = beamy ? 0.55 : 1; BSM.reloadT = 0;
+  // Snappy spring-damper recoil impulse (backward Z kick, muzzle pitch flip, subtle roll snap)
+  BSM.recVZ += punch * 1.45 * adsK; BSM.recVP += punch * 4.4 * adsK; BSM.recVR += (Math.random() < 0.5 ? 1 : -1) * punch * 1.5 * adsK;
+  if (id === 'shotgun' || id === 'rail') BSM.pumpT = 1;
+  sfx('gun', { kind: id, spin: BSM.spin || 0 }); if (fpGun.userData.drum) fpGun.userData.drumT = (fpGun.userData.drumT || 0) + Math.PI / 3;
+  const yaw = S.cam.yaw, pitch = S.cam.look, dirs = [], spread = G.gunSpread(id, g) * D.spreadK * (1 - 0.65 * BSM.ads);
   for (let k = 0; k < D.pellets; k++) dirs.push(k === 0 && D.pellets === 1 ? [yaw, pitch] : [yaw + (Math.random() - 0.5) * 2 * spread, pitch + (Math.random() - 0.5) * 2 * spread]);
   // recoil: the view really kicks up (and a little sideways), then settles back by itself
-  { const kick = (GUN_KICK[id] || 0.02) * (1 - 0.45 * BSM.ads); S.cam.look = Math.min(1.45, S.cam.look + kick); S.cam.yaw += (Math.random() - 0.5) * kick * (id === 'smg' || id === 'minigun' ? 0.25 : 0.6); BSM.rec += kick; }
-  muzzle.userData.front.rotation.z = Math.random() * 6.28; muzzle.userData.front.scale.setScalar(D.pellets > 1 && id !== 'flamer' ? 1.4 : id === 'smg' || id === 'minigun' || beamy ? 0.75 : 1);
+  { const kick = (GUN_KICK[id] || 0.02) * adsK; S.cam.look = Math.min(1.45, S.cam.look + kick); S.cam.yaw += (Math.random() - 0.5) * kick * (id === 'smg' || id === 'minigun' ? 0.25 : 0.55); BSM.rec += kick; }
+  muzzle.userData.front.rotation.z = Math.random() * 6.28; muzzle.userData.front.scale.setScalar(D.pellets > 1 && id !== 'flamer' ? 1.45 : id === 'smg' || id === 'minigun' || beamy ? 0.78 : 1.05);
   vmSync(); fpGun.updateWorldMatrix(false, true);   /* the gun lives under vmCam: put it where the camera is now before reading the muzzle / ejection port */
-  if (id === 'pistol' || id === 'smg' || id === 'shotgun' || id === 'minigun' || id === 'rail') { const ex = new THREE.Vector3(0.05, 0.06, -0.12); fpGun.localToWorld(ex); ex.sub(BSM_ORIGIN); const cy = Math.cos(S.cam.yaw), sy = Math.sin(S.cam.yaw);
-    BSM.parts.push({ x: ex.x, y: ex.y, z: ex.z, vx: cy * (1.6 + Math.random()) - sy * 0.3, vy: 2 + Math.random(), vz: -sy * (1.6 + Math.random()) - cy * 0.3, t: -0.5, cs: 1, c: new THREE.Color(id === 'shotgun' ? '#dc2626' : '#d4a537') }); }   /* T20: casings bounce (cs) and lie on the floor a moment */
+  if (id === 'pistol' || id === 'smg' || id === 'shotgun' || id === 'minigun' || id === 'rail') { const ex = new THREE.Vector3(0.04, 0.045, -0.07); fpGun.localToWorld(ex); ex.sub(BSM_ORIGIN); const cy = Math.cos(S.cam.yaw), sy = Math.sin(S.cam.yaw);
+    BSM.parts.push({ x: ex.x, y: ex.y, z: ex.z, vx: cy * (1.8 + Math.random()) - sy * 0.25, vy: 2.1 + Math.random() * 0.8, vz: -sy * (1.8 + Math.random()) - cy * 0.25, t: -0.5, cs: 1, c: new THREE.Color(id === 'shotgun' ? '#dc2626' : '#d4a537') }); }   /* T20: casings bounce (cs) and lie on the floor a moment */
+  if (!beamy && Math.random() < 0.75) { const sm = new THREE.Vector3(); muzzle.getWorldPosition(sm); sm.sub(BSM_ORIGIN);
+    BSM.parts.push({ x: sm.x, y: sm.y, z: sm.z, vx: (Math.random() - 0.5) * 0.5, vy: 0.9 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.5, t: 0.28, c: new THREE.Color('#9ca3af') }); }
   const nid = D.nade ? (BSM.nadeId = ((BSM.nadeId || 0) + 1) % 1e6) + 1 : undefined;
   send({ t: 'shoot', yaw: +yaw.toFixed(4), pitch: +pitch.toFixed(4), x: +BSM.x.toFixed(3), y: +BSM.y.toFixed(3), d: dirs.map(([a, p]) => [+a.toFixed(4), +p.toFixed(4)]), nid });
   if (D.nade) { bsmLaunchNade(nid, yaw, pitch, D); return; }   /* the Thumper fires a grenade, not a ray */
@@ -4050,18 +4081,55 @@ function updateBsm(dt, now, t) {
     if (hb) { hb.classList.toggle('hidden', !(Gn2 && Gn2.rateMax)); hb.firstChild.style.width = Math.min(100, sp * 100) + '%'; hb.classList.toggle('ov', sp >= 0.99); }
     if (fpGun.userData.spin) fpGun.userData.spin.rotation.z += dt * (2 + sp * 38);
     if (fpGun.userData.drum) { const d = fpGun.userData.drum, tgt = fpGun.userData.drumT || 0; d.rotation.z += (tgt - d.rotation.z) * Math.min(1, dt * 14); } }
-  BSM.recoil = Math.max(0, BSM.recoil - dt * 9); BSM.flash = Math.max(0, BSM.flash - dt * 22);
-  { const a = BSM.ads, sw = Math.sin(BSM.walk) * 0.012 * Math.min(1, spd / 4) * (1 - 0.8 * a), kick = BSM.recoil * (b.gun === 'shotgun' || b.gun === 'rifle' ? 1.6 : 1);
-    BSM.sx += (Math.max(-0.05, Math.min(0.05, -BSM.swX * 0.0005)) - BSM.sx) * Math.min(1, dt * 10); BSM.sy += (Math.max(-0.05, Math.min(0.05, BSM.swY * 0.0005)) - BSM.sy) * Math.min(1, dt * 10); BSM.swX = 0; BSM.swY = 0;
-    BSM.swap = Math.max(0, BSM.swap - dt * 4);
-    fpGun.position.set((0.13 + sw + BSM.sx * 0.5) * (1 - a), -0.13 + (0.13 - (fpGun.userData.top || 0.08) * fpGun.scale.y - 0.012) * a - Math.abs(sw) * 0.5 + Math.sin(t * 2) * 0.003 * (1 - a) - BSM.sy * 0.3 - BSM.swap * 0.2 - (BSM.slide ? 0.03 : 0) - (BSM.land || 0) * 0.03,
-      -0.24 + kick * 0.035 - 0.04 * a);   /* the rear of the gun sits 24 cm in front of your eye */
-    fpGun.rotation.set(kick * 0.14 + BSM.sy * 1.5 - BSM.swap * 0.6, 0.02 * (1 - a) + BSM.sx * 1.5, (BSM.slide ? 0.25 : 0) + BSM.sx * -2);
-    const sl = fpGun.userData.slide; if (sl) sl.position.z = (fpGun.userData.shift || 0) + Math.min(1, BSM.recoil * 1.4) * (b.gun === 'shotgun' ? 0.06 : 0.035);
-    const gl = fpGun.userData.glow; if (gl) gl.emissiveIntensity = 2.2 + ((b.pap && b.pap[b.gun]) || 0) * 1.4 + BSM.flash * 6 + Math.sin(t * 4) * 0.4;
+  BSM.recoil = Math.max(0, BSM.recoil - dt * 10); BSM.flash = Math.max(0, BSM.flash - dt * 24);
+  BSM.reloadT = Math.max(0, (BSM.reloadT || 0) - dt * 1.15); BSM.pumpT = Math.max(0, (BSM.pumpT || 0) - dt * 2.1);
+  { // Spring-damper recoil physics + tactical sprint cant + Spawn Ops reload tilt
+    const dtc = Math.min(0.033, dt);
+    BSM.recVZ += (-290 * BSM.recZ - 26 * BSM.recVZ) * dtc; BSM.recZ = Math.max(-0.015, Math.min(0.12, BSM.recZ + BSM.recVZ * dtc));
+    BSM.recVP += (-250 * BSM.recP - 22 * BSM.recVP) * dtc; BSM.recP = Math.max(-0.06, Math.min(0.42, BSM.recP + BSM.recVP * dtc));
+    BSM.recVR += (-230 * BSM.recR - 20 * BSM.recVR) * dtc; BSM.recR = Math.max(-0.20, Math.min(0.20, BSM.recR + BSM.recVR * dtc));
+    const a = BSM.ads, moving = spd > 1.2 && !BSM.air && !BSM.slide;
+    const wantSprint = S.keys.shift && moving && a < 0.15 && !holdFire() && BSM.reloadT <= 0 ? 1 : 0;
+    BSM.sprint += (wantSprint - BSM.sprint) * Math.min(1, dt * 10);
+    const spK = BSM.sprint, rT = BSM.reloadT, rEnv = rT > 0 ? Math.sin(rT * Math.PI) : 0;
+    const bobA = Math.min(1, spd / 4.5) * (1 - 0.85 * a), sw = Math.sin(BSM.walk) * (0.012 + spK * 0.010) * bobA, swY = Math.cos(BSM.walk * 2) * (0.006 + spK * 0.006) * bobA;
+    BSM.sx += (Math.max(-0.055, Math.min(0.055, -BSM.swX * 0.00055)) - BSM.sx) * Math.min(1, dt * 11); BSM.sy += (Math.max(-0.055, Math.min(0.055, BSM.swY * 0.00055)) - BSM.sy) * Math.min(1, dt * 11); BSM.swX = 0; BSM.swY = 0;
+    BSM.swap = Math.max(0, BSM.swap - dt * 4.2);
+    const sightY = (fpGun.userData.sightY || 0.072) * fpGun.scale.y;
+    const hipX = 0.145 - spK * 0.045 - rEnv * 0.03, hipY = -0.132 - spK * 0.025 + rEnv * 0.025, hipZ = -0.255 + spK * 0.02;
+    fpGun.position.set(
+      (hipX + sw + BSM.sx * 0.55) * (1 - a) + BSM.sx * 0.08 * a,
+      hipY * (1 - a) + (-sightY) * a + swY + Math.sin(t * 2.1) * 0.0025 * (1 - a) - BSM.sy * 0.32 - BSM.swap * 0.22 - (BSM.slide ? 0.035 : 0) - (BSM.land || 0) * 0.035,
+      hipZ * (1 - a) + (-0.275) * a + BSM.recZ * (1 - 0.3 * a)
+    );
+    fpGun.rotation.set(
+      BSM.recP * (1 - 0.45 * a) + BSM.sy * 1.55 - BSM.swap * 0.65 - spK * 0.16 + rEnv * 0.24,
+      (0.045 + spK * 0.38 + rEnv * 0.28) * (1 - a) + BSM.sx * 1.4,
+      BSM.recR + (BSM.slide ? 0.26 : 0) + spK * 0.22 + rEnv * 0.62 + BSM.sx * -2.1
+    );
+    // Live GLB mechanical joints: slide blowback, shotgun pump, magazine drop/seat, left gloved hand
+    const sl = fpGun.userData.slide;
+    if (sl) {
+      const baseZ = fpGun.userData.glb ? (fpGun.userData.slideBaseZ || 0) : (fpGun.userData.shift || 0);
+      const pumpPull = (b.gun === 'shotgun' || b.gun === 'rail') && BSM.pumpT > 0.15 && BSM.pumpT < 0.85 ? Math.sin(((BSM.pumpT - 0.15) / 0.7) * Math.PI) * 0.065 : 0;
+      const rackPull = rT > 0.05 && rT < 0.28 ? Math.sin(((rT - 0.05) / 0.23) * Math.PI) * 0.042 : 0;
+      const blow = Math.min(1, BSM.recoil * 1.35) * (b.gun === 'pistol' ? 0.042 : b.gun === 'shotgun' ? 0.025 : 0.032);
+      sl.position.z = baseZ + Math.max(blow, pumpPull, rackPull);
+    }
+    const mg = fpGun.userData.mag, lh = fpGun.userData.lhand, lhb = fpGun.userData.lhandBase;
+    if (mg) {
+      const magDrop = rT > 0.32 && rT < 0.88 ? Math.sin(((rT - 0.32) / 0.56) * Math.PI) * 0.13 : 0;
+      mg.position.y = (fpGun.userData.magBaseY || 0) - magDrop;
+    }
+    if (lh && lhb) {
+      const pumpZ = (b.gun === 'shotgun' && BSM.pumpT > 0.15 && BSM.pumpT < 0.85) ? Math.sin(((BSM.pumpT - 0.15) / 0.7) * Math.PI) * 0.065 : 0;
+      const magDrop = rT > 0.30 && rT < 0.88 ? Math.sin(((rT - 0.30) / 0.58) * Math.PI) * 0.11 : 0;
+      lh.position.set(lhb.x, lhb.y - magDrop, lhb.z + pumpZ);
+    }
+    const gl = fpGun.userData.glow; if (gl) gl.emissiveIntensity = 1.8 + ((b.pap && b.pap[b.gun]) || 0) * 1.4 + BSM.flash * 5.5 + Math.sin(t * 4) * 0.35;
     if (fpGun.userData.core) fpGun.userData.core.scale.setScalar(1 + BSM.flash * 0.35 + Math.sin(t * 9) * 0.05);
     fpGun.visible = !modalKind; }
-  muzzle.visible = BSM.flash > 0.35; muzzle.scale.setScalar(0.45 + BSM.flash * 0.75); muzzleLight.intensity = BSM.flash * 34;
+  muzzle.visible = BSM.flash > 0.32; muzzle.scale.setScalar(0.5 + BSM.flash * 0.85); muzzleLight.intensity = BSM.flash * 42;
   for (const d of BSM.decals) if (d.visible) { d.userData.t -= dt; d.material.opacity = Math.min(0.85, d.userData.t / 2); if (d.userData.t <= 0) d.visible = false; }
   { const ch = $('crosshair'), V2 = S.vel || { x: 0, y: 0 }, Gn = G.gunDef(b.gun, b), gap = 5 + (Gn ? G.gunSpread(b.gun, bsmGunState(b, b.gun)) * Gn.spreadK : 0) * 260 * (1 - 0.6 * BSM.ads) + BSM.recoil * 9 + Math.min(8, Math.hypot(V2.x, V2.y) * 1.2) + (BSM.air ? 6 : 0);
     ch.style.setProperty('--gap', gap.toFixed(1) + 'px'); ch.classList.toggle('ads', BSM.ads > 0.6); }
@@ -7904,6 +7972,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'r' && !e.repeat) dodgeRoll();
   else if (S.inBsm && (k === 'q' || k === 'e')) { if (!e.repeat) bsmCycleGun(k === 'e' ? 1 : -1); }
   else if (S.inBsm && k === 'x') { if (!e.repeat) send({ t: 'bsmStrikeFire' }); }
+  else if (S.inBsm && k === 'v') { if (!e.repeat && BSM.reloadT <= 0) { BSM.reloadT = 1; sfx('gunReload'); } }
   else if (k === 'q' && !S.inMine) raidZap();   /* ⚡ raid blaster */
   else if (k === 't' && (S.inBsm || S.inMine) && !e.repeat) { setAutoFire(!S.tpHold); toast(S.tpHold ? (S.inBsm ? '🔥 Auto-fire on (T again to stop)' : '⛏️ Auto-mine on (T again to stop)') : 'Auto-fire off'); }
   else if ((e.key === 'PageUp' || k === ']' || e.key === 'PageDown' || k === '[') && S.towerChunk && S.me && S.towerChunk === G.ck(S.me.home[0], S.me.home[1])) { const up = e.key === 'PageUp' || k === ']'; const nf = Math.max(0, Math.min(S.me.floors - 1, S.f + (up ? 1 : -1))); if (nf !== S.f) send({ t: 'elevator', f: nf }); }
